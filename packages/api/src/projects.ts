@@ -1,0 +1,288 @@
+import { ORPCError } from "@orpc/server";
+import type { Layout } from "@taskroom/shared";
+import type { Context } from "./context";
+import { atomic, digest, member, notify, projectGuard, sql } from "./services";
+
+export async function createProject(
+  ctx: Context,
+  input: {
+    workspaceId: string;
+    name: string;
+    description: string;
+    color: string;
+    operationId: string;
+  },
+) {
+  if (
+    !(await sql(
+      ctx,
+      "SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?",
+      input.workspaceId,
+      ctx.user.id,
+    ).first())
+  )
+    throw new ORPCError("FORBIDDEN");
+  const id = crypto.randomUUID();
+  const result = await atomic(
+    ctx,
+    "project.create",
+    input,
+    {
+      query:
+        "EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?)",
+      values: [input.workspaceId, ctx.user.id],
+    },
+    { id },
+    [
+      sql(
+        ctx,
+        "INSERT INTO projects(id,workspace_id,name,description,color,created_at) VALUES(?,?,?,?,?,?)",
+        id,
+        input.workspaceId,
+        input.name,
+        input.description,
+        input.color,
+        new Date().toISOString(),
+      ),
+      sql(
+        ctx,
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,'admin')",
+        id,
+        ctx.user.id,
+      ),
+    ],
+  );
+  notify(ctx, `user:${ctx.user.id}`);
+  return result;
+}
+export async function updateProject(
+  ctx: Context,
+  input: {
+    id: string;
+    name: string;
+    description: string;
+    color: string;
+    operationId: string;
+  },
+) {
+  await member(ctx, input.id, true);
+  const result = await atomic(
+    ctx,
+    "project.update",
+    input,
+    projectGuard(ctx, input.id, true),
+    { id: input.id },
+    [
+      sql(
+        ctx,
+        "UPDATE projects SET name=?,description=?,color=? WHERE id=?",
+        input.name,
+        input.description,
+        input.color,
+        input.id,
+      ),
+    ],
+    true,
+  );
+  notify(ctx, input.id);
+  return result;
+}
+async function invitationToken(ctx: Context, id: string) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(ctx.env.BETTER_AUTH_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`invitation:${id}`),
+  );
+  return `${id}.${Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+export async function createInvitation(
+  ctx: Context,
+  input: { projectId: string; email: string; operationId: string },
+) {
+  await member(ctx, input.projectId, true);
+  const id = crypto.randomUUID(),
+    token = await invitationToken(ctx, id),
+    now = new Date(),
+    expires = new Date(now.getTime() + 7 * 86400000).toISOString();
+  const result = await atomic(
+    ctx,
+    "invitation.create",
+    input,
+    projectGuard(ctx, input.projectId, true),
+    { id, expiresAt: expires },
+    [
+      sql(
+        ctx,
+        "INSERT INTO invitations(id,project_id,email,token_hash,expires_at,created_at) VALUES(?,?,?,?,?,?)",
+        id,
+        input.projectId,
+        input.email.toLowerCase(),
+        await digest(token),
+        expires,
+        now.toISOString(),
+      ),
+    ],
+  );
+  return {
+    ...result,
+    url: `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, result.id)}`,
+  };
+}
+export async function acceptInvitation(
+  ctx: Context,
+  input: { token: string; operationId: string },
+) {
+  const invite = await sql(
+    ctx,
+    "SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE i.token_hash=?",
+    await digest(input.token),
+  ).first<{
+    id: string;
+    projectId: string;
+    email: string;
+    expiresAt: string;
+    acceptedBy: string | null;
+    revoked: number;
+    workspaceId: string;
+  }>();
+  if (
+    !invite ||
+    invite.revoked ||
+    invite.expiresAt < new Date().toISOString() ||
+    invite.email.toLowerCase() !== ctx.user.email.toLowerCase()
+  )
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "招待リンクが期限切れ、またはログイン中のメールアドレスと一致しません。",
+    });
+  if (invite.acceptedBy) {
+    await member(ctx, invite.projectId);
+    return { projectId: invite.projectId };
+  }
+  const result = await atomic(
+    ctx,
+    "invitation.accept",
+    input,
+    {
+      query:
+        "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?)",
+      values: [invite.id, new Date().toISOString()],
+    },
+    { projectId: invite.projectId },
+    [
+      sql(
+        ctx,
+        "UPDATE invitations SET accepted_by=? WHERE id=? AND accepted_by IS NULL",
+        ctx.user.id,
+        invite.id,
+      ),
+      sql(
+        ctx,
+        "INSERT OR IGNORE INTO workspace_members(workspace_id,user_id) VALUES(?,?)",
+        invite.workspaceId,
+        ctx.user.id,
+      ),
+      sql(
+        ctx,
+        "INSERT OR IGNORE INTO project_members(project_id,user_id,role) VALUES(?,?,'member')",
+        invite.projectId,
+        ctx.user.id,
+      ),
+    ],
+    true,
+  );
+  notify(ctx, invite.projectId);
+  notify(ctx, `user:${ctx.user.id}`);
+  return result;
+}
+export async function removeMember(
+  ctx: Context,
+  input: { projectId: string; userId: string; operationId: string },
+) {
+  await member(ctx, input.projectId, true);
+  if (ctx.user.id === input.userId)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "管理者自身は削除できません",
+    });
+  const result = await atomic(
+    ctx,
+    "member.remove",
+    input,
+    projectGuard(ctx, input.projectId, true),
+    { removed: true },
+    [
+      sql(
+        ctx,
+        "DELETE FROM project_members WHERE project_id=? AND user_id=?",
+        input.projectId,
+        input.userId,
+      ),
+      sql(
+        ctx,
+        "UPDATE tasks SET assignee_id=NULL,version=version+1,updated_at=? WHERE project_id=? AND assignee_id=?",
+        new Date().toISOString(),
+        input.projectId,
+        input.userId,
+      ),
+      sql(
+        ctx,
+        "DELETE FROM notifications WHERE project_id=? AND user_id=?",
+        input.projectId,
+        input.userId,
+      ),
+      sql(
+        ctx,
+        "UPDATE invitations SET revoked=1 WHERE project_id=? AND lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
+        input.projectId,
+        input.userId,
+      ),
+    ],
+  );
+  notify(ctx, input.projectId);
+  notify(ctx, `user:${input.userId}`);
+  return result;
+}
+export async function saveLayout(
+  ctx: Context,
+  input: {
+    workspaceId: string;
+    layout: Layout;
+    version: number;
+    operationId: string;
+  },
+) {
+  const result = await atomic(
+    ctx,
+    "layout.save",
+    input,
+    {
+      query:
+        "EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?)",
+      values: [input.workspaceId, ctx.user.id],
+    },
+    { version: input.version + 1 },
+    [
+      sql(
+        ctx,
+        "INSERT INTO page_layouts(user_id,workspace_id,data,version) SELECT ?,?,?,1 WHERE ?=0 OR EXISTS(SELECT 1 FROM page_layouts WHERE user_id=? AND workspace_id=?) ON CONFLICT(user_id,workspace_id) DO UPDATE SET data=excluded.data,version=page_layouts.version+1 WHERE page_layouts.version=?",
+        ctx.user.id,
+        input.workspaceId,
+        JSON.stringify(input.layout),
+        input.version,
+        ctx.user.id,
+        input.workspaceId,
+        input.version,
+      ),
+    ],
+    true,
+  );
+  notify(ctx, `user:${ctx.user.id}`);
+  return result;
+}

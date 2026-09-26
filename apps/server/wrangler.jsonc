@@ -1,0 +1,59 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "taskroom",
+  "account_id": "3190db9afa5dd4f904afce396da579d8",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "APP_ENV": "production",
+    "APP_ORIGIN": "https://taskroom.crelo1119.workers.dev",
+    "OWNER_EMAIL": "crelo1119@gmail.com",
+    "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
+    "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "taskroom",
+      "database_id": "d3cbf823-65d1-4cff-93aa-b780202774cf",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "taskroom-files"
+    },
+    {
+      "binding": "BACKUPS",
+      "bucket_name": "taskroom-backups"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SYNC",
+        "class_name": "SyncRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SyncRoom"]
+    }
+  ],
+  "triggers": {
+    "crons": ["* * * * *", "0 18 * * *"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}

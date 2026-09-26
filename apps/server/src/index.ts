@@ -1,0 +1,170 @@
+import { ORPCError, onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
+import type { Env } from "@taskroom/api/context";
+import { appRouter } from "@taskroom/api/routers/index";
+import { member } from "@taskroom/api/services";
+import { createAuth } from "@taskroom/auth";
+import { createDb } from "@taskroom/db";
+import { idSchema } from "@taskroom/shared";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { ZodError } from "zod";
+import { download, upload } from "./files";
+import { backup, cleanupAttachments, reminders } from "./jobs";
+import { contextFor, isLocal, rateLimit, validOrigin } from "./security";
+
+export { SyncRoom } from "./sync";
+
+const app = new Hono<{ Bindings: Env }>();
+app.use("*", async (c, next) => {
+  c.header("X-Frame-Options", "DENY");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  await next();
+});
+app.use("/api/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  if (
+    (c.req.method !== "GET" || c.req.header("Upgrade")) &&
+    !validOrigin(c.req.raw, c.env)
+  )
+    return c.json({ message: "許可されていない送信元です" }, 403);
+  if (c.req.method !== "GET") await rateLimit(c.req.raw, c.env);
+  await next();
+});
+app.use("/api/rpc/*", bodyLimit({ maxSize: 64 * 1024 }));
+app.use("/api/auth/*", bodyLimit({ maxSize: 32 * 1024 }));
+app.get("/api/config", (c) =>
+  c.json({
+    local: isLocal(c.req.raw, c.env),
+    googleReady: !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
+  }),
+);
+app.post("/api/dev/session", async (c) => {
+  if (!isLocal(c.req.raw, c.env)) return c.json({ message: "Not found" }, 404);
+  const body = await c.req.json<{ userId: string }>();
+  if (
+    !["demo-owner", "demo-member", "demo-outsider", "logged-out"].includes(
+      body.userId,
+    )
+  )
+    return c.json({ message: "Invalid user" }, 400);
+  c.header(
+    "Set-Cookie",
+    `taskroom_dev=${body.userId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`,
+  );
+  return c.json({ success: true });
+});
+app.on(["GET", "POST"], "/api/auth/*", (c) => {
+  if (
+    !c.env.BETTER_AUTH_SECRET ||
+    !c.env.GOOGLE_CLIENT_ID ||
+    !c.env.GOOGLE_CLIENT_SECRET
+  )
+    return c.json({ message: "Googleログインの接続設定が必要です" }, 503);
+  return createAuth(c.env, createDb(c.env)).handler(c.req.raw);
+});
+const rpc = new RPCHandler(appRouter, {
+  interceptors: [
+    onError((error) => {
+      if (!(error instanceof ORPCError))
+        console.error(
+          JSON.stringify({
+            event: "rpc_unexpected_error",
+            type: error instanceof Error ? error.name : "UnknownError",
+          }),
+        );
+    }),
+  ],
+});
+app.all("/api/rpc/*", async (c) => {
+  const context = await contextFor(c.req.raw, c.env, (p) =>
+    c.executionCtx.waitUntil(p),
+  );
+  const result = await rpc.handle(c.req.raw, { prefix: "/api/rpc", context });
+  return result.matched
+    ? result.response
+    : c.json({ message: "Not found" }, 404);
+});
+app.post("/api/files/:projectId", async (c) => {
+  const context = await contextFor(c.req.raw, c.env, (p) =>
+    c.executionCtx.waitUntil(p),
+  );
+  return c.json(
+    await upload(context, idSchema.parse(c.req.param("projectId"))),
+  );
+});
+app.get("/api/files/:id", async (c) =>
+  download(
+    await contextFor(c.req.raw, c.env, (p) => c.executionCtx.waitUntil(p)),
+    idSchema.parse(c.req.param("id")),
+  ),
+);
+app.get("/api/sync", async (c) => {
+  if (c.req.header("Upgrade")?.toLowerCase() !== "websocket")
+    return c.json({ message: "WebSocket required" }, 400);
+  const context = await contextFor(c.req.raw, c.env, (p) =>
+    c.executionCtx.waitUntil(p),
+  );
+  const projectId = c.req.query("projectId");
+  if (projectId) await member(context, idSchema.parse(projectId));
+  const scope = projectId ?? `user:${context.user.id}`;
+  const headers = new Headers({
+    Upgrade: "websocket",
+    "X-User-Id": context.user.id,
+    "X-Session-Id": context.sessionId,
+  });
+  if (projectId) headers.set("X-Project-Id", projectId);
+  return c.env.SYNC.get(c.env.SYNC.idFromName(scope)).fetch(
+    "https://sync.internal/connect",
+    { headers },
+  );
+});
+app.get("/api/health", (c) => c.json({ ok: true }));
+app.all("/api/*", (c) => c.json({ message: "Not found" }, 404));
+app.get("*", (c) =>
+  c.env.ASSETS
+    ? c.env.ASSETS.fetch(c.req.raw)
+    : c.text("Kotoseto API. Open http://127.0.0.1:5173"),
+);
+app.onError((error, c) => {
+  if (error instanceof ZodError || error instanceof SyntaxError)
+    return c.json({ message: "入力形式を確認してください" }, 400);
+  if (error instanceof ORPCError)
+    return Response.json(
+      { code: error.code, message: error.message },
+      { status: error.status, headers: { "Cache-Control": "no-store" } },
+    );
+  console.error(JSON.stringify({ event: "request_failed", type: error.name }));
+  return c.json(
+    { message: "処理を完了できませんでした。再試行してください。" },
+    500,
+  );
+});
+export default {
+  fetch: app.fetch,
+  async scheduled(
+    controller: ScheduledController,
+    env: Env,
+    context: ExecutionContext,
+  ) {
+    const job =
+      controller.cron === "0 18 * * *"
+        ? Promise.all([backup(env), cleanupAttachments(env)])
+        : reminders(env);
+    context.waitUntil(
+      job.catch((error: unknown) => {
+        console.error(
+          JSON.stringify({
+            event: "scheduled_job_failed",
+            job: controller.cron,
+            type: error instanceof Error ? error.message : "UnknownError",
+          }),
+        );
+        throw error;
+      }),
+    );
+  },
+};

@@ -1,0 +1,181 @@
+import { ORPCError } from "@orpc/server";
+import type { Context } from "@taskroom/api/context";
+import { member, sql } from "@taskroom/api/services";
+import {
+  ALLOWED_MIMES,
+  MAX_FILE_SIZE,
+  matchesFileSignature,
+  safeFileName,
+} from "@taskroom/shared";
+
+export async function readLimited(
+  request: Request,
+  max: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (Number(request.headers.get("Content-Length")) > max)
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message: "ファイルは10MBまでです",
+    });
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > max) {
+      await reader.cancel();
+      throw new ORPCError("PAYLOAD_TOO_LARGE", {
+        message: "容量の上限を超えています",
+      });
+    }
+    chunks.push(value);
+  }
+  const result = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return result;
+}
+export async function upload(
+  ctx: Context,
+  projectId: string,
+): Promise<{ id: string; name: string; size: number; mime: string }> {
+  await member(ctx, projectId);
+  const id = ctx.request.headers.get("X-Upload-Id") ?? "";
+  if (!/^[0-9a-f-]{36}$/i.test(id))
+    throw new ORPCError("BAD_REQUEST", { message: "アップロードIDが必要です" });
+  const mime = (ctx.request.headers.get("Content-Type") ?? "").split(";")[0];
+  let name: string;
+  try {
+    name = safeFileName(
+      decodeURIComponent(ctx.request.headers.get("X-File-Name") ?? ""),
+    );
+  } catch {
+    throw new ORPCError("BAD_REQUEST");
+  }
+  const extension = name.split(".").pop()?.toLowerCase() ?? "";
+  if (!ALLOWED_MIMES[mime]?.includes(extension))
+    throw new ORPCError("BAD_REQUEST", {
+      message: "画像・PDF・Office文書（docx / xlsx / pptx）を選択してください",
+    });
+  const bytes = await readLimited(ctx.request, MAX_FILE_SIZE);
+  if (!bytes.length || !matchesFileSignature(mime, bytes))
+    throw new ORPCError("BAD_REQUEST", {
+      message: "ファイル形式と内容が一致しません",
+    });
+  const hash = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    (v) => v.toString(16).padStart(2, "0"),
+  ).join("");
+  const existing = await sql(
+    ctx,
+    "SELECT uploader_id AS uploaderId,project_id AS projectId,hash,ready,name,mime,size FROM attachments WHERE id=?",
+    id,
+  ).first<{
+    uploaderId: string;
+    projectId: string;
+    hash: string;
+    ready: number;
+    name: string;
+    mime: string;
+    size: number;
+  }>();
+  if (existing) {
+    if (
+      existing.uploaderId !== ctx.user.id ||
+      existing.projectId !== projectId ||
+      existing.hash !== hash ||
+      existing.name !== name ||
+      existing.mime !== mime
+    )
+      throw new ORPCError("CONFLICT");
+    if (existing.ready !== 1)
+      throw new ORPCError("CONFLICT", {
+        message: "このファイルは処理中です。少し待って再試行してください",
+      });
+    return { id, name, size: bytes.length, mime };
+  }
+  const key = `projects/${projectId}/${id}`;
+  const reserved = await sql(
+    ctx,
+    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)",
+    id,
+    projectId,
+    ctx.user.id,
+    name,
+    mime,
+    bytes.length,
+    key,
+    hash,
+    new Date().toISOString(),
+    bytes.length,
+    5 * 1024 * 1024 * 1024,
+    projectId,
+    ctx.user.id,
+  ).run();
+  if (!reserved.meta.changes)
+    throw new ORPCError("FORBIDDEN", {
+      message: "保管容量の上限、またはアクセス権を確認してください",
+    });
+  try {
+    await ctx.env.FILES.put(key, bytes, {
+      httpMetadata: { contentType: mime },
+    });
+    await sql(ctx, "UPDATE attachments SET ready=1 WHERE id=?", id).run();
+    return { id, name, size: bytes.length, mime };
+  } catch (error) {
+    try {
+      await ctx.env.FILES.delete(key);
+      await sql(ctx, "DELETE FROM attachments WHERE id=?", id).run();
+    } catch {
+      // Retain the object key so daily cleanup can retry a partial R2 failure.
+      console.error(
+        JSON.stringify({ event: "orphan_cleanup_failed", attachmentId: id }),
+      );
+    }
+    throw error;
+  }
+}
+export async function download(ctx: Context, id: string): Promise<Response> {
+  const file = await sql(
+    ctx,
+    "SELECT id,project_id AS projectId,uploader_id AS uploaderId,name,mime,object_key AS objectKey FROM attachments WHERE id=? AND ready=1",
+    id,
+  ).first<{
+    id: string;
+    projectId: string;
+    uploaderId: string;
+    name: string;
+    mime: string;
+    objectKey: string;
+  }>();
+  if (!file) throw new ORPCError("NOT_FOUND");
+  await member(ctx, file.projectId);
+  if (
+    file.uploaderId !== ctx.user.id &&
+    !(await sql(
+      ctx,
+      "SELECT 1 FROM attachment_links WHERE attachment_id=? LIMIT 1",
+      id,
+    ).first())
+  )
+    throw new ORPCError("FORBIDDEN");
+  const object = await ctx.env.FILES.get(file.objectKey);
+  if (!object)
+    throw new ORPCError("NOT_FOUND", { message: "ファイルが見つかりません" });
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": file.mime,
+      "Content-Length": String(object.size),
+      "Content-Disposition": `${file.mime.startsWith("image/") ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/'/g, "%27")}`,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    },
+  });
+}

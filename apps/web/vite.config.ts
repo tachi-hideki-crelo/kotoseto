@@ -1,0 +1,63 @@
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
+export default defineConfig({
+  server: {
+    port: 5173,
+    host: "127.0.0.1",
+    proxy: { "/api": { target: "http://127.0.0.1:8787", ws: true } },
+  },
+  plugins: [
+    tailwindcss(),
+    react(),
+    VitePWA({
+      registerType: "prompt",
+      injectRegister: "auto",
+      includeAssets: ["kotoseto-icon.svg", "kotoseto-icon-180.png"],
+      manifest: {
+        name: "コトセト — チームのタスク管理",
+        short_name: "コトセト",
+        description:
+          "やることが整う。毎日が進む。タスクと会話をひとつの場所で管理するKotoseto。",
+        theme_color: "#f6f5f2",
+        background_color: "#fbfaf8",
+        display: "standalone",
+        lang: "ja",
+        start_url: "/",
+        icons: [
+          {
+            src: "/kotoseto-icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/kotoseto-icon-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any",
+          },
+          {
+            src: "/kotoseto-icon.svg",
+            sizes: "any",
+            type: "image/svg+xml",
+            purpose: "any",
+          },
+          {
+            src: "/kotoseto-icon-maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+        ],
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        navigateFallbackDenylist: [/^\/api\//],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+      },
+    }),
+  ],
+  build: { sourcemap: false },
+});

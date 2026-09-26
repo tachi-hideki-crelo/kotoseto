@@ -1,0 +1,396 @@
+import {
+  type Message,
+  PRIORITY_LABELS,
+  type Snapshot,
+  STATUS_LABELS,
+  type Status,
+  type Task,
+  taskFieldsSchema,
+} from "@taskroom/shared";
+import { ArrowUpRight, CalendarDays, LoaderCircle, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { api, errorMessage } from "../lib/api";
+import { useOperation } from "../lib/workspace";
+import {
+  AttachmentList,
+  Button,
+  Field,
+  Modal,
+  type Uploaded,
+  UploadField,
+} from "./common";
+export default function TaskDialog({
+  snapshot,
+  task,
+  source,
+  projectId,
+  initialStatus = "todo",
+  onClose,
+  onSaved,
+  onSource,
+  disabled,
+}: {
+  snapshot: Snapshot;
+  task?: Task;
+  source?: Message;
+  projectId?: string;
+  initialStatus?: Status;
+  onClose: () => void;
+  onSaved: (id?: string) => Promise<void>;
+  onSource: (id: string) => void;
+  disabled: boolean;
+}) {
+  const [project, setProject] = useState(
+    task?.projectId ??
+      source?.projectId ??
+      projectId ??
+      snapshot.projects[0]?.id ??
+      "",
+  );
+  const [title, setTitle] = useState(
+    task?.title ?? source?.body.split("\n")[0].slice(0, 200) ?? "",
+  );
+  const [description, setDescription] = useState(
+    task?.description ?? source?.body ?? "",
+  );
+  const [status, setStatus] = useState(task?.status ?? initialStatus);
+  const [priority, setPriority] = useState(task?.priority ?? "none");
+  const [assignee, setAssignee] = useState(task?.assigneeId ?? "");
+  const [dueMode, setDueMode] = useState(
+    task?.dueAt ? "time" : task?.dueDate ? "date" : "none",
+  );
+  const [date, setDate] = useState(task?.dueDate ?? "");
+  const [time, setTime] = useState(
+    task?.dueAt
+      ? new Date(new Date(task.dueAt).getTime() + 9 * 3600000)
+          .toISOString()
+          .slice(0, 16)
+      : "",
+  );
+  const [version, setVersion] = useState(task?.version ?? 0);
+  const [files, setFiles] = useState<Uploaded[]>(
+    snapshot.attachments.filter((a) =>
+      task
+        ? a.targetType === "task" && a.targetId === task.id
+        : source
+          ? a.targetType === "message" && a.targetId === source.id
+          : false,
+    ),
+  );
+  const [busy, setBusy] = useState(false),
+    [uploading, setUploading] = useState(false),
+    [error, setError] = useState("");
+  const operation = useOperation();
+  const people = snapshot.people.filter((p) => p.projectId === project);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (disabled || busy || uploading) return;
+    const dueAt =
+      dueMode === "time" && time ? new Date(`${time}+09:00`).toJSON() : null;
+    if (dueMode === "time" && !dueAt) {
+      setError("有効な日時を指定してください");
+      return;
+    }
+    const parsed = taskFieldsSchema.safeParse({
+      title,
+      description,
+      status,
+      priority,
+      assigneeId: assignee || null,
+      dueDate: dueMode === "date" ? date || null : null,
+      dueAt: dueAt,
+      attachmentIds: files.map((f) => f.id),
+    });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      if (task) {
+        const input = { ...parsed.data, id: task.id, version };
+        await api.tasks.update({ ...input, operationId: operation(input) });
+        toast.success("タスクを更新しました");
+        await onSaved();
+      } else {
+        const input = {
+          ...parsed.data,
+          projectId: project,
+          ...(source ? { sourceMessageId: source.id } : {}),
+        };
+        const result = await api.tasks.create({
+          ...input,
+          operationId: operation(input),
+        });
+        toast.success(
+          result.reused
+            ? "この投稿はすでにタスクになっています"
+            : "タスクを追加しました",
+        );
+        await onSaved(result.id);
+      }
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+      await onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
+  function reload() {
+    if (!task) return;
+    setTitle(task.title);
+    setDescription(task.description);
+    setStatus(task.status);
+    setPriority(task.priority);
+    setAssignee(task.assigneeId ?? "");
+    setDueMode(task.dueAt ? "time" : task.dueDate ? "date" : "none");
+    setDate(task.dueDate ?? "");
+    setTime(
+      task.dueAt
+        ? new Date(new Date(task.dueAt).getTime() + 9 * 3600000)
+            .toISOString()
+            .slice(0, 16)
+        : "",
+    );
+    setFiles(
+      snapshot.attachments.filter(
+        (a) => a.targetType === "task" && a.targetId === task.id,
+      ),
+    );
+    setVersion(task.version);
+    setError("");
+  }
+  async function remove() {
+    if (!task || !window.confirm("このタスクを削除しますか？")) return;
+    setBusy(true);
+    try {
+      await api.tasks.delete({
+        id: task.id,
+        version,
+        operationId: crypto.randomUUID(),
+      });
+      toast.success("タスクを削除しました");
+      await onSaved();
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const linkedSourceId = task?.sourceMessageId ?? source?.id;
+  return (
+    <Modal
+      title={
+        task
+          ? "タスクの詳細"
+          : source
+            ? "チャットからタスクを作成"
+            : "新しいタスク"
+      }
+      drawer
+      onClose={onClose}
+    >
+      <form onSubmit={save} className="task-form">
+        <label className="sr-only" htmlFor="task-title">
+          タスク名
+        </label>
+        <input
+          id="task-title"
+          className="task-title-input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="何をしますか？"
+          maxLength={200}
+          required
+          disabled={disabled}
+        />
+        <div className="task-properties">
+          <Field label="プロジェクト">
+            <select
+              value={project}
+              onChange={(e) => {
+                setProject(e.target.value);
+                setAssignee("");
+                setFiles([]);
+              }}
+              disabled={!!task || !!source || files.length > 0 || disabled}
+            >
+              {snapshot.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="ステータス">
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as typeof status)}
+              disabled={disabled}
+            >
+              {Object.entries(STATUS_LABELS).map(([v, l]) => (
+                <option value={v} key={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="優先度">
+            <select
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as typeof priority)}
+              disabled={disabled}
+            >
+              {Object.entries(PRIORITY_LABELS).map(([v, l]) => (
+                <option value={v} key={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="担当者">
+            <select
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+              disabled={disabled}
+            >
+              <option value="">未割り当て</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="期限">
+            <div className="deadline-input">
+              <select
+                value={dueMode}
+                onChange={(e) => setDueMode(e.target.value)}
+                disabled={disabled}
+              >
+                <option value="none">期限なし</option>
+                <option value="date">日付を指定</option>
+                <option value="time">日時を指定</option>
+              </select>
+              {dueMode === "date" && (
+                <input
+                  aria-label="期限の日付"
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  required
+                  disabled={disabled}
+                />
+              )}{" "}
+              {dueMode === "time" && (
+                <input
+                  aria-label="期限の日時（日本時間）"
+                  type="datetime-local"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  required
+                  disabled={disabled}
+                />
+              )}
+            </div>
+          </Field>
+        </div>
+        <Field label="説明">
+          <textarea
+            className="description-input"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="補足や、進めるために必要なことを…"
+            rows={6}
+            maxLength={10000}
+            disabled={disabled}
+          />
+        </Field>
+        <UploadField
+          projectId={project}
+          files={files}
+          setFiles={setFiles}
+          disabled={disabled || busy}
+          onBusy={setUploading}
+          lockedIds={
+            source
+              ? snapshot.attachments
+                  .filter(
+                    (a) =>
+                      a.targetType === "message" && a.targetId === source.id,
+                  )
+                  .map((a) => a.id)
+              : []
+          }
+        />
+        {task && (
+          <AttachmentList
+            attachments={snapshot.attachments.filter(
+              (a) =>
+                a.targetType === "task" &&
+                a.targetId === task.id &&
+                files.some((f) => f.id === a.id),
+            )}
+          />
+        )}
+        {linkedSourceId && (
+          <button
+            type="button"
+            className="source-link"
+            onClick={() => onSource(linkedSourceId)}
+            disabled={disabled}
+          >
+            <ArrowUpRight size={15} />
+            元のチャットを開く
+          </button>
+        )}
+        {source && (
+          <p className="form-hint">
+            登録時の内容を引き継ぎます。登録後の投稿とタスクはそれぞれ編集できます。
+          </p>
+        )}
+        {error && (
+          <div role="alert" className="form-error">
+            {error}
+            {task && (
+              <button type="button" onClick={reload}>
+                最新の内容を読み込む（入力内容は置き換わります）
+              </button>
+            )}
+          </div>
+        )}
+        <div className="dialog-actions">
+          {task && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="delete-button"
+              onClick={() => void remove()}
+              disabled={disabled || busy}
+            >
+              <Trash2 size={15} />
+              削除
+            </Button>
+          )}
+          <span className="save-note">
+            <CalendarDays size={13} />
+            日本時間
+          </span>
+          <Button
+            type="submit"
+            className="primary-button"
+            disabled={disabled || busy || uploading || !project}
+          >
+            {busy && <LoaderCircle size={15} className="spin" />}
+            {task ? "変更を保存" : "タスクを作成"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

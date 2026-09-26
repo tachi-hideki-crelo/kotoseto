@@ -1,0 +1,201 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import { user } from "./auth";
+
+export const workspaces = sqliteTable("workspaces", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => user.id),
+});
+export const workspaceMembers = sqliteTable(
+  "workspace_members",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })],
+);
+export const projects = sqliteTable("projects", {
+  id: text().primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id),
+  name: text().notNull(),
+  description: text().notNull().default(""),
+  color: text().notNull(),
+  createdAt: text("created_at").notNull(),
+});
+export const projectMembers = sqliteTable(
+  "project_members",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    role: text({ enum: ["admin", "member"] }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.userId] }),
+    index("member_user_idx").on(t.userId),
+  ],
+);
+export const tasks = sqliteTable(
+  "tasks",
+  {
+    id: text().primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    title: text().notNull(),
+    description: text().notNull().default(""),
+    status: text({ enum: ["todo", "in_progress", "done"] }).notNull(),
+    priority: text({
+      enum: ["none", "low", "medium", "high", "urgent"],
+    }).notNull(),
+    assigneeId: text("assignee_id").references(() => user.id),
+    dueDate: text("due_date"),
+    dueAt: text("due_at"),
+    remindAt: text("remind_at"),
+    version: integer().notNull().default(1),
+    sourceMessageId: text("source_message_id"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("task_project_idx").on(t.projectId),
+    index("task_reminder_idx").on(t.remindAt, t.status),
+    uniqueIndex("task_source_unique").on(t.sourceMessageId),
+  ],
+);
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: text().primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => user.id),
+    body: text().notNull(),
+    mentions: text().notNull().default("[]"),
+    version: integer().notNull().default(1),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [index("message_project_date_idx").on(t.projectId, t.createdAt)],
+);
+export const attachments = sqliteTable(
+  "attachments",
+  {
+    id: text().primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    uploaderId: text("uploader_id")
+      .notNull()
+      .references(() => user.id),
+    name: text().notNull(),
+    mime: text().notNull(),
+    size: integer().notNull(),
+    objectKey: text("object_key").notNull(),
+    hash: text().notNull(),
+    ready: integer().notNull().default(0),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("attachment_project_idx").on(t.projectId)],
+);
+export const attachmentLinks = sqliteTable(
+  "attachment_links",
+  {
+    attachmentId: text("attachment_id")
+      .notNull()
+      .references(() => attachments.id, { onDelete: "cascade" }),
+    targetType: text("target_type", { enum: ["task", "message"] }).notNull(),
+    targetId: text("target_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.attachmentId, t.targetType, t.targetId] }),
+    index("attachment_target_idx").on(t.targetType, t.targetId),
+  ],
+);
+export const pageLayouts = sqliteTable(
+  "page_layouts",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    data: text().notNull(),
+    version: integer().notNull().default(1),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workspaceId] })],
+);
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    kind: text({ enum: ["assignment", "mention", "due"] }).notNull(),
+    taskId: text("task_id"),
+    messageId: text("message_id"),
+    title: text().notNull(),
+    eventKey: text("event_key").notNull().unique(),
+    readAt: text("read_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("notification_user_idx").on(t.userId, t.createdAt)],
+);
+export const invitations = sqliteTable("invitations", {
+  id: text().primaryKey(),
+  projectId: text("project_id")
+    .notNull()
+    .references(() => projects.id),
+  email: text().notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: text("expires_at").notNull(),
+  acceptedBy: text("accepted_by"),
+  revoked: integer().notNull().default(0),
+  createdAt: text("created_at").notNull(),
+});
+export const operations = sqliteTable(
+  "operations",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id").notNull(),
+    kind: text().notNull(),
+    fingerprint: text().notNull(),
+    result: text().notNull(),
+    guard: integer().notNull().default(1),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [check("operation_guard", sql`${t.guard} = 1`)],
+);
+export const rateLimits = sqliteTable("request_limits", {
+  key: text().primaryKey(),
+  count: integer().notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});

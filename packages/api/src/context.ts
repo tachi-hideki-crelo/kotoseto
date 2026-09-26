@@ -1,0 +1,27 @@
+import type { Database } from "@taskroom/db";
+import type { Person } from "@taskroom/shared";
+
+export interface Env {
+  DB: D1Database;
+  FILES: R2Bucket;
+  BACKUPS: R2Bucket;
+  SYNC: DurableObjectNamespace;
+  ASSETS: Fetcher;
+  APP_ENV: "development" | "production";
+  APP_ORIGIN: string;
+  BETTER_AUTH_SECRET: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  OWNER_EMAIL?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  D1_DATABASE_ID?: string;
+  BACKUP_API_TOKEN?: string;
+}
+export interface Context {
+  env: Env;
+  db: Database;
+  user: Person;
+  request: Request;
+  local: boolean;
+  waitUntil: (promise: Promise<unknown>) => void;
+}

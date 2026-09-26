@@ -1,0 +1,399 @@
+import {
+  ALLOWED_MIMES,
+  type Attachment,
+  deadline,
+  MAX_FILE_SIZE,
+  type Person,
+  PRIORITY_LABELS,
+  type Priority,
+  type Project,
+  STATUS_LABELS,
+  type Status,
+  type Task,
+  tokyoDate,
+} from "@taskroom/shared";
+import { Button } from "@taskroom/ui/components/button";
+import {
+  Check,
+  CheckCircle2,
+  Circle,
+  Clock3,
+  FileText,
+  LoaderCircle,
+  Paperclip,
+  SignalHigh,
+  SignalLow,
+  SignalMedium,
+  X,
+} from "lucide-react";
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { toast } from "sonner";
+import { z } from "zod";
+
+export { Button };
+export function Avatar({
+  person,
+  size = "small",
+}: {
+  person?: Pick<Person, "id" | "name">;
+  size?: "small" | "large";
+}) {
+  const c = person ? person.id.charCodeAt(person.id.length - 1) % 4 : 0;
+  return (
+    <span
+      className={`avatar avatar-${c} avatar-${size}`}
+      title={person?.name ?? "未割り当て"}
+    >
+      {person?.name.slice(0, 1) ?? "−"}
+    </span>
+  );
+}
+export function ProjectDot({ color }: { color: string }) {
+  return <span className="project-dot" style={{ backgroundColor: color }} />;
+}
+export function ProjectBadge({ project }: { project?: Project }) {
+  return project ? (
+    <span className="project-badge">
+      <ProjectDot color={project.color} />
+      {project.name}
+    </span>
+  ) : null;
+}
+export function PriorityBadge({ priority }: { priority: Priority }) {
+  const Icon =
+    priority === "urgent" || priority === "high"
+      ? SignalHigh
+      : priority === "medium"
+        ? SignalMedium
+        : SignalLow;
+  return (
+    <span className={`priority priority-${priority}`}>
+      <Icon size={13} />
+      {PRIORITY_LABELS[priority]}
+    </span>
+  );
+}
+export function StatusBadge({ status }: { status: Status }) {
+  const Icon =
+    status === "done"
+      ? CheckCircle2
+      : status === "in_progress"
+        ? Clock3
+        : Circle;
+  return (
+    <span className={`status status-${status}`}>
+      <Icon size={12} />
+      {STATUS_LABELS[status]}
+    </span>
+  );
+}
+export function TaskCheck({
+  task,
+  onToggle,
+  disabled,
+}: {
+  task: Task;
+  onToggle: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`task-check ${task.status === "done" ? "checked" : ""}`}
+      aria-label={`${task.title}を${task.status === "done" ? "未着手に戻す" : "完了にする"}`}
+      onClick={onToggle}
+      disabled={disabled}
+    >
+      {task.status === "done" && <Check size={12} />}
+    </button>
+  );
+}
+export function DueBadge({ task }: { task: Task }) {
+  const due = deadline(task);
+  if (!due) return <span className="muted">期限なし</span>;
+  const today = tokyoDate();
+  const overdue = due < today && task.status !== "done";
+  return (
+    <span className={`due ${overdue ? "overdue" : ""}`}>
+      {due === today
+        ? "今日"
+        : `${Number(due.slice(5, 7))}/${Number(due.slice(8, 10))}`}
+      {task.dueAt &&
+        ` ${new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" }).format(new Date(task.dueAt))}`}
+    </span>
+  );
+}
+export function Modal({
+  title,
+  children,
+  onClose,
+  drawer = false,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  drawer?: boolean;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useRef(`dialog-${crypto.randomUUID()}`).current;
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={`${drawer ? "task-dialog" : "modal"} ${wide ? "modal-wide" : ""}`}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      aria-labelledby={titleId}
+    >
+      <div className="dialog-header">
+        <h2 id={titleId}>{title}</h2>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="閉じる"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const generatedId = useId();
+  let controlId = generatedId,
+    found = false;
+  function connect(node: ReactNode): ReactNode {
+    return Children.map(node, (child) => {
+      if (!isValidElement<{ id?: string; children?: ReactNode }>(child))
+        return child;
+      if (
+        !found &&
+        typeof child.type === "string" &&
+        ["input", "select", "textarea"].includes(child.type)
+      ) {
+        found = true;
+        controlId = child.props.id ?? generatedId;
+        return cloneElement(child, { id: controlId });
+      }
+      if (child.props.children)
+        return cloneElement(child, { children: connect(child.props.children) });
+      return child;
+    });
+  }
+  const controls = connect(children);
+  return (
+    <div className="field">
+      <label htmlFor={controlId}>{label}</label>
+      {controls}
+    </div>
+  );
+}
+export interface Uploaded {
+  id: string;
+  name: string;
+  size: number;
+  mime: string;
+}
+export function UploadField({
+  projectId,
+  files,
+  setFiles,
+  disabled,
+  onBusy,
+  lockedIds = [],
+}: {
+  projectId: string;
+  files: Uploaded[];
+  setFiles: (files: Uploaded[]) => void;
+  disabled: boolean;
+  onBusy?: (value: boolean) => void;
+  lockedIds?: string[];
+}) {
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  async function uploadFiles(selected: FileList | null) {
+    if (!selected) return;
+    if (files.length + selected.length > 5) {
+      toast.error("添付は5件までです");
+      return;
+    }
+    setBusy(true);
+    onBusy?.(true);
+    const result = [...files];
+    try {
+      for (const file of Array.from(selected)) {
+        if (file.size > MAX_FILE_SIZE)
+          throw new Error(`${file.name} は10MBを超えています`);
+        const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+        const mime = Object.entries(ALLOWED_MIMES).find(([, extensions]) =>
+          extensions.includes(ext),
+        )?.[0];
+        if (!mime) throw new Error("画像・PDF・Office文書を選択してください");
+        const response = await fetch(
+          `/api/files/${encodeURIComponent(projectId)}`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": mime,
+              "X-File-Name": encodeURIComponent(file.name),
+              "X-Upload-Id": crypto.randomUUID(),
+            },
+            body: file,
+          },
+        );
+        const json = await response.json();
+        if (!response.ok)
+          throw new Error(
+            z.object({ message: z.string().optional() }).parse(json).message ??
+              "アップロードできませんでした",
+          );
+        result.push(
+          z
+            .object({
+              id: z.string(),
+              name: z.string(),
+              size: z.number(),
+              mime: z.string(),
+            })
+            .parse(json),
+        );
+        setFiles([...result]);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "アップロードできませんでした",
+      );
+    } finally {
+      setBusy(false);
+      onBusy?.(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+  return (
+    <div className="upload-field">
+      <div className="upload-files">
+        {files.map((f) => (
+          <span className="file-chip" key={f.id}>
+            <FileText size={14} />
+            <span>{f.name}</span>
+            <button
+              type="button"
+              aria-label={`${f.name}を添付から外す`}
+              onClick={() => setFiles(files.filter((item) => item.id !== f.id))}
+              disabled={disabled || busy || lockedIds.includes(f.id)}
+              title={
+                lockedIds.includes(f.id)
+                  ? "元投稿の添付は登録後に変更できます"
+                  : undefined
+              }
+            >
+              <X size={12} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={Object.values(ALLOWED_MIMES)
+          .flat()
+          .map((v) => `.${v}`)
+          .join(",")}
+        hidden
+        onChange={(e) => void uploadFiles(e.target.files)}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => input.current?.click()}
+        disabled={disabled || busy || files.length >= 5 || !projectId}
+      >
+        {busy ? (
+          <LoaderCircle size={14} className="spin" />
+        ) : (
+          <Paperclip size={14} />
+        )}
+        添付ファイル<span className="file-limit">各10MBまで</span>
+      </Button>
+    </div>
+  );
+}
+export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
+  return (
+    <div className="attachment-list">
+      {attachments.map((a) => (
+        <a
+          key={`${a.id}-${a.targetId}`}
+          className="attachment-link"
+          href={`/api/files/${a.id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {a.mime.startsWith("image/") ? (
+            <img src={`/api/files/${a.id}`} alt={a.name} loading="lazy" />
+          ) : (
+            <FileText size={20} />
+          )}
+          <span>
+            {a.name}
+            <small>
+              {a.size < 1024 * 1024
+                ? `${Math.ceil(a.size / 1024)} KB`
+                : `${(a.size / 1024 / 1024).toFixed(1)} MB`}
+            </small>
+          </span>
+        </a>
+      ))}
+    </div>
+  );
+}
+export function MessageText({ body }: { body: string }) {
+  const parts = body.split(/(https?:\/\/[^\s<>]+)/g);
+  return (
+    <>
+      {parts.map((part, index) =>
+        /^https?:\/\//.test(part) ? (
+          <a
+            key={`${index}-${part}`}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}

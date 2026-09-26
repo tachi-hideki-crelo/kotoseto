@@ -1,0 +1,64 @@
+import { useQuery } from "@tanstack/react-query";
+import type { Snapshot } from "@taskroom/shared";
+import { api, errorMessage } from "../lib/api";
+import { AttachmentList, Avatar, MessageText, Modal } from "./common";
+export default function SourceDialog({
+  id,
+  snapshot,
+  onClose,
+}: {
+  id: string;
+  snapshot: Snapshot;
+  onClose: () => void;
+}) {
+  const { data, error, isPending } = useQuery({
+    queryKey: ["source-message", snapshot.user.id, id],
+    queryFn: () => api.messages.get({ id }),
+    retry: false,
+  });
+  return (
+    <Modal title="元のチャット" onClose={onClose}>
+      <div className="modal-body stack-form">
+        {isPending ? (
+          <p>投稿を読み込み中…</p>
+        ) : error ? (
+          <p role="alert" className="form-error">
+            {errorMessage(error)}
+          </p>
+        ) : (
+          data && (
+            <>
+              <div className="message-meta">
+                <Avatar
+                  person={snapshot.people.find(
+                    (p) => p.id === data.message.authorId,
+                  )}
+                />
+                <strong>
+                  {snapshot.people.find((p) => p.id === data.message.authorId)
+                    ?.name ?? "元メンバー"}
+                </strong>
+                <time>
+                  {new Date(data.message.createdAt).toLocaleString("ja-JP", {
+                    timeZone: "Asia/Tokyo",
+                  })}
+                </time>
+              </div>
+              <p className="message-body">
+                <MessageText body={data.message.body} />
+              </p>
+              <AttachmentList attachments={data.attachments} />
+              <p className="form-hint">
+                {
+                  snapshot.projects.find((p) => p.id === data.message.projectId)
+                    ?.name
+                }{" "}
+                の投稿。投稿の変更は作成済みのタスクには反映されません。
+              </p>
+            </>
+          )
+        )}
+      </div>
+    </Modal>
+  );
+}

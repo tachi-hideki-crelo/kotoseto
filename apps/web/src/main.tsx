@@ -1,0 +1,41 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { ThemeProvider } from "next-themes";
+import { createRoot } from "react-dom/client";
+import { Toaster } from "sonner";
+import App from "./App";
+import UpdateNotice from "./components/UpdateNotice";
+import "./index.css";
+
+const queryClient = new QueryClient({
+  defaultOptions: { mutations: { retry: false } },
+});
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  component: App,
+});
+const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}
+const root = document.getElementById("root");
+if (!root) throw new Error("Root element missing");
+createRoot(root).render(
+  <QueryClientProvider client={queryClient}>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+      <RouterProvider router={router} />
+      <UpdateNotice />
+      <Toaster position="bottom-right" richColors closeButton />
+    </ThemeProvider>
+  </QueryClientProvider>,
+);

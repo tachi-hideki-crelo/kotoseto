@@ -1,0 +1,98 @@
+# 招待制Web版の公開手順
+
+## 前提
+
+コトセト専用のCloudflareアカウント `3190db9afa5dd4f904afce396da579d8` を使います。旧名称はTaskroomで、既存のリソース名・URLは維持しています。最新の実行済み範囲は `docs/STATUS.md` を参照してください。初期管理者のメールアドレスは `crelo1119@gmail.com` です。
+
+本番のWeb版は `https://taskroom.crelo1119.workers.dev` に公開済みです。D1・非公開R2・Google OAuth・Worker Secretsも新アカウントへ設定済みです。パスワード・トークン・GoogleのクライアントシークレットをチャットやGitへ貼り付けないでください。CLIの対話入力またはCloudflareのSecrets画面へ直接入力します。
+
+## 1. Cloudflareと保存先
+
+リポジトリのルートでログインし、対象アカウントを確認します。CLIの `whoami` が上記IDのTaskroom専用アカウントを示すまで、以下の作成・公開コマンドは実行しません。D1 `taskroom`（ID `d3cbf823-65d1-4cff-93aa-b780202774cf`）は作成・初期マイグレーション済み、R2の2バケットも作成済みです。作成コマンドを再実行せず、`apps/server/wrangler.jsonc` のアカウント・リソースIDを使います。以下のコードは、別の新規環境を一から作る場合の参考手順です。
+
+```sh
+bunx wrangler login
+bunx wrangler whoami
+bunx wrangler d1 create taskroom
+CLOUDFLARE_ACCOUNT_ID=<対象アカウントID> bunx wrangler r2 bucket create taskroom-files
+CLOUDFLARE_ACCOUNT_ID=<対象アカウントID> bunx wrangler r2 bucket create taskroom-backups
+```
+
+通常のOAuthコールバックが待ち時間内に戻らない場合は、公式のデバイス認証を利用できます。表示されたコードをCloudflare公式画面で確認し、対象アカウントと許可内容を確認して承認します。
+
+```sh
+bunx wrangler login --device --scopes account:read user:read workers:write workers_scripts:write workers_tail:read d1:write
+```
+
+新アカウントのR2は有効化済みです。FILES/BACKUPSとも公開ドメイン・r2.devの公開アクセスを有効にしません。WranglerのR2一覧コマンドは設定ファイルの `account_id` だけでは別アカウントを選択したため、**R2のCLI操作では必ず `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を明示**してください。
+
+`apps/server/wrangler.jsonc` に次を設定します。
+
+- `account_id`: 利用するCloudflareアカウントID。複数アカウント間の取り違えを防ぐ
+- `d1_databases[0].database_id`: 作成したD1のID
+- `vars.APP_ORIGIN`: 実際のHTTPSオリジン。最初は `https://taskroom.<あなたのworkers.devサブドメイン>.workers.dev` を利用可能
+- `vars.CLOUDFLARE_ACCOUNT_ID`: 利用するCloudflareアカウントID
+- `vars.D1_DATABASE_ID`: 同じD1 ID（日次バックアップ用）
+
+`bun run preflight` は、`account_id` の明示と `vars.CLOUDFLARE_ACCOUNT_ID`・`vars.D1_DATABASE_ID` の一致を確認します。作成・公開前にはCLIの認証先メールアドレスも目視で確認します。
+
+本番名・バケット名を変更する場合は、設定と以下のコマンドを同じ名前にそろえます。開発用・E2E用の設定ファイルはデプロイしません。
+
+## 2. Googleログイン
+
+Google Authのユーザー向けブランディングは「コトセト」と新アイコンに変更済みです。以下のプロジェクト名・クライアント名は管理用の識別子として継続します。
+
+Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7`）です。既存の `Taskroom Web` クライアントには、承認済みJavaScript生成元 `https://taskroom.crelo1119.workers.dev` とリダイレクトURI `https://taskroom.crelo1119.workers.dev/api/auth/callback/google` を保存済みです。旧Cloudflare URLは削除済みです。新しいクライアントシークレットをWorkerへ登録し、初期管理者のGoogleログインを確認済みです。旧シークレットは無効化しました（反映に時間がかかる場合があります）。
+
+[Google Cloud Consoleの認証情報](https://console.cloud.google.com/apis/credentials)で既存の `Taskroom Web` クライアントを管理します。別の環境を新設するときは次のURLを設定します。
+
+- JavaScriptのオリジン: `APP_ORIGIN` と同じ値
+- 承認済みリダイレクトURI: `<APP_ORIGIN>/api/auth/callback/google`
+- 同意画面: Googleアカウント情報のopenid/email/profileを使用
+- テスト公開の間は、管理者と利用するメンバーをGoogle側のテストユーザーに追加
+
+アプリ側でも、初期管理者または有効な招待があるメールアドレスだけが新規登録できます。Googleログインだけで未参加プロジェクトを閲覧することはできません。外部メンバーに配布する前に、Googleの公開状態・同意画面・利用者制限を実アカウントで確認してください。
+
+## 3. Secrets
+
+```sh
+cd apps/server
+bunx wrangler secret put BETTER_AUTH_SECRET
+bunx wrangler secret put GOOGLE_CLIENT_ID
+bunx wrangler secret put GOOGLE_CLIENT_SECRET
+bunx wrangler secret put BACKUP_API_TOKEN
+```
+
+`BETTER_AUTH_SECRET` は32文字以上の暗号学的な乱数をパスワード管理ツールなどで生成します。開発設定にある公開済みのローカル専用値は使いません。既存の本番秘密鍵を変更すると、セッションや未使用招待リンクに影響します。
+
+`BACKUP_API_TOKEN` はD1のSQL Export APIが利用できる、対象Cloudflareアカウントに限定したAPIトークンです。グローバルAPIキーは使いません。トークンはバックアップ用Worker Secretにだけ保存します。必要な権限は設定時のCloudflare APIドキュメントと実際のエクスポートで確認してください。
+
+現在の4つのSecretは新Workerに登録済みです。バックアップ用トークンはTaskroom専用アカウントのD1 Read権限で、有効期限は画面表示で2027-09-28です。CloudflareのUIでは個別D1への限定ができなかったため、同アカウントに将来追加されるD1も読み取り対象です。期限前の更新を運用予定に入れてください。
+
+## 4. マイグレーションと公開
+
+リポジトリのルートへ戻って実行します。
+
+```sh
+bun run preflight
+bun run lint
+bun run check-types
+bun run test
+bun run test:e2e
+bun run db:migrate:remote
+bun run deploy
+```
+
+上記コマンドは初回公開時に成功済みです。`db:seed:local` は本番に対して実行しません。本番は初期管理者のGoogleログイン時に空のワークスペースを作成しました。プロジェクトを作成後、「メンバー」から招待先メールアドレスを指定して、発行されたリンクを本人へ共有します。アプリから招待メールは送信しません。
+
+## 5. 公開後の必須確認
+
+1. 初期管理者でGoogleログインし、プロジェクトとタスクを保存できる（本番で確認済み）
+2. 招待を受けた別アカウントで参加でき、未招待のアカウントからは拒否される
+3. PCとスマホなど別端末の変更が同期する。同時編集時に入力を保持して競合を表示する
+4. 添付のダウンロードが参加者に限定され、メンバー削除後は添付・API・同期接続が拒否される
+5. 本番URLでPWAのホーム画面追加と、オフライン再読み込みを確認する
+6. 定期処理で通知が重複せず、日次バックアップが非公開R2に保存される（次回03:00 JST以降、CloudflareのCron EventsとR2オブジェクトで確認）
+7. CloudflareのWorker CPU時間、リクエスト数、D1 reads/writes/容量、R2容量/操作数を確認する
+
+無料枠で足りるかは本番計測で判断します。ローカルの処理時間はCloudflareのCPU課金時間とは異なります。無断で有料プランへ切り替える処理はありません。

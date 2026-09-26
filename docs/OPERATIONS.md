@@ -1,0 +1,61 @@
+# 運用と復元
+
+## 同期・競合・障害
+
+変更はD1に保存してから、プロジェクト参加者のWebSocketへ変更通知を送ります。通知には本文を含めません。通知後、再接続・画面復帰時、表示中の60秒間隔で再取得します。通知に失敗しても保存は取り消しません。
+
+タスク・投稿・個人レイアウトは更新番号で競合を検知します。タスクの編集画面は入力を残し、「最新の内容を読み込む」を選ぶまで上書きしません。操作IDを同じ内容の再送に使用し、D1のバッチで操作記録・タスク・添付リンク・通知を原子的に更新します。操作履歴は現在自動削除しません。
+
+接続できない場合は保存済みタスクの閲覧だけを許可します。APIの本文や添付ファイルはService Workerにキャッシュしません。IndexedDBはユーザー別で24時間まで保存し、ログアウトと権限剥奪の検知時に消去します。完全オフラインの端末へ権限剥奪を即時伝えることはできません。
+
+## ログ
+
+```sh
+cd apps/server
+bunx wrangler tail
+```
+
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`backup_completed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。
+
+通知は毎分、日次バックアップと未使用添付の整理は毎日18:00 UTC（翌日03:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。未使用添付は24時間経過後、1回最大10件を整理し、R2削除失敗は次回再試行します。
+
+## バックアップ
+
+日次ジョブがCloudflare D1 SQL Export APIを呼び、`taskroom-backups` の `daily/YYYY-MM-DD.sql` に保存します。7世代を保持します。SQLストリームは16MiB単位で処理し、大きなエクスポートではR2 multipart uploadを使用します。未完了のアップロードは中止を試み、完了前に過去の世代を削除しません。
+
+D1のエクスポート中は他のDBリクエストがブロックされます。このため深夜に実行します。バックアップ失敗時は原因を調べ、実データ量で待ち時間・再試行方法を確認してください。[Cloudflare公式の制限](https://developers.cloudflare.com/d1/best-practices/import-export-data/#known-limitations)
+
+`BACKUP_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID` が未設定なら失敗を記録します。R2公開アクセスを有効にしません。バックアップにはユーザー情報・認証セッションが含まれるため、端末に取得したSQLも秘密情報として扱い、Gitへ追加しないでください。添付本体はFILESに保持され、DBバックアップには含まれません。
+
+Taskroom専用アカウントのバックアップ用トークンは2027-09-28に期限切れとなる設定です。期限前に新しいD1 Readトークンへローテーションし、翌日のバックアップ成功を確認してください。CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。D1 CLIは逆にこの環境変数を付けると認証エラー7403になったため、設定ファイルの `account_id` を使い、出力の対象DB IDを必ず確認します。
+
+## 復元手順
+
+本番を直接上書きせず、新しいD1に復元して確認してから接続先を切り替えます。復元中は書き込みを停止し、現在のDBを別途保全します。
+
+```sh
+# apps/server 内。YYYY-MM-DDを実在するバックアップの日付へ置き換える
+mkdir -p .wrangler/backups
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object get taskroom-backups/daily/YYYY-MM-DD.sql --remote --file .wrangler/backups/restore.sql
+bunx wrangler d1 create taskroom-restored
+bunx wrangler d1 execute taskroom-restored --remote --file .wrangler/backups/restore.sql
+bunx wrangler d1 execute taskroom-restored --remote --command 'PRAGMA foreign_key_check;'
+```
+
+この段階では稼働中のDBは変更しません。次を確認してから、WranglerのD1 bindingと `D1_DATABASE_ID` を復元先へ変更し、検証・公開します。
+
+- プロジェクト、参加者、タスク、投稿の件数と内容
+- 別アカウントでの参加権限、招待の状態
+- 添付メタデータとFILES内の実オブジェクトの一致
+- OAuthとセッションの動作。必要に応じて復元DBのセッションを失効させて再ログインさせる
+- 同期と通知の動作
+
+FILESのオブジェクトが失われている場合、DB復元だけでは添付内容を復旧できません。一般公開の前に、添付ファイルについても復旧目標・別保管・保存期間を決めます。
+
+## スキーマ変更
+
+`packages/db/src/schema` を変更して `bun run db:generate` を実行します。Drizzle Kitの出力は `packages/db/src/migrations/<timestamp>/migration.sql`、Wranglerが実行するSQLは `packages/db/migrations/NNNN_name.sql` です。新しい生成SQLを新しい連番ファイルへ転記し、既存マイグレーションを書き換えず、ローカルの新規DBと既存DBの両方で適用を確認してください。
+
+## 容量と費用の確認
+
+CloudflareダッシュボードでWorker CPU時間・エラー・リクエスト、D1 reads/writesと容量、R2のFILES/BACKUPSそれぞれの容量・操作回数を確認します。アプリ内の添付予約上限は5GiBで、R2全体の利用量や別アプリの使用分を含む予算管理ではありません。チーム利用開始後に実測して、通知閾値と運用上限を決めてください。

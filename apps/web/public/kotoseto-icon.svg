@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <title>コトセト / Kotoseto</title>
+  <rect width="128" height="128" rx="30" fill="#30473d"/>
+  <rect x="29" y="31" width="28" height="28" rx="6" fill="#f7f5ef"/>
+  <rect x="67" y="31" width="31" height="28" rx="6" fill="#d3dfa6"/>
+  <rect x="29" y="69" width="28" height="29" rx="6" fill="#f7f5ef"/>
+  <path d="m70 83 11 11 21-24" stroke="#d3dfa6" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
