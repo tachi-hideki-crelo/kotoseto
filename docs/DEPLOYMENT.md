@@ -89,7 +89,7 @@ bun run deploy
 
 `.github/workflows/deploy.yml` が `tachi-hideki-crelo/kotoseto` の `main` へのpushを検知し、GitHub Actionsで検証してから既存Worker `taskroom` を更新します。手動実行も `main` のみ許可します。実行先はコトセト専用アカウント `3190db9afa5dd4f904afce396da579d8` に固定します。
 
-リポジトリのActions Secret `CLOUDFLARE_API_TOKEN` に、専用アカウントだけを対象とする `Workers Scripts: Edit` のユーザーAPIトークンを登録します。トークンはデプロイ手順にだけ渡し、検証手順やコードには渡しません。初回のトークン名は `Kotoseto Workers Builds deploy`、画面上の有効期限は2027-09-29です。失効前にGitHub Secretとトークンを更新してください。GitHubへのSecret登録時は値をチャット、Git、ログに表示しません。
+リポジトリのActions Secret `CLOUDFLARE_API_TOKEN` に、専用アカウントだけを対象とする `Workers Scripts: Edit` のユーザーAPIトークンを登録します。トークンは認証確認とデプロイの手順にだけ渡し、コードやログには値を表示しません。初回のトークン名は `Kotoseto Workers Builds deploy`、画面上の有効期限は2027-09-29です。失効前にGitHub Secretとトークンを更新してください。GitHubへのSecret登録時は値をチャット、Git、ログに表示しません。開始日は未設定にします。Cloudflareの日付指定はUTC午前0時のため、日本時間で指定当日の9時までトークンを利用できません。
 
 `ci:build` は本番設定チェック、Lint、型検査、Worker/Webのビルド、統合テストを通します。失敗時は公開しません。ブラウザE2EはGitHub Actionsには含めず、Codexからpushする前にローカルで `bun run test:e2e` を実行します。
 
