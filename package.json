@@ -38,6 +38,7 @@
     "format": "biome check --write .",
     "test": "bun run --cwd apps/server build && vitest run",
     "test:e2e": "bun run build && playwright test",
+    "ci:build": "bun run preflight && bun run lint && bun run check-types && bun run build && bun run test",
     "db:generate": "bun run --cwd packages/db db:generate",
     "db:migrate:local": "bun run --cwd apps/server db:migrate:local",
     "db:seed:local": "bun run --cwd apps/server db:seed:local",

@@ -85,6 +85,24 @@ bun run deploy
 
 上記コマンドは初回公開時に成功済みです。`db:seed:local` は本番に対して実行しません。本番は初期管理者のGoogleログイン時に空のワークスペースを作成しました。プロジェクトを作成後、「メンバー」から招待先メールアドレスを指定して、発行されたリンクを本人へ共有します。アプリから招待メールは送信しません。
 
+### GitHubからの自動公開
+
+既存Worker `taskroom` をGitHubリポジトリ `tachi-hideki-crelo/kotoseto` の `main` に接続します。Cloudflare Workers Buildsの設定は次のとおりです。対象は必ずコトセト専用アカウント `3190db9afa5dd4f904afce396da579d8` とし、GitHub Appのアクセス対象はこのリポジトリだけに限定します。
+
+| 設定 | 値 |
+| --- | --- |
+| Production branch | `main` |
+| Preview builds | 無効。別環境のD1/R2を用意するまで有効にしない |
+| Root directory | `apps/server` |
+| Build command | `cd ../.. && bun install --frozen-lockfile && bun run ci:build` |
+| Deploy command | `bun run deploy` |
+| Build variable | `BUN_VERSION=1.4.2` |
+| Build variable | `SKIP_DEPENDENCY_INSTALL=1` |
+
+`ci:build` は本番設定チェック、Lint、型検査、Worker/Webのビルド、統合テストを通します。失敗時は公開しません。ブラウザE2EはCloudflareのビルド環境へChromeを追加する必要があるため、このコマンドには含めません。CodexからGitHubへpushする前にはローカルで `bun run test:e2e` も実行します。
+
+Workerに登録済みのGoogle OAuth・Better Auth・バックアップ用Secretは実行時に参照します。値をGitHubやBuild variablesへ複製しません。D1マイグレーションも自動実行しません。スキーマ変更を含むコミットは、本番DBをバックアップし、`bun run db:migrate:remote` の結果を確認してから `main` へ反映してください。設定した後は、Build履歴の成功、対象Worker名とアカウント、`/api/health` とログイン・主要画面を確認します。
+
 ## 5. 公開後の必須確認
 
 1. 初期管理者でGoogleログインし、プロジェクトとタスクを保存できる（本番で確認済み）
