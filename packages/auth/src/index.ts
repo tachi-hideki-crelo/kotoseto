@@ -1,4 +1,5 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
+import { expo } from "@better-auth/expo";
 import type { Database } from "@taskroom/db";
 import * as schema from "@taskroom/db/schema/auth";
 import { APIError } from "better-auth/api";
@@ -19,7 +20,8 @@ export function createAuth(env: AuthConfig, database: Database) {
     baseURL: env.APP_ORIGIN,
     basePath: "/api/auth",
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: [env.APP_ORIGIN],
+    trustedOrigins: [env.APP_ORIGIN, "kotoseto://"],
+    plugins: [expo()],
     socialProviders:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
         ? {
@@ -39,6 +41,7 @@ export function createAuth(env: AuthConfig, database: Database) {
     account: { encryptOAuthTokens: true },
     rateLimit: { enabled: true, storage: "database", window: 60, max: 60 },
     advanced: {
+      disableOriginCheck: false,
       useSecureCookies: env.APP_ENV === "production",
       defaultCookieAttributes: {
         httpOnly: true,

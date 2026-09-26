@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "コトセト",
+    "slug": "kotoseto",
+    "scheme": "kotoseto",
+    "platforms": ["ios", "android"],
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.crelo.kotoseto"
+    },
+    "android": {
+      "package": "dev.crelo.kotoseto",
+      "adaptiveIcon": {
+        "backgroundColor": "#30473d",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-sqlite"
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}

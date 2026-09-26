@@ -12,7 +12,7 @@
 - 担当者・メンション・期限の画面内通知、PWA、24時間のオフライン閲覧（編集は停止）
 - Googleログイン、メールアドレスに紐づく7日間の招待リンク
 
-Web版は専用Cloudflareアカウントの <https://taskroom.crelo1119.workers.dev> に公開済みです。Googleログイン・招待参加・添付保存の確認状況と未確認項目は [実装と検証の状態](docs/STATUS.md) を参照してください。Expoアプリ、プッシュ通知、iOS/Androidウィジェットは、Web版のチーム運用確認後の工程です。
+Web版は専用Cloudflareアカウントの <https://taskroom.crelo1119.workers.dev> に公開済みです。Googleログイン・招待参加・添付保存の確認状況と未確認項目は [実装と検証の状態](docs/STATUS.md) を参照してください。Expo版はタスク・カレンダー・カード・チャットの基盤を実装中です。プッシュ通知とiOS/Androidウィジェット、実機配布は後続工程です。
 
 旧名称はTaskroomです。表示名はコトセト（英字Kotoseto）に統一します。既存のURL、Cloudflareのリソース名、内部パッケージ名、Cookieと端末キャッシュのキーは、認証や保存済みデータの継続性のため維持します。アイコンの原本は `apps/web/public/kotoseto-icon.svg`、各端末向けPNGの再生成は `node scripts/render-icons.mjs` です。[名前とアイコンの仕様](docs/BRANDING.md)に運用方法をまとめています。
 
@@ -29,6 +29,8 @@ bun run dev
 
 画面: <http://127.0.0.1:5173> / API: <http://127.0.0.1:8787>
 
+Expo版は `apps/native` にあります。`apps/native/.env.example` を参考にAPIの接続先を設定し、`bun run --cwd apps/native start` でMetroを起動します。Googleログインには `kotoseto` のURLスキームを登録した開発ビルドが必要です。Expo Goでの認証確認は対象外です。`bun run build:native` はiOS/Android向けJavaScriptの書き出しであり、署名済みアプリの作成や実機確認ではありません。
+
 `wrangler.dev.jsonc` の `APP_ENV=development` とループバックホストの両方を満たす場合だけ、ローカルアカウントが有効になります。開発設定を公開環境にデプロイしないでください。本番の設定は `apps/server/wrangler.jsonc` です。
 
 データは `apps/server/.wrangler` に保存されます。初期データの投入は `INSERT OR IGNORE` で、既存タスクを上書きしません。確認用アカウントは `owner@example.test`、`member@example.test`、別チームの `outsider@example.test` です。本番の初期管理者は `crelo1119@gmail.com` に設定しています。
@@ -41,6 +43,7 @@ bun run check-types
 bun run build
 bun run test
 bun run test:e2e
+bun run build:native
 ```
 
 - `test` はWorkerをビルドし、Miniflareの一時D1/R2/Durable Objectsで統合テストと共通処理テストを実行します。
@@ -55,6 +58,7 @@ bun run test:e2e
 | --- | --- |
 | `apps/web` | React、TanStack Router/Query、Tailwind、FullCalendar、dnd-kit |
 | `apps/server` | Hono、Workers、同期用Durable Objects、R2、定期処理 |
+| `apps/native` | Expo Router、iOS/Android共通のタスク・チャット画面、端末内の読み取り専用キャッシュ |
 | `packages/api` | oRPC API、Effectによるエラー境界、認可、業務処理 |
 | `packages/auth` | Better AuthとGoogle OAuth、招待制の登録制御 |
 | `packages/db` | DrizzleスキーマとD1マイグレーション |

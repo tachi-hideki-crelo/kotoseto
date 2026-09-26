@@ -12,7 +12,7 @@
 node scripts/render-icons.mjs
 ```
 
-Chromeで180px（Appleホーム画面用）、192px・512px（PWA用）、背景を塗り切った512px（Androidなどのmaskable用）を生成します。重要な図形は中央の安全領域に収めています。原本を変更したらPNGを再生成し、本番ビルドに含めてください。
+Chromeで180px（Appleホーム画面用）、192px・512px（PWA用）、背景を塗り切った512px（Androidなどのmaskable用）を生成します。Expo版には1024pxの正方形アイコン、透明なAndroidアダプティブアイコン前景、起動画面画像も生成します。重要な図形は中央の安全領域に収めています。原本を変更したらPNGを再生成し、本番ビルドに含めてください。
 
 旧アイコンURLの `icon.svg`、`icon-180.png`、`icon-192.png`、`icon-512.png`、`logo.png` にも同じ新デザインを出力します。古いページやインストール済みPWAから参照されてもリンクを切らさないためです。新しい画面・マニフェストは `kotoseto-icon` のファイルを参照します。
 

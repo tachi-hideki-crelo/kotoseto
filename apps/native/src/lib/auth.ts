@@ -1,0 +1,25 @@
+import { expoClient } from "@better-auth/expo/client";
+import { createAuthClient } from "better-auth/react";
+import * as SecureStore from "expo-secure-store";
+
+const configuredOrigin = process.env.EXPO_PUBLIC_API_ORIGIN?.replace(/\/$/, "");
+export const API_ORIGIN =
+  configuredOrigin || "https://taskroom.crelo1119.workers.dev";
+
+if (
+  !/^https:\/\/[^/]+$/.test(API_ORIGIN) &&
+  !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(API_ORIGIN)
+) {
+  throw new Error("EXPO_PUBLIC_API_ORIGIN must be an HTTPS origin");
+}
+
+export const authClient = createAuthClient({
+  baseURL: `${API_ORIGIN}/api/auth`,
+  plugins: [
+    expoClient({
+      scheme: "kotoseto",
+      storagePrefix: "kotoseto",
+      storage: SecureStore,
+    }),
+  ],
+});

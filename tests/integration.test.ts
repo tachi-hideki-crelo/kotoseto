@@ -794,6 +794,35 @@ describe("authentication, rate limit and backup verification", () => {
       "select_account",
     );
   });
+  it("accepts only the native app callback scheme for Expo sign-in", async () => {
+    const { createAuth } = await import("../packages/auth/src/index");
+    const { createDb } = await import("../packages/db/src/index");
+    const env = {
+      DB: db,
+      APP_ENV: "production",
+      APP_ORIGIN: "https://taskroom.example.test",
+      BETTER_AUTH_SECRET: "test-only-auth-secret-not-used-in-any-deployment",
+      GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "test-only-google-secret",
+    };
+    const auth = createAuth(env, createDb(env));
+    const signIn = (callbackURL: string) =>
+      auth.handler(
+        new Request(`${env.APP_ORIGIN}/api/auth/sign-in/social`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "expo-origin": "kotoseto://",
+          },
+          body: JSON.stringify({ provider: "google", callbackURL }),
+        }),
+      );
+    const native = await signIn("kotoseto:///");
+    expect(native.status).toBe(200);
+    expect(await native.text()).toContain("accounts.google.com");
+    const foreign = await signIn("other-app:///");
+    expect(foreign.status, await foreign.text()).toBe(403);
+  });
   it("enforces invite-only registration for both owner and invited emails", async () => {
     const { createAuth } = await import("../packages/auth/src/index");
     const { createDb } = await import("../packages/db/src/index");

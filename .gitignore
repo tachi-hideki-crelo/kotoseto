@@ -69,3 +69,6 @@ temp
 test-results
 playwright-report
 dev-dist
+# Expo generated output
+.expo
+dist-native

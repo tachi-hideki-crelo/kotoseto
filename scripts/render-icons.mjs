@@ -47,6 +47,47 @@ try {
     new URL("../apps/web/public/kotoseto-icon-512.png", import.meta.url),
     new URL("../apps/web/public/logo.png", import.meta.url),
   );
+
+  await page.setViewportSize({ width: 1024, height: 1024 });
+  await page.setContent(
+    `<style>html,body{margin:0;padding:0}svg{display:block;width:1024px;height:1024px}</style>${svg}`,
+  );
+  await page
+    .locator("svg > rect")
+    .first()
+    .evaluate((background) => {
+      background.removeAttribute("rx");
+    });
+  await page.screenshot({
+    path: fileURLToPath(
+      new URL("../apps/native/assets/icon.png", import.meta.url),
+    ),
+    omitBackground: true,
+  });
+  await page
+    .locator("svg > rect")
+    .first()
+    .evaluate((background) => {
+      background.remove();
+    });
+  await page.screenshot({
+    path: fileURLToPath(
+      new URL(
+        "../apps/native/assets/android-icon-foreground.png",
+        import.meta.url,
+      ),
+    ),
+    omitBackground: true,
+  });
+  await page.setContent(
+    `<style>html,body{margin:0;padding:0}svg{display:block;width:1024px;height:1024px}</style>${svg}`,
+  );
+  await page.screenshot({
+    path: fileURLToPath(
+      new URL("../apps/native/assets/splash-icon.png", import.meta.url),
+    ),
+    omitBackground: true,
+  });
 } finally {
   await browser.close();
 }
