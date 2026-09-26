@@ -87,21 +87,13 @@ bun run deploy
 
 ### GitHubからの自動公開
 
-既存Worker `taskroom` をGitHubリポジトリ `tachi-hideki-crelo/kotoseto` の `main` に接続します。Cloudflare Workers Buildsの設定は次のとおりです。対象は必ずコトセト専用アカウント `3190db9afa5dd4f904afce396da579d8` とし、GitHub Appのアクセス対象はこのリポジトリだけに限定します。
+`.github/workflows/deploy.yml` が `tachi-hideki-crelo/kotoseto` の `main` へのpushを検知し、GitHub Actionsで検証してから既存Worker `taskroom` を更新します。手動実行も `main` のみ許可します。実行先はコトセト専用アカウント `3190db9afa5dd4f904afce396da579d8` に固定します。
 
-| 設定 | 値 |
-| --- | --- |
-| Production branch | `main` |
-| Preview builds | 無効。別環境のD1/R2を用意するまで有効にしない |
-| Root directory | `apps/server` |
-| Build command | `cd ../.. && bun install --frozen-lockfile && bun run ci:build` |
-| Deploy command | `bun run deploy` |
-| Build variable | `BUN_VERSION=1.4.2` |
-| Build variable | `SKIP_DEPENDENCY_INSTALL=1` |
+リポジトリのActions Secret `CLOUDFLARE_API_TOKEN` に、専用アカウントだけを対象とする `Workers Scripts: Edit` のユーザーAPIトークンを登録します。トークンはデプロイ手順にだけ渡し、検証手順やコードには渡しません。初回のトークン名は `Kotoseto Workers Builds deploy`、画面上の有効期限は2027-09-29です。失効前にGitHub Secretとトークンを更新してください。GitHubへのSecret登録時は値をチャット、Git、ログに表示しません。
 
-`ci:build` は本番設定チェック、Lint、型検査、Worker/Webのビルド、統合テストを通します。失敗時は公開しません。ブラウザE2EはCloudflareのビルド環境へChromeを追加する必要があるため、このコマンドには含めません。CodexからGitHubへpushする前にはローカルで `bun run test:e2e` も実行します。
+`ci:build` は本番設定チェック、Lint、型検査、Worker/Webのビルド、統合テストを通します。失敗時は公開しません。ブラウザE2EはGitHub Actionsには含めず、Codexからpushする前にローカルで `bun run test:e2e` を実行します。
 
-Workerに登録済みのGoogle OAuth・Better Auth・バックアップ用Secretは実行時に参照します。値をGitHubやBuild variablesへ複製しません。D1マイグレーションも自動実行しません。スキーマ変更を含むコミットは、本番DBをバックアップし、`bun run db:migrate:remote` の結果を確認してから `main` へ反映してください。設定した後は、Build履歴の成功、対象Worker名とアカウント、`/api/health` とログイン・主要画面を確認します。
+Workerに登録済みのGoogle OAuth・Better Auth・バックアップ用Secretは実行時に参照します。値をGitHubへ複製しません。D1マイグレーションは自動実行しません。スキーマ変更を含むコミットは、本番DBをバックアップし、`bun run db:migrate:remote` の結果を確認してから `main` へ反映してください。push後はActionsの成功、対象Worker名とアカウント、`/api/health` とログイン・主要画面を確認します。Preview環境はまだ作らず、別のD1/R2を用意するまで本番以外のブランチは公開しません。
 
 ## 5. 公開後の必須確認
 
