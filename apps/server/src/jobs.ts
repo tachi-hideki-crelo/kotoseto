@@ -115,18 +115,37 @@ export async function dailyMaintenance(env: Env) {
   ]) {
     try {
       await step.run(env);
-    } catch {
+    } catch (error) {
       failed.push(step.name);
       console.error(
         JSON.stringify({
           event: "daily_maintenance_step_failed",
           step: step.name,
+          cause: maintenanceErrorCode(error),
         }),
       );
     }
   }
   if (failed.length)
     throw new Error(`DailyMaintenanceFailed:${failed.join(",")}`);
+}
+export function maintenanceErrorCode(error: unknown) {
+  if (!(error instanceof Error)) return "UnknownError";
+  if (/^BackupExportHTTP[1-5]\d{2}$/.test(error.message)) return error.message;
+  if (
+    [
+      "AttachmentCleanupFailed",
+      "BackupConfigurationMissing",
+      "BackupEmptyExport",
+      "BackupExportFailed",
+      "BackupDownloadFailed",
+      "BackupInvalidDownloadURL",
+      "BackupMissingBookmark",
+      "BackupExportTimeout",
+    ].includes(error.message)
+  )
+    return error.message;
+  return "UnknownError";
 }
 export async function cleanupMobile(env: Env, now = new Date()) {
   await env.DB.batch([

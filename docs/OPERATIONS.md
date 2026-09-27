@@ -27,9 +27,21 @@ D1のエクスポート中は他のDBリクエストがブロックされます�
 
 `BACKUP_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID` が未設定なら失敗を記録します。R2公開アクセスを有効にしません。バックアップにはユーザー情報・認証セッションが含まれるため、端末に取得したSQLも秘密情報として扱い、Gitへ追加しないでください。添付本体はFILESに保持され、DBバックアップには含まれません。
 
-Taskroom専用アカウントのバックアップ用トークンは2027-09-28に期限切れとなる設定です。Cloudflareのトークン開始日と終了日は00:00 UTC基準です。2026-09-27 03:00 JSTの初回実行は、開始日の09:00 JSTより前だったためD1 Export APIが401を返し、バックアップは作成されませんでした。次回の2026-09-28 03:00 JSTに実ログと `taskroom-backups/daily/` のSQLオブジェクトを確認し、未作成なら直ちに原因を調べてください。ローテーション時は開始日を未設定にして即時有効化するか、次回Cronより前に有効となる日時を選び、翌日の保存成功を確認してください。[Cloudflare公式のトークン有効期間](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)
+Taskroom専用アカウントのバックアップ用トークンは2027-09-28に期限切れとなる設定です。Cloudflareのトークン開始日と終了日は00:00 UTC基準です。2026-09-27 03:00 JSTの初回実行は開始日の09:00 JSTより前で、D1 Export APIが401を返しました。2026-09-28 03:00 JSTも `DailyMaintenanceFailed:backup` で失敗しました。トークンはCloudflare上でActive、Workerの `BACKUP_API_TOKEN` Secretも登録済みですが、原因はまだ特定できていません。`daily_maintenance_step_failed` の安全な原因コードを追加したため、次回実行時にその値を確認してください。自動処理が復旧するまで、D1を手動でエクスポートして非公開R2へ保存し、取得確認してください。2026-09-27 UTCの日付分は手動で保存済みです。WranglerのD1エクスポートは一時的な署名付きURLをターミナルに表示するため、そのログを共有しないでください。ローテーション時は開始日を未設定にして即時有効化するか、次回Cronより前に有効となる日時を選びます。[Cloudflare公式のトークン有効期間](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)
 
 CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。D1 CLIは逆にこの環境変数を付けると認証エラー7403になったため、設定ファイルの `account_id` を使い、出力の対象DB IDを必ず確認します。
+
+自動バックアップが失敗している間の手動退避手順です。`apps/server` で各コマンドの成功を確認してから次へ進み、エクスポート先として表示されるD1 IDが設定値と一致することを確認します。取得確認後にローカルSQLを削除します。
+
+```sh
+umask 077
+mkdir -p .wrangler/backups
+backup_day=$(date -u +%F)
+bunx wrangler d1 export taskroom --remote --skip-confirmation --output ".wrangler/backups/$backup_day.sql"
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object put "taskroom-backups/daily/$backup_day.sql" --remote --file ".wrangler/backups/$backup_day.sql" --content-type application/sql
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object get "taskroom-backups/daily/$backup_day.sql" --remote --file /dev/null
+rm ".wrangler/backups/$backup_day.sql"
+```
 
 ## 復元手順
 

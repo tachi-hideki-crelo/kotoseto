@@ -632,6 +632,18 @@ describe("invitations and real WebSocket synchronization", () => {
 });
 
 describe("maintenance jobs and partial failures", () => {
+  it("logs only known maintenance failure codes", async () => {
+    const { maintenanceErrorCode } = await import("../apps/server/src/jobs");
+    expect(maintenanceErrorCode(new Error("BackupExportHTTP401"))).toBe(
+      "BackupExportHTTP401",
+    );
+    expect(maintenanceErrorCode(new Error("BackupMissingBookmark"))).toBe(
+      "BackupMissingBookmark",
+    );
+    expect(
+      maintenanceErrorCode(new Error("Bearer private-token in service error")),
+    ).toBe("UnknownError");
+  });
   it("retains an upload reservation when both R2 upload and cleanup fail, then recovers", async () => {
     const { upload: uploadFile } = await import("../apps/server/src/files");
     const { cleanupAttachments } = await import("../apps/server/src/jobs");
