@@ -37,7 +37,7 @@
 - Expo専用Organization `kotoseto` にEASプロジェクトを連携した。ローカルのLint（123ファイル）、型検査、テスト64件、Chrome E2E 12件、Web/Worker本番ビルド、iOS/Android JavaScript書き出しが成功。Glance更新・通知操作の競合・期限フィルタ・iOSプレースホルダーとログイン導線を修正。FCM設定とオフライン時のウィジェット保持を含む署名付きAndroid APKの[最終EASビルド](https://expo.dev/accounts/kotoseto/projects/kotoseto/builds/a86948e5-98a7-4515-ba88-18a99e8a6cd4)が成功し、配布URLはHTTP 200で応答。Android/iOS実機の操作とFCM実配信は未確認。手順は [MOBILE.md](MOBILE.md)。
 - iOSのWidgetKit生成ファイルはあるが、Macの `xcodebuild -list` はCoreSimulatorフレームワークの欠落で失敗した。iOSのネイティブビルド・署名・実機確認は未実施。
 - Google Cloudの既存 `Taskroom` プロジェクトへFirebaseを追加し、Spark無料プラン・Googleアナリティクス無効を確認。Androidアプリ `dev.crelo.kotoseto` の登録とFCM v1 API有効を確認した。`google-services.json` はアプリIDとプロジェクトIDの一致を検査した上でExpoに設定した。専用サービスアカウントにFCM API管理者権限を付与し、秘密鍵をEASのFCM v1 Credentialsへ登録した。登録後にダウンロード済みの一時鍵ファイルを削除した。
-- Cloudflare CLIが専用アカウント `3190db9afa5dd4f904afce396da579d8` を指すことを確認し、本番D1をSQLエクスポートした後、`0003_mobile.sql` を適用。`push_devices`・`push_deliveries`・`widget_slots` の作成を実DBで確認した。Workerコードの本番反映はGitHub push後に行う。
+- Cloudflare CLIが専用アカウント `3190db9afa5dd4f904afce396da579d8` を指すことを確認し、本番D1をSQLエクスポートした後、`0003_mobile.sql` を適用。`push_devices`・`push_deliveries`・`widget_slots` の作成を実DBで確認した。コミット `3fe777a` の[GitHub Actions実行](https://github.com/tachi-hideki-crelo/kotoseto/actions/runs/36338174670)でCIと自動公開が成功し、公開直後のWorker版 `bdc637dc-6e11-438e-ab3e-a3b09dc1ef3d` が100%稼働していることを確認した。`/api/health` は200、`/api/config` はGoogle認証設定済み、新しい通知APIの未ログインアクセスは401だった。
 - Workers FreeのD1呼び出し上限を超えないよう、毎分の期限通知・プッシュ送信・レシート確認を小分けにした。古いトークンの配信失敗が更新済みの端末登録を消さないようにし、失効した別アカウントの端末登録は安全に引き継ぐ。大量通知とトークン更新の回帰テストを追加した。
 
 ## Web初期版の実装済み機能
