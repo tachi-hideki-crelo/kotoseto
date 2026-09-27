@@ -170,6 +170,62 @@ export const notifications = sqliteTable(
   },
   (t) => [index("notification_user_idx").on(t.userId, t.createdAt)],
 );
+export const pushDevices = sqliteTable(
+  "push_devices",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    token: text().notNull().unique(),
+    platform: text({ enum: ["ios", "android"] }).notNull(),
+    registeredAt: text("registered_at").notNull(),
+  },
+  (t) => [
+    index("push_device_user_idx").on(t.userId),
+    index("push_device_session_idx").on(t.sessionId),
+  ],
+);
+export const pushDeliveries = sqliteTable(
+  "push_deliveries",
+  {
+    notificationId: text("notification_id")
+      .notNull()
+      .references(() => notifications.id, { onDelete: "cascade" }),
+    deviceId: text("device_id")
+      .notNull()
+      .references(() => pushDevices.id, { onDelete: "cascade" }),
+    state: text().notNull().default("pending"),
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: text("next_attempt_at").notNull(),
+    receiptId: text("receipt_id"),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.notificationId, t.deviceId] }),
+    index("push_delivery_retry_idx").on(t.state, t.nextAttemptAt),
+    index("push_delivery_receipt_idx").on(t.state, t.updatedAt),
+  ],
+);
+export const widgetSlots = sqliteTable(
+  "widget_slots",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    slot: integer().notNull(),
+    kind: text({ enum: ["calendar", "project", "mine"] }).notNull(),
+    projectId: text("project_id").references(() => projects.id),
+    assignee: text({ enum: ["all", "me", "unassigned"] }).notNull(),
+    period: text({ enum: ["all", "today", "week", "month"] }).notNull(),
+    priority: text({
+      enum: ["all", "none", "low", "medium", "high", "urgent"],
+    }).notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.slot] })],
+);
 export const invitations = sqliteTable("invitations", {
   id: text().primaryKey(),
   projectId: text("project_id")

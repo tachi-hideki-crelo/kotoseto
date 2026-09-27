@@ -29,6 +29,17 @@
 - Webと同期される個人ページに一覧・カレンダー・ボード・カードの複数ビューを縦に表示し、ビューの追加・編集・削除・並び替えを追加した。配置の競合時は入力や並び替えの意図を保持して再確認できる。
 - Lint 109ファイル、型検査、統合45件、Chrome E2E 12件、Web/Worker本番ビルドとiOS/AndroidのJavaScript書き出し、Expo Doctor 21項目が成功した。署名済みアプリの作成、実機のGoogleログイン・添付共有・通知操作は未確認。
 
+## プッシュ通知とウィジェット（Android実機確認待ち）
+
+- Expoの通知許可・端末登録、毎分CronからExpo Push Serviceへの配信、チケットとレシートの追跡、再試行、端末登録の整理を追加。配信時は有効なログインセッションと現在のプロジェクト参加権限を確認し、本文にはタスク名やチャット内容を入れない。未着のレシートが後続確認を妨げないよう確認順を回す。
+- 個人別・端末間同期の4表示枠を追加。各枠でカレンダー／プロジェクト／自分のタスク、対象プロジェクト・担当・期間・優先度を設定できる。カレンダーの日別件数は一覧の表示上限に左右されない集計とした。
+- iOSはExpo Widgets/WidgetKit、AndroidはローカルExpo ModuleとJetpack Glanceで表示する。アプリの再同期時に更新し、24時間経過後はOSの次回ウィジェット更新時に非表示にする。ログアウト時・認証失効時には内容を消す。
+- Expo専用Organization `kotoseto` にEASプロジェクトを連携した。ローカルのLint（123ファイル）、型検査、テスト64件、Chrome E2E 12件、Web/Worker本番ビルド、iOS/Android JavaScript書き出しが成功。Glance更新・通知操作の競合・期限フィルタ・iOSプレースホルダーとログイン導線を修正。FCM設定とオフライン時のウィジェット保持を含む署名付きAndroid APKの[最終EASビルド](https://expo.dev/accounts/kotoseto/projects/kotoseto/builds/a86948e5-98a7-4515-ba88-18a99e8a6cd4)が成功し、配布URLはHTTP 200で応答。Android/iOS実機の操作とFCM実配信は未確認。手順は [MOBILE.md](MOBILE.md)。
+- iOSのWidgetKit生成ファイルはあるが、Macの `xcodebuild -list` はCoreSimulatorフレームワークの欠落で失敗した。iOSのネイティブビルド・署名・実機確認は未実施。
+- Google Cloudの既存 `Taskroom` プロジェクトへFirebaseを追加し、Spark無料プラン・Googleアナリティクス無効を確認。Androidアプリ `dev.crelo.kotoseto` の登録とFCM v1 API有効を確認した。`google-services.json` はアプリIDとプロジェクトIDの一致を検査した上でExpoに設定した。専用サービスアカウントにFCM API管理者権限を付与し、秘密鍵をEASのFCM v1 Credentialsへ登録した。登録後にダウンロード済みの一時鍵ファイルを削除した。
+- Cloudflare CLIが専用アカウント `3190db9afa5dd4f904afce396da579d8` を指すことを確認し、本番D1をSQLエクスポートした後、`0003_mobile.sql` を適用。`push_devices`・`push_deliveries`・`widget_slots` の作成を実DBで確認した。Workerコードの本番反映はGitHub push後に行う。
+- Workers FreeのD1呼び出し上限を超えないよう、毎分の期限通知・プッシュ送信・レシート確認を小分けにした。古いトークンの配信失敗が更新済みの端末登録を消さないようにし、失効した別アカウントの端末登録は安全に引き継ぐ。大量通知とトークン更新の回帰テストを追加した。
+
 ## Web初期版の実装済み機能
 
 Better T-Stack基盤、共有型・入力検証、Google OAuth接続コード、D1スキーマ、プロジェクト認可、タスク、個人レイアウト、一覧/月・週カレンダー/ボード/カード、ドラッグ更新、チャット、メンション、添付、タスク化、元投稿参照、通知、PWA、オフライン閲覧、日次バックアップ処理、公開前の設定チェック。
@@ -37,10 +48,10 @@ Better T-Stack基盤、共有型・入力検証、Google OAuth接続コード、
 
 | 実行した確認 | 結果 |
 | --- | --- |
-| `bun run lint` | 成功。109ファイル、指摘なし |
+| `bun run lint` | 成功。123ファイル、指摘なし |
 | `bun run check-types` | 成功 |
-| `bun run test` | 45件成功（サーバー統合・共有処理・Web/Expoキャッシュ、添付・メンション、認証コールバック、切断済み同期接続） |
-| `bun run test:e2e` | Chrome 12件成功。本番ビルドと独立した一時D1/R2/同期環境を使用。同じタブでの招待リンク表示を追加 |
+| `bun run test` | 64件成功。大量通知、レシート確認順、期限切れ通知、トークン更新、古い通知の取得権限、iOSプレースホルダー、端末登録の競合も確認 |
+| `bun run test:e2e:only` | Chrome 12件成功。本番ビルドと独立した一時D1/R2/同期環境を使用 |
 | Web/Worker本番ビルドと公開 | 成功。`bun run deploy` で新アカウントの `https://taskroom.crelo1119.workers.dev` に公開 |
 | 画面の目視 | 1440px・390pxの画像を確認。E2Eでは360/390/768/1440pxの操作と横方向のはみ出しも確認 |
 | `bun run preflight` | 新アカウントID・D1 ID・公開オリジンの形式と一致検査に成功 |
@@ -82,7 +93,7 @@ E2Eでは、2つのブラウザ環境間の同期、競合時の入力保持、�
 
 ## 後続工程
 
-Expo版の実機での認証・通信・添付共有・通知操作を確認します。その後、プッシュ通知とWidgetKit/Glanceのウィジェットを実装します。ウィジェットとプッシュ通知は現在未実装です。
+Android内部配布APKで認証・通信・添付共有・通知・ウィジェットを実機確認します。FCM v1資格情報の登録は完了しましたが、実機配信は未確認です。iOSの署名と実機確認は、Apple Developerアカウントと端末を利用できる時に行います。
 
 ## 公開前の注意
 

@@ -5,8 +5,10 @@ import {
 } from "@taskroom/shared";
 
 export async function reminders(env: Env, now = new Date()) {
+  // Share one free-tier D1 invocation budget with dispatchPush in the minute Cron.
+  const batchSize = 10;
   const due = await env.DB.prepare(
-    "SELECT t.id,t.project_id,t.assignee_id,t.title,t.remind_at FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=t.assignee_id WHERE t.status!='done' AND t.remind_at<=? AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.event_key='due:'||t.id||':'||t.assignee_id||':'||t.remind_at) LIMIT 100",
+    `SELECT t.id,t.project_id,t.assignee_id,t.title,t.remind_at FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=t.assignee_id WHERE t.status!='done' AND t.remind_at<=? AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.event_key='due:'||t.id||':'||t.assignee_id||':'||t.remind_at) LIMIT ${batchSize}`,
   )
     .bind(now.toISOString())
     .all<{
@@ -45,6 +47,7 @@ export async function reminders(env: Env, now = new Date()) {
   return due.results.length;
 }
 export async function cleanupAttachments(env: Env, now = new Date()) {
+  const cleanupBatchSize = 15;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,
   ).toISOString();
@@ -59,7 +62,7 @@ export async function cleanupAttachments(env: Env, now = new Date()) {
     .bind(expiredAt)
     .run();
   const old = await env.DB.prepare(
-    "SELECT id,object_key FROM attachments a WHERE created_at<? AND NOT EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id) LIMIT 100",
+    `SELECT id,object_key FROM attachments a WHERE created_at<? AND NOT EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id) LIMIT ${cleanupBatchSize}`,
   )
     .bind(
       new Date(now.getTime() - UNUSED_ATTACHMENT_RETENTION_MS).toISOString(),
@@ -97,7 +100,7 @@ export async function cleanupAttachments(env: Env, now = new Date()) {
       expiredMessageLinks: expiredMessages.meta.changes,
       expiredTaskLinks: expiredTasks.meta.changes,
       deletedObjects: deleted,
-      possibleBacklog: old.results.length === 100,
+      possibleBacklog: old.results.length === cleanupBatchSize,
     }),
   );
   if (failed) throw new Error("AttachmentCleanupFailed");
@@ -107,6 +110,7 @@ export async function dailyMaintenance(env: Env) {
   // A D1 export blocks other queries, so run cleanup and backup in sequence.
   for (const step of [
     { name: "attachments", run: cleanupAttachments },
+    { name: "mobile", run: cleanupMobile },
     { name: "backup", run: backup },
   ]) {
     try {
@@ -123,6 +127,16 @@ export async function dailyMaintenance(env: Env) {
   }
   if (failed.length)
     throw new Error(`DailyMaintenanceFailed:${failed.join(",")}`);
+}
+export async function cleanupMobile(env: Env, now = new Date()) {
+  await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM push_devices WHERE session_id!='local' AND NOT EXISTS(SELECT 1 FROM session s WHERE s.id=push_devices.session_id AND s.user_id=push_devices.user_id AND s.expires_at>?)",
+    ).bind(now.getTime()),
+    env.DB.prepare("DELETE FROM push_deliveries WHERE updated_at<?").bind(
+      new Date(now.getTime() - 30 * 86400_000).toISOString(),
+    ),
+  ]);
 }
 export async function storeBackup(
   bucket: R2Bucket,

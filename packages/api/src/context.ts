@@ -16,6 +16,7 @@ export interface Env {
   CLOUDFLARE_ACCOUNT_ID?: string;
   D1_DATABASE_ID?: string;
   BACKUP_API_TOKEN?: string;
+  EXPO_PUSH_ACCESS_TOKEN?: string;
 }
 export interface Context {
   env: Env;
@@ -23,5 +24,6 @@ export interface Context {
   user: Person;
   request: Request;
   local: boolean;
+  sessionId: string;
   waitUntil: (promise: Promise<unknown>) => void;
 }

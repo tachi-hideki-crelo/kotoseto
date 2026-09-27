@@ -73,6 +73,8 @@ bunx wrangler secret put BACKUP_API_TOKEN
 
 リポジトリのルートへ戻って実行します。
 
+`0003_mobile.sql` は2026-09-27に、専用アカウントの既存D1へ更新前のSQLエクスポートを取ってから適用済みです。再適用は不要です。今後のスキーマ変更は新しい連番マイグレーションで行います。
+
 ```sh
 bun run preflight
 bun run lint

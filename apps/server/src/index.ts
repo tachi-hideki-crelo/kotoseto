@@ -11,6 +11,7 @@ import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
 import { download, upload } from "./files";
 import { dailyMaintenance, reminders } from "./jobs";
+import { dispatchPush } from "./push";
 import { contextFor, isLocal, rateLimit, validOrigin } from "./security";
 
 export { SyncRoom } from "./sync";
@@ -151,7 +152,14 @@ export default {
     context: ExecutionContext,
   ) {
     const job =
-      controller.cron === "0 18 * * *" ? dailyMaintenance(env) : reminders(env);
+      controller.cron === "0 18 * * *"
+        ? dailyMaintenance(env)
+        : Promise.allSettled([reminders(env), dispatchPush(env)]).then(
+            (results) => {
+              if (results.some((result) => result.status === "rejected"))
+                throw new Error("ReminderOrPushFailed");
+            },
+          );
     context.waitUntil(
       job.catch((error: unknown) => {
         console.error(

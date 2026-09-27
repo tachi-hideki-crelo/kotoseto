@@ -1,5 +1,7 @@
-import type { Snapshot } from "@taskroom/shared";
+import { idSchema, type Snapshot } from "@taskroom/shared";
 import * as Network from "expo-network";
+import * as Notifications from "expo-notifications";
+import { router } from "expo-router";
 import {
   createContext,
   type PropsWithChildren,
@@ -13,6 +15,12 @@ import { AppState } from "react-native";
 import { api, errorMessage, isUnauthorized } from "./api";
 import { authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
+import { disablePush, syncPush } from "./push";
+import {
+  clearUserWidgets,
+  publishUserWidgets,
+  reconcileUserWidgets,
+} from "./widgets";
 
 interface WorkspaceState {
   data: Snapshot | null;
@@ -30,6 +38,7 @@ interface WorkspaceState {
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
 
 export function WorkspaceProvider({ children }: PropsWithChildren) {
+  const notificationResponse = Notifications.useLastNotificationResponse();
   const session = authClient.useSession();
   const userId = session.data?.user.id ?? null;
   const network = Network.useNetworkState();
@@ -45,6 +54,8 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     generation: number;
     promise: Promise<boolean>;
   } | null>(null);
+  const openingNotification = useRef<string | null>(null);
+  const handledNotification = useRef<string | null>(null);
 
   const refresh = useCallback(
     async (afterWrite = false): Promise<boolean> => {
@@ -60,19 +71,21 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       setLoading(true);
       const invalidate = async (message: string): Promise<void> => {
         const invalidGeneration = ++generation.current;
+        Notifications.clearLastNotificationResponse();
         setData(null);
         setReachable(false);
         setAuthInvalid(true);
         setLoading(false);
-        try {
-          await clearTaskCache(userId);
-          if (generation.current === invalidGeneration) setError(message);
-        } catch {
+        const cleanup = await Promise.allSettled([
+          clearTaskCache(userId),
+          clearUserWidgets(),
+        ]);
+        if (cleanup.some((result) => result.status === "rejected")) {
           if (generation.current === invalidGeneration)
             setError(
               "アクセス権を確認できず、端末のキャッシュも削除できませんでした。端末のアプリデータを削除してください。",
             );
-        }
+        } else if (generation.current === invalidGeneration) setError(message);
       };
       const work = (async (): Promise<boolean> => {
         try {
@@ -94,6 +107,14 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           setData(next);
           setReachable(true);
           setAuthInvalid(false);
+          try {
+            const widgets = await api.widgets.read();
+            if (currentGeneration === generation.current)
+              await publishUserWidgets(userId, widgets);
+          } catch {
+            if (currentGeneration === generation.current)
+              await clearUserWidgets().catch(() => undefined);
+          }
           setError(
             cacheError
               ? "オフライン用のタスクを端末に保存できませんでした"
@@ -154,14 +175,32 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     };
   }, [userId]);
 
+  const sessionFailed = Boolean(session.error);
+  const confirmedOnline =
+    network.isConnected === true && network.isInternetReachable === true;
+  useEffect(() => {
+    if (session.isPending) return;
+    void reconcileUserWidgets(userId, confirmedOnline && !sessionFailed).catch(
+      () => {
+        setError("ウィジェットの保存データを確認できませんでした");
+      },
+    );
+  }, [userId, confirmedOnline, session.isPending, sessionFailed]);
+
   useEffect(() => {
     if (!userId || !online) return;
     void refresh();
+    void syncPush(userId).catch(() => {
+      // Keep the in-app notification path available during transient push failures.
+    });
     const timer = setInterval(() => {
       if (AppState.currentState === "active") void refresh();
     }, 60_000);
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refresh();
+      if (state === "active") {
+        void refresh();
+        void syncPush(userId).catch(() => {});
+      }
     });
     return () => {
       clearInterval(timer);
@@ -173,14 +212,92 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     if (!online) setReachable(false);
   }, [online]);
 
+  useEffect(() => {
+    const raw =
+      notificationResponse?.notification.request.content.data?.notificationId;
+    if (raw === undefined || raw === null) {
+      handledNotification.current = null;
+      return;
+    }
+    if (
+      !data ||
+      !userId ||
+      !online ||
+      authInvalid ||
+      !idSchema.safeParse(raw).success ||
+      handledNotification.current === raw ||
+      openingNotification.current === raw
+    )
+      return;
+    const id = raw as string;
+    const requestedGeneration = generation.current;
+    openingNotification.current = id;
+    void api.notifications
+      .get({ id })
+      .then(({ notification }) => {
+        if (
+          generation.current !== requestedGeneration ||
+          data.user.id !== userId
+        )
+          return;
+        handledNotification.current = id;
+        Notifications.clearLastNotificationResponse();
+        if (notification.taskId)
+          router.push({
+            pathname: "/task/[id]",
+            params: { id: notification.taskId },
+          });
+        else
+          router.push({
+            pathname: "/",
+            params: {
+              project: notification.projectId,
+              mode: "chat",
+              ...(notification.messageId
+                ? { message: notification.messageId }
+                : {}),
+            },
+          });
+      })
+      .catch((cause) => {
+        if (generation.current !== requestedGeneration) return;
+        const status =
+          cause && typeof cause === "object" && "status" in cause
+            ? cause.status
+            : null;
+        if (
+          isUnauthorized(cause) ||
+          status === 400 ||
+          status === 403 ||
+          status === 404
+        ) {
+          handledNotification.current = id;
+          Notifications.clearLastNotificationResponse();
+        }
+      })
+      .finally(() => {
+        if (openingNotification.current === id)
+          openingNotification.current = null;
+      });
+  }, [authInvalid, data, notificationResponse, online, userId]);
+
   const logout = useCallback(async () => {
     generation.current += 1;
+    Notifications.clearLastNotificationResponse();
     setData(null);
     setReachable(false);
-    if (userId) await clearTaskCache(userId);
+    const cleanup = await Promise.allSettled([
+      clearUserWidgets(),
+      userId ? clearTaskCache(userId) : Promise.resolve(),
+      userId ? disablePush(true) : Promise.resolve(),
+    ]);
     const result = await authClient.signOut();
     if (result.error)
       throw new Error("ログアウトできませんでした。再試行してください。");
+    if (cleanup.some((item) => item.status === "rejected"))
+      throw new Error(
+        "ログアウトしましたが、端末内のデータを削除できませんでした。アプリデータを削除してください。",
+      );
   }, [userId]);
 
   return (

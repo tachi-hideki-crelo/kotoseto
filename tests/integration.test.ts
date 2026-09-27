@@ -4,7 +4,11 @@ import { RPCLink } from "@orpc/client/fetch";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
-import { DEFAULT_LAYOUT, MAX_FILE_SIZE } from "../packages/shared/src/index";
+import {
+  DEFAULT_LAYOUT,
+  MAX_FILE_SIZE,
+  tokyoDate,
+} from "../packages/shared/src/index";
 
 let mf: Miniflare;
 let db: D1Database;
@@ -96,6 +100,15 @@ beforeAll(async () => {
     .map((s) => s.trim())
     .filter(Boolean))
     await db.prepare(statement).run();
+  const mobileMigration = await readFile(
+    "packages/db/migrations/0003_mobile.sql",
+    "utf8",
+  );
+  for (const statement of mobileMigration
+    .split("--> statement-breakpoint")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
 });
 afterAll(async () => {
   await mf?.dispose();
@@ -146,6 +159,69 @@ describe("server authorization and input boundaries", () => {
         operationId: op(),
       }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+  it("opens an older notification outside the snapshot and enforces current access", async () => {
+    const prefix = `tap-${crypto.randomUUID()}`;
+    const oldest = `${prefix}-0`;
+    const start = Date.now() + 60_000;
+    const statements = Array.from({ length: 101 }, (_, index) =>
+      db
+        .prepare(
+          "INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at) VALUES(?,'demo-owner','project-web','assignment','task-wireframe','old task',?,?)",
+        )
+        .bind(
+          `${prefix}-${index}`,
+          `${prefix}-${index}`,
+          new Date(start + index * 1000).toISOString(),
+        ),
+    );
+    await db.batch(statements);
+    try {
+      expect(
+        (await owner.snapshot()).notifications.some(
+          (item) => item.id === oldest,
+        ),
+      ).toBe(false);
+      expect(
+        (await owner.notifications.get({ id: oldest })).notification,
+      ).toMatchObject({
+        id: oldest,
+        projectId: "project-web",
+        taskId: "task-wireframe",
+      });
+      expect((await owner.tasks.get({ id: "task-wireframe" })).task.id).toBe(
+        "task-wireframe",
+      );
+      await expect(
+        outsider.notifications.get({ id: oldest }),
+      ).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(
+        outsider.tasks.get({ id: "task-wireframe" }),
+      ).rejects.toMatchObject({
+        status: 403,
+      });
+      await db
+        .prepare("DELETE FROM project_members WHERE project_id=? AND user_id=?")
+        .bind("project-web", "demo-owner")
+        .run();
+      await expect(
+        owner.notifications.get({ id: oldest }),
+      ).rejects.toMatchObject({
+        status: 404,
+      });
+    } finally {
+      await db
+        .prepare(
+          "INSERT OR IGNORE INTO project_members(project_id,user_id,role) VALUES('project-web','demo-owner','admin')",
+        )
+        .run();
+      await db
+        .prepare("DELETE FROM notifications WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+    }
   });
   it("rejects invalid input, untrusted origins and production development sessions", async () => {
     await expect(
@@ -584,6 +660,7 @@ describe("maintenance jobs and partial failures", () => {
         image: null,
       },
       local: true,
+      sessionId: "local",
       waitUntil: () => undefined,
       request: new Request("http://localhost/api/files/project-web", {
         method: "POST",
@@ -740,7 +817,10 @@ describe("maintenance jobs and partial failures", () => {
       .prepare("UPDATE attachments SET ready=2 WHERE id=?")
       .bind(file)
       .run();
-    const env = { DB: db } as import("../packages/api/src/context").Env;
+    const env = {
+      DB: db,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
     const ctx = {
       env,
       db: createDb(env),
@@ -751,6 +831,7 @@ describe("maintenance jobs and partial failures", () => {
         image: null,
       },
       local: true,
+      sessionId: "local",
       request: new Request("http://localhost"),
       waitUntil: () => undefined,
     };
@@ -1294,4 +1375,790 @@ it("streams multipart SQL backups across the 16MiB boundary", async () => {
   const saved = await bucket.get("multipart/large.sql");
   expect(saved?.size).toBe(16 * 1024 * 1024 + end.length);
   expect((await saved?.text())?.endsWith("-- final SQL bytes")).toBe(true);
+});
+
+describe("mobile authorization and delivery", () => {
+  const token = "ExpoPushToken[1234567890123456789012]";
+  const installationId = "eb15f759-767d-4861-9a46-1ee10e28e359";
+
+  it("validates push tokens and only lets the owner unregister an installation", async () => {
+    await expect(
+      owner.push.register({
+        installationId,
+        token: "bad",
+        platform: "android",
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await owner.push.register({ installationId, token, platform: "android" });
+    await expect(
+      outsider.push.register({
+        installationId,
+        token: "ExpoPushToken[anotherdevice1234567890]",
+        platform: "android",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      outsider.push.register({
+        installationId: crypto.randomUUID(),
+        token,
+        platform: "android",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await outsider.push.unregister({ installationId });
+    expect(
+      (
+        await db
+          .prepare("SELECT user_id AS userId FROM push_devices WHERE id=?")
+          .bind(installationId)
+          .first<{ userId: string }>()
+      )?.userId,
+    ).toBe("demo-owner");
+    await owner.push.register({ installationId, token, platform: "android" });
+    expect(
+      (
+        await db
+          .prepare("SELECT COUNT(*) AS n FROM push_devices WHERE id=?")
+          .bind(installationId)
+          .first<{ n: number }>()
+      )?.n,
+    ).toBe(1);
+  });
+
+  it("reclaims a device ID only after the previous user's session has expired", async () => {
+    const { registerPush } = await import("../packages/api/src/mobile");
+    const id = crypto.randomUUID();
+    const staleSession = crypto.randomUUID();
+    const oldToken = `ExpoPushToken[${crypto.randomUUID().replaceAll("-", "")}]`;
+    const newToken = `ExpoPushToken[${crypto.randomUUID().replaceAll("-", "")}]`;
+    await db
+      .prepare(
+        "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id) VALUES(?,?,?,?,?,?)",
+      )
+      .bind(
+        staleSession,
+        Date.now() - 60_000,
+        crypto.randomUUID(),
+        Date.now() - 120_000,
+        Date.now() - 120_000,
+        "demo-owner",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO push_devices(id,user_id,session_id,token,platform,registered_at) VALUES(?,?,?,?,?,?)",
+      )
+      .bind(
+        id,
+        "demo-owner",
+        staleSession,
+        oldToken,
+        "android",
+        new Date().toISOString(),
+      )
+      .run();
+    try {
+      await registerPush(
+        {
+          env: { DB: db },
+          user: { id: "demo-member" },
+          sessionId: crypto.randomUUID(),
+        } as import("../packages/api/src/context").Context,
+        { installationId: id, token: newToken, platform: "android" },
+      );
+      expect(
+        await db
+          .prepare(
+            "SELECT user_id AS userId,token FROM push_devices WHERE id=?",
+          )
+          .bind(id)
+          .first(),
+      ).toMatchObject({ userId: "demo-member", token: newToken });
+    } finally {
+      await db.prepare("DELETE FROM push_devices WHERE id=?").bind(id).run();
+      await db
+        .prepare("DELETE FROM session WHERE id=?")
+        .bind(staleSession)
+        .run();
+    }
+  });
+
+  it("filters widget content by current project membership and rejects foreign settings", async () => {
+    await expect(
+      outsider.widgets.configure({
+        slot: 1,
+        kind: "project",
+        projectId: "project-web",
+        assignee: "all",
+        period: "all",
+        priority: "all",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await owner.widgets.configure({
+      slot: 1,
+      kind: "project",
+      projectId: "project-web",
+      assignee: "all",
+      period: "all",
+      priority: "all",
+    });
+    const before = await owner.widgets.read();
+    expect(before.slots[2]).toMatchObject({
+      kind: "project",
+      projectId: null,
+      tasks: [],
+    });
+    expect(
+      before.slots[0].tasks.some((task) => task.id === "task-secret"),
+    ).toBe(false);
+    expect(before.slots[0].tasks.length).toBeGreaterThan(0);
+    await db
+      .prepare("DELETE FROM project_members WHERE project_id=? AND user_id=?")
+      .bind("project-web", "demo-owner")
+      .run();
+    try {
+      const after = await owner.widgets.read();
+      expect(after.slots[0]).toMatchObject({
+        accessRevoked: true,
+        projectId: null,
+        tasks: [],
+      });
+      expect(after.slots[0].title).toBe("プロジェクトを選択");
+    } finally {
+      await db
+        .prepare(
+          "INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,?)",
+        )
+        .bind("project-web", "demo-owner", "admin")
+        .run();
+    }
+  });
+
+  it("counts all calendar tasks even when the visible list is limited", async () => {
+    const date = tokyoDate();
+    await db
+      .prepare(
+        "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<25) INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_date,created_at,updated_at) SELECT 'widget-count-' || n,'project-web','Calendar test','todo','medium','demo-owner',?,?,? FROM numbers",
+      )
+      .bind(date, new Date().toISOString(), new Date().toISOString())
+      .run();
+    try {
+      const calendar = (await owner.widgets.read()).slots[1];
+      expect(calendar.tasks).toHaveLength(20);
+      expect(calendar.days.find((item) => item.date === date)?.count).toBe(27);
+    } finally {
+      await db
+        .prepare("DELETE FROM tasks WHERE id LIKE 'widget-count-%'")
+        .run();
+    }
+  });
+
+  it("keeps timed calendar tasks inside every selected filter", async () => {
+    const date = tokyoDate();
+    await owner.widgets.configure({
+      slot: 2,
+      kind: "calendar",
+      projectId: "project-web",
+      assignee: "me",
+      period: "today",
+      priority: "high",
+    });
+    const before = (await owner.widgets.read()).slots[1];
+    const unrelatedId = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_at,created_at,updated_at) VALUES(?,?,'Unrelated timed task','done','low','demo-member',?,?,?)",
+      )
+      .bind(
+        unrelatedId,
+        "project-brand",
+        `${date}T03:00:00.000Z`,
+        new Date().toISOString(),
+        new Date().toISOString(),
+      )
+      .run();
+    try {
+      const after = (await owner.widgets.read()).slots[1];
+      expect(after.tasks.map((task) => task.id)).toEqual(
+        before.tasks.map((task) => task.id),
+      );
+      expect(after.days).toEqual(before.days);
+    } finally {
+      await db.prepare("DELETE FROM tasks WHERE id=?").bind(unrelatedId).run();
+    }
+  });
+
+  it("queues one generic push per notification and device and checks receipts", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    await owner.push.register({ installationId, token, platform: "android" });
+    const env = {
+      DB: db,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
+    const now = new Date();
+    const notificationId = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?)",
+      )
+      .bind(
+        notificationId,
+        "demo-owner",
+        "project-web",
+        "secret message",
+        `test-mobile:${notificationId}`,
+        now.toISOString(),
+      )
+      .run();
+    const sent: unknown[] = [];
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/push/send")) {
+          const messages = JSON.parse(String(init?.body)) as unknown[];
+          sent.push(...messages);
+          const tickets = messages.map(() => ({
+            status: "ok",
+            id: crypto.randomUUID(),
+          }));
+          return Response.json({
+            data: tickets.length === 1 ? tickets[0] : tickets,
+          });
+        }
+        if (String(input).endsWith("/push/getReceipts")) {
+          const ids = (JSON.parse(String(init?.body)) as { ids: string[] }).ids;
+          return Response.json({
+            data: Object.fromEntries(ids.map((id) => [id, { status: "ok" }])),
+          });
+        }
+        throw new Error("Unexpected push endpoint");
+      });
+    try {
+      await dispatchPush(env, now);
+      await dispatchPush(env, new Date(now.getTime() + 16 * 60_000));
+      const matching = sent.filter((item) =>
+        JSON.stringify(item).includes(notificationId),
+      );
+      expect(matching).toHaveLength(1);
+      expect(JSON.stringify(matching[0])).not.toContain("secret message");
+      expect(
+        (
+          await db
+            .prepare(
+              "SELECT state FROM push_deliveries WHERE notification_id=? AND device_id=?",
+            )
+            .bind(notificationId, installationId)
+            .first<{ state: string }>()
+        )?.state,
+      ).toBe("done");
+      await db
+        .prepare("DELETE FROM project_members WHERE project_id=? AND user_id=?")
+        .bind("project-web", "demo-owner")
+        .run();
+      const blockedId = crypto.randomUUID();
+      try {
+        await db
+          .prepare(
+            "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,?,?,'due',?,?,?)",
+          )
+          .bind(
+            blockedId,
+            "demo-owner",
+            "project-web",
+            "secret",
+            `test-mobile:${blockedId}`,
+            new Date(now.getTime() + 17 * 60_000).toISOString(),
+          )
+          .run();
+        await dispatchPush(env, new Date(now.getTime() + 18 * 60_000));
+        expect(
+          sent.some((item) => JSON.stringify(item).includes(blockedId)),
+        ).toBe(false);
+      } finally {
+        await db
+          .prepare(
+            "INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,?)",
+          )
+          .bind("project-web", "demo-owner", "admin")
+          .run();
+      }
+    } finally {
+      mock.mockRestore();
+      await owner.push.unregister({ installationId });
+    }
+  });
+
+  it("rotates missing receipts so later deliveries are checked before expiry", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    const env = {
+      DB: db,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
+    const deviceId = crypto.randomUUID();
+    const deviceToken = `ExpoPushToken[${crypto.randomUUID().replaceAll("-", "")}]`;
+    const now = new Date();
+    await owner.push.register({
+      installationId: deviceId,
+      token: deviceToken,
+      platform: "android",
+    });
+    const notificationIds: string[] = [];
+    const receiptIds: string[] = [];
+    for (let index = 0; index < 6; index++) {
+      const notificationId = crypto.randomUUID();
+      const receiptId = crypto.randomUUID();
+      const sentAt = new Date(now.getTime() - (20 - index / 2) * 60_000);
+      notificationIds.push(notificationId);
+      receiptIds.push(receiptId);
+      await db
+        .prepare(
+          "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?)",
+        )
+        .bind(
+          notificationId,
+          "demo-owner",
+          "project-web",
+          "receipt test",
+          `test-mobile:${notificationId}`,
+          sentAt.toISOString(),
+        )
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO push_deliveries(notification_id,device_id,state,attempts,next_attempt_at,receipt_id,updated_at) VALUES(?,?,'awaiting',1,?,?,?)",
+        )
+        .bind(
+          notificationId,
+          deviceId,
+          new Date(now.getTime() + 24 * 3600_000).toISOString(),
+          receiptId,
+          sentAt.toISOString(),
+        )
+        .run();
+    }
+    const polled: string[][] = [];
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (!String(input).endsWith("/push/getReceipts"))
+          throw new Error("Unexpected push endpoint");
+        const ids = (JSON.parse(String(init?.body)) as { ids: string[] }).ids;
+        polled.push(ids);
+        return Response.json({
+          data: Object.fromEntries(
+            ids
+              .filter((id) => id === receiptIds[5])
+              .map((id) => [id, { status: "ok" }]),
+          ),
+        });
+      });
+    try {
+      await dispatchPush(env, now);
+      await dispatchPush(env, new Date(now.getTime() + 60_000));
+      expect(polled).toEqual([receiptIds.slice(0, 4), receiptIds.slice(4)]);
+      expect(
+        (
+          await db
+            .prepare(
+              "SELECT state FROM push_deliveries WHERE notification_id=? AND device_id=?",
+            )
+            .bind(notificationIds[5], deviceId)
+            .first<{ state: string }>()
+        )?.state,
+      ).toBe("done");
+      expect(
+        (
+          await db
+            .prepare(
+              "SELECT COUNT(*) AS count FROM push_deliveries WHERE device_id=? AND state='awaiting'",
+            )
+            .bind(deviceId)
+            .first<{ count: number }>()
+        )?.count,
+      ).toBe(5);
+    } finally {
+      mock.mockRestore();
+      await owner.push.unregister({ installationId: deviceId });
+      for (const id of notificationIds)
+        await db.prepare("DELETE FROM notifications WHERE id=?").bind(id).run();
+    }
+  });
+
+  it("does not send a pending push after its notification is a day old", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    const deviceId = crypto.randomUUID();
+    const deviceToken = `ExpoPushToken[${crypto.randomUUID().replaceAll("-", "")}]`;
+    await owner.push.register({
+      installationId: deviceId,
+      token: deviceToken,
+      platform: "android",
+    });
+    const notificationId = crypto.randomUUID();
+    const oldTime = new Date(Date.now() - 25 * 3600_000).toISOString();
+    await db
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?)",
+      )
+      .bind(
+        notificationId,
+        "demo-owner",
+        "project-web",
+        "old notification",
+        `test-mobile:${notificationId}`,
+        oldTime,
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO push_deliveries(notification_id,device_id,state,attempts,next_attempt_at,updated_at) VALUES(?,?,'pending',0,?,?)",
+      )
+      .bind(notificationId, deviceId, oldTime, oldTime)
+      .run();
+    const sent: string[] = [];
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/push/getReceipts"))
+          return Response.json({ data: {} });
+        const messages = JSON.parse(String(init?.body)) as Array<{
+          data: { notificationId: string };
+        }>;
+        sent.push(...messages.map((item) => item.data.notificationId));
+        return Response.json({
+          data: messages.map(() => ({ status: "ok", id: crypto.randomUUID() })),
+        });
+      });
+    try {
+      await dispatchPush({
+        DB: db,
+        APP_ENV: "development",
+      } as import("../packages/api/src/context").Env);
+      expect(sent).not.toContain(notificationId);
+    } finally {
+      mock.mockRestore();
+      await owner.push.unregister({ installationId: deviceId });
+      await db
+        .prepare("DELETE FROM notifications WHERE id=?")
+        .bind(notificationId)
+        .run();
+    }
+  });
+
+  it("does not resend a push when Expo may have accepted an interrupted request", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    const env = {
+      DB: db,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
+    await owner.push.register({ installationId, token, platform: "android" });
+    const now = new Date();
+    const notificationId = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?)",
+      )
+      .bind(
+        notificationId,
+        "demo-owner",
+        "project-web",
+        "not for push",
+        `test-mobile:${notificationId}`,
+        now.toISOString(),
+      )
+      .run();
+    let attempts = 0;
+    const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      attempts++;
+      throw new Error("connection dropped after send");
+    });
+    try {
+      await dispatchPush(env, now);
+      await dispatchPush(env, new Date(now.getTime() + 11 * 60_000));
+      expect(attempts).toBe(1);
+      expect(
+        (
+          await db
+            .prepare(
+              "SELECT state FROM push_deliveries WHERE notification_id=? AND device_id=?",
+            )
+            .bind(notificationId, installationId)
+            .first<{ state: string }>()
+        )?.state,
+      ).toBe("failed");
+    } finally {
+      mock.mockRestore();
+      await owner.push.unregister({ installationId });
+    }
+  });
+
+  it("retries an explicitly rejected Expo rate limit response", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    const env = {
+      DB: db,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
+    await owner.push.register({ installationId, token, platform: "android" });
+    const now = new Date();
+    const notificationId = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?)",
+      )
+      .bind(
+        notificationId,
+        "demo-owner",
+        "project-web",
+        "rate-limit test",
+        `test-mobile:${notificationId}`,
+        now.toISOString(),
+      )
+      .run();
+    let attempts = 0;
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/push/getReceipts")) {
+          const ids = (JSON.parse(String(init?.body)) as { ids: string[] }).ids;
+          return Response.json({
+            data: Object.fromEntries(ids.map((id) => [id, { status: "ok" }])),
+          });
+        }
+        if (!String(input).endsWith("/push/send"))
+          throw new Error("Unexpected push endpoint");
+        attempts++;
+        if (attempts === 1)
+          return new Response("rate limited", { status: 429 });
+        const messages = JSON.parse(String(init?.body)) as unknown[];
+        const tickets = messages.map(() => ({
+          status: "ok",
+          id: crypto.randomUUID(),
+        }));
+        return Response.json({
+          data: tickets.length === 1 ? tickets[0] : tickets,
+        });
+      });
+    try {
+      await dispatchPush(env, now);
+      expect(
+        await db
+          .prepare(
+            "SELECT state,attempts FROM push_deliveries WHERE notification_id=? AND device_id=?",
+          )
+          .bind(notificationId, installationId)
+          .first<{ state: string; attempts: number }>(),
+      ).toMatchObject({ state: "pending", attempts: 1 });
+      await dispatchPush(env, new Date(now.getTime() + 3 * 60_000));
+      expect(attempts).toBe(2);
+      expect(
+        (
+          await db
+            .prepare(
+              "SELECT state FROM push_deliveries WHERE notification_id=? AND device_id=?",
+            )
+            .bind(notificationId, installationId)
+            .first<{ state: string }>()
+        )?.state,
+      ).toBe("awaiting");
+    } finally {
+      mock.mockRestore();
+      await owner.push.unregister({ installationId });
+    }
+  });
+
+  it("keeps a newer device token when an older receipt is rejected", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    const id = crypto.randomUUID();
+    const oldToken = "ExpoPushToken[oldtoken12345678901234]";
+    const newToken = "ExpoPushToken[newtoken12345678901234]";
+    await owner.push.register({
+      installationId: id,
+      token: oldToken,
+      platform: "android",
+    });
+    const now = new Date(Date.now() + 1000);
+    const notificationId = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?)",
+      )
+      .bind(
+        notificationId,
+        "demo-owner",
+        "project-web",
+        "old token test",
+        `test-mobile:${notificationId}`,
+        new Date().toISOString(),
+      )
+      .run();
+    let targetReceiptId = "";
+    let targetReceiptPolls = 0;
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/push/send")) {
+          const messages = JSON.parse(String(init?.body)) as Array<{
+            data: { notificationId: string };
+          }>;
+          return Response.json({
+            data: messages.map((message) => {
+              const id = crypto.randomUUID();
+              if (message.data.notificationId === notificationId)
+                targetReceiptId = id;
+              return { status: "ok", id };
+            }),
+          });
+        }
+        if (String(input).endsWith("/push/getReceipts")) {
+          const ids = (JSON.parse(String(init?.body)) as { ids: string[] }).ids;
+          return Response.json({
+            data: Object.fromEntries(
+              ids.flatMap((receivedId) => {
+                if (receivedId !== targetReceiptId)
+                  return [[receivedId, { status: "ok" }]];
+                targetReceiptPolls++;
+                return targetReceiptPolls === 1
+                  ? []
+                  : [
+                      [
+                        receivedId,
+                        {
+                          status: "error",
+                          details: { error: "DeviceNotRegistered" },
+                        },
+                      ],
+                    ];
+              }),
+            ),
+          });
+        }
+        throw new Error("Unexpected push endpoint");
+      });
+    const env = {
+      DB: db,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
+    try {
+      await dispatchPush(env, now);
+      await owner.push.register({
+        installationId: id,
+        token: newToken,
+        platform: "android",
+      });
+      await db
+        .prepare("UPDATE push_devices SET registered_at=? WHERE id=?")
+        .bind(new Date(now.getTime() + 1000).toISOString(), id)
+        .run();
+      await dispatchPush(env, new Date(now.getTime() + 16 * 60_000));
+      await dispatchPush(env, new Date(now.getTime() + 32 * 60_000));
+      expect(targetReceiptPolls).toBe(2);
+      expect(
+        await db
+          .prepare("SELECT token FROM push_devices WHERE id=?")
+          .bind(id)
+          .first(),
+      ).toMatchObject({ token: newToken });
+      expect(
+        (
+          await db
+            .prepare(
+              "SELECT state FROM push_deliveries WHERE notification_id=? AND device_id=?",
+            )
+            .bind(notificationId, id)
+            .first<{ state: string }>()
+        )?.state,
+      ).toBe("failed");
+    } finally {
+      mock.mockRestore();
+      await db
+        .prepare("DELETE FROM notifications WHERE id=?")
+        .bind(notificationId)
+        .run();
+      await owner.push.unregister({ installationId: id });
+    }
+  });
+
+  it("drains a push burst without exceeding the free D1 query budget", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    await owner.push.register({ installationId, token, platform: "android" });
+    const now = new Date();
+    const prefix = `burst-${crypto.randomUUID()}-`;
+    for (let index = 0; index < 30; index++)
+      await db
+        .prepare(
+          "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,'demo-owner','project-web','mention','burst',?,?)",
+        )
+        .bind(`${prefix}${index}`, `${prefix}${index}`, now.toISOString())
+        .run();
+
+    let queries = 0;
+    const limitedDb = {
+      prepare(query: string) {
+        const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+          ({
+            bind: (...values: unknown[]) => wrap(statement.bind(...values)),
+            first: async <T>() => {
+              if (++queries > 50) throw new Error("D1 query budget exceeded");
+              return statement.first<T>();
+            },
+            all: async <T>() => {
+              if (++queries > 50) throw new Error("D1 query budget exceeded");
+              return statement.all<T>();
+            },
+            run: async () => {
+              if (++queries > 50) throw new Error("D1 query budget exceeded");
+              return statement.run();
+            },
+          }) as D1PreparedStatement;
+        return wrap(db.prepare(query));
+      },
+    } as D1Database;
+    const env = {
+      DB: limitedDb,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
+    let burstSent = 0;
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/push/send")) {
+          const messages = JSON.parse(String(init?.body)) as Array<{
+            data: { notificationId: string };
+          }>;
+          burstSent += messages.filter((message) =>
+            message.data.notificationId.startsWith(prefix),
+          ).length;
+          return Response.json({
+            data: messages.map(() => ({
+              status: "ok",
+              id: crypto.randomUUID(),
+            })),
+          });
+        }
+        return Response.json({ data: {} });
+      });
+    try {
+      for (let minute = 0; minute < 5 && burstSent < 30; minute++) {
+        queries = 0;
+        await dispatchPush(env, new Date(now.getTime() + minute * 60_000));
+        expect(queries).toBeLessThanOrEqual(50);
+      }
+      expect(burstSent).toBe(30);
+      expect(
+        (
+          await db
+            .prepare(
+              "SELECT COUNT(*) AS n FROM push_deliveries WHERE notification_id LIKE ? AND state='awaiting'",
+            )
+            .bind(`${prefix}%`)
+            .first<{ n: number }>()
+        )?.n,
+      ).toBe(30);
+    } finally {
+      mock.mockRestore();
+      await db
+        .prepare("DELETE FROM notifications WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+      await owner.push.unregister({ installationId });
+    }
+  });
 });

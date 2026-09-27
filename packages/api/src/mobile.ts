@@ -1,0 +1,248 @@
+import { ORPCError } from "@orpc/server";
+import { prioritySchema, tokyoDate } from "@taskroom/shared";
+import { z } from "zod";
+import type { Context } from "./context";
+import { member, rows, sql } from "./services";
+
+export const pushRegistrationSchema = z.object({
+  installationId: z.uuid(),
+  token: z
+    .string()
+    .regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]{16,128}\]$/),
+  platform: z.enum(["ios", "android"]),
+});
+
+export const widgetSlotSchema = z
+  .object({
+    slot: z.number().int().min(1).max(4),
+    kind: z.enum(["calendar", "project", "mine"]),
+    projectId: z
+      .string()
+      .regex(/^[\w-]{1,100}$/)
+      .nullable(),
+    assignee: z.enum(["all", "me", "unassigned"]),
+    period: z.enum(["all", "today", "week", "month"]),
+    priority: z.union([prioritySchema, z.literal("all")]),
+  })
+  .refine((v) => v.kind !== "project" || Boolean(v.projectId), {
+    message: "プロジェクトを選択してください",
+  });
+export type WidgetSlot = z.infer<typeof widgetSlotSchema>;
+
+export async function registerPush(
+  ctx: Context,
+  input: z.infer<typeof pushRegistrationSchema>,
+) {
+  const existing = await sql(
+    ctx,
+    "SELECT user_id AS userId,session_id AS sessionId,token,platform FROM push_devices WHERE id=?",
+    input.installationId,
+  ).first<{
+    userId: string;
+    sessionId: string;
+    token: string;
+    platform: string;
+  }>();
+  const activeOther = await sql(
+    ctx,
+    "SELECT 1 FROM push_devices d WHERE d.token=? AND d.user_id!=? AND (d.session_id='local' OR EXISTS(SELECT 1 FROM session s WHERE s.id=d.session_id AND s.user_id=d.user_id AND s.expires_at>?))",
+    input.token,
+    ctx.user.id,
+    Date.now(),
+  ).first();
+  if (activeOther)
+    throw new ORPCError("FORBIDDEN", {
+      message: "この端末の通知登録を変更できません",
+    });
+  if (
+    existing?.userId === ctx.user.id &&
+    existing.token === input.token &&
+    existing.platform === input.platform &&
+    existing.sessionId === ctx.sessionId
+  )
+    return { success: true };
+  const now = new Date().toISOString();
+  await ctx.env.DB.batch([
+    sql(
+      ctx,
+      "DELETE FROM push_devices WHERE id=? AND user_id!=? AND session_id!='local' AND NOT EXISTS(SELECT 1 FROM session s WHERE s.id=push_devices.session_id AND s.user_id=push_devices.user_id AND s.expires_at>?)",
+      input.installationId,
+      ctx.user.id,
+      Date.now(),
+    ),
+    sql(
+      ctx,
+      "DELETE FROM push_devices WHERE token=? AND (user_id=? OR (session_id!='local' AND NOT EXISTS(SELECT 1 FROM session s WHERE s.id=push_devices.session_id AND s.user_id=push_devices.user_id AND s.expires_at>?)))",
+      input.token,
+      ctx.user.id,
+      Date.now(),
+    ),
+    sql(
+      ctx,
+      "INSERT INTO push_devices(id,user_id,session_id,token,platform,registered_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session_id=excluded.session_id,token=excluded.token,platform=excluded.platform,registered_at=excluded.registered_at WHERE push_devices.user_id=excluded.user_id",
+      input.installationId,
+      ctx.user.id,
+      ctx.sessionId,
+      input.token,
+      input.platform,
+      now,
+    ),
+  ]);
+  const registered = await sql(
+    ctx,
+    "SELECT user_id AS userId,token FROM push_devices WHERE id=?",
+    input.installationId,
+  ).first<{ userId: string; token: string }>();
+  if (registered?.userId !== ctx.user.id || registered.token !== input.token)
+    throw new ORPCError("FORBIDDEN", {
+      message: "この端末の通知登録を変更できません",
+    });
+  return { success: true };
+}
+
+export async function unregisterPush(ctx: Context, installationId: string) {
+  await sql(
+    ctx,
+    "DELETE FROM push_devices WHERE id=? AND user_id=?",
+    installationId,
+    ctx.user.id,
+  ).run();
+  return { success: true };
+}
+
+export async function saveWidgetSlot(ctx: Context, input: WidgetSlot) {
+  if (input.projectId) await member(ctx, input.projectId);
+  await sql(
+    ctx,
+    "INSERT INTO widget_slots(user_id,slot,kind,project_id,assignee,period,priority,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,assignee=excluded.assignee,period=excluded.period,priority=excluded.priority,updated_at=excluded.updated_at",
+    ctx.user.id,
+    input.slot,
+    input.kind,
+    input.projectId,
+    input.assignee,
+    input.period,
+    input.priority,
+    new Date().toISOString(),
+  ).run();
+  return { success: true };
+}
+
+interface WidgetTask {
+  id: string;
+  title: string;
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+  dueDate: string | null;
+  dueAt: string | null;
+  priority: string;
+}
+export async function readWidgets(ctx: Context) {
+  const saved = await rows<WidgetSlot>(
+    ctx,
+    "SELECT slot,kind,project_id AS projectId,assignee,period,priority FROM widget_slots WHERE user_id=?",
+    ctx.user.id,
+  );
+  const today = tokyoDate();
+  const todayUtc = new Date(`${today}T00:00:00Z`);
+  const weekEnd = new Date(todayUtc.getTime() + 6 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const monthEnd = new Date(
+    Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth() + 1, 0),
+  )
+    .toISOString()
+    .slice(0, 10);
+  const result = [];
+  for (let slot = 1; slot <= 4; slot++) {
+    const config: WidgetSlot = saved.find((item) => item.slot === slot) ?? {
+      slot,
+      kind: slot === 1 ? "mine" : slot === 2 ? "calendar" : "project",
+      projectId: null,
+      assignee: "me",
+      period: slot === 2 ? "month" : "week",
+      priority: "all",
+    };
+    const membership = config.projectId
+      ? await sql(
+          ctx,
+          "SELECT p.name,p.color FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.id=? AND m.user_id=?",
+          config.projectId,
+          ctx.user.id,
+        ).first<{ name: string; color: string }>()
+      : null;
+    // A revoked project never contributes tasks or metadata to the widget response.
+    const accessible = !config.projectId || Boolean(membership);
+    const hasProjectSelection =
+      config.kind !== "project" || Boolean(config.projectId);
+    const values: unknown[] = [ctx.user.id];
+    const filters = ["t.status!='done'"];
+    if (config.projectId) {
+      filters.push("t.project_id=?");
+      values.push(config.projectId);
+    }
+    const assignee = config.kind === "mine" ? "me" : config.assignee;
+    if (assignee === "me") {
+      filters.push("t.assignee_id=?");
+      values.push(ctx.user.id);
+    } else if (assignee === "unassigned") filters.push("t.assignee_id IS NULL");
+    if (config.priority !== "all") {
+      filters.push("t.priority=?");
+      values.push(config.priority);
+    }
+    if (config.period !== "all") {
+      const due =
+        "COALESCE(t.due_date,substr(datetime(t.due_at,'+9 hours'),1,10))";
+      filters.push(`${due} BETWEEN ? AND ?`);
+      values.push(
+        today,
+        config.period === "today"
+          ? today
+          : config.period === "week"
+            ? weekEnd
+            : monthEnd,
+      );
+    }
+    if (config.kind === "calendar")
+      filters.push("(t.due_date IS NOT NULL OR t.due_at IS NOT NULL)");
+    const dueDay =
+      "COALESCE(t.due_date,substr(datetime(t.due_at,'+9 hours'),1,10))";
+    const tasks =
+      accessible && hasProjectSelection
+        ? await rows<WidgetTask>(
+            ctx,
+            `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY CASE WHEN t.due_date IS NULL AND t.due_at IS NULL THEN 1 ELSE 0 END,COALESCE(t.due_date,t.due_at),t.updated_at DESC LIMIT 20`,
+            ...values,
+          )
+        : [];
+    const days =
+      accessible && hasProjectSelection && config.kind === "calendar"
+        ? await rows<{ date: string; count: number }>(
+            ctx,
+            `SELECT ${dueDay} AS date,COUNT(*) AS count FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} AND ${dueDay} BETWEEN ? AND ? GROUP BY ${dueDay}`,
+            ...values,
+            today,
+            weekEnd,
+          )
+        : [];
+    result.push({
+      slot,
+      kind: config.kind,
+      projectId: accessible ? config.projectId : null,
+      assignee: config.assignee,
+      period: config.period,
+      priority: config.priority,
+      title:
+        config.kind === "project"
+          ? (membership?.name ?? "プロジェクトを選択")
+          : config.kind === "calendar"
+            ? "カレンダー"
+            : "自分のタスク",
+      color: membership?.color ?? "#62866b",
+      accessRevoked: !accessible,
+      tasks,
+      days,
+    });
+  }
+  return { updatedAt: new Date().toISOString(), slots: result };
+}

@@ -1,8 +1,10 @@
 import {
+  type Attachment,
   PRIORITY_LABELS,
   type Priority,
   STATUS_LABELS,
   type Status,
+  type Task,
   taskFieldsSchema,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
@@ -54,7 +56,14 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const workspace = useWorkspace();
   const snapshot = workspace.data;
   const editing = params.id !== "new";
-  const task = snapshot?.tasks.find((item) => item.id === params.id);
+  const cachedTask = snapshot?.tasks.find((item) => item.id === params.id);
+  const [fetchedTask, setFetchedTask] = useState<{
+    task: Task;
+    attachments: Attachment[];
+  } | null>(null);
+  const task =
+    cachedTask ??
+    (fetchedTask?.task.id === params.id ? fetchedTask.task : null);
   const [fetchedSource, setFetchedSource] = useState<FetchedMessage | null>(
     null,
   );
@@ -68,10 +77,20 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const project = snapshot?.projects.find((item) => item.id === projectId);
   const sourceFiles = resolvedSource?.attachments ?? [];
   const sourceAttachmentIds = sourceFiles.map((file) => file.id);
+  const remoteFiles =
+    fetchedTask && fetchedTask.task.id === task?.id
+      ? fetchedTask.attachments
+      : [];
   const baseFiles: UploadedFile[] = editing
-    ? (snapshot?.attachments.filter(
-        (file) => file.targetType === "task" && file.targetId === task?.id,
-      ) ?? [])
+    ? [
+        ...(snapshot?.attachments.filter(
+          (file) => file.targetType === "task" && file.targetId === task?.id,
+        ) ?? []),
+        ...remoteFiles.filter(
+          (file) =>
+            !snapshot?.attachments.some((cached) => cached.id === file.id),
+        ),
+      ]
     : sourceFiles;
   const [addedFiles, setAddedFiles] = useState<UploadedFile[]>([]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
@@ -104,6 +123,41 @@ function TaskEditor({ params }: { params: RouteParams }) {
       task || (!editing && snapshot && (!params.sourceMessageId || source)),
     ),
   );
+
+  useEffect(() => {
+    if (
+      !editing ||
+      !snapshot ||
+      !workspace.editable ||
+      cachedTask ||
+      fetchedTask?.task.id === params.id ||
+      !workspace.online
+    )
+      return;
+    let current = true;
+    void api.tasks
+      .get({ id: params.id })
+      .then((result) => {
+        if (current) {
+          setFetchedTask(result);
+          setError(null);
+        }
+      })
+      .catch((cause) => {
+        if (current) setError(errorMessage(cause));
+      });
+    return () => {
+      current = false;
+    };
+  }, [
+    cachedTask,
+    editing,
+    fetchedTask,
+    params.id,
+    snapshot,
+    workspace.editable,
+    workspace.online,
+  ]);
 
   useEffect(() => {
     if (
@@ -248,6 +302,15 @@ function TaskEditor({ params }: { params: RouteParams }) {
             : "この投稿は既にタスク化された可能性があります。チャットに戻って確認してください。",
         );
         await workspace.refresh(true);
+        if (editing && !cachedTask) {
+          try {
+            setFetchedTask(await api.tasks.get({ id: params.id }));
+          } catch {
+            setError(
+              "最新のタスクを取得できませんでした。再度開いてください。",
+            );
+          }
+        }
       } else {
         setError(errorMessage(cause));
       }
@@ -256,7 +319,10 @@ function TaskEditor({ params }: { params: RouteParams }) {
     }
   }
 
-  if (!snapshot && (workspace.loading || workspace.sessionPending))
+  if (
+    (!snapshot && (workspace.loading || workspace.sessionPending)) ||
+    (editing && !task && !error && (workspace.editable || workspace.loading))
+  )
     return (
       <SafeAreaView style={styles.center}>
         <ActivityIndicator color={ink} />

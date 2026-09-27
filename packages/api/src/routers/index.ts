@@ -2,11 +2,20 @@ import { ORPCError, type RouterClient } from "@orpc/server";
 import {
   idSchema,
   layoutSchema,
+  type Notification,
   operationSchema,
   taskFieldsSchema,
 } from "@taskroom/shared";
 import { z } from "zod";
 import { protectedProcedure as p, runService } from "../index";
+import {
+  pushRegistrationSchema,
+  readWidgets,
+  registerPush,
+  saveWidgetSlot,
+  unregisterPush,
+  widgetSlotSchema,
+} from "../mobile";
 import {
   acceptInvitation,
   createInvitation,
@@ -27,6 +36,7 @@ import {
   rows,
   snapshot,
   sql,
+  taskForUser,
   updateTask,
 } from "../services";
 
@@ -40,6 +50,20 @@ export const appRouter = {
     runService("snapshot", context, () => snapshot(context)),
   ),
   tasks: {
+    get: p.input(z.object({ id: idSchema })).handler(({ context, input }) =>
+      runService("task.get", context, async () => {
+        const task = await taskForUser(context, input.id);
+        const attachments = await rows<import("@taskroom/shared").Attachment>(
+          context,
+          `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id=? AND l.target_type='task' AND l.target_id=? AND a.ready=1 AND ${activeAttachmentLinkSql}`,
+          task.projectId,
+          task.id,
+          attachmentCutoff(),
+          attachmentCutoff(),
+        );
+        return { task, attachments };
+      }),
+    ),
     create: p
       .input(
         taskFieldsSchema.safeExtend({
@@ -236,6 +260,18 @@ export const appRouter = {
       ),
   },
   notifications: {
+    get: p.input(z.object({ id: idSchema })).handler(({ context, input }) =>
+      runService("notification.get", context, async () => {
+        const notification = await sql(
+          context,
+          "SELECT n.id,n.project_id AS projectId,n.kind,n.task_id AS taskId,n.message_id AS messageId,n.title,n.read_at AS readAt,n.created_at AS createdAt FROM notifications n JOIN project_members m ON m.project_id=n.project_id AND m.user_id=n.user_id WHERE n.id=? AND n.user_id=?",
+          input.id,
+          context.user.id,
+        ).first<Notification>();
+        if (!notification) throw new ORPCError("NOT_FOUND");
+        return { notification };
+      }),
+    ),
     read: p
       .input(z.object({ id: idSchema.optional() }))
       .handler(({ context, input }) =>
@@ -250,6 +286,34 @@ export const appRouter = {
           notify(context, `user:${context.user.id}`);
           return { success: true };
         }),
+      ),
+  },
+  push: {
+    register: p
+      .input(pushRegistrationSchema)
+      .handler(({ context, input }) =>
+        runService("push.register", context, () =>
+          registerPush(context, input),
+        ),
+      ),
+    unregister: p
+      .input(z.object({ installationId: z.uuid() }))
+      .handler(({ context, input }) =>
+        runService("push.unregister", context, () =>
+          unregisterPush(context, input.installationId),
+        ),
+      ),
+  },
+  widgets: {
+    read: p.handler(({ context }) =>
+      runService("widgets.read", context, () => readWidgets(context)),
+    ),
+    configure: p
+      .input(widgetSlotSchema)
+      .handler(({ context, input }) =>
+        runService("widgets.configure", context, () =>
+          saveWidgetSlot(context, input),
+        ),
       ),
   },
 };

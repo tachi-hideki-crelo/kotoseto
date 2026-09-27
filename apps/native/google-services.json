@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "128538628315",
+    "project_id": "quixotic-hash-509813-e7",
+    "storage_bucket": "quixotic-hash-509813-e7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:128538628315:android:fe6780d5960a58b5113cfe",
+        "android_client_info": {
+          "package_name": "dev.crelo.kotoseto"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "128538628315-033jbhe8gh9eiopbhn8udn07qma1333j.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZHL-LosHGPkpEJP7govEDtLc2EXtLIsk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "128538628315-033jbhe8gh9eiopbhn8udn07qma1333j.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -12,8 +12,8 @@ import {
   type ViewConfig,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
-import { router } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -34,6 +34,7 @@ import { authClient } from "../lib/auth";
 import { monthGrid } from "../lib/calendar";
 import { hasMention, mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
+import { disablePush, enablePush, isPushEnabled } from "../lib/push";
 import { useWorkspace } from "../lib/workspace";
 
 const ink = "#26352e";
@@ -91,6 +92,11 @@ export default function HomeRoute() {
 
 function HomeScreen() {
   const workspace = useWorkspace();
+  const params = useLocalSearchParams<{
+    project?: string;
+    mode?: string;
+    message?: string;
+  }>();
   const snapshot = workspace.data;
   const [busy, setBusy] = useState(false);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
@@ -116,6 +122,8 @@ function HomeScreen() {
     offset: -1 | 1;
   } | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const pendingMessages = useRef<Record<string, PendingOperation>>({});
   const pendingLayout = useRef<PendingOperation | null>(null);
   const project = snapshot?.projects.find((p) => p.id === selectedProject);
@@ -135,6 +143,88 @@ function HomeScreen() {
     ? filterTasks(snapshot.tasks, view, snapshot.user.id)
     : [];
   const calendar = useMemo(() => monthGrid(tasks, month), [tasks, month]);
+
+  useEffect(() => {
+    if (!workspace.userId) {
+      setPushEnabled(false);
+      return;
+    }
+    let current = true;
+    void isPushEnabled(workspace.userId)
+      .then((enabled) => {
+        if (current) setPushEnabled(enabled);
+      })
+      .catch(() => {
+        if (current) setPushEnabled(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [workspace.userId]);
+
+  useEffect(() => {
+    if (!workspace.data || !params.project) return;
+    if (!workspace.data.projects.some((item) => item.id === params.project))
+      return;
+    let current = true;
+    const open = (message?: Message) => {
+      if (!current) return;
+      if (message)
+        setDirectByProject((state) => ({
+          ...state,
+          [message.projectId]: [
+            ...(state[message.projectId] ?? []).filter(
+              (item) => item.id !== message.id,
+            ),
+            message,
+          ],
+        }));
+      setSelectedProject(params.project ?? null);
+      if (params.mode === "chat") setMode("chat");
+      router.setParams({
+        project: undefined,
+        mode: undefined,
+        message: undefined,
+      });
+    };
+    if (params.message && params.mode === "chat" && workspace.online) {
+      void api.messages
+        .get({ id: params.message })
+        .then(({ message }) => {
+          if (message.projectId !== params.project)
+            throw new Error("通知の投稿を確認できませんでした");
+          open(message);
+        })
+        .catch((cause) => {
+          if (!current) return;
+          Alert.alert("投稿を開けませんでした", errorMessage(cause));
+          open();
+        });
+    } else open();
+    return () => {
+      current = false;
+    };
+  }, [
+    workspace.data,
+    workspace.online,
+    params.project,
+    params.mode,
+    params.message,
+  ]);
+
+  async function togglePush() {
+    if (!workspace.editable || pushBusy || !workspace.userId) return;
+    setPushBusy(true);
+    try {
+      if (pushEnabled) await disablePush();
+      else await enablePush(workspace.userId);
+      setPushEnabled(!pushEnabled);
+    } catch (cause) {
+      Alert.alert("プッシュ通知", errorMessage(cause));
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   function updateChatDraft(projectId: string, patch: Partial<ChatDraft>) {
     setChatDrafts((current) => ({
@@ -490,6 +580,23 @@ function HomeScreen() {
           通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
         </Text>
       </Pressable>
+      <View style={styles.sync}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={pushBusy || !workspace.editable}
+          onPress={() => void togglePush()}
+        >
+          <Text style={styles.link}>
+            プッシュ通知: {pushEnabled ? "オン" : "オフ"}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push("/widgets")}
+        >
+          <Text style={styles.link}>ウィジェット設定 ›</Text>
+        </Pressable>
+      </View>
       <View style={[styles.sync, !workspace.editable && styles.offline]}>
         <Text style={styles.syncText}>
           {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}

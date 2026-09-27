@@ -52,17 +52,19 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@babel/core": "7.29.7",
     "@biomejs/biome": "^2.5.12",
     "@cloudflare/workers-types": "catalog:",
+    "@orpc/client": "catalog:",
+    "@playwright/test": "^1.58.0",
     "@taskroom/config": "workspace:*",
+    "@types/babel__core": "^7.20.5",
     "@types/node": "catalog:",
+    "miniflare": "^4.0.0",
     "turbo": "^2.10.12",
     "typescript": "catalog:",
     "vitest": "^4.0.0",
-    "@playwright/test": "^1.58.0",
-    "miniflare": "^4.0.0",
-    "wrangler": "^4.0.0",
-    "@orpc/client": "catalog:"
+    "wrangler": "^4.0.0"
   },
   "packageManager": "bun@1.4.2"
 }
