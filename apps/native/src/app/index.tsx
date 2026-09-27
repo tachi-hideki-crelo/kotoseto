@@ -1,6 +1,10 @@
 import {
+  type Attachment,
   DEFAULT_LAYOUT,
   filterTasks,
+  type Layout,
+  type Message,
+  type Notification,
   PRIORITY_LABELS,
   STATUS_LABELS,
   type Task,
@@ -13,6 +17,7 @@ import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,16 +26,26 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AttachmentField } from "../components/AttachmentField";
+import { TaskView } from "../components/TaskView";
 import { api, errorMessage } from "../lib/api";
+import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { authClient } from "../lib/auth";
 import { monthGrid } from "../lib/calendar";
+import { hasMention, mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { useWorkspace } from "../lib/workspace";
 
 const ink = "#26352e";
 const muted = "#6d776f";
 const border = "#e7e7e1";
-type ViewMode = "list" | "calendar" | "cards" | "chat";
+type ViewMode = "page" | "list" | "calendar" | "cards" | "chat";
+interface ChatDraft {
+  body: string;
+  mentions: { id: string; token: string }[];
+  files: UploadedFile[];
+}
+const emptyChatDraft: ChatDraft = { body: "", mentions: [], files: [] };
 
 function TaskRow({
   task,
@@ -79,24 +94,227 @@ function HomeScreen() {
   const snapshot = workspace.data;
   const [busy, setBusy] = useState(false);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
-  const [mode, setMode] = useState<ViewMode>("list");
+  const [mode, setMode] = useState<ViewMode>("page");
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const [chatDrafts, setChatDrafts] = useState<Record<string, ChatDraft>>({});
+  const [uploading, setUploading] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [olderByProject, setOlderByProject] = useState<
+    Record<string, Message[]>
+  >({});
+  const [directByProject, setDirectByProject] = useState<
+    Record<string, Message[]>
+  >({});
+  const [noMoreMessages, setNoMoreMessages] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [layoutBusy, setLayoutBusy] = useState(false);
+  const [pendingMove, setPendingMove] = useState<{
+    id: string;
+    offset: -1 | 1;
+  } | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const pendingMessage = useRef<PendingOperation | null>(null);
+  const pendingMessages = useRef<Record<string, PendingOperation>>({});
+  const pendingLayout = useRef<PendingOperation | null>(null);
   const project = snapshot?.projects.find((p) => p.id === selectedProject);
   const visibleProject = project ?? snapshot?.projects[0] ?? null;
+  const chatDraft = visibleProject
+    ? (chatDrafts[visibleProject.id] ?? emptyChatDraft)
+    : emptyChatDraft;
+  const unreadCount =
+    snapshot?.notifications.filter((item) => !item.readAt).length ?? 0;
   const baseView = DEFAULT_LAYOUT.views[0];
   const view: ViewConfig = {
     ...baseView,
-    type: mode === "chat" ? "list" : mode,
+    type: mode === "chat" || mode === "page" ? "list" : mode,
     projectId: project?.id ?? null,
   };
   const tasks = snapshot
     ? filterTasks(snapshot.tasks, view, snapshot.user.id)
     : [];
   const calendar = useMemo(() => monthGrid(tasks, month), [tasks, month]);
+
+  function updateChatDraft(projectId: string, patch: Partial<ChatDraft>) {
+    setChatDrafts((current) => ({
+      ...current,
+      [projectId]: { ...emptyChatDraft, ...current[projectId], ...patch },
+    }));
+  }
+
+  function addMention(person: { id: string; name: string; email: string }) {
+    if (!visibleProject || !snapshot || !workspace.editable) return;
+    const people = snapshot.people.filter(
+      (member) => member.projectId === visibleProject.id,
+    );
+    const token = mentionToken(person, people);
+    updateChatDraft(visibleProject.id, {
+      body: `${chatDraft.body}${chatDraft.body && !chatDraft.body.endsWith(" ") ? " " : ""}${token} `,
+      mentions: [
+        ...chatDraft.mentions.filter((mention) => mention.id !== person.id),
+        { id: person.id, token },
+      ],
+    });
+  }
+
+  async function openAttachment(file: Attachment) {
+    try {
+      await shareAttachment(file);
+    } catch (cause) {
+      Alert.alert("添付ファイル", errorMessage(cause));
+    }
+  }
+
+  async function readNotification(id?: string) {
+    if (!workspace.editable) return;
+    try {
+      await api.notifications.read(id ? { id } : {});
+      await workspace.refresh(true);
+    } catch (cause) {
+      Alert.alert("通知", errorMessage(cause));
+    }
+  }
+
+  async function openNotification(item: Notification) {
+    setShowNotifications(false);
+    if (workspace.editable && !item.readAt) void readNotification(item.id);
+    if (item.taskId) {
+      router.push({ pathname: "/task/[id]", params: { id: item.taskId } });
+      return;
+    }
+    if (item.messageId && workspace.online) {
+      try {
+        const result = await api.messages.get({ id: item.messageId });
+        setDirectByProject((state) => ({
+          ...state,
+          [item.projectId]: [
+            ...(state[item.projectId] ?? []).filter(
+              (message) => message.id !== result.message.id,
+            ),
+            result.message,
+          ],
+        }));
+      } catch (cause) {
+        Alert.alert("投稿を開けませんでした", errorMessage(cause));
+        return;
+      }
+    }
+    setSelectedProject(item.projectId);
+    setMode("chat");
+  }
+
+  async function saveLayout(
+    layout: Layout,
+    move: { id: string; offset: -1 | 1 },
+  ) {
+    if (!snapshot?.workspace || !workspace.editable || layoutBusy) return;
+    setLayoutBusy(true);
+    try {
+      const input = {
+        workspaceId: snapshot.workspace.id,
+        layout,
+        version: snapshot.layoutVersion,
+      };
+      pendingLayout.current = operationFor(
+        pendingLayout.current,
+        input,
+        Crypto.randomUUID,
+      );
+      await api.layout.save({
+        ...input,
+        operationId: pendingLayout.current.id,
+      });
+      pendingLayout.current = null;
+      setPendingMove(null);
+      await workspace.refresh(true);
+    } catch (cause) {
+      if (
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        cause.code === "CONFLICT"
+      ) {
+        setPendingMove(move);
+        Alert.alert(
+          "ページ設定が更新されました",
+          "並び替えは保持しました。最新のページを確認して再適用できます。",
+        );
+      } else {
+        Alert.alert("ページ設定を保存できませんでした", errorMessage(cause));
+      }
+      await workspace.refresh(true);
+    } finally {
+      setLayoutBusy(false);
+    }
+  }
+
+  function moveView(index: number, offset: -1 | 1) {
+    if (!snapshot || !workspace.editable || layoutBusy) return;
+    const next = [...snapshot.layout.views];
+    const [item] = next.splice(index, 1);
+    if (!item) return;
+    next.splice(index + offset, 0, item);
+    void saveLayout(
+      { ...snapshot.layout, views: next },
+      { id: item.id, offset },
+    );
+  }
+
+  function retryMove() {
+    if (!snapshot || !pendingMove) return;
+    const index = snapshot.layout.views.findIndex(
+      (item) => item.id === pendingMove.id,
+    );
+    const nextIndex = index + pendingMove.offset;
+    if (
+      index < 0 ||
+      nextIndex < 0 ||
+      nextIndex >= snapshot.layout.views.length
+    ) {
+      setPendingMove(null);
+      Alert.alert(
+        "並び替えできません",
+        "最新のページでビューの位置を確認してください。",
+      );
+      return;
+    }
+    moveView(index, pendingMove.offset);
+  }
+
+  async function loadOlderMessages() {
+    if (!visibleProject || !workspace.online || loadingOlder) return;
+    const projectId = visibleProject.id;
+    const current =
+      snapshot?.messages.filter((item) => item.projectId === projectId) ?? [];
+    const known = [...(olderByProject[projectId] ?? []), ...current].sort(
+      (a, b) =>
+        a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+    );
+    const oldest = known[0];
+    setLoadingOlder(true);
+    try {
+      const result = await api.messages.older({
+        projectId,
+        ...(oldest ? { before: oldest.createdAt, beforeId: oldest.id } : {}),
+      });
+      setOlderByProject((state) => ({
+        ...state,
+        [projectId]: [
+          ...result,
+          ...(state[projectId] ?? []).filter(
+            (item) => !result.some((older) => older.id === item.id),
+          ),
+        ],
+      }));
+      if (result.length < 50)
+        setNoMoreMessages((state) => ({ ...state, [projectId]: true }));
+    } catch (cause) {
+      Alert.alert("過去の投稿を取得できませんでした", errorMessage(cause));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   async function signIn() {
     setBusy(true);
@@ -125,26 +343,44 @@ function HomeScreen() {
   }
 
   async function sendMessage() {
-    if (!visibleProject || !workspace.editable || !draft.trim() || busy) return;
+    if (
+      !visibleProject ||
+      !workspace.editable ||
+      uploading ||
+      busy ||
+      (!chatDraft.body.trim() && !chatDraft.files.length)
+    )
+      return;
     setBusy(true);
     try {
+      const projectId = visibleProject.id;
+      const people =
+        snapshot?.people.filter((person) => person.projectId === projectId) ??
+        [];
       const input = {
-        projectId: visibleProject.id,
-        body: draft.trim(),
-        mentions: [],
-        attachmentIds: [],
+        projectId,
+        body: chatDraft.body.trim(),
+        mentions: chatDraft.mentions
+          .filter(
+            (mention) =>
+              people.some((person) => person.id === mention.id) &&
+              hasMention(chatDraft.body, mention.token),
+          )
+          .map((mention) => mention.id),
+        attachmentIds: chatDraft.files.map((file) => file.id),
       };
-      pendingMessage.current = operationFor(
-        pendingMessage.current,
+      const pending = operationFor(
+        pendingMessages.current[projectId] ?? null,
         input,
         Crypto.randomUUID,
       );
+      pendingMessages.current[projectId] = pending;
       await api.messages.create({
         ...input,
-        operationId: pendingMessage.current.id,
+        operationId: pending.id,
       });
-      pendingMessage.current = null;
-      setDraft("");
+      delete pendingMessages.current[projectId];
+      updateChatDraft(projectId, emptyChatDraft);
       await workspace.refresh(true);
     } catch (cause) {
       Alert.alert("送信できませんでした", errorMessage(cause));
@@ -214,7 +450,25 @@ function HomeScreen() {
     );
 
   const messages = visibleProject
-    ? snapshot.messages.filter((m) => m.projectId === visibleProject.id)
+    ? [
+        ...(directByProject[visibleProject.id] ?? []).filter(
+          (direct) =>
+            !snapshot.messages.some((current) => current.id === direct.id) &&
+            !(olderByProject[visibleProject.id] ?? []).some(
+              (older) => older.id === direct.id,
+            ),
+        ),
+        ...(olderByProject[visibleProject.id] ?? []).filter(
+          (older) =>
+            !snapshot.messages.some((current) => current.id === older.id),
+        ),
+        ...snapshot.messages.filter(
+          (item) => item.projectId === visibleProject.id,
+        ),
+      ].sort(
+        (a, b) =>
+          a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+      )
     : [];
   return (
     <SafeAreaView style={styles.page}>
@@ -227,6 +481,15 @@ function HomeScreen() {
           <Text style={styles.link}>ログアウト</Text>
         </Pressable>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setShowNotifications(true)}
+        style={styles.notificationTrigger}
+      >
+        <Text style={styles.link}>
+          通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
+        </Text>
+      </Pressable>
       <View style={[styles.sync, !workspace.editable && styles.offline]}>
         <Text style={styles.syncText}>
           {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}
@@ -240,65 +503,147 @@ function HomeScreen() {
         </Pressable>
       </View>
       {workspace.error && <Text style={styles.error}>{workspace.error}</Text>}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.projectScroll}
-        contentContainerStyle={styles.chips}
-      >
-        <Pressable
-          onPress={() => setSelectedProject(null)}
-          style={[styles.chip, !project && styles.activeChip]}
+      {mode !== "page" && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.projectScroll}
+          contentContainerStyle={styles.chips}
         >
-          <Text style={!project ? styles.activeChipText : styles.chipText}>
-            すべて
-          </Text>
-        </Pressable>
-        {snapshot.projects.map((item) => (
           <Pressable
-            key={item.id}
-            onPress={() => setSelectedProject(item.id)}
-            style={[styles.chip, project?.id === item.id && styles.activeChip]}
+            disabled={uploading}
+            onPress={() => setSelectedProject(null)}
+            style={[styles.chip, !project && styles.activeChip]}
           >
-            <View style={[styles.dot, { backgroundColor: item.color }]} />
-            <Text
-              style={
-                project?.id === item.id
-                  ? styles.activeChipText
-                  : styles.chipText
-              }
-            >
-              {item.name}
+            <Text style={!project ? styles.activeChipText : styles.chipText}>
+              すべて
             </Text>
           </Pressable>
-        ))}
-      </ScrollView>
+          {snapshot.projects.map((item) => (
+            <Pressable
+              key={item.id}
+              disabled={uploading}
+              onPress={() => setSelectedProject(item.id)}
+              style={[
+                styles.chip,
+                project?.id === item.id && styles.activeChip,
+              ]}
+            >
+              <View style={[styles.dot, { backgroundColor: item.color }]} />
+              <Text
+                style={
+                  project?.id === item.id
+                    ? styles.activeChipText
+                    : styles.chipText
+                }
+              >
+                {item.name}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
       <View style={styles.tabs}>
-        {(["list", "calendar", "cards", "chat"] as const).map((item) => (
-          <Pressable
-            key={item}
-            onPress={() => setMode(item)}
-            style={[styles.tab, mode === item && styles.activeTab]}
-          >
-            <Text
-              style={[styles.tabText, mode === item && styles.activeTabText]}
+        {(["page", "list", "calendar", "cards", "chat"] as const).map(
+          (item) => (
+            <Pressable
+              key={item}
+              disabled={uploading}
+              onPress={() => setMode(item)}
+              style={[styles.tab, mode === item && styles.activeTab]}
             >
-              {
+              <Text
+                style={[styles.tabText, mode === item && styles.activeTabText]}
+              >
                 {
-                  list: "一覧",
-                  calendar: "カレンダー",
-                  cards: "カード",
-                  chat: "チャット",
-                }[item]
-              }
-            </Text>
-          </Pressable>
-        ))}
+                  {
+                    page: "ページ",
+                    list: "一覧",
+                    calendar: "カレンダー",
+                    cards: "カード",
+                    chat: "チャット",
+                  }[item]
+                }
+              </Text>
+            </Pressable>
+          ),
+        )}
       </View>
       <ScrollView
         style={styles.content}
         contentContainerStyle={{ paddingBottom: 90 }}
       >
+        {mode === "page" && (
+          <>
+            <View style={styles.pageHeading}>
+              <Text style={styles.sectionTitle}>あなたのページ</Text>
+              {snapshot.layout.views.length < 12 && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!workspace.editable}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/view/[id]",
+                      params: { id: "new" },
+                    })
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.link,
+                      !workspace.editable && styles.disabled,
+                    ]}
+                  >
+                    ＋ ビューを追加
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+            {pendingMove && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={!workspace.editable || layoutBusy}
+                onPress={retryMove}
+                style={styles.retryMove}
+              >
+                <Text style={styles.link}>並び替えを再適用</Text>
+              </Pressable>
+            )}
+            {snapshot.truncated && (
+              <Text style={styles.error}>
+                タスクの取得上限に達しています。Web版で全件を確認してください。
+              </Text>
+            )}
+            {snapshot.layout.views.map((layoutView, index) => (
+              <TaskView
+                key={layoutView.id}
+                view={layoutView}
+                snapshot={snapshot}
+                index={index}
+                count={snapshot.layout.views.length}
+                editable={workspace.editable && !layoutBusy}
+                onConfigure={() =>
+                  router.push({
+                    pathname: "/view/[id]",
+                    params: { id: layoutView.id },
+                  })
+                }
+                onMove={(offset) => moveView(index, offset)}
+                renderTask={(task, card) => (
+                  <TaskRow
+                    task={task}
+                    card={card}
+                    projectColor={
+                      snapshot.projects.find(
+                        (project) => project.id === task.projectId,
+                      )?.color ?? ink
+                    }
+                  />
+                )}
+              />
+            ))}
+          </>
+        )}
         {mode === "calendar" && (
           <View style={styles.calendar}>
             <View style={styles.monthHeader}>
@@ -392,8 +737,24 @@ function HomeScreen() {
             <Text style={styles.sectionTitle}>
               {visibleProject?.name ?? "プロジェクトを選択"}の会話
             </Text>
+            {visibleProject && !noMoreMessages[visibleProject.id] && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={!workspace.online || loadingOlder}
+                onPress={() => void loadOlderMessages()}
+                style={styles.loadOlder}
+              >
+                <Text style={styles.link}>
+                  {loadingOlder ? "読み込み中…" : "過去の投稿を読み込む"}
+                </Text>
+              </Pressable>
+            )}
             {messages.length === 0 && (
-              <Text style={styles.empty}>まだ投稿はありません。</Text>
+              <Text style={styles.empty}>
+                {workspace.editable
+                  ? "まだ投稿はありません。"
+                  : "チャットはオフライン保存されません。接続後に表示します。"}
+              </Text>
             )}
             {messages.map((message) => (
               <View key={message.id} style={styles.message}>
@@ -403,6 +764,24 @@ function HomeScreen() {
                   )?.name ?? "メンバー"}
                 </Text>
                 <Text style={styles.messageBody}>{message.body}</Text>
+                {snapshot.attachments
+                  .filter(
+                    (file) =>
+                      file.targetType === "message" &&
+                      file.targetId === message.id,
+                  )
+                  .map((file) => (
+                    <Pressable
+                      key={file.id}
+                      accessibilityRole="button"
+                      onPress={() => void openAttachment(file)}
+                      style={styles.messageFile}
+                    >
+                      <Text style={styles.link} numberOfLines={1}>
+                        📎 {file.name}
+                      </Text>
+                    </Pressable>
+                  ))}
                 <View style={styles.messageFooter}>
                   <Text style={styles.meta}>
                     {new Date(message.createdAt).toLocaleString("ja-JP")}
@@ -444,11 +823,45 @@ function HomeScreen() {
       </ScrollView>
       {mode === "chat" ? (
         <View style={styles.composer}>
+          <View style={styles.composerTools}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {snapshot.people
+                .filter((person) => person.projectId === visibleProject?.id)
+                .map((person) => (
+                  <Pressable
+                    key={person.id}
+                    accessibilityRole="button"
+                    disabled={!workspace.editable || !visibleProject || busy}
+                    onPress={() => addMention(person)}
+                    style={styles.mentionChip}
+                  >
+                    <Text style={styles.mentionText}>@{person.name}</Text>
+                  </Pressable>
+                ))}
+            </ScrollView>
+            {visibleProject && (
+              <AttachmentField
+                key={visibleProject.id}
+                projectId={visibleProject.id}
+                files={chatDraft.files}
+                onChange={(files) =>
+                  updateChatDraft(visibleProject.id, { files })
+                }
+                disabled={!workspace.editable || busy}
+                onBusy={setUploading}
+              />
+            )}
+            <Text style={styles.retentionHint}>
+              チャットの添付は投稿から7日間保存します。
+            </Text>
+          </View>
           <TextInput
             style={styles.composerInput}
-            value={draft}
-            onChangeText={setDraft}
-            editable={workspace.editable && Boolean(visibleProject)}
+            value={chatDraft.body}
+            onChangeText={(body) =>
+              visibleProject && updateChatDraft(visibleProject.id, { body })
+            }
+            editable={workspace.editable && Boolean(visibleProject) && !busy}
             placeholder="メッセージを書く"
             multiline
             maxLength={10000}
@@ -456,13 +869,18 @@ function HomeScreen() {
           <Pressable
             onPress={() => void sendMessage()}
             disabled={
-              !workspace.editable || !visibleProject || !draft.trim() || busy
+              !workspace.editable ||
+              !visibleProject ||
+              (!chatDraft.body.trim() && !chatDraft.files.length) ||
+              uploading ||
+              busy
             }
             style={[
               styles.sendButton,
               (!workspace.editable ||
                 !visibleProject ||
-                !draft.trim() ||
+                (!chatDraft.body.trim() && !chatDraft.files.length) ||
+                uploading ||
                 busy) &&
                 styles.disabled,
             ]}
@@ -489,6 +907,71 @@ function HomeScreen() {
           <Text style={styles.primaryText}>＋ タスクを追加</Text>
         </Pressable>
       )}
+      <Modal
+        visible={showNotifications}
+        animationType="slide"
+        onRequestClose={() => setShowNotifications(false)}
+      >
+        <SafeAreaView style={styles.page}>
+          <View style={styles.notificationHeader}>
+            <Text style={styles.sectionTitle}>通知</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowNotifications(false)}
+            >
+              <Text style={styles.link}>閉じる</Text>
+            </Pressable>
+          </View>
+          <ScrollView style={styles.content}>
+            {!snapshot.notifications.length && (
+              <Text style={styles.empty}>通知はありません。</Text>
+            )}
+            {snapshot.notifications.map((item) => (
+              <View key={item.id} style={styles.message}>
+                <Text style={styles.taskTitle}>
+                  {item.readAt ? "" : "● "}
+                  {item.title}
+                </Text>
+                <Text style={styles.meta}>
+                  {
+                    {
+                      assignment: "担当タスク",
+                      mention: "メンション",
+                      due: "期限",
+                    }[item.kind]
+                  }{" "}
+                  · {new Date(item.createdAt).toLocaleString("ja-JP")}
+                </Text>
+                <View style={styles.messageFooter}>
+                  {!item.readAt && workspace.editable && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void readNotification(item.id)}
+                    >
+                      <Text style={styles.link}>既読にする</Text>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void openNotification(item)}
+                  >
+                    <Text style={styles.link}>開く</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+          {unreadCount > 0 && workspace.editable && (
+            <Pressable
+              style={styles.addButton}
+              accessibilityRole="button"
+              onPress={() => void readNotification()}
+            >
+              <Text style={styles.primaryText}>すべて既読にする</Text>
+            </Pressable>
+          )}
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -544,6 +1027,15 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 14,
   },
+  notificationTrigger: { paddingHorizontal: 20, paddingBottom: 8 },
+  notificationHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: border,
+  },
   sync: {
     flexDirection: "row",
     alignItems: "center",
@@ -582,6 +1074,17 @@ const styles = StyleSheet.create({
   tabText: { color: muted, fontSize: 12 },
   activeTabText: { color: ink, fontWeight: "700" },
   content: { flex: 1, paddingHorizontal: 16, paddingTop: 14 },
+  pageHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  retryMove: {
+    padding: 12,
+    marginBottom: 12,
+    borderRadius: 8,
+    backgroundColor: "#f1f5e5",
+  },
   sectionTitle: {
     fontSize: 16,
     fontWeight: "700",
@@ -652,6 +1155,8 @@ const styles = StyleSheet.create({
   },
   messageAuthor: { color: ink, fontWeight: "700", fontSize: 12 },
   messageBody: { color: ink, fontSize: 14, lineHeight: 21, marginTop: 7 },
+  messageFile: { paddingVertical: 7 },
+  loadOlder: { alignItems: "center", paddingVertical: 10 },
   messageFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -659,15 +1164,25 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   composer: {
-    flexDirection: "row",
     gap: 8,
     padding: 12,
     borderTopWidth: 1,
     borderTopColor: border,
     backgroundColor: "white",
   },
+  composerTools: { gap: 4 },
+  mentionChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginRight: 6,
+    borderWidth: 1,
+    borderColor: border,
+    borderRadius: 14,
+  },
+  mentionText: { color: ink, fontSize: 11 },
+  retentionHint: { color: muted, fontSize: 11 },
   composerInput: {
-    flex: 1,
+    minHeight: 42,
     maxHeight: 110,
     borderWidth: 1,
     borderColor: border,
@@ -678,7 +1193,9 @@ const styles = StyleSheet.create({
   sendButton: {
     backgroundColor: ink,
     borderRadius: 9,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    alignSelf: "flex-end",
     justifyContent: "center",
   },
   addButton: {

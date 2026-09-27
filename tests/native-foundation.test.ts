@@ -9,9 +9,14 @@ import {
   deadlineInput,
   deadlineTimeInput,
 } from "../apps/native/src/lib/deadline-input";
+import { uploadMetadata } from "../apps/native/src/lib/file-policy";
+import { hasMention, mentionToken } from "../apps/native/src/lib/mentions";
 import { operationFor } from "../apps/native/src/lib/operation";
+import { taskSource } from "../apps/native/src/lib/task-source";
 import {
   CACHE_TTL,
+  MAX_FILE_SIZE,
+  type Message,
   type Snapshot,
   type Task,
   taskFieldsSchema,
@@ -107,4 +112,64 @@ it("reuses a mutation ID for an identical retry and changes it with the input", 
   expect(operationFor(first, { title: "A" }, createId).id).toBe(first.id);
   expect(operationFor(first, { title: "B" }, createId).id).not.toBe(first.id);
   expect(sequence).toBe(2);
+});
+
+it("accepts an exact 20 MiB document and rejects unsupported or oversized files", () => {
+  expect(uploadMetadata("report.pdf", MAX_FILE_SIZE)).toEqual({
+    name: "report.pdf",
+    size: MAX_FILE_SIZE,
+    mime: "application/pdf",
+  });
+  expect(uploadMetadata("資料\\2026.png", 8).name).toBe("資料_2026.png");
+  expect(() => uploadMetadata("report.pdf", MAX_FILE_SIZE + 1)).toThrow("20MB");
+  expect(() => uploadMetadata("report.pdf", 0)).toThrow("20MB");
+  expect(() => uploadMetadata("script.exe", 8)).toThrow(
+    "画像・PDF・Office文書",
+  );
+});
+
+it("loads a paged chat message and its attachments for task conversion", () => {
+  const message: Message = {
+    id: "old-message",
+    projectId: "project-1",
+    authorId: "user-a",
+    body: "古い投稿",
+    version: 1,
+    createdAt: "2026-09-25T00:00:00Z",
+    updatedAt: "2026-09-25T00:00:00Z",
+    taskId: null,
+    mentions: [],
+  };
+  const file = {
+    id: "file-1",
+    projectId: "project-1",
+    name: "report.pdf",
+    mime: "application/pdf",
+    size: 100,
+    createdAt: "2026-09-25T00:00:00Z",
+    targetType: "message" as const,
+    targetId: message.id,
+  };
+  const fetched = { message, attachments: [file] };
+  expect(taskSource(snapshot, message.id, fetched)).toEqual(fetched);
+  expect(taskSource(snapshot, "another-message", fetched)).toBeNull();
+  expect(taskSource(snapshot, message.id, null)).toBeNull();
+});
+
+it("distinguishes members with the same name and ignores removed mentions", () => {
+  const first = { id: "user-a", name: "佐藤", email: "a@example.com" };
+  const second = { id: "user-b", name: "佐藤", email: "b@example.com" };
+  const firstToken = mentionToken(first, [first, second]);
+  const secondToken = mentionToken(second, [first, second]);
+  expect(firstToken).not.toBe(secondToken);
+  expect(hasMention(`確認をお願いします ${firstToken}。`, firstToken)).toBe(
+    true,
+  );
+  expect(hasMention(`確認をお願いします ${firstToken}。`, secondToken)).toBe(
+    false,
+  );
+  expect(hasMention(`確認をお願いします ${firstToken}さん`, firstToken)).toBe(
+    false,
+  );
+  expect(hasMention("確認をお願いします", firstToken)).toBe(false);
 });

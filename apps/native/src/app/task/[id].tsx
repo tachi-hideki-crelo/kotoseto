@@ -18,13 +18,16 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AttachmentField } from "../../components/AttachmentField";
 import { api, errorMessage } from "../../lib/api";
+import type { UploadedFile } from "../../lib/attachments";
 import {
   deadlineFields,
   deadlineInput,
   deadlineTimeInput,
 } from "../../lib/deadline-input";
 import { operationFor, type PendingOperation } from "../../lib/operation";
+import { type FetchedMessage, taskSource } from "../../lib/task-source";
 import { useWorkspace } from "../../lib/workspace";
 
 const ink = "#26352e";
@@ -52,15 +55,33 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const snapshot = workspace.data;
   const editing = params.id !== "new";
   const task = snapshot?.tasks.find((item) => item.id === params.id);
-  const source = snapshot?.messages.find(
-    (m) => m.id === params.sourceMessageId,
+  const [fetchedSource, setFetchedSource] = useState<FetchedMessage | null>(
+    null,
   );
+  const resolvedSource = taskSource(
+    snapshot ?? null,
+    params.sourceMessageId,
+    fetchedSource,
+  );
+  const source = resolvedSource?.message;
   const projectId = task?.projectId ?? source?.projectId ?? params.projectId;
   const project = snapshot?.projects.find((item) => item.id === projectId);
-  const sourceAttachmentIds =
-    snapshot?.attachments
-      .filter((a) => a.targetType === "message" && a.targetId === source?.id)
-      .map((a) => a.id) ?? [];
+  const sourceFiles = resolvedSource?.attachments ?? [];
+  const sourceAttachmentIds = sourceFiles.map((file) => file.id);
+  const baseFiles: UploadedFile[] = editing
+    ? (snapshot?.attachments.filter(
+        (file) => file.targetType === "task" && file.targetId === task?.id,
+      ) ?? [])
+    : sourceFiles;
+  const [addedFiles, setAddedFiles] = useState<UploadedFile[]>([]);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const files = [
+    ...baseFiles.filter((file) => !removedIds.includes(file.id)),
+    ...addedFiles.filter(
+      (file) => !baseFiles.some((base) => base.id === file.id),
+    ),
+  ];
   const [title, setTitle] = useState(
     task?.title ?? (source ? source.body.split("\n")[0].slice(0, 200) : ""),
   );
@@ -78,7 +99,42 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
-  const initialized = useRef(Boolean(task || (!editing && snapshot)));
+  const initialized = useRef(
+    Boolean(
+      task || (!editing && snapshot && (!params.sourceMessageId || source)),
+    ),
+  );
+
+  useEffect(() => {
+    if (
+      editing ||
+      !params.sourceMessageId ||
+      fetchedSource ||
+      !workspace.online ||
+      snapshot?.messages.some(
+        (message) => message.id === params.sourceMessageId,
+      )
+    )
+      return;
+    let current = true;
+    void api.messages
+      .get({ id: params.sourceMessageId })
+      .then((result) => {
+        if (current) setFetchedSource(result);
+      })
+      .catch((cause) => {
+        if (current) setError(errorMessage(cause));
+      });
+    return () => {
+      current = false;
+    };
+  }, [
+    editing,
+    fetchedSource,
+    params.sourceMessageId,
+    snapshot?.messages,
+    workspace.online,
+  ]);
 
   function loadLatest() {
     if (!task) return;
@@ -90,6 +146,8 @@ function TaskEditor({ params }: { params: RouteParams }) {
     setDueDate(deadlineInput(task));
     setDueTime(deadlineTimeInput(task));
     setBaseVersion(task.version);
+    setAddedFiles([]);
+    setRemovedIds([]);
     setConflict(false);
     setError(null);
   }
@@ -106,17 +164,25 @@ function TaskEditor({ params }: { params: RouteParams }) {
       setDueTime(deadlineTimeInput(task));
       setBaseVersion(task.version);
       initialized.current = true;
-    } else if (!editing && snapshot) {
+    } else if (!editing && snapshot && (!params.sourceMessageId || source)) {
       if (source) {
         setTitle(source.body.split("\n")[0].slice(0, 200));
         setDescription(source.body);
       }
       initialized.current = true;
     }
-  }, [editing, snapshot, source, task]);
+  }, [editing, params.sourceMessageId, snapshot, source, task]);
 
   async function save() {
-    if (!snapshot || !project || !workspace.editable || busy) return;
+    if (
+      !snapshot ||
+      !project ||
+      (params.sourceMessageId && source?.id !== params.sourceMessageId) ||
+      !workspace.editable ||
+      busy ||
+      uploading
+    )
+      return;
     setError(null);
     const deadline = deadlineFields(task, dueDate, dueTime);
     if (!deadline) {
@@ -130,11 +196,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       priority,
       assigneeId,
       ...deadline,
-      attachmentIds: editing
-        ? snapshot.attachments
-            .filter((a) => a.targetType === "task" && a.targetId === task?.id)
-            .map((a) => a.id)
-        : sourceAttachmentIds,
+      attachmentIds: files.map((file) => file.id),
     });
     if (!fields.success) {
       setError(fields.error.issues[0]?.message ?? "入力を確認してください");
@@ -202,7 +264,12 @@ function TaskEditor({ params }: { params: RouteParams }) {
       </SafeAreaView>
     );
 
-  if (!snapshot || !project || (editing && !task))
+  if (
+    !snapshot ||
+    !project ||
+    (editing && !task) ||
+    (params.sourceMessageId && !source && Boolean(error))
+  )
     return (
       <SafeAreaView style={styles.center}>
         <Text style={styles.error}>
@@ -234,6 +301,9 @@ function TaskEditor({ params }: { params: RouteParams }) {
           <Text style={styles.note}>
             チャットの投稿から作成します。投稿とのリンクを保存します。
           </Text>
+        )}
+        {params.sourceMessageId && !source && (
+          <Text style={styles.note}>元の投稿を読み込んでいます…</Text>
         )}
         {conflict && (
           <Pressable
@@ -365,14 +435,52 @@ function TaskEditor({ params }: { params: RouteParams }) {
             </Pressable>
           ))}
         </View>
+        <Text style={styles.label}>添付ファイル</Text>
+        <AttachmentField
+          projectId={project.id}
+          files={files}
+          onChange={(next) => {
+            setRemovedIds(
+              baseFiles
+                .filter((file) => !next.some((item) => item.id === file.id))
+                .map((file) => file.id),
+            );
+            setAddedFiles(
+              next.filter(
+                (file) => !baseFiles.some((base) => base.id === file.id),
+              ),
+            );
+          }}
+          lockedIds={editing ? [] : sourceAttachmentIds}
+          disabled={
+            !workspace.editable ||
+            busy ||
+            Boolean(params.sourceMessageId && !source)
+          }
+          onBusy={setUploading}
+        />
+        <Text style={styles.note}>
+          タスクの添付は完了後7日間保存します。チャットから引き継いだファイルもタスク側で保持します。
+        </Text>
         {error && <Text style={styles.error}>{error}</Text>}
         <Pressable
           accessibilityRole="button"
-          disabled={!workspace.editable || busy || conflict}
+          disabled={
+            !workspace.editable ||
+            busy ||
+            uploading ||
+            conflict ||
+            Boolean(params.sourceMessageId && !source)
+          }
           onPress={() => void save()}
           style={[
             styles.save,
-            (!workspace.editable || busy || conflict) && styles.disabled,
+            (!workspace.editable ||
+              busy ||
+              uploading ||
+              conflict ||
+              (params.sourceMessageId && !source)) &&
+              styles.disabled,
           ]}
         >
           <Text style={styles.saveText}>{busy ? "保存中…" : "保存する"}</Text>
