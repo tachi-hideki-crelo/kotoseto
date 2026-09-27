@@ -154,6 +154,7 @@ export interface Task extends Omit<TaskFields, "attachmentIds"> {
   sourceMessageId: string | null;
   createdAt: string;
   updatedAt: string;
+  completedAt: string | null;
 }
 export interface Message {
   id: string;
@@ -202,7 +203,9 @@ export interface Snapshot {
   truncated: boolean;
 }
 export const CACHE_TTL = 24 * 60 * 60 * 1000;
-export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+export const MAX_FILE_SIZE = 20 * 1024 * 1024;
+export const ATTACHMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+export const UNUSED_ATTACHMENT_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const ALLOWED_MIMES: Record<string, string[]> = {
   "image/jpeg": ["jpg", "jpeg"],
   "image/png": ["png"],

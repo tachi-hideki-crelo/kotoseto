@@ -31,6 +31,7 @@ const task: Task = {
   version: 1,
   createdAt: "2026-09-27T00:00:00Z",
   updatedAt: "2026-09-27T00:00:00Z",
+  completedAt: null,
 };
 const snapshot = {
   user: { id: "user-a", name: "A", email: "a@example.com", image: null },

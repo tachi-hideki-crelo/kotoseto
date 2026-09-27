@@ -76,6 +76,7 @@ export const tasks = sqliteTable(
     sourceMessageId: text("source_message_id"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    completedAt: text("completed_at"),
   },
   (t) => [
     index("task_project_idx").on(t.projectId),

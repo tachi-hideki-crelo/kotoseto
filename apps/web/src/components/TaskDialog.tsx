@@ -328,6 +328,9 @@ export default function TaskDialog({
               : []
           }
         />
+        <p className="form-hint">
+          タスクの添付は、タスクの完了後7日間保存します。
+        </p>
         {task && (
           <AttachmentList
             attachments={snapshot.attachments.filter(

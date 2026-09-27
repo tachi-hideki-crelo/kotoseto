@@ -110,6 +110,12 @@ test("chat attachment becomes one task and source remains accessible", async ({
     .getByRole("button", { name: /Webサイト制作/ })
     .click();
   await page.getByRole("button", { name: /^チャット/ }).click();
+  await expect(page.locator(".composer .file-limit")).toHaveText("各20MBまで");
+  await expect(
+    page.getByText(
+      "添付は投稿から7日間保存します。タスクに登録した添付はタスク側でも保存します。",
+    ),
+  ).toBeVisible();
   const title = prefix();
   await page.getByLabel("メッセージ", { exact: true }).fill(title);
   await page.locator('.composer input[type="file"]').setInputFiles({
@@ -125,6 +131,11 @@ test("chat attachment becomes one task and source remains accessible", async ({
     .getByRole("button", { name: "タスクにする", exact: true })
     .click();
   await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText("タスクの添付は、タスクの完了後7日間保存します。"),
+  ).toBeVisible();
   await expect(page.getByRole("dialog").locator(".file-chip")).toHaveText(
     /notes.pdf/,
   );

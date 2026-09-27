@@ -87,6 +87,15 @@ beforeAll(async () => {
     .map((s) => s.trim())
     .filter(Boolean))
     await db.prepare(statement).run();
+  const retentionMigration = await readFile(
+    "packages/db/migrations/0002_attachment_retention.sql",
+    "utf8",
+  );
+  for (const statement of retentionMigration
+    .split("--> statement-breakpoint")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
 });
 afterAll(async () => {
   await mf?.dispose();
@@ -300,6 +309,11 @@ describe("private files and chat-to-task conversion", () => {
         )
       ).status,
     ).toBe(413);
+    const exactLimit = new Uint8Array(MAX_FILE_SIZE);
+    exactLimit.set(new TextEncoder().encode("%PDF-1.7\n"));
+    expect(
+      (await upload(op(), "project-web", "demo-owner", exactLimit)).status,
+    ).toBe(200);
     const id = op();
     expect((await upload(id)).status).toBe(200);
     expect((await upload(id)).status).toBe(200);
@@ -692,7 +706,7 @@ describe("maintenance jobs and partial failures", () => {
       },
     } as unknown as import("../packages/api/src/context").Env;
     await expect(cleanupAttachments(failedEnv)).rejects.toThrow(
-      "simulated R2 outage",
+      "AttachmentCleanupFailed",
     );
     expect(
       (
@@ -769,6 +783,277 @@ describe("maintenance jobs and partial failures", () => {
         .bind(file)
         .first(),
     ).toBeNull();
+  });
+});
+
+describe("attachment retention", () => {
+  const daysAgo = (days: number) =>
+    new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+
+  it("backfills the completion time of existing completed tasks", async () => {
+    const task = await db
+      .prepare(
+        "SELECT updated_at AS updatedAt,completed_at AS completedAt FROM tasks WHERE id='task-design'",
+      )
+      .first<{ updatedAt: string; completedAt: string | null }>();
+    expect(task?.completedAt).toBe(task?.updatedAt);
+  });
+
+  it("expires chat files after seven days without deleting the message", async () => {
+    const { cleanupAttachments } = await import("../apps/server/src/jobs");
+    const bucket = await mf.getR2Bucket("FILES");
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "保存期間を確認する投稿",
+      mentions: [],
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    await db
+      .prepare("UPDATE messages SET created_at=? WHERE id=?")
+      .bind(daysAgo(8), message.id)
+      .run();
+    await db
+      .prepare("UPDATE attachments SET created_at=? WHERE id=?")
+      .bind(daysAgo(8), fileId)
+      .run();
+    expect((await owner.messages.get({ id: message.id })).attachments).toEqual(
+      [],
+    );
+    expect(
+      (await owner.snapshot()).messages.some((item) => item.id === message.id),
+    ).toBe(true);
+    expect(
+      (await owner.snapshot()).attachments.some((item) => item.id === fileId),
+    ).toBe(false);
+    for (const user of ["demo-owner", "demo-member"]) {
+      expect(
+        (
+          await mf.dispatchFetch(`http://localhost/api/files/${fileId}`, {
+            headers: { Cookie: `taskroom_dev=${user}` },
+          })
+        ).status,
+      ).toBe(403);
+    }
+    await expect(
+      owner.tasks.create({
+        ...defaults,
+        projectId: "project-web",
+        attachmentIds: [fileId],
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await cleanupAttachments({
+      DB: db,
+      FILES: bucket,
+    } as unknown as import("../packages/api/src/context").Env);
+    expect(await bucket.get(`projects/project-web/${fileId}`)).toBeNull();
+    expect(
+      await db
+        .prepare("SELECT 1 FROM attachments WHERE id=?")
+        .bind(fileId)
+        .first(),
+    ).toBeNull();
+  });
+
+  it("keeps task files until seven days after completion, including edits and reopen", async () => {
+    const { cleanupAttachments } = await import("../apps/server/src/jobs");
+    const bucket = await mf.getR2Bucket("FILES");
+    const fileId = op();
+    await upload(fileId);
+    const task = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    await db
+      .prepare("UPDATE attachments SET created_at=? WHERE id=?")
+      .bind(daysAgo(8), fileId)
+      .run();
+    const env = {
+      DB: db,
+      FILES: bucket,
+    } as unknown as import("../packages/api/src/context").Env;
+    await cleanupAttachments(env);
+    expect(await bucket.get(`projects/project-web/${fileId}`)).not.toBeNull();
+
+    await owner.tasks.update({
+      ...defaults,
+      id: task.id,
+      version: 1,
+      status: "done",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    const completed = await db
+      .prepare("SELECT completed_at AS completedAt FROM tasks WHERE id=?")
+      .bind(task.id)
+      .first<{ completedAt: string | null }>();
+    expect(completed?.completedAt).not.toBeNull();
+    await owner.tasks.update({
+      ...defaults,
+      id: task.id,
+      version: 2,
+      status: "done",
+      description: "完了後に本文を編集",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    expect(
+      (
+        await db
+          .prepare("SELECT completed_at AS completedAt FROM tasks WHERE id=?")
+          .bind(task.id)
+          .first<{ completedAt: string | null }>()
+      )?.completedAt,
+    ).toBe(completed?.completedAt);
+    await db
+      .prepare("UPDATE tasks SET completed_at=? WHERE id=?")
+      .bind(daysAgo(6), task.id)
+      .run();
+    await cleanupAttachments(env);
+    expect(await bucket.get(`projects/project-web/${fileId}`)).not.toBeNull();
+
+    await owner.tasks.update({
+      ...defaults,
+      id: task.id,
+      version: 3,
+      status: "todo",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    expect(
+      (
+        await db
+          .prepare("SELECT completed_at AS completedAt FROM tasks WHERE id=?")
+          .bind(task.id)
+          .first<{ completedAt: string | null }>()
+      )?.completedAt,
+    ).toBeNull();
+    await cleanupAttachments(env);
+    expect(await bucket.get(`projects/project-web/${fileId}`)).not.toBeNull();
+
+    await owner.tasks.update({
+      ...defaults,
+      id: task.id,
+      version: 4,
+      status: "done",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    await db
+      .prepare("UPDATE tasks SET completed_at=? WHERE id=?")
+      .bind(daysAgo(8), task.id)
+      .run();
+    const lateFileId = op();
+    await upload(lateFileId);
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        id: task.id,
+        version: 5,
+        status: "done",
+        attachmentIds: [lateFileId],
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(
+      (await owner.snapshot()).attachments.some((item) => item.id === fileId),
+    ).toBe(false);
+    expect(
+      (
+        await mf.dispatchFetch(`http://localhost/api/files/${fileId}`, {
+          headers: { Cookie: "taskroom_dev=demo-owner" },
+        })
+      ).status,
+    ).toBe(403);
+    await cleanupAttachments(env);
+    expect(await bucket.get(`projects/project-web/${fileId}`)).toBeNull();
+  });
+
+  it("expires only the chat link while a converted task is still open", async () => {
+    const { cleanupAttachments } = await import("../apps/server/src/jobs");
+    const bucket = await mf.getR2Bucket("FILES");
+    const fileId = op();
+    await upload(fileId);
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "引き継ぐ資料",
+      mentions: [],
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    const task = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      operationId: op(),
+    });
+    await db
+      .prepare("UPDATE messages SET created_at=? WHERE id=?")
+      .bind(daysAgo(8), message.id)
+      .run();
+    await db
+      .prepare("UPDATE attachments SET created_at=? WHERE id=?")
+      .bind(daysAgo(8), fileId)
+      .run();
+    await cleanupAttachments({
+      DB: db,
+      FILES: bucket,
+    } as unknown as import("../packages/api/src/context").Env);
+    expect((await owner.messages.get({ id: message.id })).attachments).toEqual(
+      [],
+    );
+    expect(
+      (await owner.snapshot()).attachments
+        .filter((item) => item.id === fileId)
+        .map((item) => [item.targetType, item.targetId]),
+    ).toEqual([["task", task.id]]);
+    expect(await bucket.get(`projects/project-web/${fileId}`)).not.toBeNull();
+    expect(
+      (
+        await mf.dispatchFetch(`http://localhost/api/files/${fileId}`, {
+          headers: { Cookie: "taskroom_dev=demo-member" },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("uses updated_at for completed tasks written during the migration rollout", async () => {
+    const { cleanupAttachments } = await import("../apps/server/src/jobs");
+    const bucket = await mf.getR2Bucket("FILES");
+    const fileId = op();
+    await upload(fileId);
+    const task = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      status: "done",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    await db
+      .prepare("UPDATE tasks SET completed_at=NULL,updated_at=? WHERE id=?")
+      .bind(daysAgo(8), task.id)
+      .run();
+    await db
+      .prepare("UPDATE attachments SET created_at=? WHERE id=?")
+      .bind(daysAgo(8), fileId)
+      .run();
+    expect(
+      (
+        await mf.dispatchFetch(`http://localhost/api/files/${fileId}`, {
+          headers: { Cookie: "taskroom_dev=demo-owner" },
+        })
+      ).status,
+    ).toBe(403);
+    await cleanupAttachments({
+      DB: db,
+      FILES: bucket,
+    } as unknown as import("../packages/api/src/context").Env);
+    expect(await bucket.get(`projects/project-web/${fileId}`)).toBeNull();
   });
 });
 

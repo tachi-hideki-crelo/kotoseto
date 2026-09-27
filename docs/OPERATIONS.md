@@ -15,9 +15,9 @@ cd apps/server
 bunx wrangler tail
 ```
 
-確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`backup_completed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`attachment_cleanup_completed`、`attachment_cleanup_failed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。
 
-通知は毎分、日次バックアップと未使用添付の整理は毎日18:00 UTC（翌日03:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。未使用添付は24時間経過後、1回最大10件を整理し、R2削除失敗は次回再試行します。
+通知は毎分、添付の整理と日次バックアップは毎日18:00 UTC（翌日03:00 JST）に順番に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大100件で、失敗したファイルは次回再試行します。100件を超える滞留がある場合は次回以降のジョブで削除されます。
 
 ## バックアップ
 
@@ -56,7 +56,7 @@ FILESのオブジェクトが失われている場合、DB復元だけでは添�
 
 ## スキーマ変更
 
-`packages/db/src/schema` を変更して `bun run db:generate` を実行します。Drizzle Kitの出力は `packages/db/src/migrations/<timestamp>/migration.sql`、Wranglerが実行するSQLは `packages/db/migrations/NNNN_name.sql` です。新しい生成SQLを新しい連番ファイルへ転記し、既存マイグレーションを書き換えず、ローカルの新規DBと既存DBの両方で適用を確認してください。
+`packages/db/src/schema` を変更して `bun run db:generate` を実行します。Drizzle Kitの出力は `packages/db/src/migrations/<timestamp>/migration.sql`、Wranglerが実行するSQLは `packages/db/migrations/NNNN_name.sql` です。新しい生成SQLを新しい連番ファイルへ転記し、既存マイグレーションを書き換えず、ローカルの新規DBと既存DBの両方で適用を確認してください。`0002_attachment_retention.sql` は既存の完了済みタスクについて完了時刻の記録がないため、`updated_at` を完了時刻として補完します。これは実際の完了時刻より遅い場合があり、その分だけ添付の保持が長くなります。
 
 ## 容量と費用の確認
 

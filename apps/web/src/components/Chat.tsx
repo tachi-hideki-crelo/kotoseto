@@ -129,6 +129,9 @@ export default function Chat({
           </span>
           <h2>{project.name}のチャット</h2>
           <p>相談も、アイデアも。会話から次のタスクへ。</p>
+          <p>
+            添付は投稿から7日間保存します。タスクに登録した添付はタスク側でも保存します。
+          </p>
         </div>
         <div className="chat-messages">
           {!allLoaded && (

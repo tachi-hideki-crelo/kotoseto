@@ -1,4 +1,8 @@
 import type { Env } from "@taskroom/api/context";
+import {
+  ATTACHMENT_RETENTION_MS,
+  UNUSED_ATTACHMENT_RETENTION_MS,
+} from "@taskroom/shared";
 
 export async function reminders(env: Env, now = new Date()) {
   const due = await env.DB.prepare(
@@ -40,25 +44,85 @@ export async function reminders(env: Env, now = new Date()) {
     .run();
   return due.results.length;
 }
-export async function cleanupAttachments(env: Env) {
-  const old = await env.DB.prepare(
-    "SELECT id,object_key FROM attachments a WHERE created_at<? AND NOT EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id) LIMIT 10",
+export async function cleanupAttachments(env: Env, now = new Date()) {
+  const expiredAt = new Date(
+    now.getTime() - ATTACHMENT_RETENTION_MS,
+  ).toISOString();
+  const expiredMessages = await env.DB.prepare(
+    "DELETE FROM attachment_links WHERE target_type='message' AND EXISTS(SELECT 1 FROM messages m WHERE m.id=attachment_links.target_id AND m.created_at<=?)",
   )
-    .bind(new Date(Date.now() - 86400000).toISOString())
-    .all<{ id: string; object_key: string }>();
-  for (const file of old.results) {
-    // Claim in D1 before deleting R2. Task/message writes recheck ready=1 in their batch.
-    const claimed = await env.DB.prepare(
-      "UPDATE attachments SET ready=2 WHERE id=? AND NOT EXISTS(SELECT 1 FROM attachment_links WHERE attachment_id=?) RETURNING id",
+    .bind(expiredAt)
+    .run();
+  const expiredTasks = await env.DB.prepare(
+    "DELETE FROM attachment_links WHERE target_type='task' AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=attachment_links.target_id AND t.status='done' AND COALESCE(t.completed_at,t.updated_at)<=?)",
+  )
+    .bind(expiredAt)
+    .run();
+  const old = await env.DB.prepare(
+    "SELECT id,object_key FROM attachments a WHERE created_at<? AND NOT EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id) LIMIT 100",
+  )
+    .bind(
+      new Date(now.getTime() - UNUSED_ATTACHMENT_RETENTION_MS).toISOString(),
     )
-      .bind(file.id, file.id)
-      .first();
-    if (!claimed) continue;
-    await env.FILES.delete(file.object_key);
-    await env.DB.prepare("DELETE FROM attachments WHERE id=? AND ready=2")
-      .bind(file.id)
-      .run();
+    .all<{ id: string; object_key: string }>();
+  let failed = false;
+  let deleted = 0;
+  for (const file of old.results) {
+    try {
+      // Claim in D1 before deleting R2. Task/message writes recheck ready=1 in their batch.
+      const claimed = await env.DB.prepare(
+        "UPDATE attachments SET ready=2 WHERE id=? AND NOT EXISTS(SELECT 1 FROM attachment_links WHERE attachment_id=?) RETURNING id",
+      )
+        .bind(file.id, file.id)
+        .first();
+      if (!claimed) continue;
+      await env.FILES.delete(file.object_key);
+      await env.DB.prepare("DELETE FROM attachments WHERE id=? AND ready=2")
+        .bind(file.id)
+        .run();
+      deleted++;
+    } catch {
+      failed = true;
+      console.warn(
+        JSON.stringify({
+          event: "attachment_cleanup_failed",
+          attachmentId: file.id,
+        }),
+      );
+    }
   }
+  console.info(
+    JSON.stringify({
+      event: "attachment_cleanup_completed",
+      expiredMessageLinks: expiredMessages.meta.changes,
+      expiredTaskLinks: expiredTasks.meta.changes,
+      deletedObjects: deleted,
+      possibleBacklog: old.results.length === 100,
+    }),
+  );
+  if (failed) throw new Error("AttachmentCleanupFailed");
+}
+export async function dailyMaintenance(env: Env) {
+  const failed: string[] = [];
+  // A D1 export blocks other queries, so run cleanup and backup in sequence.
+  for (const step of [
+    { name: "attachments", run: cleanupAttachments },
+    { name: "backup", run: backup },
+  ]) {
+    try {
+      await step.run(env);
+    } catch {
+      failed.push(step.name);
+      console.error(
+        JSON.stringify({
+          event: "daily_maintenance_step_failed",
+          step: step.name,
+        }),
+      );
+    }
+  }
+  if (failed.length)
+    throw new Error(`DailyMaintenanceFailed:${failed.join(",")}`);
 }
 export async function storeBackup(
   bucket: R2Bucket,

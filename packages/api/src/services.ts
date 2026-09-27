@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { tasks as taskTable } from "@taskroom/db/schema/app";
 import {
+  ATTACHMENT_RETENTION_MS,
   type Attachment,
   DEFAULT_LAYOUT,
   layoutSchema,
@@ -12,12 +13,33 @@ import {
   type Snapshot,
   type Task,
   type TaskFields,
+  UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
 import { inArray } from "drizzle-orm";
 import type { Context } from "./context";
 
 export const taskColumns =
-  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt";
+  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt";
+export const activeAttachmentLinkSql = `(
+  (l.target_type='message' AND EXISTS(SELECT 1 FROM messages m WHERE m.id=l.target_id AND m.created_at>?))
+  OR (l.target_type='task' AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=l.target_id AND (t.status!='done' OR COALESCE(t.completed_at,t.updated_at)>?)))
+)`;
+export const accessibleAttachmentSql = `(
+  (a.uploader_id=? AND a.created_at>? AND NOT EXISTS(SELECT 1 FROM attachment_links other WHERE other.attachment_id=a.id))
+  OR EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id AND ${activeAttachmentLinkSql})
+)`;
+export function attachmentCutoff(now = new Date()): string {
+  return new Date(now.getTime() - ATTACHMENT_RETENTION_MS).toISOString();
+}
+export function accessibleAttachmentValues(userId: string, now = new Date()) {
+  const cutoff = attachmentCutoff(now);
+  return [
+    userId,
+    new Date(now.getTime() - UNUSED_ATTACHMENT_RETENTION_MS).toISOString(),
+    cutoff,
+    cutoff,
+  ];
+}
 export function sql(ctx: Context, text: string, ...values: unknown[]) {
   return ctx.env.DB.prepare(text).bind(...values);
 }
@@ -75,11 +97,11 @@ export function writeGuard(
 ) {
   const guard = projectGuard(ctx, projectId);
   if (attachmentIds.length) {
-    guard.query += ` AND (SELECT COUNT(*) FROM attachments a WHERE a.id IN (${attachmentIds.map(() => "?").join(",")}) AND a.project_id=? AND a.ready=1 AND (a.uploader_id=? OR EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id)))=?`;
+    guard.query += ` AND (SELECT COUNT(*) FROM attachments a WHERE a.id IN (${attachmentIds.map(() => "?").join(",")}) AND a.project_id=? AND a.ready=1 AND ${accessibleAttachmentSql})=?`;
     guard.values.push(
       ...attachmentIds,
       projectId,
-      ctx.user.id,
+      ...accessibleAttachmentValues(ctx.user.id),
       attachmentIds.length,
     );
   }
@@ -280,8 +302,10 @@ export async function snapshot(ctx: Context): Promise<Snapshot> {
       ),
       rows<Attachment>(
         ctx,
-        `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id IN (${marks})`,
+        `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id IN (${marks}) AND a.ready=1 AND ${activeAttachmentLinkSql}`,
         ...ids,
+        attachmentCutoff(),
+        attachmentCutoff(),
       ),
       rows<Notification>(
         ctx,
@@ -332,10 +356,10 @@ export async function validateAttachments(
     if (
       !(await sql(
         ctx,
-        "SELECT a.id FROM attachments a WHERE a.id=? AND a.project_id=? AND a.ready=1 AND (a.uploader_id=? OR EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id))",
+        `SELECT a.id FROM attachments a WHERE a.id=? AND a.project_id=? AND a.ready=1 AND ${accessibleAttachmentSql}`,
         id,
         projectId,
-        ctx.user.id,
+        ...accessibleAttachmentValues(ctx.user.id),
       ).first())
     )
       throw new ORPCError("FORBIDDEN", {
@@ -407,8 +431,9 @@ export async function createTask(
     if (existing) return { id: existing.id, reused: true };
     const sourceAttachments = await rows<{ id: string }>(
       ctx,
-      "SELECT attachment_id AS id FROM attachment_links WHERE target_type='message' AND target_id=?",
+      "SELECT l.attachment_id AS id FROM attachment_links l JOIN messages m ON m.id=l.target_id WHERE l.target_type='message' AND l.target_id=? AND m.created_at>?",
       input.sourceMessageId,
+      attachmentCutoff(),
     );
     attachmentIds = [
       ...new Set([...attachmentIds, ...sourceAttachments.map((a) => a.id)]),
@@ -425,6 +450,7 @@ export async function createTask(
     sourceMessageId: input.sourceMessageId ?? null,
     createdAt: now,
     updatedAt: now,
+    completedAt: input.status === "done" ? now : null,
   };
   try {
     const result = await atomic(
@@ -441,7 +467,7 @@ export async function createTask(
       [
         sql(
           ctx,
-          "INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
+          "INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
           task.id,
           task.projectId,
           task.title,
@@ -455,6 +481,7 @@ export async function createTask(
           task.sourceMessageId,
           now,
           now,
+          task.completedAt,
         ),
         ...attachmentStatements(ctx, "task", task.id, attachmentIds),
         ...assignment(ctx, task, input.operationId),
@@ -481,6 +508,24 @@ export async function updateTask(
 ) {
   const previous = await taskForUser(ctx, input.id);
   await validateAssignee(ctx, previous.projectId, input.assigneeId);
+  if (
+    previous.status === "done" &&
+    input.status === "done" &&
+    (previous.completedAt ?? previous.updatedAt) <= attachmentCutoff() &&
+    input.attachmentIds.length
+  ) {
+    const existing = await rows<{ id: string }>(
+      ctx,
+      "SELECT attachment_id AS id FROM attachment_links WHERE target_type='task' AND target_id=?",
+      input.id,
+    );
+    const existingIds = new Set(existing.map((item) => item.id));
+    if (input.attachmentIds.some((id) => !existingIds.has(id)))
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "完了から7日を過ぎたタスクへ添付するには、タスクを再開してください",
+      });
+  }
   await validateAttachments(ctx, previous.projectId, input.attachmentIds);
   const updated = {
     ...previous,
@@ -488,6 +533,13 @@ export async function updateTask(
     version: input.version + 1,
     updatedAt: new Date().toISOString(),
   };
+  const completedAt =
+    input.status === "done"
+      ? previous.status === "done"
+        ? (previous.completedAt ?? previous.updatedAt)
+        : updated.updatedAt
+      : null;
+  updated.completedAt = completedAt;
   const result = await atomic(
     ctx,
     "task.update",
@@ -502,7 +554,7 @@ export async function updateTask(
     [
       sql(
         ctx,
-        "UPDATE tasks SET title=?,description=?,status=?,priority=?,assignee_id=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+        "UPDATE tasks SET title=?,description=?,status=?,priority=?,assignee_id=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=?,completed_at=? WHERE id=? AND version=?",
         input.title,
         input.description,
         input.status,
@@ -512,6 +564,7 @@ export async function updateTask(
         input.dueAt,
         reminderTime(input),
         updated.updatedAt,
+        completedAt,
         input.id,
         input.version,
       ),

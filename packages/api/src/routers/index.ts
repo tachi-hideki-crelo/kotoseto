@@ -16,6 +16,8 @@ import {
   updateProject,
 } from "../projects";
 import {
+  activeAttachmentLinkSql,
+  attachmentCutoff,
   createMessage,
   createTask,
   deleteTask,
@@ -133,9 +135,11 @@ export const appRouter = {
         await member(context, record.projectId);
         const attachments = await rows<import("@taskroom/shared").Attachment>(
           context,
-          "SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id=? AND l.target_type='message' AND l.target_id=? AND a.ready=1",
+          `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id=? AND l.target_type='message' AND l.target_id=? AND a.ready=1 AND ${activeAttachmentLinkSql}`,
           record.projectId,
           record.id,
+          attachmentCutoff(),
+          attachmentCutoff(),
         );
         return {
           message: {

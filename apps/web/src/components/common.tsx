@@ -250,7 +250,7 @@ export function UploadField({
     try {
       for (const file of Array.from(selected)) {
         if (file.size > MAX_FILE_SIZE)
-          throw new Error(`${file.name} は10MBを超えています`);
+          throw new Error(`${file.name} は20MBを超えています`);
         const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
         const mime = Object.entries(ALLOWED_MIMES).find(([, extensions]) =>
           extensions.includes(ext),
@@ -342,7 +342,7 @@ export function UploadField({
         ) : (
           <Paperclip size={14} />
         )}
-        添付ファイル<span className="file-limit">各10MBまで</span>
+        添付ファイル<span className="file-limit">各20MBまで</span>
       </Button>
     </div>
   );

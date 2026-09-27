@@ -1,6 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import type { Context } from "@taskroom/api/context";
-import { member, sql } from "@taskroom/api/services";
+import {
+  accessibleAttachmentSql,
+  accessibleAttachmentValues,
+  member,
+  sql,
+} from "@taskroom/api/services";
 import {
   ALLOWED_MIMES,
   MAX_FILE_SIZE,
@@ -14,7 +19,7 @@ export async function readLimited(
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (Number(request.headers.get("Content-Length")) > max)
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
-      message: "ファイルは10MBまでです",
+      message: "ファイルは20MBまでです",
     });
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
@@ -143,12 +148,11 @@ export async function upload(
 export async function download(ctx: Context, id: string): Promise<Response> {
   const file = await sql(
     ctx,
-    "SELECT id,project_id AS projectId,uploader_id AS uploaderId,name,mime,object_key AS objectKey FROM attachments WHERE id=? AND ready=1",
+    "SELECT id,project_id AS projectId,name,mime,object_key AS objectKey FROM attachments WHERE id=? AND ready=1",
     id,
   ).first<{
     id: string;
     projectId: string;
-    uploaderId: string;
     name: string;
     mime: string;
     objectKey: string;
@@ -156,11 +160,11 @@ export async function download(ctx: Context, id: string): Promise<Response> {
   if (!file) throw new ORPCError("NOT_FOUND");
   await member(ctx, file.projectId);
   if (
-    file.uploaderId !== ctx.user.id &&
     !(await sql(
       ctx,
-      "SELECT 1 FROM attachment_links WHERE attachment_id=? LIMIT 1",
+      `SELECT 1 FROM attachments a WHERE a.id=? AND a.ready=1 AND ${accessibleAttachmentSql}`,
       id,
+      ...accessibleAttachmentValues(ctx.user.id),
     ).first())
   )
     throw new ORPCError("FORBIDDEN");

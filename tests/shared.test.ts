@@ -29,6 +29,7 @@ const task = (
   sourceMessageId: null,
   createdAt: "2026-09-24T00:00:00.000Z",
   updatedAt: "2026-09-24T00:00:00.000Z",
+  completedAt: status === "done" ? "2026-09-24T00:00:00.000Z" : null,
 });
 describe("shared dates, filtering and boundaries", () => {
   it("uses Tokyo date across UTC midnight and sets date-only reminders to 09:00 JST", () => {

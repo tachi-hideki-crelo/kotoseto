@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
 import { download, upload } from "./files";
-import { backup, cleanupAttachments, reminders } from "./jobs";
+import { dailyMaintenance, reminders } from "./jobs";
 import { contextFor, isLocal, rateLimit, validOrigin } from "./security";
 
 export { SyncRoom } from "./sync";
@@ -151,9 +151,7 @@ export default {
     context: ExecutionContext,
   ) {
     const job =
-      controller.cron === "0 18 * * *"
-        ? Promise.all([backup(env), cleanupAttachments(env)])
-        : reminders(env);
+      controller.cron === "0 18 * * *" ? dailyMaintenance(env) : reminders(env);
     context.waitUntil(
       job.catch((error: unknown) => {
         console.error(
