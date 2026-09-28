@@ -116,6 +116,17 @@ function HomeScreen() {
     {},
   );
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [chatSearchDraft, setChatSearchDraft] = useState<{
+    projectId: string;
+    value: string;
+  } | null>(null);
+  const [chatSearchResult, setChatSearchResult] = useState<{
+    projectId: string;
+    query: string;
+    messages: Message[];
+    truncated: boolean;
+  } | null>(null);
+  const [chatSearching, setChatSearching] = useState(false);
   const [layoutBusy, setLayoutBusy] = useState(false);
   const [pendingMove, setPendingMove] = useState<{
     id: string;
@@ -128,6 +139,14 @@ function HomeScreen() {
   const pendingLayout = useRef<PendingOperation | null>(null);
   const project = snapshot?.projects.find((p) => p.id === selectedProject);
   const visibleProject = project ?? snapshot?.projects[0] ?? null;
+  const chatSearchText =
+    chatSearchDraft && chatSearchDraft.projectId === visibleProject?.id
+      ? chatSearchDraft.value
+      : "";
+  const activeChatSearch =
+    chatSearchResult?.projectId === visibleProject?.id
+      ? chatSearchResult
+      : null;
   const chatDraft = visibleProject
     ? (chatDrafts[visibleProject.id] ?? emptyChatDraft)
     : emptyChatDraft;
@@ -406,6 +425,27 @@ function HomeScreen() {
     }
   }
 
+  async function searchChat() {
+    const query = chatSearchText.trim();
+    if (
+      !visibleProject ||
+      !workspace.online ||
+      chatSearching ||
+      query.length < 2
+    )
+      return;
+    const projectId = visibleProject.id;
+    setChatSearching(true);
+    try {
+      const result = await api.messages.search({ projectId, query });
+      setChatSearchResult({ projectId, query, ...result });
+    } catch (cause) {
+      Alert.alert("チャットを検索できませんでした", errorMessage(cause));
+    } finally {
+      setChatSearching(false);
+    }
+  }
+
   async function signIn() {
     setBusy(true);
     setLoginError(null);
@@ -471,6 +511,7 @@ function HomeScreen() {
       });
       delete pendingMessages.current[projectId];
       updateChatDraft(projectId, emptyChatDraft);
+      setChatSearchResult(null);
       await workspace.refresh(true);
     } catch (cause) {
       Alert.alert("送信できませんでした", errorMessage(cause));
@@ -560,6 +601,7 @@ function HomeScreen() {
           a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
       )
     : [];
+  const shownMessages = activeChatSearch?.messages ?? messages;
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.header}>
@@ -844,26 +886,73 @@ function HomeScreen() {
             <Text style={styles.sectionTitle}>
               {visibleProject?.name ?? "プロジェクトを選択"}の会話
             </Text>
-            {visibleProject && !noMoreMessages[visibleProject.id] && (
+            <View style={styles.chatSearch}>
+              <TextInput
+                style={styles.chatSearchInput}
+                value={chatSearchText}
+                onChangeText={(value) =>
+                  visibleProject &&
+                  setChatSearchDraft({ projectId: visibleProject.id, value })
+                }
+                placeholder="本文を検索（2文字以上）"
+                maxLength={100}
+                returnKeyType="search"
+                onSubmitEditing={() => void searchChat()}
+                editable={workspace.online && !chatSearching}
+              />
               <Pressable
                 accessibilityRole="button"
-                disabled={!workspace.online || loadingOlder}
-                onPress={() => void loadOlderMessages()}
-                style={styles.loadOlder}
+                disabled={
+                  !workspace.online ||
+                  chatSearching ||
+                  chatSearchText.trim().length < 2
+                }
+                onPress={() => void searchChat()}
+                style={styles.chatSearchButton}
               >
                 <Text style={styles.link}>
-                  {loadingOlder ? "読み込み中…" : "過去の投稿を読み込む"}
+                  {chatSearching ? "検索中…" : "検索"}
                 </Text>
               </Pressable>
+            </View>
+            {activeChatSearch && (
+              <View style={styles.chatSearchSummary}>
+                <Text style={[styles.meta, styles.chatSearchCount]}>
+                  「{activeChatSearch.query}」{activeChatSearch.messages.length}
+                  件{activeChatSearch.truncated ? "（新しい順に50件まで）" : ""}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setChatSearchResult(null)}
+                >
+                  <Text style={styles.link}>会話に戻る</Text>
+                </Pressable>
+              </View>
             )}
-            {messages.length === 0 && (
+            {visibleProject &&
+              !activeChatSearch &&
+              !noMoreMessages[visibleProject.id] && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!workspace.online || loadingOlder}
+                  onPress={() => void loadOlderMessages()}
+                  style={styles.loadOlder}
+                >
+                  <Text style={styles.link}>
+                    {loadingOlder ? "読み込み中…" : "過去の投稿を読み込む"}
+                  </Text>
+                </Pressable>
+              )}
+            {shownMessages.length === 0 && (
               <Text style={styles.empty}>
-                {workspace.editable
-                  ? "まだ投稿はありません。"
-                  : "チャットはオフライン保存されません。接続後に表示します。"}
+                {activeChatSearch
+                  ? "一致する投稿はありません。"
+                  : workspace.editable
+                    ? "まだ投稿はありません。"
+                    : "チャットはオフライン保存されません。接続後に表示します。"}
               </Text>
             )}
-            {messages.map((message) => (
+            {shownMessages.map((message) => (
               <View key={message.id} style={styles.message}>
                 <Text style={styles.messageAuthor}>
                   {snapshot.people.find(
@@ -1264,6 +1353,32 @@ const styles = StyleSheet.create({
   messageBody: { color: ink, fontSize: 14, lineHeight: 21, marginTop: 7 },
   messageFile: { paddingVertical: 7 },
   loadOlder: { alignItems: "center", paddingVertical: 10 },
+  chatSearch: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 10,
+  },
+  chatSearchInput: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderColor: border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: "white",
+    color: ink,
+  },
+  chatSearchButton: { padding: 8 },
+  chatSearchSummary: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 8,
+  },
+  chatSearchCount: { flex: 1 },
   messageFooter: {
     flexDirection: "row",
     justifyContent: "space-between",

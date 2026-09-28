@@ -144,6 +144,36 @@ export const appRouter = {
       ),
   },
   messages: {
+    search: p
+      .input(
+        z.object({
+          projectId: idSchema,
+          query: z.string().trim().min(2).max(100),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("message.search", context, async () => {
+          await member(context, input.projectId);
+          const results = await rows<
+            Omit<import("@taskroom/shared").Message, "mentions"> & {
+              mentions: string;
+            }
+          >(
+            context,
+            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId FROM messages m LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) AND instr(lower(m.body),lower(?))>0 ORDER BY m.created_at DESC,m.id DESC LIMIT 51",
+            input.projectId,
+            context.user.id,
+            input.query,
+          );
+          return {
+            messages: results.slice(0, 50).map((message) => ({
+              ...message,
+              mentions: JSON.parse(message.mentions) as string[],
+            })),
+            truncated: results.length > 50,
+          };
+        }),
+      ),
     get: p.input(z.object({ id: idSchema })).handler(({ context, input }) =>
       runService("message.get", context, async () => {
         const record = await sql(

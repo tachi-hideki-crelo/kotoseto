@@ -13,6 +13,7 @@ import {
 } from "@dnd-kit/sortable";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  type Attachment,
   DEFAULT_LAYOUT,
   deadline,
   filterTasks,
@@ -91,7 +92,11 @@ export default function App() {
       new URLSearchParams(location.search).get("task"),
     ),
     [newTask, setNewTask] = useState(false),
-    [source, setSource] = useState<Message | undefined>();
+    [sourceDetails, setSourceDetails] = useState<{
+      message: Message;
+      attachments: Attachment[];
+    } | null>(null);
+  const source = sourceDetails?.message;
   const [projectDialog, setProjectDialog] = useState<string | null>(null),
     [viewDialog, setViewDialog] = useState<ViewConfig | null>(null),
     [addMenu, setAddMenu] = useState(false),
@@ -182,7 +187,7 @@ export default function App() {
   function closeTask() {
     setTaskId(null);
     setNewTask(false);
-    setSource(undefined);
+    setSourceDetails(null);
     const url = new URL(location.href);
     url.searchParams.delete("task");
     history.replaceState(null, "", url.pathname + url.search);
@@ -190,7 +195,7 @@ export default function App() {
   function openTask(task: Task) {
     setTaskId(task.id);
     setNewTask(false);
-    setSource(undefined);
+    setSourceDetails(null);
     const url = new URL(location.href);
     url.searchParams.set("task", task.id);
     history.replaceState(null, "", url.pathname + url.search);
@@ -653,7 +658,7 @@ export default function App() {
                   setNewStatus("todo");
                   setNewTask(true);
                   setTaskId(null);
-                  setSource(undefined);
+                  setSourceDetails(null);
                 }}
                 disabled={disabled || !snapshot.projects.length}
               >
@@ -743,10 +748,25 @@ export default function App() {
               disabled={disabled}
               onRefresh={refresh}
               onConvert={(message) => {
-                setSource(message);
-                setNewStatus("todo");
-                setNewTask(true);
-                setTaskId(null);
+                if (disabled) return;
+                setBusy(true);
+                void api.messages
+                  .get({ id: message.id })
+                  .then(async (details) => {
+                    if (details.message.taskId) {
+                      await refresh();
+                      setSourceDetails(null);
+                      setNewTask(false);
+                      setTaskId(details.message.taskId);
+                      return;
+                    }
+                    setSourceDetails(details);
+                    setNewStatus("todo");
+                    setNewTask(true);
+                    setTaskId(null);
+                  })
+                  .catch((cause) => toast.error(errorMessage(cause)))
+                  .finally(() => setBusy(false));
               }}
               onTask={(id) => {
                 const t = snapshot.tasks.find((t) => t.id === id);
@@ -932,7 +952,7 @@ export default function App() {
                               setNewStatus(status);
                               setNewTask(true);
                               setTaskId(null);
-                              setSource(undefined);
+                              setSourceDetails(null);
                             }}
                           />
                         );
@@ -956,6 +976,7 @@ export default function App() {
           snapshot={snapshot}
           task={task}
           source={source}
+          sourceAttachments={sourceDetails?.attachments}
           projectId={selectedProject ?? undefined}
           initialStatus={newStatus}
           onClose={closeTask}

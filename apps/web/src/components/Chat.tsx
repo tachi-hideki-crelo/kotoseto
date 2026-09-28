@@ -7,6 +7,7 @@ import {
   ListPlus,
   MessageSquare,
   Pencil,
+  Search,
   Send,
 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -49,6 +50,13 @@ export default function Chat({
     [allLoaded, setAllLoaded] = useState(false),
     [editing, setEditing] = useState<Message | null>(null),
     [editBody, setEditBody] = useState("");
+  const [searchText, setSearchText] = useState("");
+  const [searchResult, setSearchResult] = useState<{
+    query: string;
+    messages: Message[];
+    truncated: boolean;
+  } | null>(null);
+  const [searching, setSearching] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const operation = useOperation();
   const people = snapshot.people.filter((p) => p.projectId === project.id);
@@ -57,6 +65,30 @@ export default function Chat({
     ...older.filter((m) => !current.some((n) => n.id === m.id)),
     ...current,
   ];
+  const sourceTaskIds = new Map<string, string>();
+  for (const task of snapshot.tasks)
+    if (task.sourceMessageId) sourceTaskIds.set(task.sourceMessageId, task.id);
+  const shownMessages = (searchResult?.messages ?? messages).map((message) => {
+    const taskId = sourceTaskIds.get(message.id) ?? message.taskId;
+    return taskId === message.taskId ? message : { ...message, taskId };
+  });
+  async function searchMessages(event: React.FormEvent) {
+    event.preventDefault();
+    const query = searchText.trim();
+    if (disabled || searching || query.length < 2) return;
+    setSearching(true);
+    try {
+      const result = await api.messages.search({
+        projectId: project.id,
+        query,
+      });
+      setSearchResult({ query, ...result });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setSearching(false);
+    }
+  }
   async function send() {
     if (busy || uploading || disabled || (!body.trim() && !files.length))
       return;
@@ -76,6 +108,7 @@ export default function Chat({
       setBody("");
       setFiles([]);
       setMentions([]);
+      setSearchResult(null);
       await onRefresh();
       composer.current?.focus();
     } catch (err) {
@@ -113,6 +146,7 @@ export default function Chat({
         operationId: crypto.randomUUID(),
       });
       setEditing(null);
+      setSearchResult(null);
       await onRefresh();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -133,8 +167,44 @@ export default function Chat({
             添付は投稿から7日間保存します。タスクに登録した添付はタスク側でも保存します。
           </p>
         </div>
+        <form
+          className="chat-search"
+          onSubmit={(event) => void searchMessages(event)}
+        >
+          <label className="sr-only" htmlFor="chat-search-input">
+            チャットの本文を検索
+          </label>
+          <input
+            id="chat-search-input"
+            type="search"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="チャットの本文を検索（2文字以上）"
+            minLength={2}
+            maxLength={100}
+            disabled={disabled || searching}
+          />
+          <Button
+            type="submit"
+            disabled={disabled || searching || searchText.trim().length < 2}
+          >
+            <Search size={14} />
+            {searching ? "検索中…" : "検索"}
+          </Button>
+        </form>
+        {searchResult && (
+          <div className="chat-search-summary" role="status">
+            <span>
+              「{searchResult.query}」の結果 {searchResult.messages.length}件
+              {searchResult.truncated && "（新しい順に50件まで表示）"}
+            </span>
+            <button type="button" onClick={() => setSearchResult(null)}>
+              会話に戻る
+            </button>
+          </div>
+        )}
         <div className="chat-messages">
-          {!allLoaded && (
+          {!searchResult && !allLoaded && (
             <button
               type="button"
               className="load-older"
@@ -144,7 +214,10 @@ export default function Chat({
               {loadingOlder ? "読み込み中…" : "以前のメッセージを表示"}
             </button>
           )}
-          {messages.map((message) => {
+          {searchResult && shownMessages.length === 0 && (
+            <p className="chat-search-empty">一致する投稿はありません。</p>
+          )}
+          {shownMessages.map((message) => {
             const person = people.find((p) => p.id === message.authorId);
             return (
               <article

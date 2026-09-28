@@ -127,6 +127,10 @@ test("chat attachment becomes one task and source remains accessible", async ({
   await page.getByRole("button", { name: "送信", exact: true }).click();
   const message = page.locator(".chat-message").filter({ hasText: title });
   await expect(message).toHaveCount(1);
+  await page.getByLabel("チャットの本文を検索").fill(title);
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("結果 1件");
+  await expect(message).toHaveCount(1);
   await message
     .getByRole("button", { name: "タスクにする", exact: true })
     .click();
@@ -169,6 +173,7 @@ test("chat attachment becomes one task and source remains accessible", async ({
   await expect(
     message.getByRole("button", { name: "タスクにする", exact: true }),
   ).toHaveCount(0);
+  await page.getByRole("button", { name: "会話に戻る" }).click();
 });
 test("views can coexist and settings follow the same account", async ({
   page,

@@ -2,6 +2,12 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## チャット本文の検索（2026-09-28）
+
+- プロジェクト内の過去の投稿を本文から検索できるAPIと、Web・Expoアプリの検索画面を追加した。2〜100文字で送信したときだけ検索し、新しい順に最大50件を表示する。現在の200件のスナップショットより古い投稿も対象にする。英字の大文字・小文字は区別せず、日本語は入力した文字列と一致するものを探す。
+- APIはログインとプロジェクト参加権限を確認し、検索SQLでも参加権限を再検証する。入力はバインドし、`%`・`_`を特別扱いしない。未ログイン・権限外・短すぎる入力、古い投稿、50件上限を統合テストで確認した。
+- Lint 123ファイル、型検査、統合67件、Chrome E2E 12件、Web/Worker本番ビルド、iOS/Android JavaScript書き出しが成功した。検索結果からのタスク化では投稿と有効な添付を再取得し、既にタスク化された場合は最新データを確認する。検索を含む[Android内部配布APK](https://expo.dev/accounts/kotoseto/projects/kotoseto/builds/fdc39612-c4f1-4ae1-b7ff-47be66af5653)もビルド成功。実端末での検索操作は未確認。現段階は既存のプロジェクト・日時インデックスを使う部分文字列検索であり、投稿が大幅に増えた場合はFTS等への移行とD1読み取り量の測定が必要。
+
 ## 名称とアイコンの変更（2026-09-27）
 
 - ログイン・サイドバー・読み込み画面、HTMLタイトルと説明、PWA名を「コトセト」に変更。旧ロゴの登録商標記号を除去した。
@@ -34,7 +40,7 @@
 - Expoの通知許可・端末登録、毎分CronからExpo Push Serviceへの配信、チケットとレシートの追跡、再試行、端末登録の整理を追加。配信時は有効なログインセッションと現在のプロジェクト参加権限を確認し、本文にはタスク名やチャット内容を入れない。未着のレシートが後続確認を妨げないよう確認順を回す。
 - 個人別・端末間同期の4表示枠を追加。各枠でカレンダー／プロジェクト／自分のタスク、対象プロジェクト・担当・期間・優先度を設定できる。カレンダーの日別件数は一覧の表示上限に左右されない集計とした。
 - iOSはExpo Widgets/WidgetKit、AndroidはローカルExpo ModuleとJetpack Glanceで表示する。アプリの再同期時に更新し、24時間経過後はOSの次回ウィジェット更新時に非表示にする。ログアウト時・認証失効時には内容を消す。
-- Expo専用Organization `kotoseto` にEASプロジェクトを連携した。ローカルのLint（123ファイル）、型検査、テスト64件、Chrome E2E 12件、Web/Worker本番ビルド、iOS/Android JavaScript書き出しが成功。Glance更新・通知操作の競合・期限フィルタ・iOSプレースホルダーとログイン導線を修正。FCM設定とオフライン時のウィジェット保持を含む署名付きAndroid APKの[最終EASビルド](https://expo.dev/accounts/kotoseto/projects/kotoseto/builds/a86948e5-98a7-4515-ba88-18a99e8a6cd4)が成功し、配布URLはHTTP 200で応答。Android/iOS実機の操作とFCM実配信は未確認。手順は [MOBILE.md](MOBILE.md)。
+- Expo専用Organization `kotoseto` にEASプロジェクトを連携した。ローカルのLint（123ファイル）、型検査、テスト64件、Chrome E2E 12件、Web/Worker本番ビルド、iOS/Android JavaScript書き出しが成功。Glance更新・通知操作の競合・期限フィルタ・iOSプレースホルダーとログイン導線を修正。FCM設定とオフライン時のウィジェット保持を含む署名付きAndroid APKの[当時のEASビルド](https://expo.dev/accounts/kotoseto/projects/kotoseto/builds/a86948e5-98a7-4515-ba88-18a99e8a6cd4)が成功し、配布URLはHTTP 200で応答。チャット検索を含む新ビルドは上記を参照。Android/iOS実機の操作とFCM実配信は未確認。手順は [MOBILE.md](MOBILE.md)。
 - iOSのWidgetKit生成ファイルはあるが、Macの `xcodebuild -list` はCoreSimulatorフレームワークの欠落で失敗した。iOSのネイティブビルド・署名・実機確認は未実施。
 - Google Cloudの既存 `Taskroom` プロジェクトへFirebaseを追加し、Spark無料プラン・Googleアナリティクス無効を確認。Androidアプリ `dev.crelo.kotoseto` の登録とFCM v1 API有効を確認した。`google-services.json` はアプリIDとプロジェクトIDの一致を検査した上でExpoに設定した。専用サービスアカウントにFCM API管理者権限を付与し、秘密鍵をEASのFCM v1 Credentialsへ登録した。登録後にダウンロード済みの一時鍵ファイルを削除した。
 - Cloudflare CLIが専用アカウント `3190db9afa5dd4f904afce396da579d8` を指すことを確認し、本番D1をSQLエクスポートした後、`0003_mobile.sql` を適用。`push_devices`・`push_deliveries`・`widget_slots` の作成を実DBで確認した。コミット `3fe777a` の[GitHub Actions実行](https://github.com/tachi-hideki-crelo/kotoseto/actions/runs/36338174670)でCIと自動公開が成功し、公開直後のWorker版 `bdc637dc-6e11-438e-ab3e-a3b09dc1ef3d` が100%稼働していることを確認した。`/api/health` は200、`/api/config` はGoogle認証設定済み、新しい通知APIの未ログインアクセスは401だった。

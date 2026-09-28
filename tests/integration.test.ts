@@ -110,6 +110,107 @@ beforeAll(async () => {
     .filter(Boolean))
     await db.prepare(statement).run();
 });
+
+describe("chat history search", () => {
+  it("searches older posts literally within the current project and rejects other members", async () => {
+    const prefix = `search-${crypto.randomUUID()}`;
+    const oldDate = "2024-01-01T00:00:00.000Z";
+    const phrase = `REPORT 100% ${prefix}`;
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO messages(id,project_id,author_id,body,created_at,updated_at) VALUES(?,'project-web','demo-owner',?,?,?)",
+        )
+        .bind(`${prefix}-target`, phrase, oldDate, oldDate),
+      db
+        .prepare(
+          "INSERT INTO messages(id,project_id,author_id,body,created_at,updated_at) VALUES(?,'project-web','demo-owner',?,?,?)",
+        )
+        .bind(
+          `${prefix}-decoy`,
+          phrase.replace("100%", "100X"),
+          oldDate,
+          oldDate,
+        ),
+      ...Array.from({ length: 205 }, (_, index) =>
+        db
+          .prepare(
+            "INSERT INTO messages(id,project_id,author_id,body,created_at,updated_at) VALUES(?,'project-web','demo-owner','unrelated',?,?)",
+          )
+          .bind(
+            `${prefix}-filler-${index}`,
+            new Date(Date.now() + index * 1000).toISOString(),
+            new Date(Date.now() + index * 1000).toISOString(),
+          ),
+      ),
+    ]);
+    try {
+      expect(
+        (await owner.snapshot()).messages.some(
+          (message) => message.id === `${prefix}-target`,
+        ),
+      ).toBe(false);
+      const result = await member.messages.search({
+        projectId: "project-web",
+        query: phrase.toLowerCase(),
+      });
+      expect(result).toMatchObject({
+        truncated: false,
+        messages: [{ id: `${prefix}-target`, body: phrase }],
+      });
+      await expect(
+        outsider.messages.search({ projectId: "project-web", query: phrase }),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        client("logged-out").messages.search({
+          projectId: "project-web",
+          query: phrase,
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+      await expect(
+        owner.messages.search({ projectId: "project-web", query: "a" }),
+      ).rejects.toMatchObject({ status: 400 });
+    } finally {
+      await db
+        .prepare("DELETE FROM messages WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+    }
+  });
+
+  it("returns at most 50 newest matching posts", async () => {
+    const prefix = `search-${crypto.randomUUID()}`;
+    const time = "2024-01-01T00:00:00.000Z";
+    await db.batch(
+      Array.from({ length: 52 }, (_, index) =>
+        db
+          .prepare(
+            "INSERT INTO messages(id,project_id,author_id,body,created_at,updated_at) VALUES(?,'project-web','demo-owner',?,?,?)",
+          )
+          .bind(
+            `${prefix}-${String(index).padStart(2, "0")}`,
+            prefix,
+            time,
+            time,
+          ),
+      ),
+    );
+    try {
+      const result = await owner.messages.search({
+        projectId: "project-web",
+        query: prefix,
+      });
+      expect(result.messages).toHaveLength(50);
+      expect(result.truncated).toBe(true);
+      expect(result.messages[0]?.id).toBe(`${prefix}-51`);
+    } finally {
+      await db
+        .prepare("DELETE FROM messages WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+    }
+  });
+});
 afterAll(async () => {
   await mf?.dispose();
 });

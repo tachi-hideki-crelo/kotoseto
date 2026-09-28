@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   type Message,
   PRIORITY_LABELS,
   type Snapshot,
@@ -24,6 +25,7 @@ export default function TaskDialog({
   snapshot,
   task,
   source,
+  sourceAttachments,
   projectId,
   initialStatus = "todo",
   onClose,
@@ -34,6 +36,7 @@ export default function TaskDialog({
   snapshot: Snapshot;
   task?: Task;
   source?: Message;
+  sourceAttachments?: Attachment[];
   projectId?: string;
   initialStatus?: Status;
   onClose: () => void;
@@ -70,13 +73,14 @@ export default function TaskDialog({
   );
   const [version, setVersion] = useState(task?.version ?? 0);
   const [files, setFiles] = useState<Uploaded[]>(
-    snapshot.attachments.filter((a) =>
-      task
-        ? a.targetType === "task" && a.targetId === task.id
-        : source
-          ? a.targetType === "message" && a.targetId === source.id
-          : false,
-    ),
+    source
+      ? (sourceAttachments ??
+          snapshot.attachments.filter(
+            (a) => a.targetType === "message" && a.targetId === source.id,
+          ))
+      : snapshot.attachments.filter(
+          (a) => a.targetType === "task" && a.targetId === task?.id,
+        ),
   );
   const [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
