@@ -14,6 +14,8 @@
 
 FCM設定、4表示枠のGlance、オフライン時のウィジェット保持、古い通知からの移動を含む[署名付き内部配布APKのビルド](https://expo.dev/accounts/kotoseto/projects/kotoseto/builds/a86948e5-98a7-4515-ba88-18a99e8a6cd4)は成功しています。Android端末のブラウザで[APKをダウンロード](https://expo.dev/artifacts/eas/vBGEEoIM2RyjRRVX2wZDY_H3C8bZTqH1l4VCz8b5FEk.apk)し、ダウンロードしたファイルを開いてインストールします。初回はブラウザからのインストールを許可する必要がある場合があります。ダウンロード期限が過ぎた場合は再ビルドします。
 
+Android端末では、上記リンクを開いてAPKを保存し、通知欄または「ファイル」アプリのダウンロードから開きます。「この提供元のアプリを許可」を求められたら、開いたブラウザまたは「ファイル」アプリに一時的に許可してインストールします。インストール後は同じ設定をオフに戻せます。アプリを起動してGoogleログインし、ホーム画面の空き場所を長押しして「ウィジェット」からコトセトを追加します。通知の実機確認時だけ、アプリ内のプッシュ設定とAndroidの通知許可をオンにします。
+
 ```sh
 cd apps/native
 bunx eas-cli@latest login

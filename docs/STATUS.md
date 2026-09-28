@@ -88,7 +88,7 @@ E2Eでは、2つのブラウザ環境間の同期、競合時の入力保持、�
 - 招待メンバーによる権限外API・別プロジェクト添付・同期へのアクセス拒否の実通信確認（未ログイン添付401とローカル統合テストは確認済み）
 - チーム運用時のCloudflare利用量・請求額の継続観測と無料枠への収まり
 - 別実機・別回線の同期、iOS/Androidブラウザでのホーム画面追加
-- Cloudflare SQL Export APIによる自動バックアップ。2026-09-28 03:00 JSTのCronも `DailyMaintenanceFailed:backup` で失敗した。D1を手動でエクスポートし、Taskroom専用の非公開R2 `taskroom-backups/daily/2026-09-27.sql` に保存して取得成功を確認した。実SQLを新規ローカルSQLiteへ復元し、整合性と外部キー違反ゼロを確認済み。自動処理の原因特定とCloudflare新規D1への復元は未完了で、次回Cronで追加した原因コードを確認する
+- Cloudflare SQL Export APIによる自動バックアップ。2026-09-28 17:00 JSTに一時Cronで再実行し、ログで `BackupExportHTTP401` を確認した。非公開R2には今日分のSQLがなく、既存の `daily/2026-09-27.sql`（手動保存、約27KB）だけがある。専用アカウントのトークンは画面上Activeだが、Workerからの認証が通っていない。現在のトークンを同じ権限で再発行し、Workerの `BACKUP_API_TOKEN` Secretを更新した後の再検証が必要。一時Cronは原因確認後にコード設定から除去した。手動保存済みSQLは新規ローカルSQLiteへ復元し、整合性と外部キー違反ゼロを確認済み。Cloudflare新規D1への復元は未完了
 
 ## 後続工程
 

@@ -152,7 +152,7 @@ export default {
     context: ExecutionContext,
   ) {
     const job =
-      controller.cron === "0 18 * * *" || controller.cron === "0 8 28 9 *"
+      controller.cron === "0 18 * * *"
         ? dailyMaintenance(env)
         : Promise.allSettled([reminders(env), dispatchPush(env)]).then(
             (results) => {
