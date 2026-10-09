@@ -1521,8 +1521,8 @@ describe("weekly backup failures", () => {
     );
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        new Response("private API error body", { status: 401 }),
+      .mockImplementation(
+        async () => new Response("private API error body", { status: 401 }),
       );
     const logs = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -1554,9 +1554,11 @@ describe("weekly backup failures", () => {
             tokenVerified: false,
             tokenStatus: "unknown",
             tokenWindowValid: null,
-            databaseHttpStatus: null,
+            databaseHttpStatus: 401,
             databaseReadable: null,
             diagnosticFailure: "token",
+            tokenFailureReason: "invalid_response",
+            databaseFailureReason: "invalid_response",
           }),
         ],
         [
@@ -1614,9 +1616,11 @@ describe("weekly backup failures", () => {
             tokenVerified: false,
             tokenStatus: "unknown",
             tokenWindowValid: null,
-            databaseHttpStatus: null,
-            databaseReadable: null,
+            databaseHttpStatus: 403,
+            databaseReadable: false,
             diagnosticFailure: null,
+            tokenFailureReason: null,
+            databaseFailureReason: null,
           }),
         ],
         [
@@ -1656,7 +1660,7 @@ describe("weekly backup failures", () => {
       tokenCode: 401,
       status: "unknown",
       bounds: {},
-      dbCode: null,
+      dbCode: 401,
       window: null,
       failure: null,
     },
@@ -1665,7 +1669,7 @@ describe("weekly backup failures", () => {
       tokenCode: 200,
       status: "disabled",
       bounds: {},
-      dbCode: null,
+      dbCode: 401,
       window: true,
       failure: null,
     },
@@ -1674,7 +1678,7 @@ describe("weekly backup failures", () => {
       tokenCode: 200,
       status: "active",
       bounds: { not_before: "9999-01-01T00:00:00Z" },
-      dbCode: null,
+      dbCode: 401,
       window: false,
       failure: null,
     },
@@ -1683,7 +1687,7 @@ describe("weekly backup failures", () => {
       tokenCode: 200,
       status: "active",
       bounds: { expires_on: "2000-01-01T00:00:00Z" },
-      dbCode: null,
+      dbCode: 401,
       window: false,
       failure: null,
     },
@@ -1692,7 +1696,7 @@ describe("weekly backup failures", () => {
       tokenCode: 200,
       status: "active",
       bounds: { expires_on: "private-invalid-date" },
-      dbCode: null,
+      dbCode: 200,
       window: null,
       failure: null,
     },
@@ -1701,7 +1705,7 @@ describe("weekly backup failures", () => {
       tokenCode: null,
       status: "unknown",
       bounds: {},
-      dbCode: null,
+      dbCode: 200,
       window: null,
       failure: "token",
     },
@@ -1714,9 +1718,47 @@ describe("weekly backup failures", () => {
       window: true,
       failure: "database",
     },
+    {
+      name: "token verification timeout with working DB access",
+      tokenCode: null,
+      status: "unknown",
+      bounds: {},
+      dbCode: 200,
+      window: null,
+      failure: "token",
+      tokenFailure: "timeout",
+    },
+    {
+      name: "token verification redirect with working DB access",
+      tokenCode: null,
+      status: "unknown",
+      bounds: {},
+      dbCode: 200,
+      window: null,
+      failure: "token",
+      tokenFailure: "redirect_rejected",
+    },
+    {
+      name: "token verification subrequest limit with working DB access",
+      tokenCode: null,
+      status: "unknown",
+      bounds: {},
+      dbCode: 200,
+      window: null,
+      failure: "token",
+      tokenFailure: "subrequest_limit",
+    },
   ])(
     "distinguishes $name without changing the export failure or exposing credentials",
-    async ({ tokenCode, status, bounds, dbCode, window, failure }) => {
+    async ({
+      tokenCode,
+      status,
+      bounds,
+      dbCode,
+      window,
+      failure,
+      tokenFailure,
+    }) => {
       const { weeklyBackup } = await import("../apps/server/src/jobs");
       const fetchMock = vi
         .spyOn(globalThis, "fetch")
@@ -1733,8 +1775,17 @@ describe("weekly backup failures", () => {
           expect(init?.redirect).toBe("error");
           expect(init?.signal).toBeInstanceOf(AbortSignal);
           if (url.endsWith("/user/tokens/verify")) {
-            if (tokenCode === null)
-              throw new Error("private-token-or-network-message");
+            if (tokenCode === null) {
+              const error = new Error(
+                tokenFailure === "redirect_rejected"
+                  ? "private-secret redirect rejected"
+                  : tokenFailure === "subrequest_limit"
+                    ? "Too many subrequests: private-secret"
+                    : "private-token-or-network-message",
+              );
+              if (tokenFailure === "timeout") error.name = "TimeoutError";
+              throw error;
+            }
             return Response.json(
               {
                 success: tokenCode === 200,
@@ -1776,10 +1827,11 @@ describe("weekly backup failures", () => {
           databaseHttpStatus: dbCode,
           databaseReadable: dbCode === null ? null : dbCode === 200,
           diagnosticFailure: failure,
+          tokenFailureReason:
+            tokenCode === null ? (tokenFailure ?? "request_failed") : null,
+          databaseFailureReason: dbCode === null ? "request_failed" : null,
         });
-        expect(fetchMock).toHaveBeenCalledTimes(
-          dbCode !== null || failure === "database" ? 3 : 2,
-        );
+        expect(fetchMock).toHaveBeenCalledTimes(3);
         const serialized = JSON.stringify(logs.mock.calls);
         expect(serialized).not.toContain("private-");
         expect(serialized).not.toContain("test-only-placeholder");

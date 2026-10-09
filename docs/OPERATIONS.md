@@ -48,7 +48,7 @@ SQLはDB全体のコピーで、添付本体を含まず、圧縮も行いませ
 
 実行ログの `backup_completed` と、非公開R2の新しいSQLオブジェクトの日時・サイズを両方確認し、確認後は `BACKUP_RECOVERY_AT` を削除してデプロイします。過去の日時が残った場合も再実行しません。失敗した場合、`backup_export_rejected` のHTTPステータス・数値コードと `backup_failed` の原因分類から切り分け、Secretの存在だけで成功とは判断しません。通常の週次Cronや4回分の保持設定は変更しません。
 
-Exportが401/403を返した場合は `backup_authorization_check` も確認します。同じWorker Secretでユーザートークンの検証を行い、有効な場合だけ対象DBのメタデータを参照します。各リクエストは5秒で打ち切り、HTTPステータス・固定の状態名・有効期間内か・DB参照が成功したかだけを記録します。診断が通信・解析で失敗すると `diagnosticFailure` に処理段階を残し、元のExportエラーは保持します。トークンID、DB詳細、応答本文は記録しません。検証自体が拒否される場合はSecretとの対応を確認し、検証とDB参照が成功するのにExportだけ拒否される場合はExportに必要な権限を確認します。根拠なく再発行を繰り返したり権限を広げたりしません。[トークン検証API](https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/verify/)・[D1参照API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/get/)
+Exportが401/403を返した場合は `backup_authorization_check` も確認します。同じWorker Secretでユーザートークンの検証と対象DBのメタデータ参照を独立して行い、一方の失敗で他方を止めません。各リクエストは5秒で打ち切り、HTTPステータス・固定の状態名・有効期間内か・DB参照が成功したかだけを記録します。診断が通信・解析で失敗すると `diagnosticFailure` に最初の失敗段階を残し、`tokenFailureReason` / `databaseFailureReason` にタイムアウト・転送拒否・呼び出し上限・解析失敗・その他の固定分類を記録します。元のExportエラーは保持します。トークンID、DB詳細、応答本文は記録しません。検証自体が拒否される場合はSecretとの対応を確認し、検証やDB参照が成功するのにExportだけ拒否される場合はExportに必要な権限を確認します。根拠なく再発行を繰り返したり権限を広げたりしません。[トークン検証API](https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/verify/)・[D1参照API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/get/)
 
 2026-10-10 01:10 JSTの再実行でもExportがHTTP 401・コード10000を返し、R2は `daily/2026-09-27.sql`（27.09KB）1件のままでした。ユーザーによる再発行とSecret更新の本番反映は確認済みですが、コピーの認証は未復旧です。
 

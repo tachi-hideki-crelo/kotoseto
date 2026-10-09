@@ -236,6 +236,8 @@ async function diagnoseBackupAuthorization(env: Env, databaseEndpoint: string) {
   let databaseHttpStatus: number | null = null;
   let databaseReadable: boolean | null = null;
   let diagnosticFailure: "token" | "database" | null = null;
+  let tokenFailureReason: string | null = null;
+  let databaseFailureReason: string | null = null;
   const headers = { Authorization: `Bearer ${env.BACKUP_API_TOKEN}` };
   try {
     const response = await fetch(
@@ -278,25 +280,30 @@ async function diagnoseBackupAuthorization(env: Env, databaseEndpoint: string) {
         }
       }
     }
-    if (tokenVerified && tokenStatus === "active" && tokenWindowValid) {
-      phase = "database";
-      const response = await fetch(`${databaseEndpoint}?fields=uuid`, {
-        headers,
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      databaseHttpStatus = response.status;
-      const metadata: unknown = await response.json();
-      databaseReadable =
-        response.ok &&
-        !!metadata &&
-        typeof metadata === "object" &&
-        "success" in metadata &&
-        metadata.success === true;
-    }
-  } catch {
+  } catch (error) {
     // Diagnostic failures never replace the original export failure.
     diagnosticFailure = phase;
+    tokenFailureReason = authorizationFailureReason(error);
+  }
+  // Test D1 independently: a failed verification request must not hide DB access.
+  phase = "database";
+  try {
+    const response = await fetch(`${databaseEndpoint}?fields=uuid`, {
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    databaseHttpStatus = response.status;
+    const metadata: unknown = await response.json();
+    databaseReadable =
+      response.ok &&
+      !!metadata &&
+      typeof metadata === "object" &&
+      "success" in metadata &&
+      metadata.success === true;
+  } catch (error) {
+    diagnosticFailure ??= phase;
+    databaseFailureReason = authorizationFailureReason(error);
   }
   console.error(
     JSON.stringify({
@@ -308,8 +315,18 @@ async function diagnoseBackupAuthorization(env: Env, databaseEndpoint: string) {
       databaseHttpStatus,
       databaseReadable,
       diagnosticFailure,
+      tokenFailureReason,
+      databaseFailureReason,
     }),
   );
+}
+function authorizationFailureReason(error: unknown) {
+  if (!(error instanceof Error)) return "request_failed";
+  if (error.name === "SyntaxError") return "invalid_response";
+  if (["TimeoutError", "AbortError"].includes(error.name)) return "timeout";
+  if (/too many subrequests/i.test(error.message)) return "subrequest_limit";
+  if (/redirect/i.test(error.message)) return "redirect_rejected";
+  return "request_failed";
 }
 export async function backup(env: Env) {
   if (
