@@ -32,7 +32,7 @@ bunx wrangler login --device --scopes account:read user:read workers:write worke
 - `d1_databases[0].database_id`: 作成したD1のID
 - `vars.APP_ORIGIN`: 実際のHTTPSオリジン。最初は `https://taskroom.<あなたのworkers.devサブドメイン>.workers.dev` を利用可能
 - `vars.CLOUDFLARE_ACCOUNT_ID`: 利用するCloudflareアカウントID
-- `vars.D1_DATABASE_ID`: 同じD1 ID（日次バックアップ用）
+- `vars.D1_DATABASE_ID`: 同じD1 ID（週次SQLコピー用）
 
 `bun run preflight` は、`account_id` の明示と `vars.CLOUDFLARE_ACCOUNT_ID`・`vars.D1_DATABASE_ID` の一致を確認します。作成・公開前にはCLIの認証先メールアドレスも目視で確認します。
 
@@ -104,7 +104,7 @@ Workerに登録済みのGoogle OAuth・Better Auth・バックアップ用Secret
 3. PCとスマホなど別端末の変更が同期する。同時編集時に入力を保持して競合を表示する
 4. 添付のダウンロードが参加者に限定され、メンバー削除後は添付・API・同期接続が拒否される
 5. 本番URLでPWAのホーム画面追加と、オフライン再読み込みを確認する
-6. 定期処理で通知が重複せず、日次バックアップが非公開R2に保存される（次回03:00 JST以降、CloudflareのCron EventsとR2オブジェクトで確認）
+6. 定期処理で通知が重複せず、毎日の添付整理が実行される。D1 Time Travelの履歴を読み取りで確認し、週次SQLコピーが非公開R2に保存される（日曜04:00 JST以降、CloudflareのCron EventsとR2オブジェクトで確認）。復元手順は `docs/OPERATIONS.md` を参照
 7. CloudflareのWorker CPU時間、リクエスト数、D1 reads/writes/容量、R2容量/操作数を確認する
 
 無料枠で足りるかは本番計測で判断します。ローカルの処理時間はCloudflareのCPU課金時間とは異なります。無断で有料プランへ切り替える処理はありません。

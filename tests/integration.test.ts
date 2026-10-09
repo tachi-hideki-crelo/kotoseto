@@ -1402,7 +1402,7 @@ describe("authentication, rate limit and backup verification", () => {
   });
 });
 
-it("stores private SQL backups, retains seven generations and restores to a fresh D1", async () => {
+it("stores private SQL backups, retains four generations and restores to a fresh D1", async () => {
   const { backup } = await import("../apps/server/src/jobs");
   const bucket = await mf.getR2Bucket("BACKUPS");
   for (let day = 1; day <= 8; day++)
@@ -1437,10 +1437,12 @@ it("stores private SQL backups, retains seven generations and restores to a fres
       D1_DATABASE_ID: "test-db",
     } as unknown as import("../packages/api/src/context").Env);
     const objects = await bucket.list({ prefix: "daily/" });
-    expect(objects.objects).toHaveLength(7);
-    expect(objects.objects.map((o) => o.key)).not.toContain(
-      "daily/2020-01-01.sql",
-    );
+    expect(objects.objects.map((o) => o.key)).toEqual([
+      "daily/2020-01-06.sql",
+      "daily/2020-01-07.sql",
+      "daily/2020-01-08.sql",
+      `daily/${new Date().toISOString().slice(0, 10)}.sql`,
+    ]);
     const saved = await bucket.get(
       `daily/${new Date().toISOString().slice(0, 10)}.sql`,
     );
@@ -1488,6 +1490,112 @@ it("streams multipart SQL backups across the 16MiB boundary", async () => {
   const saved = await bucket.get("multipart/large.sql");
   expect(saved?.size).toBe(16 * 1024 * 1024 + end.length);
   expect((await saved?.text())?.endsWith("-- final SQL bytes")).toBe(true);
+});
+
+describe("weekly backup failures", () => {
+  it("runs daily cleanup without export credentials or external API calls", async () => {
+    const { dailyMaintenance } = await import("../apps/server/src/jobs");
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(
+        new Error("Daily maintenance must not call external backup APIs"),
+      );
+    try {
+      await expect(
+        dailyMaintenance({
+          DB: db,
+          FILES: await mf.getR2Bucket("FILES"),
+        } as unknown as import("../packages/api/src/context").Env),
+      ).resolves.toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("keeps existing SQL copies when export authorization fails", async () => {
+    const { weeklyBackup } = await import("../apps/server/src/jobs");
+    const bucket = await mf.getR2Bucket("BACKUPS");
+    const before = (await bucket.list({ prefix: "daily/" })).objects.map(
+      (object) => object.key,
+    );
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response("private API error body", { status: 401 }),
+      );
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        weeklyBackup({
+          BACKUPS: bucket,
+          BACKUP_API_TOKEN: "test-only-placeholder",
+          CLOUDFLARE_ACCOUNT_ID: "test-account",
+          D1_DATABASE_ID: "test-db",
+        } as unknown as import("../packages/api/src/context").Env),
+      ).rejects.toThrow("WeeklyBackupFailed:BackupExportHTTP401");
+      expect(
+        (await bucket.list({ prefix: "daily/" })).objects.map(
+          (object) => object.key,
+        ),
+      ).toEqual(before);
+      expect(logs.mock.calls).toEqual([
+        [
+          JSON.stringify({
+            event: "backup_failed",
+            cause: "BackupExportHTTP401",
+          }),
+        ],
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+      logs.mockRestore();
+    }
+  });
+
+  it("does not prune copies after a failed R2 write or expose its error message", async () => {
+    const { weeklyBackup } = await import("../apps/server/src/jobs");
+    const sensitive =
+      "https://backup.example.test/export.sql?secret=test-value";
+    const put = vi.fn(async () => {
+      throw new Error(sensitive);
+    });
+    const list = vi.fn(),
+      remove = vi.fn();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) =>
+        String(input).includes("api.cloudflare.com")
+          ? Response.json({
+              success: true,
+              result: {
+                status: "complete",
+                result: { signed_url: sensitive },
+              },
+            })
+          : new Response("-- test SQL"),
+      );
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        weeklyBackup({
+          BACKUPS: { put, list, delete: remove },
+          BACKUP_API_TOKEN: "test-only-placeholder",
+          CLOUDFLARE_ACCOUNT_ID: "test-account",
+          D1_DATABASE_ID: "test-db",
+        } as unknown as import("../packages/api/src/context").Env),
+      ).rejects.toThrow(/^WeeklyBackupFailed:UnknownError$/);
+      expect(put).toHaveBeenCalledOnce();
+      expect(list).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      expect(logs.mock.calls).toEqual([
+        [JSON.stringify({ event: "backup_failed", cause: "UnknownError" })],
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+      logs.mockRestore();
+    }
+  });
 });
 
 describe("mobile authorization and delivery", () => {

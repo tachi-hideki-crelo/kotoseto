@@ -15,23 +15,44 @@ cd apps/server
 bunx wrangler tail
 ```
 
-確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。
 
-通知は毎分、添付の整理と日次バックアップは毎日18:00 UTC（翌日03:00 JST）に順番に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大15件で、失敗したファイルは次回再試行します。15件を超える滞留がある場合は次回以降のジョブで削除されます。
+通知は毎分、添付と端末登録の整理は毎日18:00 UTC（翌日03:00 JST）に実行します。R2へのSQLコピーは別の週次ジョブで、土曜19:00 UTC（日曜04:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大15件で、失敗したファイルは次回再試行します。15件を超える滞留がある場合は次回以降のジョブで削除されます。
 
 ## バックアップ
 
-日次ジョブがCloudflare D1 SQL Export APIを呼び、`taskroom-backups` の `daily/YYYY-MM-DD.sql` に保存します。7世代を保持します。SQLストリームは16MiB単位で処理し、大きなエクスポートではR2 multipart uploadを使用します。未完了のアップロードは中止を試み、完了前に過去の世代を削除しません。
+### D1標準の復元を基本にする
+
+D1のTime Travelは常時有効で、Workers Freeでは直近7日、Workers Paidでは直近30日の状態へ復元できます。履歴の保存と復元に追加料金はなく、コトセトのR2容量も消費しません。対象DBが `version: production` であることを確認します。[Cloudflare公式のTime Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+
+専用アカウントへの `wrangler whoami` の確認後、`apps/server` で次の読み取り専用コマンドにより、対象DBと復元地点を確認します。日時はタイムゾーン付きで指定します。確認時点のブックマークも安全な場所へ控えます。
+
+```sh
+bunx wrangler d1 info taskroom
+bunx wrangler d1 time-travel info taskroom
+# 希望する日時へ置き換える。ここでは復元を実行しない
+bunx wrangler d1 time-travel info taskroom --timestamp="2026-10-09T03:00:00+09:00"
+```
+
+Time Travelでの復元はDB全体を上書きし、復元時点以降の変更も戻します。実行前に対象日時・影響範囲を確認し、アプリへの書き込みを停止します。現在のブックマークと、可能なら現在のSQLを退避してから復元します。復元後にタスク・チャット・参加権限を検証し、書き込みを再開します。特定の行だけを取り戻す場合や別DBへの復元には、下記のSQLコピーを利用します。本番DBを巻き戻す操作は通常の検証では行いません。
+
+### R2へ週1回コピーする
+
+週次ジョブ（土曜19:00 UTC／日曜04:00 JST、Cron `0 19 * * 6`）がCloudflare D1 SQL Export APIを呼び、非公開 `taskroom-backups` に成功した直近4回分のSQLを保持します。週次成功が続けば1週間間隔の4地点へ復元でき、最古のコピーは約3〜4週間前になります。既存オブジェクトと復元手順との互換性を保つため、保存キーは引き続き `daily/YYYY-MM-DD.sql` です。日付はUTCで、日曜04:00 JSTのキーは前日の土曜になります。手動で同じ接頭辞へ保存したSQLも4回分に数えます。
+
+SQLはDB全体のコピーで、添付本体を含まず、圧縮も行いません。容量は直近4回分の合計で、新規保存から古いSQLの削除まで一時的に5回分になります。SQLストリームは16MiB単位で処理し、大きなエクスポートではR2 multipart uploadを使用します。未完了のアップロードは中止を試み、完了前に過去の世代を削除しません。エクスポートや保存に失敗した場合、既存SQLを削除せず、`backup_failed` と `scheduled_job_failed` に秘密情報を含まない原因分類を記録します。
 
 D1のエクスポート中は他のDBリクエストがブロックされます。このため深夜に実行します。バックアップ失敗時は原因を調べ、実データ量で待ち時間・再試行方法を確認してください。[Cloudflare公式の制限](https://developers.cloudflare.com/d1/best-practices/import-export-data/#known-limitations)
 
 `BACKUP_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID` が未設定なら失敗を記録します。R2公開アクセスを有効にしません。バックアップにはユーザー情報・認証セッションが含まれるため、端末に取得したSQLも秘密情報として扱い、Gitへ追加しないでください。添付本体はFILESに保持され、DBバックアップには含まれません。
 
-Taskroom専用アカウントのバックアップ用トークンは2027-09-28に期限切れとなる設定です。Cloudflareのトークン開始日と終了日は00:00 UTC基準です。2026-09-27 03:00 JSTの初回実行は開始日の09:00 JSTより前で、D1 Export APIが401を返しました。2026-09-28 17:00 JSTに一時Cronで再実行した際も `BackupExportHTTP401` でした。この時点でトークンはCloudflare上でActive、Workerの `BACKUP_API_TOKEN` Secret名も登録済みですが、Export APIには認証されていません。トークンを同じ権限で再発行し、新しい値をWorker Secretへ登録する必要があります。値はチャット・コード・ログに出さず、Cloudflare画面上で本人が更新します。更新後は次回Cronで `backup_completed` とR2の新しいSQLを確認してください。自動処理が復旧するまで、専用アカウントへ認証したCLIでD1を手動エクスポートして非公開R2へ保存し、取得確認してください。2026-09-27 UTCの日付分は手動で保存済みです。WranglerのD1エクスポートは一時的な署名付きURLをターミナルに表示するため、そのログを共有しないでください。ローテーション時は開始日を未設定にして即時有効化するか、次回Cronより前に有効となる日時を選びます。[Cloudflare公式のトークン有効期間](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)
+Taskroom専用アカウントのバックアップ用トークンは2027-09-28に期限切れとなる設定です。Cloudflareのトークン開始日と終了日は00:00 UTC基準です。2026-09-27 03:00 JSTの初回実行は開始日の09:00 JSTより前で、D1 Export APIが401を返しました。2026-09-28 17:00 JSTの一時Cronと2026-09-29 03:00 JSTの日次Cronも `BackupExportHTTP401` でした。その後、ユーザーがWorkerの `BACKUP_API_TOKEN` Secretを更新しましたが、2026-10-09の確認でも401が継続しています。週次への頻度変更では認証は修復されません。トークンの有効性・専用アカウントのD1権限・Worker Secretとの対応を確認し、修正後の週次Cronで `backup_completed` とR2の新しいSQLを確認してください。値はチャット・コード・ログに出さないでください。2026-09-27 UTCの日付分は手動で保存済みです。WranglerのD1エクスポートは一時的な署名付きURLをターミナルに表示するため、そのログを共有しないでください。ローテーション時は開始日を未設定にして即時有効化するか、次回Cronより前に有効となる日時を選びます。[Cloudflare公式のトークン有効期間](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)
+
+2026-09-30 03:15 JSTの確認はCloudflareダッシュボードとWranglerのログイン期限切れで実施できませんでした。2026-10-09は専用アカウントのダッシュボードへアクセスでき、03:01:26.565 JSTの `daily_maintenance_step_failed` が `step: backup`・`cause: BackupExportHTTP401` であることを確認しました。非公開 `taskroom-backups` の `daily/` には `daily/2026-09-27.sql`（27.09KB、最終更新2026-09-28 03:25:09 JST）1件だけが残り、日次バックアップは復旧していません。R2のキーはUTC日付なので、2026-10-09 03:00 JSTに成功すれば `daily/2026-10-08.sql` が作成されます。SQL本文・トークンは取得していません。きねや用アカウントにはアクセスしないでください。
 
 CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。この環境変数はログイン先を切り替えるものではありません。**どのD1/R2コマンドより先に `bunx wrangler whoami` を実行し、コトセト専用アカウントID `3190db9afa5dd4f904afce396da579d8` に認証されていることを確認してください。** 2026-09-28時点のこのMacのWrangler既定ログインは別アカウントを指しており、そのままでは以下のコマンドを実行できません。D1 CLIは逆にこの環境変数を付けると認証エラー7403になったため、設定ファイルの `account_id` を使い、出力の対象DB IDを必ず確認します。
 
-自動バックアップが失敗している間の手動退避手順です。`apps/server` で各コマンドの成功を確認してから次へ進み、エクスポート先として表示されるD1 IDが設定値と一致することを確認します。取得確認後にローカルSQLを削除します。
+重要なDB変更前や、週次コピーが失敗している場合の手動退避手順です。`apps/server` で各コマンドの成功を確認してから次へ進み、エクスポート先として表示されるD1 IDが設定値と一致することを確認します。取得確認後にローカルSQLを削除します。
 
 ```sh
 bunx wrangler whoami  # 専用アカウントIDを確認。異なる場合はここで停止
@@ -44,7 +65,7 @@ CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object g
 rm ".wrangler/backups/$backup_day.sql"
 ```
 
-## 復元手順
+## SQLコピーから別DBへ復元する手順
 
 本番を直接上書きせず、新しいD1に復元して確認してから接続先を切り替えます。復元中は書き込みを停止し、現在のDBを別途保全します。
 

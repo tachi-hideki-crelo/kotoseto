@@ -107,11 +107,9 @@ export async function cleanupAttachments(env: Env, now = new Date()) {
 }
 export async function dailyMaintenance(env: Env) {
   const failed: string[] = [];
-  // A D1 export blocks other queries, so run cleanup and backup in sequence.
   for (const step of [
     { name: "attachments", run: cleanupAttachments },
     { name: "mobile", run: cleanupMobile },
-    { name: "backup", run: backup },
   ]) {
     try {
       await step.run(env);
@@ -128,6 +126,16 @@ export async function dailyMaintenance(env: Env) {
   }
   if (failed.length)
     throw new Error(`DailyMaintenanceFailed:${failed.join(",")}`);
+}
+export async function weeklyBackup(env: Env) {
+  try {
+    await backup(env);
+  } catch (error) {
+    const cause = maintenanceErrorCode(error);
+    console.error(JSON.stringify({ event: "backup_failed", cause }));
+    // Never propagate external error messages containing credentials or signed URLs.
+    throw new Error(`WeeklyBackupFailed:${cause}`);
+  }
 }
 export function maintenanceErrorCode(error: unknown) {
   if (!(error instanceof Error)) return "UnknownError";
@@ -272,7 +280,7 @@ export async function backup(env: Env) {
         .map((o) => o.key)
         .sort()
         .reverse()
-        .slice(7);
+        .slice(4);
       if (stale.length) await env.BACKUPS.delete(stale);
       console.info(JSON.stringify({ event: "backup_completed" }));
       return;
