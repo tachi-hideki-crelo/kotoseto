@@ -1772,7 +1772,7 @@ describe("weekly backup failures", () => {
               { errors: [{ code: 10000, message: "private-token-message" }] },
               { status: 401 },
             );
-          expect(init?.redirect).toBe("error");
+          expect(init?.redirect).toBe("manual");
           expect(init?.signal).toBeInstanceOf(AbortSignal);
           if (url.endsWith("/user/tokens/verify")) {
             if (tokenCode === null) {

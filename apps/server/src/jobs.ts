@@ -242,9 +242,11 @@ async function diagnoseBackupAuthorization(env: Env, databaseEndpoint: string) {
   try {
     const response = await fetch(
       "https://api.cloudflare.com/client/v4/user/tokens/verify",
-      { headers, redirect: "error", signal: AbortSignal.timeout(5000) },
+      { headers, redirect: "manual", signal: AbortSignal.timeout(5000) },
     );
     tokenHttpStatus = response.status;
+    if (response.status >= 300 && response.status < 400)
+      throw new Error("BackupRedirectRejected");
     const verification: unknown = await response.json();
     if (verification && typeof verification === "object") {
       tokenVerified =
@@ -290,10 +292,12 @@ async function diagnoseBackupAuthorization(env: Env, databaseEndpoint: string) {
   try {
     const response = await fetch(`${databaseEndpoint}?fields=uuid`, {
       headers,
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(5000),
     });
     databaseHttpStatus = response.status;
+    if (response.status >= 300 && response.status < 400)
+      throw new Error("BackupRedirectRejected");
     const metadata: unknown = await response.json();
     databaseReadable =
       response.ok &&
@@ -341,6 +345,7 @@ export async function backup(env: Env) {
   for (let attempt = 0; attempt < 30; attempt++) {
     const response = await fetch(endpoint, {
       signal: AbortSignal.timeout(20000),
+      redirect: "manual",
       method: "POST",
       headers: {
         Authorization: `Bearer ${env.BACKUP_API_TOKEN}`,
@@ -396,7 +401,7 @@ export async function backup(env: Env) {
       if (new URL(url).protocol !== "https:")
         throw new Error("BackupInvalidDownloadURL");
       const download = await fetch(url, {
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(20000),
       });
       if (!download.ok || !download.body)

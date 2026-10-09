@@ -52,6 +52,8 @@ Exportが401/403を返した場合は `backup_authorization_check` も確認し�
 
 2026-10-10 01:10 JSTの再実行でもExportがHTTP 401・コード10000を返し、R2は `daily/2026-09-27.sql`（27.09KB）1件のままでした。ユーザーによる再発行とSecret更新の本番反映は確認済みですが、コピーの認証は未復旧です。
 
+WorkersではFetchの `redirect: "error"` を使えないため、バックアップ通信は `manual` にして3xxを拒否します。リダイレクトへ認証情報を渡さず、SQLダウンロードも別URLへ自動追従しません。Node.jsだけのモックではこの差を検出できないため、Miniflareの週次Cronでエクスポート・保存と401/403後の診断通信を検証します。
+
 D1のエクスポート中は他のDBリクエストがブロックされます。このため深夜に実行します。バックアップ失敗時は原因を調べ、実データ量で待ち時間・再試行方法を確認してください。[Cloudflare公式の制限](https://developers.cloudflare.com/d1/best-practices/import-export-data/#known-limitations)
 
 `BACKUP_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID` が未設定なら失敗を記録します。R2公開アクセスを有効にしません。バックアップにはユーザー情報・認証セッションが含まれるため、端末に取得したSQLも秘密情報として扱い、Gitへ追加しないでください。添付本体はFILESに保持され、DBバックアップには含まれません。
