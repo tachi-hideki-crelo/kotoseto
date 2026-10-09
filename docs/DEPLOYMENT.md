@@ -67,7 +67,7 @@ bunx wrangler secret put BACKUP_API_TOKEN
 
 `BACKUP_API_TOKEN` はD1のSQL Export APIが利用できる、対象Cloudflareアカウントに限定したAPIトークンです。グローバルAPIキーは使いません。トークンはバックアップ用Worker Secretにだけ保存します。必要な権限は設定時のCloudflare APIドキュメントと実際のエクスポートで確認してください。
 
-現在の4つのSecretは新Workerに登録済みです。バックアップ用トークンはTaskroom専用アカウントのD1 Read権限で、有効期限は画面表示で2027-09-28です。CloudflareのUIでは個別D1への限定ができなかったため、同アカウントに将来追加されるD1も読み取り対象です。期限前の更新を運用予定に入れてください。
+現在の4つのSecretは新Workerに登録済みです。2026-10-10にユーザーの承認を受け、既存のバックアップ用トークンをコトセト専用アカウント `3190db9afa5dd4f904afce396da579d8` のD1 Edit権限へ変更しました。有効期限は画面表示で2027-09-28のままです。CloudflareのUIでは個別D1へ限定できなかったため、同アカウントに将来追加されるD1も編集・削除の対象になります。Workerはこの権限をSQL Exportに使用します。トークン値を再発行せず、既存の非公開 `BACKUP_API_TOKEN` を維持しています。期限前の更新を運用予定に入れてください。
 
 ## 4. マイグレーションと公開
 

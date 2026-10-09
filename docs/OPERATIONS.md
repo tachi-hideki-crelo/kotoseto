@@ -50,7 +50,9 @@ SQLはDB全体のコピーで、添付本体を含まず、圧縮も行いませ
 
 Exportが401/403を返した場合は `backup_authorization_check` も確認します。同じWorker Secretでユーザートークンの検証と対象DBのメタデータ参照を独立して行い、一方の失敗で他方を止めません。各リクエストは5秒で打ち切り、HTTPステータス・固定の状態名・有効期間内か・DB参照が成功したかだけを記録します。診断が通信・解析で失敗すると `diagnosticFailure` に最初の失敗段階を残し、`tokenFailureReason` / `databaseFailureReason` にタイムアウト・転送拒否・呼び出し上限・解析失敗・その他の固定分類を記録します。元のExportエラーは保持します。トークンID、DB詳細、応答本文は記録しません。検証自体が拒否される場合はSecretとの対応を確認し、検証やDB参照が成功するのにExportだけ拒否される場合はExportに必要な権限を確認します。根拠なく再発行を繰り返したり権限を広げたりしません。[トークン検証API](https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/verify/)・[D1参照API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/get/)
 
-2026-10-10 01:10 JSTの再実行でもExportがHTTP 401・コード10000を返し、R2は `daily/2026-09-27.sql`（27.09KB）1件のままでした。ユーザーによる再発行とSecret更新の本番反映は確認済みですが、コピーの認証は未復旧です。
+2026-10-10 01:52 JSTの本番再実行では、同じSecretでトークン検証200・有効期間内・DB参照200を確認しましたが、D1 Read権限のSQL Exportは401・コード10000でした。ユーザーの承認を受け、既存の `Taskroom D1 backup export` を専用アカウント `3190db9afa5dd4f904afce396da579d8` のD1 Edit権限へ変更しました。対象アカウント、開始日2026-09-27、有効期限2027-09-28、IP制限なしは維持しています。個別DBに限定できないため、将来同アカウントへ追加するD1も編集・削除可能です。WorkerではSQL Exportに使用し、値の再発行とSecretの再入力は行っていません。
+
+変更後の2026-10-10 02:05:31.877 JSTに本番Worker版 `e3df2740-24aa-4ad9-8041-282233125f49` が `backup_completed` を記録しました。非公開R2に `daily/2026-10-09.sql`（画面表示27.66KB、最終更新02:05:31 JST）が作成され、既存の `daily/2026-09-27.sql` と合わせて2件を確認しました。SQL本文・トークン値・署名付きURLは取得していません。再実行用の `BACKUP_RECOVERY_AT=2026-10-09T17:05:00.000Z` は成功後に削除してデプロイ済みです。通常の週次コピーと4回分の保持は維持しています。次の通常週次実行予定は2026-10-11 04:00 JSTで、継続実行の観測とCloudflare D1への実復元は別途必要です。
 
 WorkersではFetchの `redirect: "error"` を使えないため、バックアップ通信は `manual` にして3xxを拒否します。リダイレクトへ認証情報を渡さず、SQLダウンロードも別URLへ自動追従しません。Node.jsだけのモックではこの差を検出できないため、Miniflareの週次Cronでエクスポート・保存と401/403後の診断通信を検証します。
 
@@ -58,9 +60,9 @@ D1のエクスポート中は他のDBリクエストがブロックされます�
 
 `BACKUP_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID` が未設定なら失敗を記録します。R2公開アクセスを有効にしません。バックアップにはユーザー情報・認証セッションが含まれるため、端末に取得したSQLも秘密情報として扱い、Gitへ追加しないでください。添付本体はFILESに保持され、DBバックアップには含まれません。
 
-Taskroom専用アカウントのバックアップ用トークンは2027-09-28に期限切れとなる設定です。Cloudflareのトークン開始日と終了日は00:00 UTC基準です。2026-09-27 03:00 JSTの初回実行は開始日の09:00 JSTより前で、D1 Export APIが401を返しました。2026-09-28 17:00 JSTの一時Cronと2026-09-29 03:00 JSTの日次Cronも `BackupExportHTTP401` でした。その後、ユーザーがWorkerの `BACKUP_API_TOKEN` Secretを更新しましたが、2026-10-09の確認でも401が継続しています。週次への頻度変更では認証は修復されません。トークンの有効性・専用アカウントのD1権限・Worker Secretとの対応を確認し、修正後の週次Cronで `backup_completed` とR2の新しいSQLを確認してください。値はチャット・コード・ログに出さないでください。2026-09-27 UTCの日付分は手動で保存済みです。WranglerのD1エクスポートは一時的な署名付きURLをターミナルに表示するため、そのログを共有しないでください。ローテーション時は開始日を未設定にして即時有効化するか、次回Cronより前に有効となる日時を選びます。[Cloudflare公式のトークン有効期間](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)
+バックアップ用トークンは2027-09-28に期限切れとなる設定です。期限前に専用アカウントのD1 Editという現在の権限・対象を確認して更新し、Workerの `BACKUP_API_TOKEN` には値だけを保存します。値をチャット・コード・ログへ出さず、先頭に `Bearer` を付けません。Cloudflareの開始日と終了日は00:00 UTC基準なので、ローテーション時は開始日を未設定にして即時有効化するか、次回Cronより前に有効となる日時を選びます。更新後は成功ログとR2オブジェクトを両方確認します。WranglerのD1エクスポートは一時的な署名付きURLをターミナルに表示するため、そのログを共有しないでください。[Cloudflare公式のトークン有効期間](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/)
 
-2026-09-30 03:15 JSTの確認はCloudflareダッシュボードとWranglerのログイン期限切れで実施できませんでした。2026-10-09は専用アカウントのダッシュボードへアクセスでき、03:01:26.565 JSTの `daily_maintenance_step_failed` が `step: backup`・`cause: BackupExportHTTP401` であることを確認しました。非公開 `taskroom-backups` の `daily/` には `daily/2026-09-27.sql`（27.09KB、最終更新2026-09-28 03:25:09 JST）1件だけが残り、日次バックアップは復旧していません。R2のキーはUTC日付なので、2026-10-09 03:00 JSTに成功すれば `daily/2026-10-08.sql` が作成されます。SQL本文・トークンは取得していません。きねや用アカウントにはアクセスしないでください。
+2026-09-30の確認はログイン期限切れで未実施でした。2026-10-09には401の継続と、手動保存した `daily/2026-09-27.sql` 1件だけの状態を確認しました。この認証不備は上記2026-10-10に解消しました。R2のキーはUTC日付なので、2026-10-10 02:05 JSTの保存キーは `daily/2026-10-09.sql` です。履歴の詳細は `docs/STATUS.md` を参照し、きねや用アカウントにはアクセスしないでください。
 
 CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。この環境変数はログイン先を切り替えるものではありません。**どのD1/R2コマンドより先に `bunx wrangler whoami` を実行し、コトセト専用アカウントID `3190db9afa5dd4f904afce396da579d8` に認証されていることを確認してください。** 2026-09-28時点のこのMacのWrangler既定ログインは別アカウントを指しており、そのままでは以下のコマンドを実行できません。D1 CLIは逆にこの環境変数を付けると認証エラー7403になったため、設定ファイルの `account_id` を使い、出力の対象DB IDを必ず確認します。
 
