@@ -227,6 +227,90 @@ export async function storeBackup(
     reader.releaseLock();
   }
 }
+async function diagnoseBackupAuthorization(env: Env, databaseEndpoint: string) {
+  let phase: "token" | "database" = "token";
+  let tokenHttpStatus: number | null = null;
+  let tokenVerified = false;
+  let tokenStatus = "unknown";
+  let tokenWindowValid: boolean | null = null;
+  let databaseHttpStatus: number | null = null;
+  let databaseReadable: boolean | null = null;
+  let diagnosticFailure: "token" | "database" | null = null;
+  const headers = { Authorization: `Bearer ${env.BACKUP_API_TOKEN}` };
+  try {
+    const response = await fetch(
+      "https://api.cloudflare.com/client/v4/user/tokens/verify",
+      { headers, redirect: "error", signal: AbortSignal.timeout(5000) },
+    );
+    tokenHttpStatus = response.status;
+    const verification: unknown = await response.json();
+    if (verification && typeof verification === "object") {
+      tokenVerified =
+        response.ok &&
+        "success" in verification &&
+        verification.success === true;
+      const result = "result" in verification ? verification.result : null;
+      if (result && typeof result === "object" && "status" in result) {
+        if (
+          typeof result.status === "string" &&
+          ["active", "disabled", "expired"].includes(result.status)
+        )
+          tokenStatus = result.status;
+        const notBefore =
+          "not_before" in result ? result.not_before : undefined;
+        const expiresOn =
+          "expires_on" in result ? result.expires_on : undefined;
+        const start =
+          notBefore === undefined
+            ? Number.NEGATIVE_INFINITY
+            : typeof notBefore === "string"
+              ? Date.parse(notBefore)
+              : Number.NaN;
+        const end =
+          expiresOn === undefined
+            ? Number.POSITIVE_INFINITY
+            : typeof expiresOn === "string"
+              ? Date.parse(expiresOn)
+              : Number.NaN;
+        if (!Number.isNaN(start) && !Number.isNaN(end)) {
+          const now = Date.now();
+          tokenWindowValid = now >= start && now < end;
+        }
+      }
+    }
+    if (tokenVerified && tokenStatus === "active" && tokenWindowValid) {
+      phase = "database";
+      const response = await fetch(`${databaseEndpoint}?fields=uuid`, {
+        headers,
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      databaseHttpStatus = response.status;
+      const metadata: unknown = await response.json();
+      databaseReadable =
+        response.ok &&
+        !!metadata &&
+        typeof metadata === "object" &&
+        "success" in metadata &&
+        metadata.success === true;
+    }
+  } catch {
+    // Diagnostic failures never replace the original export failure.
+    diagnosticFailure = phase;
+  }
+  console.error(
+    JSON.stringify({
+      event: "backup_authorization_check",
+      tokenHttpStatus,
+      tokenVerified,
+      tokenStatus,
+      tokenWindowValid,
+      databaseHttpStatus,
+      databaseReadable,
+      diagnosticFailure,
+    }),
+  );
+}
 export async function backup(env: Env) {
   if (
     !env.BACKUP_API_TOKEN ||
@@ -234,7 +318,8 @@ export async function backup(env: Env) {
     !env.D1_DATABASE_ID
   )
     throw new Error("BackupConfigurationMissing");
-  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/d1/database/${encodeURIComponent(env.D1_DATABASE_ID)}/export`;
+  const databaseEndpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/d1/database/${encodeURIComponent(env.D1_DATABASE_ID)}`;
+  const endpoint = `${databaseEndpoint}/export`;
   let bookmark: string | undefined;
   for (let attempt = 0; attempt < 30; attempt++) {
     const response = await fetch(endpoint, {
@@ -275,6 +360,8 @@ export async function backup(env: Env) {
           codes,
         }),
       );
+      if (response.status === 401 || response.status === 403)
+        await diagnoseBackupAuthorization(env, databaseEndpoint);
       throw new Error(`BackupExportHTTP${response.status}`);
     }
     const json = (await response.json()) as {

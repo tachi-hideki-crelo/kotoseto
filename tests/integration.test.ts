@@ -1549,6 +1549,18 @@ describe("weekly backup failures", () => {
         ],
         [
           JSON.stringify({
+            event: "backup_authorization_check",
+            tokenHttpStatus: 401,
+            tokenVerified: false,
+            tokenStatus: "unknown",
+            tokenWindowValid: null,
+            databaseHttpStatus: null,
+            databaseReadable: null,
+            diagnosticFailure: "token",
+          }),
+        ],
+        [
+          JSON.stringify({
             event: "backup_failed",
             cause: "BackupExportHTTP401",
           }),
@@ -1562,20 +1574,22 @@ describe("weekly backup failures", () => {
 
   it("logs only numeric Cloudflare rejection codes without exposing private messages", async () => {
     const { weeklyBackup } = await import("../apps/server/src/jobs");
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json(
-        {
-          errors: [
-            { code: 10000, message: "private-token-or-signed-url" },
-            { code: "private-token-or-signed-url" },
-            null,
-            { code: -1 },
-            { code: 10001.5 },
-          ],
-        },
-        { status: 403 },
-      ),
-    );
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        Response.json(
+          {
+            errors: [
+              { code: 10000, message: "private-token-or-signed-url" },
+              { code: "private-token-or-signed-url" },
+              null,
+              { code: -1 },
+              { code: 10001.5 },
+            ],
+          },
+          { status: 403 },
+        ),
+      );
     const logs = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await expect(
@@ -1595,6 +1609,18 @@ describe("weekly backup failures", () => {
         ],
         [
           JSON.stringify({
+            event: "backup_authorization_check",
+            tokenHttpStatus: 403,
+            tokenVerified: false,
+            tokenStatus: "unknown",
+            tokenWindowValid: null,
+            databaseHttpStatus: null,
+            databaseReadable: null,
+            diagnosticFailure: null,
+          }),
+        ],
+        [
+          JSON.stringify({
             event: "backup_failed",
             cause: "BackupExportHTTP403",
           }),
@@ -1605,6 +1631,170 @@ describe("weekly backup failures", () => {
       logs.mockRestore();
     }
   });
+
+  it.each([
+    {
+      name: "valid token and DB read access",
+      tokenCode: 200,
+      status: "active",
+      bounds: {},
+      dbCode: 200,
+      window: true,
+      failure: null,
+    },
+    {
+      name: "valid token with denied DB access",
+      tokenCode: 200,
+      status: "active",
+      bounds: {},
+      dbCode: 403,
+      window: true,
+      failure: null,
+    },
+    {
+      name: "invalid token",
+      tokenCode: 401,
+      status: "unknown",
+      bounds: {},
+      dbCode: null,
+      window: null,
+      failure: null,
+    },
+    {
+      name: "disabled token",
+      tokenCode: 200,
+      status: "disabled",
+      bounds: {},
+      dbCode: null,
+      window: true,
+      failure: null,
+    },
+    {
+      name: "not yet valid token",
+      tokenCode: 200,
+      status: "active",
+      bounds: { not_before: "9999-01-01T00:00:00Z" },
+      dbCode: null,
+      window: false,
+      failure: null,
+    },
+    {
+      name: "expired token window",
+      tokenCode: 200,
+      status: "active",
+      bounds: { expires_on: "2000-01-01T00:00:00Z" },
+      dbCode: null,
+      window: false,
+      failure: null,
+    },
+    {
+      name: "malformed token window",
+      tokenCode: 200,
+      status: "active",
+      bounds: { expires_on: "private-invalid-date" },
+      dbCode: null,
+      window: null,
+      failure: null,
+    },
+    {
+      name: "token diagnostic network failure",
+      tokenCode: null,
+      status: "unknown",
+      bounds: {},
+      dbCode: null,
+      window: null,
+      failure: "token",
+    },
+    {
+      name: "DB diagnostic network failure",
+      tokenCode: 200,
+      status: "active",
+      bounds: {},
+      dbCode: null,
+      window: true,
+      failure: "database",
+    },
+  ])(
+    "distinguishes $name without changing the export failure or exposing credentials",
+    async ({ tokenCode, status, bounds, dbCode, window, failure }) => {
+      const { weeklyBackup } = await import("../apps/server/src/jobs");
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          expect(new Headers(init?.headers).get("Authorization")).toBe(
+            "Bearer test-only-placeholder",
+          );
+          const url = String(input);
+          if (url.endsWith("/export"))
+            return Response.json(
+              { errors: [{ code: 10000, message: "private-token-message" }] },
+              { status: 401 },
+            );
+          expect(init?.redirect).toBe("error");
+          expect(init?.signal).toBeInstanceOf(AbortSignal);
+          if (url.endsWith("/user/tokens/verify")) {
+            if (tokenCode === null)
+              throw new Error("private-token-or-network-message");
+            return Response.json(
+              {
+                success: tokenCode === 200,
+                ...(tokenCode === 200
+                  ? { result: { id: "private-token-id", status, ...bounds } }
+                  : {}),
+              },
+              { status: tokenCode },
+            );
+          }
+          expect(url).toBe(
+            "https://api.cloudflare.com/client/v4/accounts/test-account/d1/database/test-db?fields=uuid",
+          );
+          if (dbCode === null)
+            throw new Error("private-token-or-database-message");
+          return Response.json(
+            {
+              success: dbCode === 200,
+              result: { uuid: "test-db", name: "private-db-name" },
+            },
+            { status: dbCode },
+          );
+        });
+      const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(
+          weeklyBackup({
+            BACKUP_API_TOKEN: "test-only-placeholder",
+            CLOUDFLARE_ACCOUNT_ID: "test-account",
+            D1_DATABASE_ID: "test-db",
+          } as unknown as import("../packages/api/src/context").Env),
+        ).rejects.toThrow("WeeklyBackupFailed:BackupExportHTTP401");
+        expect(JSON.parse(logs.mock.calls[1][0])).toEqual({
+          event: "backup_authorization_check",
+          tokenHttpStatus: tokenCode,
+          tokenVerified: tokenCode === 200,
+          tokenStatus: status,
+          tokenWindowValid: window,
+          databaseHttpStatus: dbCode,
+          databaseReadable: dbCode === null ? null : dbCode === 200,
+          diagnosticFailure: failure,
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(
+          dbCode !== null || failure === "database" ? 3 : 2,
+        );
+        const serialized = JSON.stringify(logs.mock.calls);
+        expect(serialized).not.toContain("private-");
+        expect(serialized).not.toContain("test-only-placeholder");
+        expect(logs.mock.calls[2]).toEqual([
+          JSON.stringify({
+            event: "backup_failed",
+            cause: "BackupExportHTTP401",
+          }),
+        ]);
+      } finally {
+        fetchMock.mockRestore();
+        logs.mockRestore();
+      }
+    },
+  );
 
   it("does not prune copies after a failed R2 write or expose its error message", async () => {
     const { weeklyBackup } = await import("../apps/server/src/jobs");
