@@ -38,7 +38,7 @@ Time Travelでの復元はDB全体を上書きし、復元時点以降の変更�
 
 ### R2へ週1回コピーする
 
-週次ジョブ（土曜19:00 UTC／日曜04:00 JST、Cron `0 19 * * 6`）がCloudflare D1 SQL Export APIを呼び、非公開 `taskroom-backups` に成功した直近4回分のSQLを保持します。週次成功が続けば1週間間隔の4地点へ復元でき、最古のコピーは約3〜4週間前になります。既存オブジェクトと復元手順との互換性を保つため、保存キーは引き続き `daily/YYYY-MM-DD.sql` です。日付はUTCで、日曜04:00 JSTのキーは前日の土曜になります。手動で同じ接頭辞へ保存したSQLも4回分に数えます。
+週次ジョブ（土曜19:00 UTC／日曜04:00 JST、Cron `0 19 * * SAT`）がCloudflare D1 SQL Export APIを呼び、非公開 `taskroom-backups` に成功した直近4回分のSQLを保持します。Cloudflareの曜日番号は日曜=1・土曜=7なので、曜日名で指定します。[Cloudflare公式のCron仕様](https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions)。週次成功が続けば1週間間隔の4地点へ復元でき、最古のコピーは約3〜4週間前になります。既存オブジェクトと復元手順との互換性を保つため、保存キーは引き続き `daily/YYYY-MM-DD.sql` です。日付はUTCで、日曜04:00 JSTのキーは前日の土曜になります。手動で同じ接頭辞へ保存したSQLも4回分に数えます。
 
 SQLはDB全体のコピーで、添付本体を含まず、圧縮も行いません。容量は直近4回分の合計で、新規保存から古いSQLの削除まで一時的に5回分になります。SQLストリームは16MiB単位で処理し、大きなエクスポートではR2 multipart uploadを使用します。未完了のアップロードは中止を試み、完了前に過去の世代を削除しません。エクスポートや保存に失敗した場合、既存SQLを削除せず、`backup_failed` と `scheduled_job_failed` に秘密情報を含まない原因分類を記録します。
 

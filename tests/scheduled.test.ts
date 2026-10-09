@@ -44,7 +44,8 @@ describe("production Cron routing", () => {
     expect(config.triggers.crons).toEqual([
       "* * * * *",
       "0 18 * * *",
-      "0 19 * * 6",
+      // Cloudflare numbers weekdays from Sunday=1, so use the day name.
+      "0 19 * * SAT",
     ]);
 
     await run(daily);
@@ -74,13 +75,13 @@ describe("production Cron routing", () => {
       new Error("WeeklyBackupFailed:BackupExportHTTP401"),
     );
     try {
-      await expect(run("0 19 * * 6")).rejects.toThrow(
+      await expect(run("0 19 * * SAT")).rejects.toThrow(
         "WeeklyBackupFailed:BackupExportHTTP401",
       );
       expect(logs).toHaveBeenCalledWith(
         JSON.stringify({
           event: "scheduled_job_failed",
-          job: "0 19 * * 6",
+          job: "0 19 * * SAT",
           type: "WeeklyBackupFailed:BackupExportHTTP401",
         }),
       );

@@ -154,7 +154,7 @@ export default {
     const job =
       controller.cron === "0 18 * * *"
         ? dailyMaintenance(env)
-        : controller.cron === "0 19 * * 6"
+        : controller.cron === "0 19 * * SAT"
           ? weeklyBackup(env)
           : Promise.allSettled([reminders(env), dispatchPush(env)]).then(
               (results) => {
