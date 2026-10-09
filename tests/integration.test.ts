@@ -1542,8 +1542,61 @@ describe("weekly backup failures", () => {
       expect(logs.mock.calls).toEqual([
         [
           JSON.stringify({
+            event: "backup_export_rejected",
+            status: 401,
+            codes: [],
+          }),
+        ],
+        [
+          JSON.stringify({
             event: "backup_failed",
             cause: "BackupExportHTTP401",
+          }),
+        ],
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+      logs.mockRestore();
+    }
+  });
+
+  it("logs only numeric Cloudflare rejection codes without exposing private messages", async () => {
+    const { weeklyBackup } = await import("../apps/server/src/jobs");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(
+        {
+          errors: [
+            { code: 10000, message: "private-token-or-signed-url" },
+            { code: "private-token-or-signed-url" },
+            null,
+            { code: -1 },
+            { code: 10001.5 },
+          ],
+        },
+        { status: 403 },
+      ),
+    );
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        weeklyBackup({
+          BACKUP_API_TOKEN: "test-only-placeholder",
+          CLOUDFLARE_ACCOUNT_ID: "test-account",
+          D1_DATABASE_ID: "test-db",
+        } as unknown as import("../packages/api/src/context").Env),
+      ).rejects.toThrow("WeeklyBackupFailed:BackupExportHTTP403");
+      expect(logs.mock.calls).toEqual([
+        [
+          JSON.stringify({
+            event: "backup_export_rejected",
+            status: 403,
+            codes: [10000],
+          }),
+        ],
+        [
+          JSON.stringify({
+            event: "backup_failed",
+            cause: "BackupExportHTTP403",
           }),
         ],
       ]);

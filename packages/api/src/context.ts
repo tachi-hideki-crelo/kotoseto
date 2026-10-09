@@ -16,6 +16,7 @@ export interface Env {
   CLOUDFLARE_ACCOUNT_ID?: string;
   D1_DATABASE_ID?: string;
   BACKUP_API_TOKEN?: string;
+  BACKUP_RECOVERY_AT?: string;
   EXPO_PUSH_ACCESS_TOKEN?: string;
 }
 export interface Context {

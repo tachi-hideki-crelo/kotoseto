@@ -15,7 +15,7 @@ cd apps/server
 bunx wrangler tail
 ```
 
-確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
 
 通知は毎分、添付と端末登録の整理は毎日18:00 UTC（翌日03:00 JST）に実行します。R2へのSQLコピーは別の週次ジョブで、土曜19:00 UTC（日曜04:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大15件で、失敗したファイルは次回再試行します。15件を超える滞留がある場合は次回以降のジョブで削除されます。
 
@@ -41,6 +41,12 @@ Time Travelでの復元はDB全体を上書きし、復元時点以降の変更�
 週次ジョブ（土曜19:00 UTC／日曜04:00 JST、Cron `0 19 * * SAT`）がCloudflare D1 SQL Export APIを呼び、非公開 `taskroom-backups` に成功した直近4回分のSQLを保持します。Cloudflareの曜日番号は日曜=1・土曜=7なので、曜日名で指定します。[Cloudflare公式のCron仕様](https://developers.cloudflare.com/workers/configuration/cron-triggers/#supported-cron-expressions)。週次成功が続けば1週間間隔の4地点へ復元でき、最古のコピーは約3〜4週間前になります。既存オブジェクトと復元手順との互換性を保つため、保存キーは引き続き `daily/YYYY-MM-DD.sql` です。日付はUTCで、日曜04:00 JSTのキーは前日の土曜になります。手動で同じ接頭辞へ保存したSQLも4回分に数えます。
 
 SQLはDB全体のコピーで、添付本体を含まず、圧縮も行いません。容量は直近4回分の合計で、新規保存から古いSQLの削除まで一時的に5回分になります。SQLストリームは16MiB単位で処理し、大きなエクスポートではR2 multipart uploadを使用します。未完了のアップロードは中止を試み、完了前に過去の世代を削除しません。エクスポートや保存に失敗した場合、既存SQLを削除せず、`backup_failed` と `scheduled_job_failed` に秘密情報を含まない原因分類を記録します。
+
+### 認証更新後の再実行
+
+次の週次Cronを待たずに認証と保存を確認する場合、専用アカウントのWorker設定で非秘密の変数 `BACKUP_RECOVERY_AT` に、数分先のUTC日時を `YYYY-MM-DDTHH:mm:00.000Z` 形式で設定してデプロイします。指定した1分の毎分Cronだけで、通常の通知ジョブと並行して同じバックアップ処理を実行します。前後の時刻、不正な日時、秒を含む日時は対象外です。公開HTTPエンドポイントは追加していません。Cronの再配信があっても同じUTC日付のキーへ保存されます。
+
+実行ログの `backup_completed` と、非公開R2の新しいSQLオブジェクトの日時・サイズを両方確認し、確認後は `BACKUP_RECOVERY_AT` を削除してデプロイします。過去の日時が残った場合も再実行しません。失敗した場合、`backup_export_rejected` のHTTPステータス・数値コードと `backup_failed` の原因分類から切り分け、Secretの存在だけで成功とは判断しません。通常の週次Cronや4回分の保持設定は変更しません。
 
 D1のエクスポート中は他のDBリクエストがブロックされます。このため深夜に実行します。バックアップ失敗時は原因を調べ、実データ量で待ち時間・再試行方法を確認してください。[Cloudflare公式の制限](https://developers.cloudflare.com/d1/best-practices/import-export-data/#known-limitations)
 

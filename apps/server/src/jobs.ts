@@ -249,7 +249,34 @@ export async function backup(env: Env) {
         ...(bookmark ? { current_bookmark: bookmark } : {}),
       }),
     });
-    if (!response.ok) throw new Error(`BackupExportHTTP${response.status}`);
+    if (!response.ok) {
+      // Keep Cloudflare's numeric error codes, never its messages, tokens or URLs.
+      const rejection: unknown = await response.json().catch(() => null);
+      const errors =
+        rejection && typeof rejection === "object" && "errors" in rejection
+          ? rejection.errors
+          : undefined;
+      const codes = Array.isArray(errors)
+        ? errors
+            .filter(
+              (error) =>
+                error &&
+                typeof error === "object" &&
+                Number.isSafeInteger(error.code) &&
+                error.code > 0,
+            )
+            .map((error) => error.code as number)
+            .slice(0, 5)
+        : [];
+      console.error(
+        JSON.stringify({
+          event: "backup_export_rejected",
+          status: response.status,
+          codes,
+        }),
+      );
+      throw new Error(`BackupExportHTTP${response.status}`);
+    }
     const json = (await response.json()) as {
       success: boolean;
       result: {

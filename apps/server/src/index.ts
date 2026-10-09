@@ -151,17 +151,34 @@ export default {
     env: Env,
     context: ExecutionContext,
   ) {
+    // A Cloudflare administrator can request one recovery run without a public endpoint.
+    // Only this exact UTC minute is eligible; leaving an expired setting cannot repeat it.
+    const recoveryAt = env.BACKUP_RECOVERY_AT;
+    const recoveryStart = Date.parse(recoveryAt ?? "");
+    const recoverBackup =
+      controller.cron === "* * * * *" &&
+      Number.isFinite(recoveryStart) &&
+      new Date(recoveryStart).toISOString() === recoveryAt &&
+      recoveryStart % 60000 === 0 &&
+      controller.scheduledTime >= recoveryStart &&
+      controller.scheduledTime < recoveryStart + 60000;
     const job =
       controller.cron === "0 18 * * *"
         ? dailyMaintenance(env)
         : controller.cron === "0 19 * * SAT"
           ? weeklyBackup(env)
-          : Promise.allSettled([reminders(env), dispatchPush(env)]).then(
-              (results) => {
-                if (results.some((result) => result.status === "rejected"))
-                  throw new Error("ReminderOrPushFailed");
-              },
-            );
+          : Promise.allSettled([
+              reminders(env),
+              dispatchPush(env),
+              ...(recoverBackup ? [weeklyBackup(env)] : []),
+            ]).then((results) => {
+              if (results.some((result) => result.status === "rejected"))
+                throw new Error(
+                  recoverBackup
+                    ? "BackupRecoveryOrReminderFailed"
+                    : "ReminderOrPushFailed",
+                );
+            });
     context.waitUntil(
       job.catch((error: unknown) => {
         console.error(

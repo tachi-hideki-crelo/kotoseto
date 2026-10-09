@@ -22,13 +22,21 @@ import {
 import { dispatchPush } from "../apps/server/src/push";
 
 const env = {} as Env;
-async function run(cron: string) {
+async function run(
+  cron: string,
+  recoveryAt?: string,
+  scheduledTime = Date.now(),
+) {
   let pending: Promise<unknown> | undefined;
-  await worker.scheduled({ cron } as ScheduledController, env, {
-    waitUntil(promise: Promise<unknown>) {
-      pending = promise;
-    },
-  } as ExecutionContext);
+  await worker.scheduled(
+    { cron, scheduledTime } as ScheduledController,
+    recoveryAt ? { ...env, BACKUP_RECOVERY_AT: recoveryAt } : env,
+    {
+      waitUntil(promise: Promise<unknown>) {
+        pending = promise;
+      },
+    } as ExecutionContext,
+  );
   expect(pending).toBeDefined();
   await pending;
 }
@@ -83,6 +91,65 @@ describe("production Cron routing", () => {
           event: "scheduled_job_failed",
           job: "0 19 * * SAT",
           type: "WeeklyBackupFailed:BackupExportHTTP401",
+        }),
+      );
+    } finally {
+      logs.mockRestore();
+    }
+  });
+
+  it("runs a requested recovery only in its exact UTC minute alongside notifications", async () => {
+    const at = "2026-10-10T01:00:00.000Z";
+    const start = Date.parse(at);
+    await run("* * * * *", at, start + 30000);
+    expect(weeklyBackup).toHaveBeenCalledExactlyOnceWith({
+      BACKUP_RECOVERY_AT: at,
+    });
+    expect(reminders).toHaveBeenCalledOnce();
+    expect(dispatchPush).toHaveBeenCalledOnce();
+    expect(dailyMaintenance).not.toHaveBeenCalled();
+
+    for (const time of [start - 1, start + 60000, start + 86400000]) {
+      vi.clearAllMocks();
+      await run("* * * * *", at, time);
+      expect(weeklyBackup).not.toHaveBeenCalled();
+      expect(reminders).toHaveBeenCalledOnce();
+      expect(dispatchPush).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("ignores invalid or ambiguous recovery dates", async () => {
+    for (const at of [
+      "not-a-date",
+      "2026-10-10T01:00:00+00:00",
+      "2026-10-10T01:00:30.000Z",
+      "2026-02-31T01:00:00.000Z",
+    ]) {
+      vi.clearAllMocks();
+      await run("* * * * *", at, Date.parse(at));
+      expect(weeklyBackup).not.toHaveBeenCalled();
+      expect(reminders).toHaveBeenCalledOnce();
+      expect(dispatchPush).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("keeps notification jobs running and reports a failed recovery", async () => {
+    const at = "2026-10-10T01:00:00.000Z";
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(weeklyBackup).mockRejectedValueOnce(
+      new Error("WeeklyBackupFailed:BackupExportHTTP401"),
+    );
+    try {
+      await expect(run("* * * * *", at, Date.parse(at))).rejects.toThrow(
+        "BackupRecoveryOrReminderFailed",
+      );
+      expect(reminders).toHaveBeenCalledOnce();
+      expect(dispatchPush).toHaveBeenCalledOnce();
+      expect(logs).toHaveBeenCalledWith(
+        JSON.stringify({
+          event: "scheduled_job_failed",
+          job: "* * * * *",
+          type: "BackupRecoveryOrReminderFailed",
         }),
       );
     } finally {
