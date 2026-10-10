@@ -67,12 +67,6 @@ jobs:
       - name: Validate and build
         run: bun run ci:build
 
-      - name: Apply pending database migrations
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: 3190db9afa5dd4f904afce396da579d8
-        run: bun run --cwd apps/server db:migrate:remote
-
       - name: Deploy existing Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
