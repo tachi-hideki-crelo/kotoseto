@@ -4,6 +4,7 @@ import {
   PRIORITY_LABELS,
   STATUS_LABELS,
   type ViewConfig,
+  viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
@@ -24,6 +25,72 @@ import { type AppColors, useThemedStyles } from "../../lib/theme";
 import { useWorkspace } from "../../lib/workspace";
 
 type ChoiceValue = string | number | null;
+function MultiChoice<T extends string>({
+  label,
+  values,
+  options,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  values: T[];
+  options: { value: T; label: string }[];
+  onChange: (values: T[]) => void;
+  disabled: boolean;
+}) {
+  const { styles } = useThemedStyles(createStyles);
+  return (
+    <View>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.options}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: values.length === 0 }}
+          disabled={disabled}
+          onPress={() => onChange([])}
+          style={[styles.option, !values.length && styles.selected]}
+        >
+          <Text
+            style={!values.length ? styles.selectedText : styles.optionText}
+          >
+            すべて
+          </Text>
+        </Pressable>
+        {options.map((option) => (
+          <Pressable
+            key={option.value}
+            accessibilityRole="checkbox"
+            accessibilityLabel={option.label}
+            accessibilityState={{ checked: values.includes(option.value) }}
+            disabled={disabled}
+            onPress={() =>
+              onChange(
+                values.includes(option.value)
+                  ? values.filter((value) => value !== option.value)
+                  : [...values, option.value],
+              )
+            }
+            style={[
+              styles.option,
+              values.includes(option.value) && styles.selected,
+            ]}
+          >
+            <Text
+              style={
+                values.includes(option.value)
+                  ? styles.selectedText
+                  : styles.optionText
+              }
+            >
+              {values.includes(option.value) ? "✓ " : ""}
+              {option.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 function Choice<T extends ChoiceValue>({
   label,
@@ -121,7 +188,15 @@ function ViewEditor({
   const pendingDelete = useRef<PendingOperation | null>(null);
 
   function change<K extends keyof ViewConfig>(key: K, value: ViewConfig[K]) {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => ({
+      ...current,
+      [key]: value,
+      ...(key === "projectIds" ? { projectId: null } : {}),
+      ...(key === "statuses" ? { status: "all" as const } : {}),
+      ...(key === "assignees" ? { assignee: "all" as const } : {}),
+      ...(key === "priorities" ? { priority: "all" as const } : {}),
+      ...(key === "periods" ? { period: "all" as const } : {}),
+    }));
     pending.current = null;
     pendingDelete.current = null;
   }
@@ -258,6 +333,7 @@ function ViewEditor({
       </SafeAreaView>
     );
 
+  const selected = viewSelections(draft);
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.header}>
@@ -285,7 +361,7 @@ function ViewEditor({
           value={draft.title}
           onChangeText={(value) => change("title", value)}
           maxLength={80}
-          editable={workspace.editable}
+          editable={workspace.editable && !busy && !conflict}
         />
         <Choice
           label="表示形式"
@@ -297,69 +373,72 @@ function ViewEditor({
             { value: "cards", label: "カード" },
           ]}
           onChange={(value) => change("type", value)}
-          disabled={!workspace.editable}
+          disabled={!workspace.editable || busy || conflict}
         />
-        <Choice
+        <MultiChoice
           label="プロジェクト"
-          value={draft.projectId}
+          values={selected.projectIds}
           options={[
-            { value: null, label: "すべて" },
             ...snapshot.projects.map((project) => ({
               value: project.id,
-              label: project.name,
+              label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
             })),
           ]}
-          onChange={(value) => change("projectId", value)}
-          disabled={!workspace.editable}
+          onChange={(value) => change("projectIds", value)}
+          disabled={!workspace.editable || busy || conflict}
         />
-        <Choice
+        <MultiChoice
           label="ステータス"
-          value={draft.status}
+          values={selected.statuses}
           options={[
-            { value: "all", label: "すべて" },
             ...Object.entries(STATUS_LABELS).map(([value, label]) => ({
-              value: value as ViewConfig["status"],
+              value: value as Exclude<ViewConfig["status"], "all">,
               label,
             })),
           ]}
-          onChange={(value) => change("status", value)}
-          disabled={!workspace.editable}
+          onChange={(value) => change("statuses", value)}
+          disabled={!workspace.editable || busy || conflict}
         />
-        <Choice
+        <MultiChoice
           label="担当者"
-          value={draft.assignee}
+          values={selected.assignees}
           options={[
-            { value: "all", label: "全員" },
             { value: "me", label: "自分" },
             { value: "unassigned", label: "未割り当て" },
+            ...[
+              ...new Map(
+                snapshot.people.map((person) => [person.id, person]),
+              ).values(),
+            ].map((person) => ({
+              value: `user:${person.id}`,
+              label: person.name,
+            })),
           ]}
-          onChange={(value) => change("assignee", value)}
-          disabled={!workspace.editable}
+          onChange={(value) => change("assignees", value)}
+          disabled={!workspace.editable || busy || conflict}
         />
-        <Choice
+        <MultiChoice
           label="優先度"
-          value={draft.priority}
+          values={selected.priorities}
           options={[
-            { value: "all", label: "すべて" },
             ...Object.entries(PRIORITY_LABELS).map(([value, label]) => ({
-              value: value as ViewConfig["priority"],
+              value: value as Exclude<ViewConfig["priority"], "all">,
               label,
             })),
           ]}
-          onChange={(value) => change("priority", value)}
-          disabled={!workspace.editable}
+          onChange={(value) => change("priorities", value)}
+          disabled={!workspace.editable || busy || conflict}
         />
-        <Choice
+        <MultiChoice
           label="期限の範囲"
-          value={draft.period}
+          values={selected.periods}
           options={[
-            { value: "all", label: "すべて" },
             { value: "today", label: "今日" },
             { value: "week", label: "今日から7日間" },
             { value: "overdue", label: "期限超過" },
           ]}
-          onChange={(value) => change("period", value)}
-          disabled={!workspace.editable}
+          onChange={(value) => change("periods", value)}
+          disabled={!workspace.editable || busy || conflict}
         />
         <Choice
           label="並び順"
@@ -370,7 +449,7 @@ function ViewEditor({
             { value: "updated", label: "更新が新しい順" },
           ]}
           onChange={(value) => change("sort", value)}
-          disabled={!workspace.editable}
+          disabled={!workspace.editable || busy || conflict}
         />
         <Choice
           label="PCでの横幅"
@@ -381,7 +460,7 @@ function ViewEditor({
             { value: 3, label: "全幅" },
           ]}
           onChange={(value) => change("width", value)}
-          disabled={!workspace.editable}
+          disabled={!workspace.editable || busy || conflict}
         />
         <Text style={styles.note}>
           この設定はWeb版とほかの端末にも同期されます。スマホでは縦に並びます。

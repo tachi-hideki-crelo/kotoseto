@@ -5,11 +5,12 @@ import type {
 } from "@fullcalendar/core";
 import jaLocale from "@fullcalendar/core/locales/ja";
 import dayGridPlugin from "@fullcalendar/daygrid";
+import type { DateClickArg } from "@fullcalendar/interaction";
 import interactionPlugin from "@fullcalendar/interaction";
 import luxonPlugin from "@fullcalendar/luxon3";
 import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
-import type { Snapshot, Task } from "@taskroom/shared";
+import { type Snapshot, type Task, tokyoDate } from "@taskroom/shared";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 const calendarPlugins = [
@@ -28,12 +29,14 @@ export default function CalendarView({
   tasks,
   snapshot,
   onOpen,
+  onDay,
   onMove,
   disabled,
 }: {
   tasks: Task[];
   snapshot: Snapshot;
   onOpen: (task: Task) => void;
+  onDay: (date: string) => void;
   onMove: (
     task: Task,
     due: { dueDate: string | null; dueAt: string | null },
@@ -62,10 +65,13 @@ export default function CalendarView({
     () => JSON.parse(serializedEvents) as EventInput[],
     [serializedEvents],
   );
-  const interaction = useRef({ tasks, onOpen, onMove, disabled });
+  const interaction = useRef({ tasks, onOpen, onDay, onMove, disabled });
   useEffect(() => {
-    interaction.current = { tasks, onOpen, onMove, disabled };
-  }, [tasks, onOpen, onMove, disabled]);
+    interaction.current = { tasks, onOpen, onDay, onMove, disabled };
+  }, [tasks, onOpen, onDay, onMove, disabled]);
+  const dateClick = useCallback((info: DateClickArg) => {
+    interaction.current.onDay(info.dateStr.slice(0, 10));
+  }, []);
   const eventClick = useCallback((info: EventClickArg) => {
     const { tasks, onOpen } = interaction.current;
     const task = tasks.find((t) => t.id === info.event.id);
@@ -104,6 +110,21 @@ export default function CalendarView({
         eventDurationEditable={false}
         eventStartEditable={!disabled}
         events={events}
+        eventDisplay="block"
+        dateClick={dateClick}
+        dayCellContent={(info) => (
+          <button
+            type="button"
+            className="calendar-day-button"
+            aria-label={`${tokyoDate(info.date)}のタスクを見る`}
+            onClick={(event) => {
+              event.stopPropagation();
+              interaction.current.onDay(tokyoDate(info.date));
+            }}
+          >
+            {info.dayNumberText}
+          </button>
+        )}
         eventClick={eventClick}
         eventDrop={eventDrop}
       />

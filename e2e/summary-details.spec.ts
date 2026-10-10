@@ -429,7 +429,7 @@ test("pages hidden completed tasks and retries later pages without losing loaded
   expect(
     new Set(
       await dialog
-        .locator(".summary-detail-task")
+        .locator(".summary-detail-task .summary-detail-open")
         .evaluateAll((rows) =>
           rows.map((row) => row.getAttribute("aria-label")),
         ),

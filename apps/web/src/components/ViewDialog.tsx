@@ -1,16 +1,20 @@
 import {
+  type Person,
   PRIORITY_LABELS,
   type Project,
   STATUS_LABELS,
   type ViewConfig,
+  viewSelections,
 } from "@taskroom/shared";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button, Field, Modal } from "./common";
+import MultiSelect from "./MultiSelect";
 import { VIEW_ICONS, VIEW_LABELS } from "./Views";
 export default function ViewDialog({
   view,
   projects,
+  people,
   onClose,
   onSave,
   onDelete,
@@ -18,6 +22,7 @@ export default function ViewDialog({
 }: {
   view: ViewConfig;
   projects: Project[];
+  people: Person[];
   onClose: () => void;
   onSave: (view: ViewConfig) => Promise<void>;
   onDelete: () => Promise<void>;
@@ -28,6 +33,8 @@ export default function ViewDialog({
     [error, setError] = useState("");
   const change = <K extends keyof ViewConfig>(key: K, v: ViewConfig[K]) =>
     setValue({ ...value, [key]: v });
+  const selected = viewSelections(value);
+  const disabled = busy;
   return (
     <Modal title="ビューの設定" onClose={onClose}>
       <form
@@ -82,74 +89,75 @@ export default function ViewDialog({
               <option value="3">全幅</option>
             </select>
           </Field>
-          <Field label="プロジェクト">
-            <select
-              value={value.projectId ?? ""}
-              onChange={(e) => change("projectId", e.target.value || null)}
-            >
-              <option value="">すべて</option>
-              {projects.map((p) => (
-                <option value={p.id} key={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="ステータス">
-            <select
-              value={value.status}
-              onChange={(e) =>
-                change("status", e.target.value as ViewConfig["status"])
-              }
-            >
-              <option value="all">すべて</option>
-              {Object.entries(STATUS_LABELS).map(([v, l]) => (
-                <option value={v} key={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="担当者">
-            <select
-              value={value.assignee}
-              onChange={(e) =>
-                change("assignee", e.target.value as ViewConfig["assignee"])
-              }
-            >
-              <option value="all">全員</option>
-              <option value="me">自分</option>
-              <option value="unassigned">未割り当て</option>
-            </select>
-          </Field>
-          <Field label="優先度">
-            <select
-              value={value.priority}
-              onChange={(e) =>
-                change("priority", e.target.value as ViewConfig["priority"])
-              }
-            >
-              <option value="all">すべて</option>
-              {Object.entries(PRIORITY_LABELS).map(([v, l]) => (
-                <option value={v} key={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="期限の範囲">
-            <select
-              value={value.period}
-              onChange={(e) =>
-                change("period", e.target.value as ViewConfig["period"])
-              }
-            >
-              <option value="all">すべて</option>
-              <option value="today">今日</option>
-              <option value="week">今日から7日間</option>
-              <option value="overdue">期限超過</option>
-            </select>
-          </Field>
+          <MultiSelect
+            label="プロジェクト"
+            values={selected.projectIds}
+            options={projects.map((project) => ({
+              value: project.id,
+              label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
+            }))}
+            disabled={disabled}
+            onChange={(projectIds) =>
+              setValue({ ...value, projectId: null, projectIds })
+            }
+          />
+          <MultiSelect
+            label="ステータス"
+            values={selected.statuses}
+            options={Object.entries(STATUS_LABELS).map(([value, label]) => ({
+              value: value as Exclude<ViewConfig["status"], "all">,
+              label,
+            }))}
+            disabled={disabled}
+            onChange={(statuses) =>
+              setValue({ ...value, status: "all", statuses })
+            }
+          />
+          <MultiSelect
+            label="担当者"
+            values={selected.assignees}
+            options={[
+              { value: "me", label: "自分" },
+              { value: "unassigned", label: "未割り当て" },
+              ...[
+                ...new Map(
+                  people.map((person) => [person.id, person]),
+                ).values(),
+              ].map((person) => ({
+                value: `user:${person.id}`,
+                label: person.name,
+              })),
+            ]}
+            disabled={disabled}
+            onChange={(assignees) =>
+              setValue({ ...value, assignee: "all", assignees })
+            }
+          />
+          <MultiSelect
+            label="優先度"
+            values={selected.priorities}
+            options={Object.entries(PRIORITY_LABELS).map(([value, label]) => ({
+              value: value as Exclude<ViewConfig["priority"], "all">,
+              label,
+            }))}
+            disabled={disabled}
+            onChange={(priorities) =>
+              setValue({ ...value, priority: "all", priorities })
+            }
+          />
+          <MultiSelect
+            label="期限の範囲"
+            values={selected.periods}
+            options={[
+              { value: "today", label: "今日" },
+              { value: "week", label: "今日から7日間" },
+              { value: "overdue", label: "期限超過" },
+            ]}
+            disabled={disabled}
+            onChange={(periods) =>
+              setValue({ ...value, period: "all", periods })
+            }
+          />
           <Field label="並び順">
             <select
               value={value.sort}
@@ -164,6 +172,7 @@ export default function ViewDialog({
           </Field>
         </div>
         <p className="form-hint">
+          同じ項目では選んだいずれかに一致するタスクを表示します。
           この設定はあなたのページに保存され、ほかの端末にも同期されます。
         </p>
         {error && (

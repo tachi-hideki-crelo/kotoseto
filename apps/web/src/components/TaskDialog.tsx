@@ -9,7 +9,13 @@ import {
   taskFieldsSchema,
   validDateOnly,
 } from "@taskroom/shared";
-import { ArrowUpRight, CalendarDays, LoaderCircle, Trash2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CheckCircle2,
+  LoaderCircle,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
@@ -30,6 +36,7 @@ export default function TaskDialog({
   sourceAttachments,
   projectId,
   initialStatus = "todo",
+  initialDate,
   onClose,
   onSaved,
   onSource,
@@ -44,6 +51,7 @@ export default function TaskDialog({
   sourceAttachments?: Attachment[];
   projectId?: string;
   initialStatus?: Status;
+  initialDate?: string;
   onClose: () => void;
   onSaved: (id?: string) => Promise<void>;
   onSource: (id: string) => void;
@@ -69,9 +77,9 @@ export default function TaskDialog({
   const [priority, setPriority] = useState(task?.priority ?? "none");
   const [assignee, setAssignee] = useState(task?.assigneeId ?? "");
   const [dueMode, setDueMode] = useState(
-    task?.dueAt ? "time" : task?.dueDate ? "date" : "none",
+    task?.dueAt ? "time" : task?.dueDate || initialDate ? "date" : "none",
   );
-  const [date, setDate] = useState(task?.dueDate ?? "");
+  const [date, setDate] = useState(task?.dueDate ?? initialDate ?? "");
   const [time, setTime] = useState(
     task?.dueAt
       ? new Date(new Date(task.dueAt).getTime() + 9 * 3600000)
@@ -197,6 +205,32 @@ export default function TaskDialog({
       setBusy(false);
     }
   }
+  async function toggleCompleted() {
+    if (!task || busy || disabled || uploading) return;
+    const target = task.status === "done" ? "todo" : "done";
+    const input = { id: task.id, version, status: target as Status };
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.tasks.setStatus({
+        ...input,
+        operationId: operation(input),
+      });
+      setVersion(result.version);
+      setStatus(target);
+      toast.success(
+        target === "done"
+          ? "タスクを完了しました"
+          : "タスクを未着手に戻しました",
+      );
+      await onSaved();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      await onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
   const linkedSourceId = task?.sourceMessageId ?? source?.id;
   return (
     <Modal
@@ -211,6 +245,20 @@ export default function TaskDialog({
       onClose={onClose}
     >
       <form onSubmit={save} className="task-form">
+        {task && (
+          <Button
+            type="button"
+            className="task-complete-button"
+            variant={task.status === "done" ? "outline" : "default"}
+            disabled={disabled || busy || uploading}
+            onClick={() => void toggleCompleted()}
+          >
+            <CheckCircle2 size={18} />
+            {task.status === "done"
+              ? "完了済み · 未着手に戻す"
+              : "このタスクを完了する"}
+          </Button>
+        )}
         {readError && (
           <div className="form-error" role="alert">
             <p>

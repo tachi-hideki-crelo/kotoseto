@@ -85,6 +85,7 @@ export const projects = sqliteTable("projects", {
   name: text().notNull(),
   description: text().notNull().default(""),
   color: text().notNull(),
+  emoji: text(),
   createdAt: text("created_at").notNull(),
 });
 export const projectMembers = sqliteTable(

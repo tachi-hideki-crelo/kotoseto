@@ -26,6 +26,7 @@ import {
   type Task,
   type TaskFields,
   type ViewConfig,
+  viewSelections,
 } from "@taskroom/shared";
 import {
   Archive,
@@ -57,6 +58,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import CalendarDayDialog from "./components/CalendarDayDialog";
 import Chat from "./components/Chat";
 import ChatProjects from "./components/ChatProjects";
 import CompletedTaskHistory from "./components/CompletedTaskHistory";
@@ -83,6 +85,12 @@ import { useWorkspace } from "./lib/workspace";
 export default function App() {
   const [newStatus, setNewStatus] = useState<Status>("todo");
   const [summaryCard, setSummaryCard] = useState<SummaryCard | null>(null);
+  const [calendarDay, setCalendarDay] = useState<{
+    date: string;
+    view: ViewConfig;
+  } | null>(null);
+  const [newDueDate, setNewDueDate] = useState<string | undefined>();
+  const [newProjectId, setNewProjectId] = useState<string | undefined>();
   const [sourcePreviewId, setSourcePreviewId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [completedTaskVisibilityError, setCompletedTaskVisibilityError] =
@@ -277,6 +285,7 @@ export default function App() {
     await workspace.refresh();
   }
   function selectProject(id: string | null) {
+    setCalendarDay(null);
     setHomeChatProjectId(null);
     setSummaryCard(null);
     setSelectedProject(id);
@@ -291,6 +300,8 @@ export default function App() {
     );
   }
   function closeTask() {
+    setNewDueDate(undefined);
+    setNewProjectId(undefined);
     setOpenedDetail(null);
     setTaskId(null);
     setNewTask(false);
@@ -315,6 +326,8 @@ export default function App() {
     task: Task,
     fields: Partial<TaskFields>,
   ): Promise<boolean> {
+    if (Object.keys(fields).length === 1 && fields.status)
+      return changeStatus(task, fields.status);
     if (disabled || !snapshot) return false;
     let write: Promise<unknown> | undefined;
     try {
@@ -340,6 +353,29 @@ export default function App() {
       return true;
     } catch (err) {
       toast.error(errorMessage(err));
+      await refresh();
+      return false;
+    } finally {
+      if (pendingTaskChanges.current.get(task.id) === write)
+        pendingTaskChanges.current.delete(task.id);
+    }
+  }
+  async function changeStatus(task: Task, status: Status): Promise<boolean> {
+    if (disabled || !snapshot || pendingTaskChanges.current.has(task.id))
+      return false;
+    const write = api.tasks.setStatus({
+      id: task.id,
+      version: task.version,
+      status,
+      operationId: crypto.randomUUID(),
+    });
+    pendingTaskChanges.current.set(task.id, write);
+    try {
+      await write;
+      await refresh();
+      return true;
+    } catch (cause) {
+      toast.error(errorMessage(cause));
       await refresh();
       return false;
     } finally {
@@ -641,7 +677,7 @@ export default function App() {
               key={p.id}
               onClick={() => selectProject(p.id)}
             >
-              <ProjectDot color={p.color} />
+              <ProjectDot color={p.color} emoji={p.emoji} />
               <span>{p.name}</span>
               <small>
                 {snapshot.taskSummaries?.projects[p.id]
@@ -779,7 +815,11 @@ export default function App() {
                         color: project.color,
                       }}
                     >
-                      <FolderClosed size={25} />
+                      {project.emoji ? (
+                        <span className="project-emoji">{project.emoji}</span>
+                      ) : (
+                        <FolderClosed size={25} />
+                      )}
                     </span>
                   ) : (
                     <span className="project-heading-icon">
@@ -792,12 +832,7 @@ export default function App() {
                   )}
                   {title}
                 </h1>
-                <p>
-                  {project?.description ||
-                    (section === "mine"
-                      ? "今やることを整理して、自分のペースで進めましょう。"
-                      : "タスクも、スケジュールも。チームの今を、ひと目で。")}
-                </p>
+                {project?.description && <p>{project.description}</p>}
               </div>
               <div className="heading-actions">
                 <div className="avatar-group">
@@ -814,13 +849,15 @@ export default function App() {
                     onClick={() => setProjectDialog(project.id)}
                     disabled={disabled}
                   >
-                    <Users size={14} />
-                    メンバー
+                    <Settings2 size={14} />
+                    プロジェクトの設定
                   </Button>
                 )}
                 <Button
                   className="primary-button"
                   onClick={() => {
+                    setNewDueDate(undefined);
+                    setNewProjectId(undefined);
                     setNewStatus("todo");
                     setNewTask(true);
                     setTaskId(null);
@@ -963,6 +1000,7 @@ export default function App() {
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="タスクを検索…"
                     aria-label="タスクを検索"
+                    maxLength={200}
                   />
                   <kbd>⌘ K</kbd>
                 </label>
@@ -1106,7 +1144,10 @@ export default function App() {
                             ? { sort: "priority" as const }
                             : {}),
                           ...(filter !== "all"
-                            ? { status: filter as Task["status"] }
+                            ? {
+                                status: filter as Task["status"],
+                                statuses: [filter as Task["status"]],
+                              }
                             : {}),
                         };
                         const tasks = filterTasks(
@@ -1131,7 +1172,12 @@ export default function App() {
                             onOpen={openTask}
                             onChange={changeTask}
                             onSettings={() => setViewDialog(view)}
+                            onDay={(date) =>
+                              setCalendarDay({ date, view: effective })
+                            }
                             onAdd={(status = "todo") => {
+                              setNewDueDate(undefined);
+                              setNewProjectId(undefined);
                               setNewStatus(status);
                               setNewTask(true);
                               setTaskId(null);
@@ -1147,7 +1193,6 @@ export default function App() {
               <div className="page-footnote">
                 <CheckCheck size={13} />
                 タスクの変更は、すべてのビューに反映されます。
-                <span>ゆっくり、着実に。</span>
               </div>
             </>
           )}
@@ -1163,9 +1208,43 @@ export default function App() {
           now={now}
           online={readable}
           onClose={() => setSummaryCard(null)}
+          disabled={disabled}
+          onStatus={changeStatus}
           onOpen={(task) => {
             setSummaryCard(null);
             openTask(task);
+          }}
+        />
+      )}
+      {calendarDay && (
+        <CalendarDayDialog
+          key={`${snapshot.user.id}:${calendarDay.date}:${calendarDay.view.id}`}
+          date={calendarDay.date}
+          view={calendarDay.view}
+          snapshot={snapshot}
+          projectId={selectedProject}
+          mine={section === "mine"}
+          query={query}
+          online={readable}
+          disabled={disabled}
+          onClose={() => setCalendarDay(null)}
+          onStatus={changeStatus}
+          onOpen={(task) => {
+            setCalendarDay(null);
+            openTask(task);
+          }}
+          onAdd={() => {
+            const projects = viewSelections(calendarDay.view).projectIds;
+            setNewDueDate(calendarDay.date);
+            setNewProjectId(
+              selectedProject ??
+                (projects.length === 1 ? projects[0] : undefined),
+            );
+            setNewStatus("todo");
+            setNewTask(true);
+            setTaskId(null);
+            setSourceDetails(null);
+            setCalendarDay(null);
           }}
         />
       )}
@@ -1188,8 +1267,9 @@ export default function App() {
           task={task}
           source={source}
           sourceAttachments={sourceDetails?.attachments}
-          projectId={selectedProject ?? undefined}
+          projectId={newProjectId ?? selectedProject ?? undefined}
           initialStatus={newStatus}
+          initialDate={newDueDate}
           onClose={closeTask}
           onSaved={refresh}
           onSource={setSourcePreviewId}
@@ -1253,6 +1333,7 @@ export default function App() {
         <ViewDialog
           view={viewDialog}
           projects={snapshot.projects}
+          people={snapshot.people}
           onClose={() => setViewDialog(null)}
           canDelete={
             snapshot.layout.views.length > 1 &&

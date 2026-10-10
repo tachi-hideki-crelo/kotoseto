@@ -186,7 +186,9 @@ test("project navigation, overview and all configuration dialogs stay accessible
 
   await page.keyboard.press("Meta+k");
   await expect(page.getByLabel("タスクを検索", { exact: true })).toBeFocused();
-  await page.getByRole("button", { name: "メンバー", exact: true }).click();
+  await page
+    .getByRole("button", { name: "プロジェクトの設定", exact: true })
+    .click();
   await expect(
     page.getByRole("dialog", { name: "プロジェクトの設定" }),
   ).toBeVisible();
@@ -257,7 +259,9 @@ for (const width of [360, 390, 768]) {
     await login(page);
     await project(page);
     await noOverflow(page);
-    await page.getByRole("button", { name: "メンバー", exact: true }).click();
+    await page
+      .getByRole("button", { name: "プロジェクトの設定", exact: true })
+      .click();
     await noOverflow(page);
     await page
       .getByRole("dialog")

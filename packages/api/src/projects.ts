@@ -3,6 +3,7 @@ import {
   DEFAULT_LAYOUT,
   type LayoutSave,
   layoutSchema,
+  type Project,
 } from "@taskroom/shared";
 import type { Context } from "./context";
 import { atomic, digest, member, notify, projectGuard, sql } from "./services";
@@ -14,6 +15,7 @@ export async function createProject(
     name: string;
     description: string;
     color: string;
+    emoji?: Project["emoji"];
     operationId: string;
   },
 ) {
@@ -40,12 +42,13 @@ export async function createProject(
     [
       sql(
         ctx,
-        "INSERT INTO projects(id,workspace_id,name,description,color,created_at) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO projects(id,workspace_id,name,description,color,emoji,created_at) VALUES(?,?,?,?,?,?,?)",
         id,
         input.workspaceId,
         input.name,
         input.description,
         input.color,
+        input.emoji ?? null,
         new Date().toISOString(),
       ),
       sql(
@@ -66,6 +69,7 @@ export async function updateProject(
     name: string;
     description: string;
     color: string;
+    emoji?: Project["emoji"];
     operationId: string;
   },
 ) {
@@ -79,10 +83,12 @@ export async function updateProject(
     [
       sql(
         ctx,
-        "UPDATE projects SET name=?,description=?,color=? WHERE id=?",
+        "UPDATE projects SET name=?,description=?,color=?,emoji=CASE WHEN ? THEN ? ELSE emoji END WHERE id=?",
         input.name,
         input.description,
         input.color,
+        input.emoji !== undefined ? 1 : 0,
+        input.emoji ?? null,
         input.id,
       ),
     ],
@@ -265,7 +271,15 @@ export async function saveLayout(
   let layout = input.layout;
   if (
     layout.summaryCards === undefined ||
-    layout.completedTaskVisibility === undefined
+    layout.completedTaskVisibility === undefined ||
+    layout.views.some(
+      (view) =>
+        view.projectIds === undefined ||
+        view.statuses === undefined ||
+        view.assignees === undefined ||
+        view.priorities === undefined ||
+        view.periods === undefined,
+    )
   ) {
     const stored = await sql(
       ctx,
@@ -278,6 +292,30 @@ export async function saveLayout(
       : DEFAULT_LAYOUT;
     layout = {
       ...layout,
+      views: layout.views.map((view) => {
+        const prior = previous.views.find((item) => item.id === view.id);
+        if (!prior) return view;
+        // Older clients may omit the new arrays when saving another preference.
+        // Retain them only when that client's corresponding filter is unchanged.
+        return {
+          ...view,
+          projectIds:
+            view.projectIds ??
+            (view.projectId === prior.projectId ? prior.projectIds : undefined),
+          statuses:
+            view.statuses ??
+            (view.status === prior.status ? prior.statuses : undefined),
+          assignees:
+            view.assignees ??
+            (view.assignee === prior.assignee ? prior.assignees : undefined),
+          priorities:
+            view.priorities ??
+            (view.priority === prior.priority ? prior.priorities : undefined),
+          periods:
+            view.periods ??
+            (view.period === prior.period ? prior.periods : undefined),
+        };
+      }),
       summaryCards: layout.summaryCards ?? previous.summaryCards,
       completedTaskVisibility:
         layout.completedTaskVisibility ?? previous.completedTaskVisibility,

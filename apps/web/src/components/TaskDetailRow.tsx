@@ -1,0 +1,70 @@
+import type { Snapshot, Status, Task } from "@taskroom/shared";
+import { ChevronRight } from "lucide-react";
+import { type CSSProperties, useState } from "react";
+import {
+  Avatar,
+  DueBadge,
+  ProjectBadge,
+  StatusBadge,
+  TaskCheck,
+} from "./common";
+
+export default function TaskDetailRow({
+  task,
+  snapshot,
+  disabled,
+  onOpen,
+  onStatus,
+}: {
+  task: Task;
+  snapshot: Snapshot;
+  disabled: boolean;
+  onOpen: (task: Task) => void;
+  onStatus: (task: Task, status: Status) => Promise<boolean>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const project = snapshot.projects.find((item) => item.id === task.projectId);
+  return (
+    <div
+      className={`summary-detail-task project-task-row ${task.status === "done" ? "task-done" : ""}`}
+      style={
+        { "--project-color": project?.color ?? "#62866b" } as CSSProperties
+      }
+    >
+      <TaskCheck
+        task={task}
+        disabled={disabled || busy}
+        onToggle={() => {
+          if (busy || disabled) return;
+          setBusy(true);
+          void onStatus(task, task.status === "done" ? "todo" : "done").finally(
+            () => setBusy(false),
+          );
+        }}
+      />
+      <button
+        type="button"
+        className="summary-detail-open"
+        onClick={() => onOpen(task)}
+        aria-label={`${task.title}の詳細を開く`}
+      >
+        <span className="summary-detail-task-content">
+          <strong>{task.title}</strong>
+          <span>
+            <StatusBadge status={task.status} />
+            <DueBadge task={task} />
+            <ProjectBadge project={project} />
+          </span>
+        </span>
+        <Avatar
+          person={snapshot.people.find(
+            (person) =>
+              person.id === task.assigneeId &&
+              person.projectId === task.projectId,
+          )}
+        />
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}

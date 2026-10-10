@@ -6,12 +6,11 @@ import {
   type Layout,
   type Message,
   type Notification,
-  PRIORITY_LABELS,
-  STATUS_LABELS,
+  type SummaryCard,
   summarizeTasks,
-  type Task,
   tokyoDate,
   type ViewConfig,
+  viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -32,6 +31,11 @@ import { Avatar } from "../components/Avatar";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
 import { ModalSheet } from "../components/ModalSheet";
 import { ProfileSettings } from "../components/ProfileSettings";
+import {
+  SUMMARY_LABELS,
+  TaskCollectionSheet,
+} from "../components/TaskCollectionSheet";
+import { TaskItem as TaskRow } from "../components/TaskItem";
 import { TaskView } from "../components/TaskView";
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
@@ -54,53 +58,6 @@ interface ChatDraft {
 }
 const emptyChatDraft: ChatDraft = { body: "", mentions: [], files: [] };
 
-function TaskRow({
-  task,
-  projectColor,
-  card,
-}: {
-  task: Task;
-  projectColor: string;
-  card: boolean;
-}) {
-  const { styles } = useThemedStyles(createStyles);
-  const { data } = useWorkspace();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() =>
-        router.push({ pathname: "/task/[id]", params: { id: task.id } })
-      }
-      style={[styles.task, card && styles.card]}
-    >
-      <View style={[styles.projectMark, { backgroundColor: projectColor }]} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.taskTitle}>{task.title}</Text>
-        {card && Boolean(task.description) && (
-          <Text style={styles.description} numberOfLines={2}>
-            {task.description}
-          </Text>
-        )}
-        <Text style={styles.meta}>
-          {STATUS_LABELS[task.status]} · {PRIORITY_LABELS[task.priority]}
-          {task.dueDate || task.dueAt
-            ? ` · ${task.dueDate ?? tokyoDate(task.dueAt ?? "")}`
-            : ""}
-        </Text>
-      </View>
-      <Avatar
-        person={data?.people.find(
-          (person) =>
-            person.id === task.assigneeId &&
-            person.projectId === task.projectId,
-        )}
-        size={28}
-      />
-      <Text style={styles.chevron}>›</Text>
-    </Pressable>
-  );
-}
-
 export default function HomeRoute() {
   const { userId } = useWorkspace();
   return <HomeScreen key={userId ?? "anonymous"} />;
@@ -119,6 +76,11 @@ function HomeScreen() {
   const snapshot = workspace.data;
   const [busy, setBusy] = useState(false);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
+  const [summaryCard, setSummaryCard] = useState<SummaryCard | null>(null);
+  const [calendarDay, setCalendarDay] = useState<{
+    date: string;
+    view?: ViewConfig;
+  } | null>(null);
   const [widgetConfig, setWidgetConfig] = useState<WidgetSlot | null>(null);
   const [widgetTitle, setWidgetTitle] = useState("");
   const [monthResult, setMonthResult] = useState<{
@@ -221,7 +183,10 @@ function HomeScreen() {
         )
       : filterTasks(snapshot.tasks, view, snapshot.user.id)
     : [];
-  const summary = summarizeTasks(tasks);
+  const summary =
+    (project
+      ? snapshot?.taskSummaries?.projects[project.id]?.all
+      : snapshot?.taskSummaries?.all) ?? summarizeTasks(tasks);
   const calendar = useMemo(() => monthGrid(tasks, month), [tasks, month]);
 
   useEffect(() => {
@@ -841,6 +806,7 @@ function HomeScreen() {
                     : styles.chipText
                 }
               >
+                {item.emoji ? `${item.emoji} ` : ""}
                 {item.name}
               </Text>
             </Pressable>
@@ -894,6 +860,20 @@ function HomeScreen() {
           </Pressable>
         ))}
       </View>
+      {project?.role === "admin" && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            router.push({
+              pathname: "/project/[id]",
+              params: { id: project.id },
+            })
+          }
+          style={styles.notificationTrigger}
+        >
+          <Text style={styles.link}>プロジェクトの設定 ›</Text>
+        </Pressable>
+      )}
       {mode !== "history" && mode !== "chat" && (
         <ScrollView
           horizontal
@@ -962,35 +942,34 @@ function HomeScreen() {
           )}
           {mode === "page" && (
             <View style={styles.overview}>
-              {[
-                {
-                  label: "すべてのタスク",
-                  value: summary.all,
-                  color: colors.sky,
-                },
-                {
-                  label: "今日が期限",
-                  value: summary.today,
-                  color: colors.peach,
-                },
-                {
-                  label: "完了したタスク",
-                  value: summary.completed,
-                  color: colors.mint,
-                },
-                {
-                  label: "チームの進捗",
-                  value: `${summary.progress}%`,
-                  color: colors.lemon,
-                },
-              ].map((item) => (
-                <View
-                  key={item.label}
-                  style={[styles.overviewCard, { backgroundColor: item.color }]}
+              {snapshot.layout.summaryCards.map((card) => (
+                <Pressable
+                  key={card}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${SUMMARY_LABELS[card]}の詳細を見る`}
+                  onPress={() => setSummaryCard(card)}
+                  style={[
+                    styles.overviewCard,
+                    {
+                      backgroundColor: {
+                        all: colors.sky,
+                        today: colors.peach,
+                        completed: colors.mint,
+                        progress: colors.lemon,
+                        upcoming: colors.secondary,
+                        overdue: colors.peach,
+                      }[card],
+                    },
+                  ]}
                 >
-                  <Text style={styles.overviewLabel}>{item.label}</Text>
-                  <Text style={styles.overviewValue}>{item.value}</Text>
-                </View>
+                  <Text style={styles.overviewLabel}>
+                    {SUMMARY_LABELS[card]}
+                  </Text>
+                  <Text style={styles.overviewValue}>
+                    {summary[card]}
+                    {card === "progress" ? "%" : ""}
+                  </Text>
+                </Pressable>
               ))}
             </View>
           )}
@@ -1050,6 +1029,7 @@ function HomeScreen() {
                     })
                   }
                   onMove={(offset) => moveView(index, offset)}
+                  onDay={(date, view) => setCalendarDay({ date, view })}
                   renderTask={(task, card) => (
                     <TaskRow
                       task={task}
@@ -1100,17 +1080,20 @@ function HomeScreen() {
                 {calendar.map((day) => (
                   <Pressable
                     key={day.date}
-                    onPress={() =>
-                      widgetConfig?.kind === "calendar"
-                        ? router.push({
-                            pathname: "/calendar-day",
-                            params: {
-                              date: day.date,
-                              slot: String(widgetConfig.slot),
-                            },
-                          })
-                        : setSelectedDay(day.date)
-                    }
+                    onPress={() => {
+                      if (widgetConfig?.kind === "calendar") {
+                        router.push({
+                          pathname: "/calendar-day",
+                          params: {
+                            date: day.date,
+                            slot: String(widgetConfig.slot),
+                          },
+                        });
+                      } else {
+                        setSelectedDay(day.date);
+                        setCalendarDay({ date: day.date, view });
+                      }
+                    }}
                     style={[
                       styles.calendarDay,
                       selectedDay === day.date && styles.selectedDay,
@@ -1201,7 +1184,10 @@ function HomeScreen() {
                       style={[styles.dot, { backgroundColor: item.color }]}
                     />
                     <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={styles.taskTitle}>{item.name}</Text>
+                      <Text style={styles.taskTitle}>
+                        {item.emoji ? `${item.emoji} ` : ""}
+                        {item.name}
+                      </Text>
                       {Boolean(item.description) && (
                         <Text style={styles.muted} numberOfLines={2}>
                           {item.description}
@@ -1485,6 +1471,37 @@ function HomeScreen() {
         >
           <Text style={styles.primaryText}>＋ タスクを追加</Text>
         </Pressable>
+      )}
+      {summaryCard && (
+        <TaskCollectionSheet
+          key={`summary:${snapshot.user.id}:${project?.id ?? "all"}:${summaryCard}`}
+          card={summaryCard}
+          projectId={project?.id}
+          onClose={() => setSummaryCard(null)}
+        />
+      )}
+      {calendarDay && (
+        <TaskCollectionSheet
+          key={`day:${snapshot.user.id}:${project?.id ?? "all"}:${calendarDay.date}:${calendarDay.view?.id ?? ""}`}
+          date={calendarDay.date}
+          view={calendarDay.view}
+          projectId={project?.id}
+          onClose={() => setCalendarDay(null)}
+          onAdd={() => {
+            const selected = calendarDay.view
+              ? viewSelections(calendarDay.view).projectIds
+              : [];
+            const projectId =
+              project?.id ??
+              (selected.length === 1 ? selected[0] : snapshot.projects[0]?.id);
+            if (!projectId) return;
+            setCalendarDay(null);
+            router.push({
+              pathname: "/task/[id]",
+              params: { id: "new", projectId, dueDate: calendarDay.date },
+            });
+          }}
+        />
       )}
       <ModalSheet
         title="通知"

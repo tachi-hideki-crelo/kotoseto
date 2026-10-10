@@ -43,13 +43,40 @@ export const PROJECT_COLORS = [
   "#bf9c50",
   "#698e94",
 ];
+export const PROJECT_EMOJIS = [
+  "📁",
+  "💻",
+  "🎨",
+  "📣",
+  "📝",
+  "📅",
+  "✅",
+  "🚀",
+  "⭐",
+  "💡",
+  "🎯",
+  "📊",
+  "📷",
+  "🎬",
+  "🎵",
+  "🏠",
+  "🏢",
+  "🛍️",
+  "☕",
+  "🌿",
+  "🌸",
+  "🐱",
+  "🐶",
+  "🌈",
+] as const;
+export const projectEmojiSchema = z.enum(PROJECT_EMOJIS).nullable();
 export const idSchema = z
   .string()
   .min(1)
   .max(100)
   .regex(/^[\w-]+$/);
 export const operationSchema = z.object({ operationId: z.uuid() });
-const dateOnly = z
+export const dateOnlySchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((v) => {
@@ -65,7 +92,7 @@ export const taskFieldsSchema = z
     status: statusSchema.default("todo"),
     priority: prioritySchema.default("none"),
     assigneeId: idSchema.nullable().default(null),
-    dueDate: dateOnly.nullable().default(null),
+    dueDate: dateOnlySchema.nullable().default(null),
     dueAt: z.iso.datetime({ offset: true }).nullable().default(null),
     attachmentIds: z.array(idSchema).max(5).default([]),
   })
@@ -74,6 +101,19 @@ export const taskFieldsSchema = z
     "期限は日付か日時のどちらかを指定してください",
   );
 export type TaskFields = z.infer<typeof taskFieldsSchema>;
+const periodSchema = z.enum(["today", "week", "overdue"]);
+const assigneeSelectionSchema = z.union([
+  z.enum(["me", "unassigned"]),
+  z.string().regex(/^user:[\w-]{1,100}$/),
+]);
+const uniqueSelections = <T extends z.ZodType>(schema: T, maximum: number) =>
+  z
+    .array(schema)
+    .max(maximum)
+    .refine(
+      (values) => new Set(values).size === values.length,
+      "選択項目が重複しています",
+    );
 export const viewSchema = z.object({
   id: idSchema,
   title: z.string().trim().min(1).max(80),
@@ -85,6 +125,12 @@ export const viewSchema = z.object({
   priority: z.union([prioritySchema, z.literal("all")]).default("all"),
   sort: z.enum(["due", "priority", "updated"]).default("due"),
   period: z.enum(["all", "today", "week", "overdue"]).default("all"),
+  // Optional arrays preserve older saved layouts. An empty array means all.
+  projectIds: uniqueSelections(idSchema, 32).optional(),
+  statuses: uniqueSelections(statusSchema, 3).optional(),
+  assignees: uniqueSelections(assigneeSelectionSchema, 32).optional(),
+  priorities: uniqueSelections(prioritySchema, 5).optional(),
+  periods: uniqueSelections(periodSchema, 3).optional(),
 });
 export const SUMMARY_CARD_IDS = [
   "all",
@@ -137,6 +183,17 @@ export const layoutSchema = layoutSaveSchema.transform((layout) => ({
   completedTaskVisibility: layout.completedTaskVisibility ?? "keep",
 }));
 export type ViewConfig = z.infer<typeof viewSchema>;
+export function viewSelections(view: ViewConfig) {
+  return {
+    projectIds: view.projectIds ?? (view.projectId ? [view.projectId] : []),
+    statuses: view.statuses ?? (view.status === "all" ? [] : [view.status]),
+    assignees:
+      view.assignees ?? (view.assignee === "all" ? [] : [view.assignee]),
+    priorities:
+      view.priorities ?? (view.priority === "all" ? [] : [view.priority]),
+    periods: view.periods ?? (view.period === "all" ? [] : [view.period]),
+  };
+}
 export type Layout = z.infer<typeof layoutSchema>;
 export type LayoutSave = z.infer<typeof layoutSaveSchema>;
 export const DEFAULT_LAYOUT: Layout = {
@@ -195,6 +252,7 @@ export interface Project {
   name: string;
   description: string;
   color: string;
+  emoji?: (typeof PROJECT_EMOJIS)[number] | null;
   role: "admin" | "member";
   createdAt: string;
 }
@@ -398,24 +456,35 @@ export function filterTasks(
 ): Task[] {
   const today = tokyoDate(now);
   const week = tokyoDate(new Date(now.getTime() + 6 * 86400000));
+  const selected = viewSelections(view);
   return tasks
     .filter((t) => {
       const due = deadline(t);
       return (
-        (!view.projectId || t.projectId === view.projectId) &&
-        (view.status === "all" || t.status === view.status) &&
-        (view.assignee === "all" ||
-          (view.assignee === "me" ? t.assigneeId === userId : !t.assigneeId)) &&
-        (view.priority === "all" || t.priority === view.priority) &&
-        (view.period === "all" ||
+        (!selected.projectIds.length ||
+          selected.projectIds.includes(t.projectId)) &&
+        (!selected.statuses.length || selected.statuses.includes(t.status)) &&
+        (!selected.assignees.length ||
+          selected.assignees.some((assignee) =>
+            assignee === "me"
+              ? t.assigneeId === userId
+              : assignee === "unassigned"
+                ? !t.assigneeId
+                : t.assigneeId === assignee.slice(5),
+          )) &&
+        (!selected.priorities.length ||
+          selected.priorities.includes(t.priority)) &&
+        (!selected.periods.length ||
           (due &&
-            (view.period === "today"
-              ? due === today
-              : view.period === "week"
-                ? due >= today && due <= week
-                : (t.dueAt
-                    ? Date.parse(t.dueAt) < now.getTime()
-                    : due < today) && t.status !== "done")))
+            selected.periods.some((period) =>
+              period === "today"
+                ? due === today
+                : period === "week"
+                  ? due >= today && due <= week
+                  : (t.dueAt
+                      ? Date.parse(t.dueAt) < now.getTime()
+                      : due < today) && t.status !== "done",
+            )))
       );
     })
     .sort((a, b) =>

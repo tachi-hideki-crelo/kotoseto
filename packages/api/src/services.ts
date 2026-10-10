@@ -259,7 +259,7 @@ export async function snapshot(
   await bootstrapOwner(ctx);
   const projects = await rows<Project>(
     ctx,
-    "SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.created_at AS createdAt,m.role FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? ORDER BY p.created_at",
+    "SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,m.role FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? ORDER BY p.created_at",
     ctx.user.id,
   );
   const workspace = await sql(
@@ -279,9 +279,14 @@ export async function snapshot(
     ? layoutSchema.parse(JSON.parse(layoutRecord.data))
     : structuredClone(DEFAULT_LAYOUT);
   const allowed = new Set(projects.map((p) => p.id));
-  layout.views = layout.views.map((v) =>
-    v.projectId && !allowed.has(v.projectId) ? { ...v, projectId: null } : v,
-  );
+  layout.views = layout.views.map((view) => ({
+    ...view,
+    projectId:
+      view.projectId && !allowed.has(view.projectId) ? null : view.projectId,
+    ...(view.projectIds
+      ? { projectIds: view.projectIds.filter((id) => allowed.has(id)) }
+      : {}),
+  }));
   const base: Snapshot = {
     user: ctx.user,
     profile: await readProfile(ctx),
@@ -897,6 +902,35 @@ export async function updateTask(
     true,
   );
   notify(ctx, previous.projectId);
+  return result;
+}
+export async function setTaskStatus(
+  ctx: Context,
+  input: { id: string; version: number; status: Status; operationId: string },
+) {
+  const task = await taskForUser(ctx, input.id);
+  const now = new Date().toISOString();
+  const result = await atomic(
+    ctx,
+    "task.status",
+    input,
+    projectGuard(ctx, task.projectId),
+    { id: input.id, version: input.version + 1 },
+    [
+      sql(
+        ctx,
+        "UPDATE tasks SET completed_at=CASE WHEN ?='done' THEN CASE WHEN status='done' THEN COALESCE(completed_at,updated_at) ELSE ? END ELSE NULL END,status=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+        input.status,
+        now,
+        input.status,
+        now,
+        input.id,
+        input.version,
+      ),
+    ],
+    true,
+  );
+  notify(ctx, task.projectId);
   return result;
 }
 export async function deleteTask(

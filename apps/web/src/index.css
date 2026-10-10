@@ -3361,6 +3361,143 @@ dialog::backdrop {
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
+.project-task-row {
+  border-left: 5px solid var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 10%, var(--card));
+}
+.project-task-row:hover {
+  background: color-mix(in srgb, var(--project-color) 18%, var(--card));
+}
+.project-badge {
+  background: color-mix(in srgb, var(--project-color) 22%, var(--card));
+  color: var(--foreground);
+  border: 1px solid color-mix(in srgb, var(--project-color) 48%, var(--border));
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.project-badge > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-emoji {
+  font-size: 17px;
+  flex-shrink: 0;
+  line-height: 1.3;
+}
+.project-heading-icon .project-emoji {
+  font-size: 27px;
+}
+.summary-detail-open {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+}
+.summary-detail-task .summary-detail-open > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.calendar-day-heading {
+  padding: 20px 24px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.calendar-day-button {
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.calendar-day-button:hover {
+  background: var(--accent);
+}
+.calendar-day-button:focus-visible {
+  outline: 2px solid var(--primary);
+}
+.task-complete-button {
+  width: 100%;
+  margin-bottom: 18px;
+  min-height: 44px;
+}
+.multi-select,
+.emoji-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.multi-select legend,
+.emoji-picker legend {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 9px;
+}
+.multi-select-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.multi-select-options > label,
+.multi-select-options > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  border-radius: 9px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.multi-select-options .selected {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+.multi-select-options input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--primary);
+}
+.emoji-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 7px;
+}
+.emoji-options button {
+  min-height: 44px;
+  font-size: 24px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+.emoji-options button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--accent);
+}
 .summary-detail-scroll > .form-error {
   padding: 0 24px;
   text-align: center;

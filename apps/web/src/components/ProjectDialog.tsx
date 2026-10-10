@@ -1,4 +1,9 @@
-import { PROJECT_COLORS, type Project, type Snapshot } from "@taskroom/shared";
+import {
+  PROJECT_COLORS,
+  PROJECT_EMOJIS,
+  type Project,
+  type Snapshot,
+} from "@taskroom/shared";
 import { Check, Copy, Link2, LoaderCircle, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -21,6 +26,7 @@ export default function ProjectDialog({
   const [name, setName] = useState(project?.name ?? ""),
     [description, setDescription] = useState(project?.description ?? ""),
     [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]);
+  const [emoji, setEmoji] = useState<Project["emoji"]>(project?.emoji ?? null);
   const [email, setEmail] = useState(""),
     [link, setLink] = useState(""),
     [error, setError] = useState(""),
@@ -32,7 +38,7 @@ export default function ProjectDialog({
     setBusy(true);
     setError("");
     try {
-      const data = { name, description, color };
+      const data = { name, description, color, emoji };
       if (project)
         await api.projects.update({
           ...data,
@@ -123,6 +129,30 @@ export default function ProjectDialog({
               disabled={disabled}
             />
           </Field>
+          <fieldset className="emoji-picker" disabled={disabled || busy}>
+            <legend>プロジェクトの絵文字</legend>
+            <div className="emoji-options">
+              <button
+                type="button"
+                aria-label="絵文字なし"
+                aria-pressed={!emoji}
+                onClick={() => setEmoji(null)}
+              >
+                −
+              </button>
+              {PROJECT_EMOJIS.map((item) => (
+                <button
+                  type="button"
+                  key={item}
+                  aria-label={`絵文字 ${item}`}
+                  aria-pressed={emoji === item}
+                  onClick={() => setEmoji(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <div className="field">
             <span>プロジェクトカラー</span>
             <div className="color-options">

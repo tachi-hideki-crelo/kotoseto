@@ -74,6 +74,7 @@ dev-dist
 dist-native
 
 # Only app sources and workspace dependencies are needed by EAS.
+/.git
 /output
 /docs
 /tests

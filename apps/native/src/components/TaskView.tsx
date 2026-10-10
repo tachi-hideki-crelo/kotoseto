@@ -21,6 +21,7 @@ export function TaskView({
   onConfigure,
   onMove,
   renderTask,
+  onDay,
 }: {
   view: ViewConfig;
   snapshot: Snapshot;
@@ -30,6 +31,7 @@ export function TaskView({
   onConfigure: () => void;
   onMove: (offset: -1 | 1) => void;
   renderTask: (task: Task, card: boolean) => ReactNode;
+  onDay: (date: string, view: ViewConfig) => void;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
@@ -165,7 +167,10 @@ export function TaskView({
                 key={day.date}
                 accessibilityRole="button"
                 accessibilityLabel={`${day.date}、タスク${day.tasks.length}件`}
-                onPress={() => setSelectedDay(day.date)}
+                onPress={() => {
+                  setSelectedDay(day.date);
+                  onDay(day.date, view);
+                }}
                 style={[
                   styles.calendarDay,
                   selectedDay === day.date && styles.selectedDay,

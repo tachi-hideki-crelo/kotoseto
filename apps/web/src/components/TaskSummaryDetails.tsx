@@ -1,21 +1,16 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   type Snapshot,
+  type Status,
   type SummaryCard,
   TASK_SUMMARY_PAGE_SIZE,
   type Task,
 } from "@taskroom/shared";
-import { ChevronRight, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { api, errorMessage } from "../lib/api";
-import {
-  Avatar,
-  Button,
-  DueBadge,
-  Modal,
-  ProjectBadge,
-  StatusBadge,
-} from "./common";
+import { Button, Modal, StatusBadge } from "./common";
+import TaskDetailRow from "./TaskDetailRow";
 import { SUMMARY_CARDS } from "./TaskOverview";
 
 type Cursor = { updatedAt: string; id: string };
@@ -29,6 +24,8 @@ export default function TaskSummaryDetails({
   online,
   onClose,
   onOpen,
+  onStatus,
+  disabled,
 }: {
   card: SummaryCard;
   snapshot: Snapshot;
@@ -38,6 +35,8 @@ export default function TaskSummaryDetails({
   online: boolean;
   onClose: () => void;
   onOpen: (task: Task) => void;
+  onStatus: (task: Task, status: Status) => Promise<boolean>;
+  disabled: boolean;
 }) {
   const scrollRoot = useRef<HTMLElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -119,10 +118,6 @@ export default function TaskSummaryDetails({
     () => new Map(snapshot.projects.map((p) => [p.id, p])),
     [snapshot.projects],
   );
-  const people = useMemo(
-    () => new Map(snapshot.people.map((p) => [p.id, p])),
-    [snapshot.people],
-  );
   const accessError = isError && !details.isFetchNextPageError;
   const totals = canRead && !accessError ? details.data?.pages[0] : undefined;
   const progress = totals?.total
@@ -202,24 +197,14 @@ export default function TaskSummaryDetails({
         ) : (
           <>
             {tasks.map((task) => (
-              <button
-                type="button"
-                className="summary-detail-task"
+              <TaskDetailRow
                 key={task.id}
-                onClick={() => onOpen(task)}
-                aria-label={`${task.title}の詳細を開く`}
-              >
-                <span className="summary-detail-task-content">
-                  <strong>{task.title}</strong>
-                  <span>
-                    <StatusBadge status={task.status} />
-                    <DueBadge task={task} />
-                    <ProjectBadge project={projects.get(task.projectId)} />
-                  </span>
-                </span>
-                <Avatar person={people.get(task.assigneeId ?? "")} />
-                <ChevronRight size={16} aria-hidden="true" />
-              </button>
+                task={task}
+                snapshot={snapshot}
+                disabled={disabled || isFetching}
+                onOpen={onOpen}
+                onStatus={onStatus}
+              />
             ))}
             {!tasks.length && !isFetching && (
               <p className="completed-history-empty">

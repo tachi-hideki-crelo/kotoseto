@@ -34,7 +34,7 @@ export default function ChatProjects({
                 aria-label={`${project.name}のチャット${unread ? `、未読${unread}件` : ""}`}
                 onClick={() => onSelect(project.id)}
               >
-                <ProjectDot color={project.color} />
+                <ProjectDot color={project.color} emoji={project.emoji} />
                 <span>
                   <strong>{project.name}</strong>
                   {project.description && (

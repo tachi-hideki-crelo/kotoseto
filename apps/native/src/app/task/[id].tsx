@@ -137,6 +137,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
+  const pendingStatus = useRef<PendingOperation | null>(null);
   const initialized = useRef(
     Boolean(
       task || (!editing && snapshot && (!params.sourceMessageId || source)),
@@ -246,6 +247,41 @@ function TaskEditor({ params }: { params: RouteParams }) {
     }
   }, [editing, params.sourceMessageId, snapshot, source, task]);
 
+  async function toggleCompleted() {
+    if (!task || !workspace.editable || busy || uploading || conflict) return;
+    const next: Status = task.status === "done" ? "todo" : "done";
+    const input = { id: task.id, version: baseVersion, status: next };
+    setBusy(true);
+    setError(null);
+    try {
+      pendingStatus.current = operationFor(
+        pendingStatus.current,
+        input,
+        Crypto.randomUUID,
+      );
+      const result = await api.tasks.setStatus({
+        ...input,
+        operationId: pendingStatus.current.id,
+      });
+      setBaseVersion(result.version);
+      setStatus(next);
+      pendingStatus.current = null;
+      await workspace.refresh(true);
+      if (!cachedTask) setFetchedTask(await api.tasks.get({ id: task.id }));
+    } catch (cause) {
+      setError(errorMessage(cause));
+      if (
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        cause.code === "CONFLICT"
+      )
+        setConflict(true);
+      await workspace.refresh(true);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save() {
     if (
       !snapshot ||
@@ -382,6 +418,25 @@ function TaskEditor({ params }: { params: RouteParams }) {
       </View>
       <ScrollView contentContainerStyle={styles.form}>
         <Text style={styles.project}>{project.name}</Text>
+        {editing && task && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              task.status === "done"
+                ? "完了済み · 未着手に戻す"
+                : "このタスクを完了する"
+            }
+            disabled={!workspace.editable || busy || uploading || conflict}
+            onPress={() => void toggleCompleted()}
+            style={[styles.conflictButton, { backgroundColor: colors.mint }]}
+          >
+            <Text style={styles.link}>
+              {task.status === "done"
+                ? "✓ 完了済み · 未着手に戻す"
+                : "✓ このタスクを完了する"}
+            </Text>
+          </Pressable>
+        )}
         {source && (
           <Text style={styles.note}>
             チャットの投稿から作成します。投稿とのリンクを保存します。

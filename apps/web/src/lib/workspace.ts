@@ -46,6 +46,7 @@ export function useWorkspace() {
       client.invalidateQueries({ queryKey: ["completed-history"] }),
       client.invalidateQueries({ queryKey: ["task-summary"] }),
       client.invalidateQueries({ queryKey: ["task-summary-details"] }),
+      client.invalidateQueries({ queryKey: ["calendar-day"] }),
       client.invalidateQueries({ queryKey: ["task-detail"] }),
       client.invalidateQueries({ queryKey: ["chat-recent"] }),
     ]);
@@ -151,6 +152,7 @@ export function useWorkspace() {
                         "completed-history",
                         "task-summary",
                         "task-summary-details",
+                        "calendar-day",
                         "task-detail",
                         "chat-recent",
                       ].includes(String(query.queryKey[0]))),

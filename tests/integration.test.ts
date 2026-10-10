@@ -139,6 +139,11 @@ beforeAll(async () => {
     .map((s) => s.trim())
     .filter(Boolean))
     await db.prepare(statement).run();
+  await db
+    .prepare(
+      await readFile("packages/db/migrations/0007_project_emoji.sql", "utf8"),
+    )
+    .run();
 });
 
 describe("chat history search", () => {

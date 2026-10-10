@@ -1,12 +1,16 @@
 import { ORPCError, type RouterClient } from "@orpc/server";
 import {
+  dateOnlySchema,
   idSchema,
   layoutSaveSchema,
   type Notification,
   operationSchema,
   profileSaveSchema,
+  projectEmojiSchema,
   SUMMARY_CARD_IDS,
+  statusSchema,
   taskFieldsSchema,
+  viewSchema,
 } from "@taskroom/shared";
 import { z } from "zod";
 import { protectedProcedure as p, runService } from "../index";
@@ -40,17 +44,20 @@ import {
   readChat,
   readTaskSummaries,
   rows,
+  setTaskStatus,
   snapshot,
   sql,
   taskForUser,
   taskSummaryDetails,
   updateTask,
 } from "../services";
+import { tasksForDay } from "../task-day";
 
 const projectFields = z.object({
   name: z.string().trim().min(1).max(60),
   description: z.string().max(500).default(""),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  emoji: projectEmojiSchema.optional(),
 });
 export const appRouter = {
   profile: {
@@ -71,6 +78,37 @@ export const appRouter = {
       ),
     ),
   tasks: {
+    forDay: p
+      .input(
+        z.object({
+          date: dateOnlySchema,
+          projectId: idSchema.optional(),
+          mine: z.boolean().default(false),
+          view: viewSchema.optional(),
+          query: z.string().trim().max(200).optional(),
+          at: z.iso.datetime({ offset: true }).optional(),
+          cursor: z
+            .object({
+              updatedAt: z.iso.datetime({ offset: true }),
+              id: idSchema,
+            })
+            .optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("task.forDay", context, () => tasksForDay(context, input)),
+      ),
+    setStatus: p
+      .input(
+        operationSchema.extend({
+          id: idSchema,
+          version: z.number().int().positive(),
+          status: statusSchema,
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("task.status", context, () => setTaskStatus(context, input)),
+      ),
     summaryDetails: p
       .input(
         z.object({

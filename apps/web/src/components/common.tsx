@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
   Children,
+  type CSSProperties,
   cloneElement,
   isValidElement,
   type ReactNode,
@@ -104,14 +105,29 @@ export function Avatar({
     </span>
   );
 }
-export function ProjectDot({ color }: { color: string }) {
-  return <span className="project-dot" style={{ backgroundColor: color }} />;
+export function ProjectDot({
+  color,
+  emoji,
+}: {
+  color: string;
+  emoji?: Project["emoji"];
+}) {
+  return emoji ? (
+    <span className="project-emoji" aria-hidden="true">
+      {emoji}
+    </span>
+  ) : (
+    <span className="project-dot" style={{ backgroundColor: color }} />
+  );
 }
 export function ProjectBadge({ project }: { project?: Project }) {
   return project ? (
-    <span className="project-badge">
-      <ProjectDot color={project.color} />
-      {project.name}
+    <span
+      className="project-badge"
+      style={{ "--project-color": project.color } as CSSProperties}
+    >
+      <ProjectDot color={project.color} emoji={project.emoji} />
+      <span>{project.name}</span>
     </span>
   ) : null;
 }
@@ -156,6 +172,7 @@ export function TaskCheck({
     <button
       type="button"
       className={`task-check ${task.status === "done" ? "checked" : ""}`}
+      aria-pressed={task.status === "done"}
       aria-label={`${task.title}を${task.status === "done" ? "未着手に戻す" : "完了にする"}`}
       onClick={onToggle}
       disabled={disabled}

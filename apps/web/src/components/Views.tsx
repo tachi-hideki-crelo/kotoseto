@@ -21,6 +21,7 @@ import {
   type Task,
   type TaskFields,
   type ViewConfig,
+  viewSelections,
 } from "@taskroom/shared";
 import {
   CalendarDays,
@@ -32,7 +33,13 @@ import {
   MoreHorizontal,
   Plus,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useState } from "react";
+import {
+  type CSSProperties,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   AttachmentList,
@@ -66,6 +73,7 @@ interface Props {
   onChange: (task: Task, fields: Partial<TaskFields>) => Promise<boolean>;
   onAdd: (status?: Status) => void;
   onSettings: () => void;
+  onDay: (date: string) => void;
 }
 function TaskCard({
   task,
@@ -344,6 +352,7 @@ export function ViewPanel(props: Props) {
     onChange,
     onAdd,
     onSettings,
+    onDay,
   } = props;
   const sort = useSortable({ id: view.id, disabled });
   const Icon = VIEW_ICONS[view.type];
@@ -373,12 +382,13 @@ export function ViewPanel(props: Props) {
         <h2>{view.title}</h2>
         <span className="count">{tasks.length}</span>
         <span className="panel-spacer" />
-        {view.projectId && (
+        {viewSelections(view).projectIds.length > 0 && (
           <span
             className="panel-filter-dot"
             style={{
-              background: snapshot.projects.find((p) => p.id === view.projectId)
-                ?.color,
+              background: snapshot.projects.find(
+                (p) => p.id === viewSelections(view).projectIds[0],
+              )?.color,
             }}
           />
         )}
@@ -402,7 +412,15 @@ export function ViewPanel(props: Props) {
           </div>
           {tasks.map((task) => (
             <div
-              className={`task-row ${task.status === "done" ? "task-done" : ""}`}
+              className={`task-row project-task-row ${task.status === "done" ? "task-done" : ""}`}
+              style={
+                {
+                  "--project-color":
+                    snapshot.projects.find(
+                      (project) => project.id === task.projectId,
+                    )?.color ?? "#62866b",
+                } as CSSProperties
+              }
               key={task.id}
             >
               <div className="task-name-cell">
@@ -467,6 +485,7 @@ export function ViewPanel(props: Props) {
             tasks={tasks}
             snapshot={snapshot}
             onOpen={onOpen}
+            onDay={onDay}
             disabled={disabled}
             onMove={onChange}
           />

@@ -1,0 +1,498 @@
+import { readdir, readFile } from "node:fs/promises";
+import { createORPCClient } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AppRouterClient } from "../packages/api/src/routers/index";
+import {
+  DEFAULT_LAYOUT,
+  filterTasks,
+  type TaskFields,
+  type ViewConfig,
+} from "../packages/shared/src/index";
+
+let mf: Miniflare, db: D1Database;
+const op = () => crypto.randomUUID();
+function client(user = "demo-owner"): AppRouterClient {
+  return createORPCClient(
+    new RPCLink({
+      url: "http://localhost/api/rpc",
+      fetch: async (request, init) => {
+        const input = new Request(request, init);
+        input.headers.set("Cookie", `taskroom_dev=${user}`);
+        return mf.dispatchFetch(input.url, {
+          method: input.method,
+          headers: Object.fromEntries(input.headers),
+          body: input.method === "GET" ? undefined : await input.arrayBuffer(),
+        }) as unknown as Promise<Response>;
+      },
+    }),
+  );
+}
+beforeAll(async () => {
+  mf = new Miniflare({
+    modules: [{ type: "ESModule", path: "apps/server/dist/index.js" }],
+    compatibilityDate: "2026-07-30",
+    compatibilityFlags: ["nodejs_compat"],
+    d1Databases: ["DB"],
+    r2Buckets: ["FILES"],
+    durableObjects: { SYNC: { className: "SyncRoom", useSQLite: true } },
+    bindings: {
+      APP_ENV: "development",
+      APP_ORIGIN: "http://localhost",
+      BETTER_AUTH_SECRET: "local-only-calendar-action-tests",
+      OWNER_EMAIL: "owner@example.test",
+    },
+  });
+  db = (await mf.getD1Database("DB")) as unknown as D1Database;
+  for (const name of (await readdir("packages/db/migrations"))
+    .filter((name) => name.endsWith(".sql"))
+    .sort())
+    for (const statement of (
+      await readFile(`packages/db/migrations/${name}`, "utf8")
+    )
+      .split("--> statement-breakpoint")
+      .map((s) => s.trim())
+      .filter(Boolean))
+      await db.prepare(statement).run();
+  for (const statement of (await readFile("scripts/seed.sql", "utf8"))
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
+});
+afterAll(async () => {
+  await mf?.dispose();
+});
+async function project() {
+  return (
+    await client().projects.create({
+      workspaceId: "workspace-main",
+      name: "日別タスクの検証",
+      color: "#8b74c8",
+      description: "",
+      emoji: "🎨",
+      operationId: op(),
+    })
+  ).id;
+}
+async function create(projectId: string, fields: Partial<TaskFields> = {}) {
+  return (
+    await client().tasks.create({
+      title: "日別タスク",
+      description: "入力した内容を保持する",
+      status: "todo",
+      priority: "high",
+      assigneeId: "demo-owner",
+      dueDate: "2026-10-11",
+      dueAt: null,
+      attachmentIds: [],
+      ...fields,
+      projectId,
+      operationId: op(),
+    })
+  ).id;
+}
+describe("status-only task completion", () => {
+  it("preserves attachments and other fields, safely replays and renews retention only after reopening", async () => {
+    const projectId = await project(),
+      id = await create(projectId);
+    const attachmentId = op();
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES(?,?,?,'a.png','image/png',1,?,'test',1,?)",
+        )
+        .bind(
+          attachmentId,
+          projectId,
+          "demo-owner",
+          attachmentId,
+          new Date().toISOString(),
+        ),
+      db
+        .prepare(
+          "INSERT INTO attachment_links(attachment_id,target_type,target_id) VALUES(?,'task',?)",
+        )
+        .bind(attachmentId, id),
+    ]);
+    const before = await client().tasks.get({ id });
+    const input = {
+      id,
+      version: 1,
+      status: "done" as const,
+      operationId: op(),
+    };
+    const result = await client().tasks.setStatus(input);
+    expect(result.version).toBe(2);
+    expect(await client().tasks.setStatus(input)).toEqual(result);
+    const done = await client().tasks.get({ id });
+    expect(done.task).toMatchObject({
+      ...before.task,
+      status: "done",
+      version: 2,
+      completedAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+    expect(done.attachments.map((item) => item.id)).toEqual([attachmentId]);
+    const completeTime = done.task.completedAt;
+    await client().tasks.setStatus({
+      id,
+      version: 2,
+      status: "done",
+      operationId: op(),
+    });
+    expect((await client().tasks.get({ id })).task.completedAt).toBe(
+      completeTime,
+    );
+    await client().tasks.setStatus({
+      id,
+      version: 3,
+      status: "in_progress",
+      operationId: op(),
+    });
+    expect((await client().tasks.get({ id })).task.completedAt).toBeNull();
+    await db
+      .prepare(
+        "UPDATE tasks SET updated_at='2025-01-01T00:00:00.000Z' WHERE id=?",
+      )
+      .bind(id)
+      .run();
+    await client().tasks.setStatus({
+      id,
+      version: 4,
+      status: "done",
+      operationId: op(),
+    });
+    expect((await client().tasks.get({ id })).task.completedAt).not.toBe(
+      "2025-01-01T00:00:00.000Z",
+    );
+    expect((await client().tasks.get({ id })).attachments).toHaveLength(1);
+  });
+  it("rejects stale versions, concurrent updates, replay payload changes and nonmembers", async () => {
+    const id = await create(await project());
+    const input = {
+      id,
+      version: 1,
+      status: "done" as const,
+      operationId: op(),
+    };
+    const results = await Promise.allSettled([
+      client().tasks.setStatus(input),
+      client().tasks.setStatus({ ...input, operationId: op() }),
+    ]);
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === "rejected")[0],
+    ).toMatchObject({ reason: { code: "CONFLICT" } });
+    const fulfilledInput = results[0].status === "fulfilled" ? input : null;
+    if (fulfilledInput)
+      await expect(
+        client().tasks.setStatus({ ...input, status: "todo" }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      client("demo-outsider").tasks.setStatus({
+        id,
+        version: 2,
+        status: "todo",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      client().tasks.setStatus({
+        id,
+        version: 1,
+        status: "todo",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await client().tasks.get({ id })).task).toMatchObject({
+      version: 2,
+      status: "done",
+    });
+  });
+});
+describe("day task pagination and project colors/emojis", () => {
+  it("selects both deadline types by Japan date and excludes foreign projects", async () => {
+    const projectId = await project();
+    const dateOnly = await create(projectId),
+      first = await create(projectId, {
+        dueDate: null,
+        dueAt: "2026-10-10T15:00:00Z",
+      }),
+      last = await create(projectId, {
+        dueDate: null,
+        dueAt: "2026-10-11T14:59:59Z",
+      });
+    await create(projectId, { dueDate: null, dueAt: "2026-10-10T14:59:59Z" });
+    await create(projectId, { dueDate: null, dueAt: "2026-10-11T15:00:00Z" });
+    await db
+      .prepare(
+        "INSERT INTO tasks(id,project_id,title,status,priority,created_at,updated_at,due_date) VALUES(?,'project-private','Secret','todo','none',?,?,'2026-10-11')",
+      )
+      .bind(op(), new Date().toISOString(), new Date().toISOString())
+      .run();
+    const result = await client().tasks.forDay({
+      date: "2026-10-11",
+      projectId,
+    });
+    expect(result.total).toBe(3);
+    expect(result.tasks.map((task) => task.id).sort()).toEqual(
+      [dateOnly, first, last].sort(),
+    );
+    expect(
+      (await client().tasks.forDay({ date: "2026-10-11" })).tasks.some(
+        (task) => task.projectId === "project-private",
+      ),
+    ).toBe(false);
+    await expect(
+      client("demo-outsider").tasks.forDay({ date: "2026-10-11", projectId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      (
+        await client().tasks.forDay({
+          date: "2026-10-11",
+          view: { ...DEFAULT_LAYOUT.views[0], projectIds: ["project-private"] },
+        })
+      ).total,
+    ).toBe(0);
+  });
+  it("matches shared multi-select filtering, including named members, literal search and timed overdue", async () => {
+    const projectId = await project();
+    const ids = [
+      await create(projectId),
+      await create(projectId, { assigneeId: null, priority: "medium" }),
+      await create(projectId, {
+        dueDate: null,
+        dueAt: "2026-10-11T01:00:00Z",
+        status: "in_progress",
+        priority: "medium",
+      }),
+      await create(projectId, { status: "done" }),
+      await create(projectId, { priority: "low" }),
+    ];
+    const all = (await client().tasks.forDay({ date: "2026-10-11", projectId }))
+      .tasks;
+    const view: ViewConfig = {
+      ...DEFAULT_LAYOUT.views[0],
+      projectIds: [projectId, "project-private"],
+      statuses: ["todo", "in_progress"],
+      assignees: ["user:demo-owner", "unassigned"],
+      priorities: ["high", "medium"],
+      periods: ["today", "overdue"],
+    };
+    const at = "2026-10-11T02:00:00Z";
+    const result = await client().tasks.forDay({
+      date: "2026-10-11",
+      view,
+      at,
+    });
+    expect(result.tasks.map((task) => task.id).sort()).toEqual(
+      ids.slice(0, 3).sort(),
+    );
+    expect(result.tasks.map((task) => task.id).sort()).toEqual(
+      filterTasks(all, view, "demo-owner", new Date(at))
+        .map((task) => task.id)
+        .sort(),
+    );
+    expect(
+      (
+        await client().tasks.forDay({
+          date: "2026-10-11",
+          projectId,
+          view: { ...view, periods: ["overdue"] },
+          at,
+        })
+      ).tasks.map((task) => task.id),
+    ).toEqual([ids[2]]);
+    expect(
+      (
+        await client().tasks.forDay({
+          date: "2026-10-11",
+          projectId,
+          query: "' OR 1=1 --",
+        })
+      ).total,
+    ).toBe(0);
+    expect(
+      (
+        await client().tasks.forDay({
+          date: "2026-10-11",
+          projectId,
+          query: "入力した内容",
+        })
+      ).total,
+    ).toBe(5);
+    expect(
+      (
+        await client().tasks.forDay({
+          date: "2026-10-11",
+          projectId,
+          mine: true,
+        })
+      ).total,
+    ).toBe(4);
+    await expect(
+      client().tasks.forDay({ date: "2026-02-29" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+  it("pages more than 50 tasks with tied update timestamps without gaps or duplicates", async () => {
+    const projectId = await project(),
+      prefix = op(),
+      updated = "2026-10-11T00:00:00.000Z";
+    await db.batch(
+      Array.from({ length: 57 }, (_, index) =>
+        db
+          .prepare(
+            "INSERT INTO tasks(id,project_id,title,status,priority,created_at,updated_at,due_date) VALUES(?,?,?,'todo','none',?,?,'2026-10-11')",
+          )
+          .bind(
+            `${prefix}-${String(index).padStart(2, "0")}`,
+            projectId,
+            String(index),
+            updated,
+            updated,
+          ),
+      ),
+    );
+    const first = await client().tasks.forDay({
+      date: "2026-10-11",
+      projectId,
+    });
+    expect(first.tasks).toHaveLength(50);
+    expect(first.total).toBe(57);
+    expect(first.nextCursor).not.toBeNull();
+    if (!first.nextCursor) throw new Error("Expected a second day page");
+    const second = await client().tasks.forDay({
+      date: "2026-10-11",
+      projectId,
+      cursor: {
+        ...first.nextCursor,
+        updatedAt: first.nextCursor.updatedAt.replace("Z", "+00:00"),
+      },
+    });
+    expect(second.tasks).toHaveLength(7);
+    expect(second.nextCursor).toBeNull();
+    expect(second.total).toBe(57);
+    expect(
+      new Set([...first.tasks, ...second.tasks].map((task) => task.id)).size,
+    ).toBe(57);
+  });
+  it("validates emojis, enforces admin rights, and preserves emojis for older clients", async () => {
+    const projectId = await project();
+    const fields = {
+      id: projectId,
+      name: "絵文字プロジェクト",
+      description: "",
+      color: "#62866b",
+    };
+    expect(
+      (await client().snapshot()).projects.find(
+        (project) => project.id === projectId,
+      )?.emoji,
+    ).toBe("🎨");
+    await client().projects.update({ ...fields, operationId: op() });
+    expect(
+      (await client().snapshot()).projects.find(
+        (project) => project.id === projectId,
+      )?.emoji,
+    ).toBe("🎨");
+    await client().projects.update({
+      ...fields,
+      emoji: "🚀",
+      operationId: op(),
+    });
+    await expect(
+      client("demo-outsider").projects.update({
+        ...fields,
+        emoji: "☕",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      client("demo-member").projects.update({
+        ...fields,
+        id: "project-web",
+        emoji: "☕",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      client().projects.update({
+        ...fields,
+        emoji: "<script>" as "🎨",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      (await client().snapshot()).projects.find(
+        (project) => project.id === projectId,
+      ),
+    ).toMatchObject({ emoji: "🚀", color: "#62866b" });
+    await client().projects.update({
+      ...fields,
+      emoji: null,
+      operationId: op(),
+    });
+    expect(
+      (await client().snapshot()).projects.find(
+        (project) => project.id === projectId,
+      )?.emoji,
+    ).toBeNull();
+  });
+});
+describe("saved multi-select view compatibility", () => {
+  it("synchronizes selections while preserving them when older clients save other settings", async () => {
+    const api = client(),
+      snapshot = await api.snapshot();
+    const view: ViewConfig = {
+      ...DEFAULT_LAYOUT.views[0],
+      projectIds: ["project-web", "project-brand"],
+      statuses: ["todo", "in_progress"],
+      assignees: ["me", "unassigned"],
+      priorities: ["medium", "high"],
+      periods: ["today", "overdue"],
+    };
+    const layout = { ...DEFAULT_LAYOUT, views: [view] };
+    await api.layout.save({
+      workspaceId: "workspace-main",
+      version: snapshot.layoutVersion,
+      layout,
+      operationId: op(),
+    });
+    const saved = await api.snapshot();
+    expect(saved.layout.views[0]).toEqual(view);
+    expect(
+      (await client("demo-member").snapshot()).layout.views[0].statuses,
+    ).toBeUndefined();
+    const {
+      projectIds: _projectIds,
+      statuses: _statuses,
+      assignees: _assignees,
+      priorities: _priorities,
+      periods: _periods,
+      ...legacy
+    } = view;
+    await api.layout.save({
+      workspaceId: "workspace-main",
+      version: saved.layoutVersion,
+      layout: { ...layout, theme: "dark", views: [legacy] },
+      operationId: op(),
+    });
+    const theme = await api.snapshot();
+    expect(theme.layout.views[0]).toEqual(view);
+    expect(theme.layout.theme).toBe("dark");
+    await api.layout.save({
+      workspaceId: "workspace-main",
+      version: theme.layoutVersion,
+      layout: { ...layout, views: [{ ...legacy, status: "done" }] },
+      operationId: op(),
+    });
+    const changed = await api.snapshot();
+    expect(changed.layout.views[0].statuses).toBeUndefined();
+    expect(changed.layout.views[0].status).toBe("done");
+    expect(changed.layout.views[0].projectIds).toEqual(view.projectIds);
+  });
+});

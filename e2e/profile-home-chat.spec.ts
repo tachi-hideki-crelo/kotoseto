@@ -295,7 +295,10 @@ test("all app dialogs dismiss outside but inside clicks and drags leave them ope
         .getByRole("button", { name: "タスクを追加", exact: true })
         .first()
         .click(),
-    () => page.getByRole("button", { name: "メンバー", exact: true }).click(),
+    () =>
+      page
+        .getByRole("button", { name: "プロジェクトの設定", exact: true })
+        .click(),
     () =>
       page
         .getByRole("button", { name: "タスク一覧の表示設定", exact: true })
