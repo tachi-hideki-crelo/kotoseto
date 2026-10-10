@@ -8,6 +8,7 @@ export const HOME_MODES = [
   "calendar",
   "cards",
   "chat",
+  "history",
 ] as const;
 const destination = z.object({
   project: idSchema.optional(),

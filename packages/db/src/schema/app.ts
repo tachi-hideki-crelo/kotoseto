@@ -12,6 +12,52 @@ import {
 import { taskCompletionSql, taskExpirySql } from "../task-retention";
 import { user } from "./auth";
 
+export const profileAvatars = sqliteTable(
+  "profile_avatars",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    mime: text({ enum: ["image/jpeg", "image/png", "image/webp"] }).notNull(),
+    size: integer().notNull(),
+    objectKey: text("object_key").notNull().unique(),
+    hash: text().notNull(),
+    ready: integer().notNull().default(0),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    index("profile_avatar_user_idx").on(t.userId, t.createdAt),
+    check(
+      "profile_avatar_mime",
+      sql`${t.mime} IN ('image/jpeg','image/png','image/webp')`,
+    ),
+    check("profile_avatar_size", sql`${t.size}>0 AND ${t.size}<=2097152`),
+    check("profile_avatar_ready", sql`${t.ready} IN (0,1,2)`),
+  ],
+);
+export const userProfiles = sqliteTable(
+  "user_profiles",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text(),
+    avatarId: text("avatar_id").references(() => profileAvatars.id, {
+      onDelete: "set null",
+    }),
+    version: integer().notNull().default(1),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    check(
+      "profile_name",
+      sql`${t.name} IS NULL OR length(${t.name}) BETWEEN 1 AND 60`,
+    ),
+    check("profile_version", sql`${t.version}>0`),
+  ],
+);
+
 export const workspaces = sqliteTable("workspaces", {
   id: text().primaryKey(),
   name: text().notNull(),

@@ -4,6 +4,7 @@ import {
   layoutSaveSchema,
   type Notification,
   operationSchema,
+  profileSaveSchema,
   SUMMARY_CARD_IDS,
   taskFieldsSchema,
 } from "@taskroom/shared";
@@ -17,6 +18,7 @@ import {
   unregisterPush,
   widgetSlotSchema,
 } from "../mobile";
+import { readProfile, saveProfile } from "../profile";
 import {
   acceptInvitation,
   createInvitation,
@@ -51,6 +53,16 @@ const projectFields = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 });
 export const appRouter = {
+  profile: {
+    get: p.handler(({ context }) =>
+      runService("profile.get", context, () => readProfile(context)),
+    ),
+    save: p
+      .input(profileSaveSchema)
+      .handler(({ context, input }) =>
+        runService("profile.save", context, () => saveProfile(context, input)),
+      ),
+  },
   snapshot: p
     .input(z.object({ completedHistory: z.boolean().optional() }).optional())
     .handler(({ context, input }) =>

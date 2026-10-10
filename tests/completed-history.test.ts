@@ -67,6 +67,7 @@ beforeAll(async () => {
       "0003_mobile",
       "0004_completed_history",
       "0005_chat_unread",
+      "0006_user_profiles",
     ]) {
       const migration = await readFile(
         `packages/db/migrations/${name}.sql`,

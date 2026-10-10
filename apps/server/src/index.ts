@@ -15,9 +15,10 @@ import { createDb } from "@taskroom/db";
 import { idSchema } from "@taskroom/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 import { download, upload } from "./files";
 import { dailyMaintenance, reminders, weeklyBackup } from "./jobs";
+import { downloadAvatar, uploadAvatar } from "./profile-avatars";
 import { dispatchPush } from "./push";
 import { contextFor, isLocal, rateLimit, validOrigin } from "./security";
 
@@ -115,6 +116,19 @@ const rpc = new RPCHandler(appRouter, {
     }),
   ],
 });
+app.post("/api/profile/avatar", async (c) =>
+  c.json(
+    await uploadAvatar(
+      await contextFor(c.req.raw, c.env, (p) => c.executionCtx.waitUntil(p)),
+    ),
+  ),
+);
+app.get("/api/profile/avatars/:id", async (c) =>
+  downloadAvatar(
+    await contextFor(c.req.raw, c.env, (p) => c.executionCtx.waitUntil(p)),
+    z.uuid().parse(c.req.param("id")),
+  ),
+);
 app.all("/api/rpc/*", async (c) => {
   const context = await contextFor(c.req.raw, c.env, (p) =>
     c.executionCtx.waitUntil(p),

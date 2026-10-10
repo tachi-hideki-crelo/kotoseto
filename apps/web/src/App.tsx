@@ -58,6 +58,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import Chat from "./components/Chat";
+import ChatProjects from "./components/ChatProjects";
 import CompletedTaskHistory from "./components/CompletedTaskHistory";
 import {
   Avatar,
@@ -67,6 +68,7 @@ import {
   ProjectDot,
   WorkspaceSprout,
 } from "./components/common";
+import ProfileSettings from "./components/ProfileSettings";
 import ProjectDialog from "./components/ProjectDialog";
 import SourceDialog from "./components/SourceDialog";
 import TaskDialog from "./components/TaskDialog";
@@ -101,6 +103,9 @@ export default function App() {
   const { setTheme } = useTheme();
   const [selectedProject, setSelectedProject] = useState<string | null>(
     new URLSearchParams(location.search).get("project"),
+  );
+  const [homeChatProjectId, setHomeChatProjectId] = useState<string | null>(
+    null,
   );
   const [section, setSection] = useState<"home" | "mine">("home"),
     [tab, setTab] = useState<"tasks" | "chat" | "history">(() => {
@@ -257,11 +262,22 @@ export default function App() {
     taskDetails.isFetchedAfterMount,
   ]);
   const project = snapshot?.projects.find((p) => p.id === selectedProject);
+  const chatProject =
+    project ?? snapshot?.projects.find((p) => p.id === homeChatProjectId);
+  const chatUnread = project
+    ? tab === "chat"
+      ? 0
+      : (snapshot?.chatStates?.[project.id]?.unread ?? 0)
+    : (snapshot?.projects.reduce(
+        (count, p) => count + (snapshot.chatStates?.[p.id]?.unread ?? 0),
+        0,
+      ) ?? 0);
   const unread = snapshot?.notifications.filter((n) => !n.readAt).length ?? 0;
   async function refresh() {
     await workspace.refresh();
   }
   function selectProject(id: string | null) {
+    setHomeChatProjectId(null);
     setSummaryCard(null);
     setSelectedProject(id);
     setSection("home");
@@ -839,27 +855,25 @@ export default function App() {
                 <LayoutDashboard size={15} />
                 タスクビュー
               </button>
-              {project && (
+              {section === "home" && (
                 <button
                   type="button"
                   className={tab === "chat" ? "active" : ""}
                   aria-pressed={tab === "chat"}
                   aria-label={
-                    tab !== "chat" &&
-                    (snapshot.chatStates?.[project.id]?.unread ?? 0) > 0
-                      ? `チャット（未読${snapshot.chatStates?.[project.id]?.unread}件）`
+                    chatUnread > 0
+                      ? `チャット（未読${chatUnread}件）`
                       : "チャット"
                   }
                   onClick={() => setTab("chat")}
                 >
                   <MessageSquare size={15} />
                   チャット
-                  {tab !== "chat" &&
-                    (snapshot.chatStates?.[project.id]?.unread ?? 0) > 0 && (
-                      <span className="count" aria-hidden="true">
-                        {snapshot.chatStates?.[project.id]?.unread}
-                      </span>
-                    )}
+                  {chatUnread > 0 && (
+                    <span className="count" aria-hidden="true">
+                      {chatUnread}
+                    </span>
+                  )}
                 </button>
               )}
               {!!snapshot.projects.length && (
@@ -890,34 +904,54 @@ export default function App() {
               online={readable}
               onOpen={openTask}
             />
-          ) : tab === "chat" && project ? (
-            <Chat
-              key={`${snapshot.user.id}:${project.id}`}
-              snapshot={snapshot}
-              project={project}
-              disabled={disabled}
-              onRefresh={refresh}
-              onConvert={(message) => {
-                if (disabled) return;
-                setBusy(true);
-                void api.messages
-                  .get({ id: message.id })
-                  .then(async (details) => {
-                    if (details.message.taskId) {
-                      await refresh();
-                      openTaskId(details.message.taskId);
-                      return;
-                    }
-                    setSourceDetails(details);
-                    setNewStatus("todo");
-                    setNewTask(true);
-                    setTaskId(null);
-                  })
-                  .catch((cause) => toast.error(errorMessage(cause)))
-                  .finally(() => setBusy(false));
-              }}
-              onTask={openTaskId}
-            />
+          ) : tab === "chat" ? (
+            !chatProject ? (
+              <ChatProjects
+                snapshot={snapshot}
+                onSelect={setHomeChatProjectId}
+              />
+            ) : (
+              <>
+                {!project && (
+                  <div className="chat-project-back">
+                    <Button
+                      variant="outline"
+                      onClick={() => setHomeChatProjectId(null)}
+                    >
+                      プロジェクトを選び直す
+                    </Button>
+                    <strong>{chatProject.name}</strong>
+                  </div>
+                )}
+                <Chat
+                  key={`${snapshot.user.id}:${chatProject.id}`}
+                  snapshot={snapshot}
+                  project={chatProject}
+                  disabled={disabled}
+                  onRefresh={refresh}
+                  onConvert={(message) => {
+                    if (disabled) return;
+                    setBusy(true);
+                    void api.messages
+                      .get({ id: message.id })
+                      .then(async (details) => {
+                        if (details.message.taskId) {
+                          await refresh();
+                          openTaskId(details.message.taskId);
+                          return;
+                        }
+                        setSourceDetails(details);
+                        setNewStatus("todo");
+                        setNewTask(true);
+                        setTaskId(null);
+                      })
+                      .catch((cause) => toast.error(errorMessage(cause)))
+                      .finally(() => setBusy(false));
+                  }}
+                  onTask={openTaskId}
+                />
+              </>
+            )
           ) : (
             <>
               <div className="view-toolbar">
@@ -1325,13 +1359,12 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
         >
           <div className="modal-body stack-form">
-            <div className="settings-profile">
-              <Avatar person={snapshot.user} size="large" />
-              <div>
-                <strong>{snapshot.user.name}</strong>
-                <p>{snapshot.user.email}</p>
-              </div>
-            </div>
+            <ProfileSettings
+              key={snapshot.user.id}
+              snapshot={snapshot}
+              disabled={disabled}
+              onRefresh={refresh}
+            />
             <Field label="表示テーマ">
               <select
                 value={snapshot.layout.theme}

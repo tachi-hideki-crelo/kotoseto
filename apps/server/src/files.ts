@@ -16,10 +16,11 @@ import {
 export async function readLimited(
   request: Request,
   max: number,
+  message = "ファイルは20MBまでです",
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (Number(request.headers.get("Content-Length")) > max)
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
-      message: "ファイルは20MBまでです",
+      message,
     });
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
@@ -107,7 +108,7 @@ export async function upload(
   const key = `projects/${projectId}/${id}`;
   const reserved = await sql(
     ctx,
-    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)",
+    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)",
     id,
     projectId,
     ctx.user.id,

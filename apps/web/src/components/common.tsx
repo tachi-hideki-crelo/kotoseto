@@ -9,6 +9,7 @@ import {
   type Project,
   STATUS_LABELS,
   type Status,
+  safeAvatarSource,
   type Task,
   tokyoDate,
 } from "@taskroom/shared";
@@ -79,16 +80,27 @@ export function Avatar({
   person,
   size = "small",
 }: {
-  person?: Pick<Person, "id" | "name">;
+  person?: Pick<Person, "id" | "name"> & Partial<Pick<Person, "image">>;
   size?: "small" | "large";
 }) {
   const c = person ? person.id.charCodeAt(person.id.length - 1) % 4 : 0;
+  const image = safeAvatarSource(person?.image);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
   return (
     <span
       className={`avatar avatar-${c} avatar-${size}`}
       title={person?.name ?? "未割り当て"}
     >
-      {person?.name.slice(0, 1) ?? "−"}
+      {image && image !== failedImage ? (
+        <img
+          src={image}
+          alt={person?.name ?? ""}
+          referrerPolicy="no-referrer"
+          onError={() => setFailedImage(image)}
+        />
+      ) : (
+        (person?.name.slice(0, 1) ?? "−")
+      )}
     </span>
   );
 }
@@ -173,7 +185,7 @@ export function Modal({
   onClose,
   drawer = false,
   wide = false,
-  closeOnBackdrop = false,
+  closeOnBackdrop = true,
 }: {
   title: string;
   children: ReactNode;

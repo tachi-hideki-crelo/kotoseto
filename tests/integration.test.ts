@@ -130,6 +130,15 @@ beforeAll(async () => {
     .map((s) => s.trim())
     .filter(Boolean))
     await db.prepare(statement).run();
+  const profileMigration = await readFile(
+    "packages/db/migrations/0006_user_profiles.sql",
+    "utf8",
+  );
+  for (const statement of profileMigration
+    .split("--> statement-breakpoint")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
 });
 
 describe("chat history search", () => {

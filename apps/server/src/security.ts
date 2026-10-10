@@ -1,5 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import type { Context, Env } from "@taskroom/api/context";
+import {
+  profilePersonColumns,
+  profilePersonJoins,
+} from "@taskroom/api/profile";
 import { createAuth } from "@taskroom/auth";
 import { createDb } from "@taskroom/db";
 import type { Person } from "@taskroom/shared";
@@ -22,7 +26,7 @@ export async function getIdentity(
     if (!["demo-owner", "demo-member", "demo-outsider"].includes(requested))
       return null;
     const user = await env.DB.prepare(
-      "SELECT id,name,email,image FROM user WHERE id=?",
+      `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=?`,
     )
       .bind(requested)
       .first<Person>();
@@ -34,13 +38,14 @@ export async function getIdentity(
     headers: request.headers,
   });
   if (!session?.user.emailVerified) return null;
+  const person = await env.DB.prepare(
+    `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=?`,
+  )
+    .bind(session.user.id)
+    .first<Person>();
+  if (!person) return null;
   return {
-    user: {
-      id: session.user.id,
-      name: session.user.name,
-      email: session.user.email,
-      image: session.user.image ?? null,
-    },
+    user: person,
     sessionId: session.session.id,
   };
 }

@@ -26,6 +26,11 @@ import {
 } from "@taskroom/shared";
 import { and, desc, inArray, ne } from "drizzle-orm";
 import type { Context } from "./context";
+import {
+  profilePersonColumns,
+  profilePersonJoins,
+  readProfile,
+} from "./profile";
 
 export const taskColumns =
   "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt";
@@ -279,6 +284,7 @@ export async function snapshot(
   );
   const base: Snapshot = {
     user: ctx.user,
+    profile: await readProfile(ctx),
     workspace,
     projects,
     people: [],
@@ -334,7 +340,7 @@ export async function snapshot(
     readChatStates(ctx),
     rows<Person & { projectId: string; role: string }>(
       ctx,
-      `SELECT u.id,u.name,u.email,u.image,m.project_id AS projectId,m.role FROM user u JOIN project_members m ON u.id=m.user_id WHERE m.project_id IN (${marks})`,
+      `SELECT ${profilePersonColumns},m.project_id AS projectId,m.role FROM user u JOIN project_members m ON u.id=m.user_id ${profilePersonJoins} WHERE m.project_id IN (${marks})`,
       ...ids,
     ),
     rows<Omit<Message, "mentions"> & { mentions: string }>(

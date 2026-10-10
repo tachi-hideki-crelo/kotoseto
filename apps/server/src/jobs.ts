@@ -4,6 +4,7 @@ import {
   ATTACHMENT_RETENTION_MS,
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
+import { cleanupProfileAvatars } from "./profile-avatars";
 
 export async function reminders(env: Env, now = new Date()) {
   // Share one free-tier D1 invocation budget with dispatchPush in the minute Cron.
@@ -154,6 +155,7 @@ export async function dailyMaintenance(env: Env) {
     { name: "completed_tasks", run: cleanupCompletedTasks },
     { name: "attachments", run: cleanupAttachments },
     { name: "mobile", run: cleanupMobile },
+    { name: "profile_avatars", run: cleanupProfileAvatars },
   ]) {
     try {
       await step.run(env);
@@ -187,6 +189,7 @@ export function maintenanceErrorCode(error: unknown) {
   if (
     [
       "AttachmentCleanupFailed",
+      "ProfileAvatarCleanupFailed",
       "TaskCleanupFailed",
       "BackupConfigurationMissing",
       "BackupEmptyExport",

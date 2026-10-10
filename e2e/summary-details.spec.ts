@@ -134,7 +134,7 @@ async function noOverflow(page: Page) {
   ).toBe(true);
 }
 
-test("closes summary details on backdrop clicks while preserving inside clicks and editor inputs", async ({
+test("closes summary details and task editors on backdrop clicks while preserving inside clicks", async ({
   page,
 }) => {
   const id = await project();
@@ -191,12 +191,13 @@ test("closes summary details on backdrop clicks while preserving inside clicks a
   });
   await expect(editor).toBeVisible();
   await editor.getByLabel("タスク名", { exact: true }).fill("入力中のタスク名");
-  await page.mouse.click(4, 4);
+  await editor.getByLabel("タスク名", { exact: true }).click();
   await expect(editor).toBeVisible();
   await expect(editor.getByLabel("タスク名", { exact: true })).toHaveValue(
     "入力中のタスク名",
   );
-  await editor.getByRole("button", { name: "閉じる", exact: true }).click();
+  await page.mouse.click(4, 4);
+  await expect(editor).toHaveCount(0);
   const keyboard = await open(page, "all", true);
   await page.keyboard.press("Escape");
   await expect(keyboard).toHaveCount(0);

@@ -188,6 +188,7 @@ export interface Person {
   email: string;
   image: string | null;
 }
+export * from "./profile";
 export interface Project {
   id: string;
   workspaceId: string;
@@ -240,6 +241,7 @@ export interface Notification {
 }
 export interface Snapshot {
   user: Person;
+  profile?: import("./profile").UserProfile;
   workspace: { id: string; name: string } | null;
   projects: Project[];
   people: (Person & { projectId: string; role: string })[];
