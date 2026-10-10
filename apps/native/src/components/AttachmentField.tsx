@@ -9,6 +9,7 @@ import {
   type UploadedFile,
   uploadAttachment,
 } from "../lib/attachments";
+import { type AppColors, useThemedStyles } from "../lib/theme";
 
 export function AttachmentField({
   projectId,
@@ -25,6 +26,7 @@ export function AttachmentField({
   lockedIds?: string[];
   onBusy?: (busy: boolean) => void;
 }) {
+  const { styles } = useThemedStyles(createStyles);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,21 +122,22 @@ export function AttachmentField({
   );
 }
 
-const styles = StyleSheet.create({
-  field: { gap: 8, marginTop: 10 },
-  file: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: "#f0f3ed",
-  },
-  fileNameButton: { flex: 1 },
-  fileName: { color: "#26352e", fontSize: 12 },
-  remove: { color: "#8a433e", fontSize: 12, fontWeight: "700" },
-  pick: { alignSelf: "flex-start", paddingVertical: 8 },
-  pickText: { color: "#345c45", fontSize: 12, fontWeight: "700" },
-  error: { color: "#a33a38", fontSize: 12 },
-  disabled: { opacity: 0.45 },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    field: { gap: 8, marginTop: 10 },
+    file: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      padding: 8,
+      borderRadius: 8,
+      backgroundColor: colors.muted,
+    },
+    fileNameButton: { flex: 1 },
+    fileName: { color: colors.foreground, fontSize: 12 },
+    remove: { color: colors.destructive, fontSize: 12, fontWeight: "700" },
+    pick: { alignSelf: "flex-start", paddingVertical: 8 },
+    pickText: { color: colors.primary, fontSize: 12, fontWeight: "700" },
+    error: { color: colors.destructive, fontSize: 12 },
+    disabled: { opacity: 0.45 },
+  });

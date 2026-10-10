@@ -10,6 +10,7 @@ import {
 import { type ReactNode, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { monthGrid } from "../lib/calendar";
+import { type AppColors, useThemedStyles } from "../lib/theme";
 
 export function TaskView({
   view,
@@ -30,6 +31,7 @@ export function TaskView({
   onMove: (offset: -1 | 1) => void;
   renderTask: (task: Task, card: boolean) => ReactNode;
 }) {
+  const { styles } = useThemedStyles(createStyles);
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(40);
@@ -150,6 +152,13 @@ export function TaskView({
               <Text style={styles.action}>翌月 ›</Text>
             </Pressable>
           </View>
+          <View style={styles.weekdays}>
+            {["月", "火", "水", "木", "金", "土", "日"].map((day) => (
+              <Text key={day} style={styles.weekday}>
+                {day}
+              </Text>
+            ))}
+          </View>
           <View style={styles.calendarGrid}>
             {calendar.map((day) => (
               <Pressable
@@ -200,59 +209,73 @@ function shiftMonth(month: string, offset: number) {
     .slice(0, 7);
 }
 
-const styles = StyleSheet.create({
-  panel: {
-    padding: 14,
-    marginBottom: 14,
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: "#e7e7e1",
-    borderRadius: 12,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: 12,
-  },
-  heading: { flex: 1 },
-  title: { color: "#26352e", fontSize: 15, fontWeight: "700" },
-  sub: { color: "#6d776f", fontSize: 11, marginTop: 3 },
-  action: { color: "#345c45", fontSize: 12, fontWeight: "700" },
-  disabled: { opacity: 0.3 },
-  empty: { color: "#8b938a", fontSize: 12, paddingVertical: 10 },
-  more: { alignItems: "center", paddingVertical: 10 },
-  board: { gap: 10 },
-  column: { backgroundColor: "#f7f8f4", borderRadius: 9, padding: 10 },
-  columnTitle: {
-    color: "#26352e",
-    fontSize: 12,
-    fontWeight: "700",
-    marginBottom: 6,
-  },
-  monthHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  calendarGrid: { flexDirection: "row", flexWrap: "wrap", marginBottom: 12 },
-  calendarDay: {
-    width: "14.28%",
-    height: 46,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 0.5,
-    borderColor: "#f2f2ec",
-  },
-  selectedDay: { backgroundColor: "#e9f2e5" },
-  dayNumber: { color: "#26352e", fontSize: 11 },
-  faded: { color: "#bcc4bd" },
-  calendarDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: "#62866b",
-    marginTop: 3,
-  },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    weekdays: {
+      flexDirection: "row",
+      backgroundColor: colors.muted,
+      borderTopLeftRadius: 10,
+      borderTopRightRadius: 10,
+    },
+    weekday: {
+      width: "14.28%",
+      textAlign: "center",
+      paddingVertical: 10,
+      fontSize: 11,
+      color: colors.mutedForeground,
+    },
+    panel: {
+      padding: 14,
+      marginBottom: 14,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 18,
+    },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginBottom: 12,
+    },
+    heading: { flex: 1 },
+    title: { color: colors.foreground, fontSize: 15, fontWeight: "700" },
+    sub: { color: colors.mutedForeground, fontSize: 11, marginTop: 3 },
+    action: { color: colors.primary, fontSize: 12, fontWeight: "700" },
+    disabled: { opacity: 0.3 },
+    empty: { color: colors.mutedForeground, fontSize: 12, paddingVertical: 10 },
+    more: { alignItems: "center", paddingVertical: 10 },
+    board: { gap: 10 },
+    column: { backgroundColor: colors.muted, borderRadius: 18, padding: 10 },
+    columnTitle: {
+      color: colors.foreground,
+      fontSize: 12,
+      fontWeight: "700",
+      marginBottom: 6,
+    },
+    monthHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 12,
+    },
+    calendarGrid: { flexDirection: "row", flexWrap: "wrap", marginBottom: 12 },
+    calendarDay: {
+      width: "14.28%",
+      height: 46,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 0.5,
+      borderColor: colors.border,
+    },
+    selectedDay: { backgroundColor: colors.mint },
+    dayNumber: { color: colors.foreground, fontSize: 11 },
+    faded: { color: colors.faded },
+    calendarDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: colors.primary,
+      marginTop: 3,
+    },
+  });

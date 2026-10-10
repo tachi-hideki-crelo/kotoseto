@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
   index,
   integer,
   primaryKey,
@@ -8,6 +9,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { taskCompletionSql, taskExpirySql } from "../task-retention";
 import { user } from "./auth";
 
 export const workspaces = sqliteTable("workspaces", {
@@ -81,6 +83,13 @@ export const tasks = sqliteTable(
   (t) => [
     index("task_project_idx").on(t.projectId),
     index("task_reminder_idx").on(t.remindAt, t.status),
+    index("task_history_idx").on(
+      t.projectId,
+      t.status,
+      sql.raw(taskCompletionSql),
+      t.id,
+    ),
+    index("task_retention_idx").on(t.status, sql.raw(taskExpirySql), t.id),
     uniqueIndex("task_source_unique").on(t.sourceMessageId),
   ],
 );
@@ -101,6 +110,31 @@ export const messages = sqliteTable(
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [index("message_project_date_idx").on(t.projectId, t.createdAt)],
+);
+// A database trigger assigns stable arrival positions, including for older clients.
+export const messagePositions = sqliteTable("message_positions", {
+  sequence: integer().primaryKey({ autoIncrement: true }),
+  messageId: text("message_id")
+    .notNull()
+    .unique()
+    .references(() => messages.id, { onDelete: "cascade" }),
+});
+export const chatReadStates = sqliteTable(
+  "chat_read_states",
+  {
+    userId: text("user_id").notNull(),
+    projectId: text("project_id").notNull(),
+    lastReadSequence: integer("last_read_sequence").notNull().default(0),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.projectId] }),
+    foreignKey({
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projectMembers.projectId, projectMembers.userId],
+    }).onDelete("cascade"),
+    check("chat_read_sequence_nonnegative", sql`${t.lastReadSequence} >= 0`),
+  ],
 );
 export const attachments = sqliteTable(
   "attachments",

@@ -1,8 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import { tasks as taskTable } from "@taskroom/db/schema/app";
+import { taskCompletionSql } from "@taskroom/db/task-retention";
 import {
   ATTACHMENT_RETENTION_MS,
   type Attachment,
+  type ChatReadState,
+  COMPLETED_HISTORY_PAGE_SIZE,
   DEFAULT_LAYOUT,
   layoutSchema,
   type Message,
@@ -11,11 +14,17 @@ import {
   type Project,
   reminderTime,
   type Snapshot,
+  type Status,
+  type SummaryCard,
+  TASK_SUMMARY_PAGE_SIZE,
   type Task,
   type TaskFields,
+  type TaskSummaries,
+  type TaskSummary,
+  tokyoDate,
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
-import { inArray } from "drizzle-orm";
+import { and, desc, inArray, ne } from "drizzle-orm";
 import type { Context } from "./context";
 
 export const taskColumns =
@@ -238,7 +247,10 @@ export async function bootstrapOwner(ctx: Context) {
     ),
   ]);
 }
-export async function snapshot(ctx: Context): Promise<Snapshot> {
+export async function snapshot(
+  ctx: Context,
+  completedHistory = false,
+): Promise<Snapshot> {
   await bootstrapOwner(ctx);
   const projects = await rows<Project>(
     ctx,
@@ -279,44 +291,81 @@ export async function snapshot(ctx: Context): Promise<Snapshot> {
     serverTime: new Date().toISOString(),
     local: ctx.local,
     truncated: false,
+    completedTasksTruncated: false,
+    chatStates: {},
+    taskSummaries: {
+      all: emptyTaskSummary(),
+      mine: emptyTaskSummary(),
+      projects: {},
+    },
   };
   if (!projects.length) return base;
   const ids = projects.map((p) => p.id),
     marks = ids.map(() => "?").join(",");
-  const [tasks, people, messages, attachments, notifications] =
-    await Promise.all([
-      ctx.db
-        .select()
-        .from(taskTable)
-        .where(inArray(taskTable.projectId, ids))
-        .limit(2001),
-      rows<Person & { projectId: string; role: string }>(
-        ctx,
-        `SELECT u.id,u.name,u.email,u.image,m.project_id AS projectId,m.role FROM user u JOIN project_members m ON u.id=m.user_id WHERE m.project_id IN (${marks})`,
-        ...ids,
-      ),
-      rows<Omit<Message, "mentions"> & { mentions: string }>(
-        ctx,
-        `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.mentions,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,t.id AS taskId FROM messages m LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id IN (${marks}) ORDER BY m.created_at DESC,m.id DESC LIMIT 201`,
-        ...ids,
-      ),
-      rows<Attachment>(
-        ctx,
-        `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id IN (${marks}) AND a.ready=1 AND ${activeAttachmentLinkSql}`,
-        ...ids,
-        attachmentCutoff(),
-        attachmentCutoff(),
-      ),
-      rows<Notification>(
-        ctx,
-        `SELECT id,project_id AS projectId,kind,task_id AS taskId,message_id AS messageId,title,read_at AS readAt,created_at AS createdAt FROM notifications WHERE user_id=? AND project_id IN (${marks}) ORDER BY created_at DESC LIMIT 100`,
-        ctx.user.id,
-        ...ids,
-      ),
-    ]);
+  const [
+    tasks,
+    recentCompleted,
+    taskSummaries,
+    chatStates,
+    people,
+    messages,
+    attachments,
+    notifications,
+  ] = await Promise.all([
+    ctx.db
+      .select()
+      .from(taskTable)
+      .where(
+        and(
+          inArray(taskTable.projectId, ids),
+          completedHistory ? ne(taskTable.status, "done") : undefined,
+        ),
+      )
+      .orderBy(desc(taskTable.updatedAt), desc(taskTable.id))
+      .limit(2001),
+    completedHistory
+      ? rows<Task>(
+          ctx,
+          `SELECT ${taskColumns} FROM tasks WHERE project_id IN (${marks}) AND status='done' ORDER BY ${taskCompletionSql} DESC,id DESC LIMIT ${COMPLETED_HISTORY_PAGE_SIZE + 1}`,
+          ...ids,
+        )
+      : Promise.resolve([] as Task[]),
+    readTaskSummaries(ctx, new Date(base.serverTime)),
+    readChatStates(ctx),
+    rows<Person & { projectId: string; role: string }>(
+      ctx,
+      `SELECT u.id,u.name,u.email,u.image,m.project_id AS projectId,m.role FROM user u JOIN project_members m ON u.id=m.user_id WHERE m.project_id IN (${marks})`,
+      ...ids,
+    ),
+    rows<Omit<Message, "mentions"> & { mentions: string }>(
+      ctx,
+      `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.mentions,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id IN (${marks}) ORDER BY m.created_at DESC,m.id DESC LIMIT 201`,
+      ...ids,
+    ),
+    rows<Attachment>(
+      ctx,
+      `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id IN (${marks}) AND a.ready=1 AND ${activeAttachmentLinkSql}`,
+      ...ids,
+      attachmentCutoff(),
+      attachmentCutoff(),
+    ),
+    rows<Notification>(
+      ctx,
+      `SELECT id,project_id AS projectId,kind,task_id AS taskId,message_id AS messageId,title,read_at AS readAt,created_at AS createdAt FROM notifications WHERE user_id=? AND project_id IN (${marks}) ORDER BY created_at DESC LIMIT 100`,
+      ctx.user.id,
+      ...ids,
+    ),
+  ]);
   return {
     ...base,
-    tasks: tasks.slice(0, 2000),
+    tasks: [
+      ...tasks.slice(0, 2000),
+      ...recentCompleted.slice(0, COMPLETED_HISTORY_PAGE_SIZE),
+    ],
+    taskSummaries,
+    chatStates,
+    completedTasksTruncated:
+      recentCompleted.length > COMPLETED_HISTORY_PAGE_SIZE,
     people,
     messages: messages
       .slice(0, 200)
@@ -325,6 +374,267 @@ export async function snapshot(ctx: Context): Promise<Snapshot> {
     attachments,
     notifications,
     truncated: tasks.length > 2000 || messages.length > 200,
+  };
+}
+
+function emptyTaskSummary(): TaskSummary {
+  return {
+    all: 0,
+    today: 0,
+    upcoming: 0,
+    overdue: 0,
+    completed: 0,
+    progress: 0,
+  };
+}
+
+export async function readChatStates(ctx: Context, projectId?: string) {
+  const states = await rows<ChatReadState & { projectId: string }>(
+    ctx,
+    `SELECT pm.project_id AS projectId, COALESCE(r.last_read_sequence,0) AS lastReadSequence,
+      COALESCE(MAX(mp.sequence),0) AS latestSequence,
+      SUM(CASE WHEN mp.sequence>COALESCE(r.last_read_sequence,0) AND m.author_id!=pm.user_id THEN 1 ELSE 0 END) AS unread
+    FROM project_members pm
+    LEFT JOIN chat_read_states r ON r.project_id=pm.project_id AND r.user_id=pm.user_id
+    LEFT JOIN messages m ON m.project_id=pm.project_id
+    LEFT JOIN message_positions mp ON mp.message_id=m.id
+    WHERE pm.user_id=? ${projectId ? "AND pm.project_id=?" : ""}
+    GROUP BY pm.project_id`,
+    ctx.user.id,
+    ...(projectId ? [projectId] : []),
+  );
+  return Object.fromEntries(
+    states.map(({ projectId: id, ...state }) => [id, state]),
+  );
+}
+
+export async function readChat(
+  ctx: Context,
+  input: { projectId: string; throughId: string },
+): Promise<ChatReadState> {
+  await member(ctx, input.projectId);
+  const observed = await sql(
+    ctx,
+    "SELECT mp.sequence FROM message_positions mp JOIN messages m ON m.id=mp.message_id WHERE m.id=? AND m.project_id=?",
+    input.throughId,
+    input.projectId,
+  ).first<{ sequence: number }>();
+  if (!observed) throw new ORPCError("NOT_FOUND");
+  // A client acknowledges a displayed message, never the request's arrival time.
+  // Concurrent newer posts stay unread; older requests cannot move the cursor back.
+  const result = await sql(
+    ctx,
+    `INSERT INTO chat_read_states(user_id,project_id,last_read_sequence,updated_at)
+    SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)
+    ON CONFLICT(user_id,project_id) DO UPDATE SET last_read_sequence=excluded.last_read_sequence,updated_at=excluded.updated_at
+    WHERE excluded.last_read_sequence>chat_read_states.last_read_sequence`,
+    ctx.user.id,
+    input.projectId,
+    observed.sequence,
+    new Date().toISOString(),
+    input.projectId,
+    ctx.user.id,
+  ).run();
+  const state = (await readChatStates(ctx, input.projectId))[input.projectId];
+  if (!state) throw new ORPCError("FORBIDDEN");
+  if (result.meta.changes) notify(ctx, `user:${ctx.user.id}`);
+  return state;
+}
+
+function summaryConditions(now: Date) {
+  const today = tokyoDate(now);
+  const thirdDay = tokyoDate(new Date(now.getTime() + 3 * 86400000));
+  const dueDate = "COALESCE(due_date,date(due_at,'+9 hours'))";
+  return {
+    all: { text: "1=1", values: [] },
+    progress: { text: "1=1", values: [] },
+    completed: { text: "status='done'", values: [] },
+    today: {
+      text: `status!='done' AND ${dueDate}=?`,
+      values: [today],
+    },
+    upcoming: {
+      text: `status!='done' AND ${dueDate}>? AND ${dueDate}<=?`,
+      values: [today, thirdDay],
+    },
+    overdue: {
+      text: "status!='done' AND ((due_at IS NOT NULL AND julianday(due_at)<julianday(?)) OR (due_at IS NULL AND due_date<?))",
+      values: [now.toISOString(), today],
+    },
+  } satisfies Record<SummaryCard, { text: string; values: string[] }>;
+}
+
+export async function readTaskSummaries(
+  ctx: Context,
+  now = new Date(),
+  projectId?: string,
+): Promise<TaskSummaries> {
+  if (projectId) await member(ctx, projectId);
+  const conditions = summaryConditions(now);
+  const grouped = await rows<TaskSummary & { projectId: string; own: number }>(
+    ctx,
+    `SELECT project_id AS projectId, assignee_id=? AS own, COUNT(*) AS 'all',
+      SUM(${conditions.completed.text}) AS completed,
+      SUM(${conditions.today.text}) AS today,
+      SUM(${conditions.upcoming.text}) AS upcoming,
+      SUM(${conditions.overdue.text}) AS overdue
+    FROM tasks WHERE project_id IN (SELECT project_id FROM project_members WHERE user_id=?)
+      ${projectId ? "AND project_id=?" : ""}
+    GROUP BY project_id,assignee_id=?`,
+    ctx.user.id,
+    ...conditions.today.values,
+    ...conditions.upcoming.values,
+    ...conditions.overdue.values,
+    ctx.user.id,
+    ...(projectId ? [projectId] : []),
+    ctx.user.id,
+  );
+  const result: TaskSummaries = {
+    all: emptyTaskSummary(),
+    mine: emptyTaskSummary(),
+    projects: {},
+  };
+  function add(target: TaskSummary, part: TaskSummary) {
+    for (const key of [
+      "all",
+      "today",
+      "upcoming",
+      "overdue",
+      "completed",
+    ] as const)
+      target[key] += part[key] ?? 0;
+    target.progress = target.all
+      ? Math.round((target.completed / target.all) * 100)
+      : 0;
+  }
+  for (const row of grouped) {
+    result.projects[row.projectId] ??= {
+      all: emptyTaskSummary(),
+      mine: emptyTaskSummary(),
+    };
+    const project = result.projects[row.projectId];
+    add(result.all, row);
+    add(project.all, row);
+    if (row.own === 1) {
+      add(result.mine, row);
+      add(project.mine, row);
+    }
+  }
+  return result;
+}
+
+export async function taskSummaryDetails(
+  ctx: Context,
+  input: {
+    projectId?: string;
+    mine: boolean;
+    card: SummaryCard;
+    at?: string;
+    cursor?: { updatedAt: string; id: string };
+  },
+) {
+  if (input.projectId) await member(ctx, input.projectId);
+  const category = summaryConditions(
+    input.at ? new Date(input.at) : new Date(),
+  )[input.card];
+  const conditions = [
+    "project_id IN (SELECT project_id FROM project_members WHERE user_id=?)",
+    `(${category.text})`,
+  ];
+  const values: unknown[] = [ctx.user.id, ...category.values];
+  if (input.projectId) {
+    conditions.push("project_id=?");
+    values.push(input.projectId);
+  }
+  if (input.mine) {
+    conditions.push("assignee_id=?");
+    values.push(ctx.user.id);
+  }
+  const countStatement = sql(
+    ctx,
+    `SELECT COUNT(*) AS total,SUM(status='todo') AS todo,SUM(status='in_progress') AS in_progress,SUM(status='done') AS done FROM tasks WHERE ${conditions.join(" AND ")}`,
+    ...values,
+  );
+  if (input.cursor) {
+    conditions.push("(updated_at<? OR (updated_at=? AND id<?))");
+    const cursorTime = new Date(input.cursor.updatedAt).toISOString();
+    values.push(cursorTime, cursorTime, input.cursor.id);
+  }
+  // Read the total and page together so concurrent writes cannot split them.
+  const [counts, page] = await ctx.env.DB.batch([
+    countStatement,
+    sql(
+      ctx,
+      `SELECT ${taskColumns} FROM tasks WHERE ${conditions.join(" AND ")} ORDER BY updated_at DESC,id DESC LIMIT ${TASK_SUMMARY_PAGE_SIZE + 1}`,
+      ...values,
+    ),
+  ]);
+  const count = counts.results[0] as Record<Status | "total", number | null>;
+  const records = page.results as unknown as Task[];
+  const tasks = records.slice(0, TASK_SUMMARY_PAGE_SIZE);
+  const last = tasks.at(-1);
+  return {
+    total: count.total ?? 0,
+    statusCounts: {
+      todo: count.todo ?? 0,
+      in_progress: count.in_progress ?? 0,
+      done: count.done ?? 0,
+    },
+    tasks,
+    nextCursor:
+      records.length > TASK_SUMMARY_PAGE_SIZE && last
+        ? { updatedAt: last.updatedAt, id: last.id }
+        : null,
+  };
+}
+
+export async function completedTaskHistory(
+  ctx: Context,
+  input: {
+    projectId?: string;
+    mine: boolean;
+    query?: string;
+    cursor?: { completedAt: string; id: string };
+  },
+) {
+  if (input.projectId) await member(ctx, input.projectId);
+  const conditions = [
+    "status='done'",
+    "project_id IN (SELECT project_id FROM project_members WHERE user_id=?)",
+  ];
+  const values: unknown[] = [ctx.user.id];
+  if (input.projectId) {
+    conditions.push("project_id=?");
+    values.push(input.projectId);
+  }
+  if (input.mine) {
+    conditions.push("assignee_id=?");
+    values.push(ctx.user.id);
+  }
+  if (input.query) {
+    conditions.push("instr(lower(title||' '||description),lower(?))>0");
+    values.push(input.query);
+  }
+  if (input.cursor) {
+    const cursorTime = new Date(input.cursor.completedAt).toISOString();
+    conditions.push(
+      `(${taskCompletionSql}<? OR (${taskCompletionSql}=? AND id<?))`,
+    );
+    values.push(cursorTime, cursorTime, input.cursor.id);
+  }
+  const records = await rows<Task>(
+    ctx,
+    `SELECT ${taskColumns} FROM tasks WHERE ${conditions.join(" AND ")} ORDER BY ${taskCompletionSql} DESC,id DESC LIMIT ${COMPLETED_HISTORY_PAGE_SIZE + 1}`,
+    ...values,
+  );
+  const tasks = records.slice(0, COMPLETED_HISTORY_PAGE_SIZE);
+  const last = tasks.at(-1);
+  return {
+    tasks,
+    nextCursor:
+      records.length > COMPLETED_HISTORY_PAGE_SIZE && last
+        ? { completedAt: last.completedAt ?? last.updatedAt, id: last.id }
+        : null,
   };
 }
 async function validateAssignee(

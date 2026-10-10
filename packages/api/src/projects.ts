@@ -1,5 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import type { Layout } from "@taskroom/shared";
+import {
+  DEFAULT_LAYOUT,
+  type LayoutSave,
+  layoutSchema,
+} from "@taskroom/shared";
 import type { Context } from "./context";
 import { atomic, digest, member, notify, projectGuard, sql } from "./services";
 
@@ -253,11 +257,32 @@ export async function saveLayout(
   ctx: Context,
   input: {
     workspaceId: string;
-    layout: Layout;
+    layout: LayoutSave;
     version: number;
     operationId: string;
   },
 ) {
+  let layout = input.layout;
+  if (
+    layout.summaryCards === undefined ||
+    layout.completedTaskVisibility === undefined
+  ) {
+    const stored = await sql(
+      ctx,
+      "SELECT data FROM page_layouts WHERE user_id=? AND workspace_id=?",
+      ctx.user.id,
+      input.workspaceId,
+    ).first<{ data: string }>();
+    const previous = stored
+      ? layoutSchema.parse(JSON.parse(stored.data))
+      : DEFAULT_LAYOUT;
+    layout = {
+      ...layout,
+      summaryCards: layout.summaryCards ?? previous.summaryCards,
+      completedTaskVisibility:
+        layout.completedTaskVisibility ?? previous.completedTaskVisibility,
+    };
+  }
   const result = await atomic(
     ctx,
     "layout.save",
@@ -274,7 +299,7 @@ export async function saveLayout(
         "INSERT INTO page_layouts(user_id,workspace_id,data,version) SELECT ?,?,?,1 WHERE ?=0 OR EXISTS(SELECT 1 FROM page_layouts WHERE user_id=? AND workspace_id=?) ON CONFLICT(user_id,workspace_id) DO UPDATE SET data=excluded.data,version=page_layouts.version+1 WHERE page_layouts.version=?",
         ctx.user.id,
         input.workspaceId,
-        JSON.stringify(input.layout),
+        JSON.stringify(layout),
         input.version,
         ctx.user.id,
         input.workspaceId,

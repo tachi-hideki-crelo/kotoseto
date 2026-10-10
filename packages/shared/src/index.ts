@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+export {
+  calendarDateGrid,
+  shiftCalendarMonth,
+  validDateOnly,
+} from "./calendar-date";
+
 export const statusSchema = z.enum(["todo", "in_progress", "done"]);
 export const prioritySchema = z.enum([
   "none",
@@ -80,19 +86,63 @@ export const viewSchema = z.object({
   sort: z.enum(["due", "priority", "updated"]).default("due"),
   period: z.enum(["all", "today", "week", "overdue"]).default("all"),
 });
-export const layoutSchema = z
+export const SUMMARY_CARD_IDS = [
+  "all",
+  "today",
+  "upcoming",
+  "overdue",
+  "completed",
+  "progress",
+] as const;
+export type SummaryCard = (typeof SUMMARY_CARD_IDS)[number];
+export const DEFAULT_SUMMARY_CARDS: SummaryCard[] = [
+  "all",
+  "today",
+  "completed",
+  "progress",
+];
+export const summaryCardsSchema = z
+  .array(z.enum(SUMMARY_CARD_IDS))
+  .max(SUMMARY_CARD_IDS.length)
+  .refine(
+    (cards) => new Set(cards).size === cards.length,
+    "カードが重複しています",
+  );
+export const completedTaskVisibilitySchema = z.enum([
+  "keep",
+  "immediate",
+  "7_days",
+  "1_month",
+  "3_months",
+]);
+export type CompletedTaskVisibility = z.infer<
+  typeof completedTaskVisibilitySchema
+>;
+export const layoutSaveSchema = z
   .object({
     views: z.array(viewSchema).min(1).max(12),
     theme: z.enum(["light", "dark", "system"]).default("system"),
+    summaryCards: summaryCardsSchema.optional(),
+    completedTaskVisibility: completedTaskVisibilitySchema.optional(),
   })
   .refine(
     (v) => new Set(v.views.map((view) => view.id)).size === v.views.length,
     "ビューIDが重複しています",
   );
+// Old stored layouts retain their original display. Omitted personal preferences
+// are preserved by the server when older clients save views/theme.
+export const layoutSchema = layoutSaveSchema.transform((layout) => ({
+  ...layout,
+  summaryCards: layout.summaryCards ?? [...DEFAULT_SUMMARY_CARDS],
+  completedTaskVisibility: layout.completedTaskVisibility ?? "keep",
+}));
 export type ViewConfig = z.infer<typeof viewSchema>;
 export type Layout = z.infer<typeof layoutSchema>;
+export type LayoutSave = z.infer<typeof layoutSaveSchema>;
 export const DEFAULT_LAYOUT: Layout = {
   theme: "system",
+  summaryCards: [...DEFAULT_SUMMARY_CARDS],
+  completedTaskVisibility: "keep",
   views: [
     {
       id: "view-list",
@@ -164,6 +214,7 @@ export interface Message {
   version: number;
   createdAt: string;
   updatedAt: string;
+  sequence?: number;
   taskId: string | null;
   mentions: string[];
 }
@@ -201,6 +252,42 @@ export interface Snapshot {
   serverTime: string;
   local: boolean;
   truncated: boolean;
+  completedTasksTruncated?: boolean;
+  taskSummaries?: TaskSummaries;
+  chatStates?: Record<string, ChatReadState>;
+}
+
+export interface ChatReadState {
+  unread: number;
+  lastReadSequence: number;
+  latestSequence: number;
+}
+
+export type TaskSummary = Record<SummaryCard, number>;
+export const TASK_SUMMARY_PAGE_SIZE = 50;
+export interface TaskSummaries {
+  all: TaskSummary;
+  mine: TaskSummary;
+  projects: Record<string, { all: TaskSummary; mine: TaskSummary }>;
+}
+
+export const COMPLETED_HISTORY_PAGE_SIZE = 50;
+
+export function completedTaskExpiresAt(
+  task: Pick<Task, "completedAt" | "updatedAt">,
+): string | null {
+  const completed = Date.parse(task.completedAt ?? task.updatedAt);
+  if (!Number.isFinite(completed)) return null;
+  const japanOffset = 9 * 3600000;
+  const date = new Date(completed + japanOffset);
+  const day = date.getUTCDate();
+  const year = date.getUTCFullYear() + 1;
+  const month = date.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCFullYear(year);
+  date.setUTCDate(Math.min(day, lastDay));
+  return new Date(date.getTime() - japanOffset).toISOString();
 }
 export const CACHE_TTL = 24 * 60 * 60 * 1000;
 export const MAX_FILE_SIZE = 20 * 1024 * 1024;
@@ -230,6 +317,67 @@ export function tokyoDate(value: Date | string = new Date()): string {
 }
 export function deadline(task: Pick<Task, "dueDate" | "dueAt">): string | null {
   return task.dueDate ?? (task.dueAt ? tokyoDate(task.dueAt) : null);
+}
+export function isTaskVisible(
+  task: Pick<Task, "status" | "completedAt" | "updatedAt">,
+  visibility: CompletedTaskVisibility = "keep",
+  now = new Date(),
+): boolean {
+  if (task.status !== "done" || visibility === "keep") return true;
+  if (visibility === "immediate") return false;
+  // Legacy completed tasks may not have a completion timestamp yet. Never hide
+  // a task when its age cannot be established from a valid timestamp.
+  const completedAt = Date.parse(task.completedAt ?? task.updatedAt);
+  if (!Number.isFinite(completedAt) || !Number.isFinite(now.getTime()))
+    return true;
+  let hideAt = completedAt + 7 * 86400000;
+  if (visibility === "1_month" || visibility === "3_months") {
+    // Calendar months in Japan, retaining the time and clamping month-end dates.
+    // UTC setters on the shifted date make this independent of the device zone.
+    const japanOffset = 9 * 3600000;
+    const date = new Date(completedAt + japanOffset);
+    const day = date.getUTCDate();
+    const month = date.getUTCMonth() + (visibility === "1_month" ? 1 : 3);
+    const lastDay = new Date(
+      Date.UTC(date.getUTCFullYear(), month + 1, 0),
+    ).getUTCDate();
+    date.setUTCDate(1);
+    date.setUTCMonth(month);
+    date.setUTCDate(Math.min(day, lastDay));
+    hideAt = date.getTime() - japanOffset;
+  }
+  return now.getTime() < hideAt;
+}
+export function summarizeTasks(
+  tasks: Task[],
+  now = new Date(),
+): Record<SummaryCard, number> {
+  const today = tokyoDate(now);
+  const thirdDay = tokyoDate(new Date(now.getTime() + 3 * 86400000));
+  const result = {
+    all: tasks.length,
+    today: 0,
+    upcoming: 0,
+    overdue: 0,
+    completed: 0,
+    progress: 0,
+  };
+  for (const task of tasks) {
+    if (task.status === "done") {
+      result.completed++;
+      continue;
+    }
+    const due = deadline(task);
+    if (!due) continue;
+    if (due === today) result.today++;
+    if (due > today && due <= thirdDay) result.upcoming++;
+    if (task.dueAt ? Date.parse(task.dueAt) < now.getTime() : due < today)
+      result.overdue++;
+  }
+  result.progress = result.all
+    ? Math.round((result.completed / result.all) * 100)
+    : 0;
+  return result;
 }
 export function reminderTime(
   task: Pick<Task, "dueDate" | "dueAt">,

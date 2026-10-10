@@ -11,22 +11,24 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Attachment,
+  type CompletedTaskVisibility,
   DEFAULT_LAYOUT,
-  deadline,
   filterTasks,
+  isTaskVisible,
   type Layout,
   type Message,
   STATUS_LABELS,
   type Status,
+  type SummaryCard,
   type Task,
   type TaskFields,
-  tokyoDate,
   type ViewConfig,
 } from "@taskroom/shared";
 import {
+  Archive,
   ArrowDownUp,
   ArrowRight,
   Bell,
@@ -47,20 +49,29 @@ import {
   Search,
   Settings2,
   SlidersHorizontal,
-  Sun,
   Users,
   WifiOff,
   X,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import Chat from "./components/Chat";
-import { Avatar, Button, Field, Modal, ProjectDot } from "./components/common";
+import CompletedTaskHistory from "./components/CompletedTaskHistory";
+import {
+  Avatar,
+  Button,
+  Field,
+  Modal,
+  ProjectDot,
+  WorkspaceSprout,
+} from "./components/common";
 import ProjectDialog from "./components/ProjectDialog";
 import SourceDialog from "./components/SourceDialog";
 import TaskDialog from "./components/TaskDialog";
+import TaskOverview from "./components/TaskOverview";
+import TaskSummaryDetails from "./components/TaskSummaryDetails";
 import ViewDialog from "./components/ViewDialog";
 import { VIEW_ICONS, VIEW_LABELS, ViewPanel } from "./components/Views";
 import { api, errorMessage, unauthorized } from "./lib/api";
@@ -69,8 +80,22 @@ import { useWorkspace } from "./lib/workspace";
 
 export default function App() {
   const [newStatus, setNewStatus] = useState<Status>("todo");
+  const [summaryCard, setSummaryCard] = useState<SummaryCard | null>(null);
   const [sourcePreviewId, setSourcePreviewId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  const [completedTaskVisibilityError, setCompletedTaskVisibilityError] =
+    useState<string | null>(null);
+  useEffect(() => {
+    const update = () => setNow(new Date());
+    const timer = window.setInterval(update, 30000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
   const workspace = useWorkspace();
+  const pendingTaskChanges = useRef(new Map<string, Promise<unknown>>());
   const snapshot = workspace.data;
   const queryClient = useQueryClient();
   const { setTheme } = useTheme();
@@ -78,11 +103,10 @@ export default function App() {
     new URLSearchParams(location.search).get("project"),
   );
   const [section, setSection] = useState<"home" | "mine">("home"),
-    [tab, setTab] = useState<"tasks" | "chat">(
-      new URLSearchParams(location.search).get("tab") === "chat"
-        ? "chat"
-        : "tasks",
-    );
+    [tab, setTab] = useState<"tasks" | "chat" | "history">(() => {
+      const value = new URLSearchParams(location.search).get("tab");
+      return value === "chat" || value === "history" ? value : "tasks";
+    });
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
     [filterOpen, setFilterOpen] = useState(false),
@@ -97,6 +121,11 @@ export default function App() {
       attachments: Attachment[];
     } | null>(null);
   const source = sourceDetails?.message;
+  const [openedDetail, setOpenedDetail] = useState<{
+    userId: string;
+    task: Task;
+    attachments: Attachment[];
+  } | null>(null);
   const [projectDialog, setProjectDialog] = useState<string | null>(null),
     [viewDialog, setViewDialog] = useState<ViewConfig | null>(null),
     [addMenu, setAddMenu] = useState(false),
@@ -154,6 +183,7 @@ export default function App() {
     ) {
       setSelectedProject(null);
       setTab("tasks");
+      setSummaryCard(null);
     }
   }, [snapshot, selectedProject]);
   useEffect(() => {
@@ -167,12 +197,72 @@ export default function App() {
     return () => window.removeEventListener("keydown", keyboard);
   }, []);
   const disabled = !workspace.online || workspace.isError || busy;
+  const readable = workspace.online && !workspace.isError;
+  const summaryQuery = useQuery({
+    queryKey: [
+      "task-summary",
+      snapshot?.user.id,
+      selectedProject,
+      section,
+      now.toISOString(),
+    ],
+    queryFn: ({ signal }) =>
+      api.tasks.summary(
+        {
+          ...(selectedProject ? { projectId: selectedProject } : {}),
+          mine: section === "mine",
+          at: now.toISOString(),
+        },
+        { signal },
+      ),
+    enabled:
+      !!snapshot &&
+      readable &&
+      (!selectedProject ||
+        snapshot.projects.some((p) => p.id === selectedProject)),
+    retry: false,
+    staleTime: 30000,
+    gcTime: 60000,
+  });
+  const taskDetails = useQuery({
+    queryKey: ["task-detail", snapshot?.user.id, taskId],
+    queryFn: async ({ signal }) => {
+      const pending = taskId
+        ? pendingTaskChanges.current.get(taskId)
+        : undefined;
+      // A calendar drop appears immediately; its write may still be in flight.
+      // changeTask reports any write failure, then this reads the current data.
+      if (pending) await Promise.allSettled([pending]);
+      return api.tasks.get({ id: taskId as string }, { signal });
+    },
+    enabled: !!snapshot && !!taskId && readable,
+    retry: false,
+    staleTime: 0,
+    gcTime: 60000,
+  });
+  const detailUserId = snapshot?.user.id;
+  useEffect(() => {
+    if (
+      detailUserId &&
+      taskId &&
+      taskDetails.isSuccess &&
+      taskDetails.isFetchedAfterMount
+    )
+      setOpenedDetail({ userId: detailUserId, ...taskDetails.data });
+  }, [
+    detailUserId,
+    taskId,
+    taskDetails.data,
+    taskDetails.isSuccess,
+    taskDetails.isFetchedAfterMount,
+  ]);
   const project = snapshot?.projects.find((p) => p.id === selectedProject);
   const unread = snapshot?.notifications.filter((n) => !n.readAt).length ?? 0;
   async function refresh() {
     await workspace.refresh();
   }
   function selectProject(id: string | null) {
+    setSummaryCard(null);
     setSelectedProject(id);
     setSection("home");
     setTab("tasks");
@@ -185,6 +275,7 @@ export default function App() {
     );
   }
   function closeTask() {
+    setOpenedDetail(null);
     setTaskId(null);
     setNewTask(false);
     setSourceDetails(null);
@@ -192,21 +283,26 @@ export default function App() {
     url.searchParams.delete("task");
     history.replaceState(null, "", url.pathname + url.search);
   }
-  function openTask(task: Task) {
-    setTaskId(task.id);
+  function openTaskId(id: string) {
+    setOpenedDetail(null);
+    setTaskId(id);
     setNewTask(false);
     setSourceDetails(null);
     const url = new URL(location.href);
-    url.searchParams.set("task", task.id);
+    url.searchParams.set("task", id);
     history.replaceState(null, "", url.pathname + url.search);
+  }
+  function openTask(task: Task) {
+    openTaskId(task.id);
   }
   async function changeTask(
     task: Task,
     fields: Partial<TaskFields>,
   ): Promise<boolean> {
     if (disabled || !snapshot) return false;
+    let write: Promise<unknown> | undefined;
     try {
-      await api.tasks.update({
+      write = api.tasks.update({
         id: task.id,
         version: task.version,
         title: task.title,
@@ -222,12 +318,17 @@ export default function App() {
         ...fields,
         operationId: crypto.randomUUID(),
       });
+      pendingTaskChanges.current.set(task.id, write);
+      await write;
       await refresh();
       return true;
     } catch (err) {
       toast.error(errorMessage(err));
       await refresh();
       return false;
+    } finally {
+      if (pendingTaskChanges.current.get(task.id) === write)
+        pendingTaskChanges.current.delete(task.id);
     }
   }
   async function saveLayout(layout: Layout) {
@@ -247,6 +348,15 @@ export default function App() {
       throw err;
     } finally {
       setBusy(false);
+    }
+  }
+  async function changeCompletedTaskVisibility(value: CompletedTaskVisibility) {
+    if (!snapshot?.workspace) return;
+    setCompletedTaskVisibilityError(null);
+    try {
+      await saveLayout({ ...snapshot.layout, completedTaskVisibility: value });
+    } catch (err) {
+      setCompletedTaskVisibilityError(errorMessage(err));
     }
   }
   async function logout() {
@@ -325,6 +435,7 @@ export default function App() {
     return (
       <div className="login-screen">
         <div className="login-card">
+          <WorkspaceSprout />
           <img src="/kotoseto-icon.svg" alt="" />
           <span className="brand-name">コトセト</span>
           <h1>
@@ -369,15 +480,14 @@ export default function App() {
       </div>
     );
   }
-  const visibleTasks = snapshot.tasks.filter(
+  const scopedTasks = snapshot.tasks.filter(
     (t) =>
       (!selectedProject || t.projectId === selectedProject) &&
       (section !== "mine" || t.assigneeId === snapshot.user.id),
   );
-  const done = visibleTasks.filter((t) => t.status === "done").length;
-  const todayTasks = visibleTasks.filter(
-    (t) => deadline(t) === tokyoDate() && t.status !== "done",
-  ).length;
+  const visibleTasks = scopedTasks.filter((task) =>
+    isTaskVisible(task, snapshot.layout.completedTaskVisibility, now),
+  );
   const people = Array.from(
     new Map(
       snapshot.people
@@ -385,7 +495,31 @@ export default function App() {
         .map((p) => [p.id, p]),
     ).values(),
   );
-  const task = taskId ? snapshot.tasks.find((t) => t.id === taskId) : undefined;
+  // A cached detail can predate board/calendar edits. Wait for a fresh read on
+  // each opening; later background reads still preserve the open form's input.
+  const retainedDetail =
+    openedDetail?.userId === snapshot.user.id && openedDetail.task.id === taskId
+      ? openedDetail
+      : undefined;
+  const detail =
+    taskDetails.isSuccess && taskDetails.isFetchedAfterMount
+      ? taskDetails.data
+      : retainedDetail;
+  const candidateTask = taskId
+    ? readable
+      ? detail?.task
+      : (snapshot.tasks.find((t) => t.id === taskId) ?? retainedDetail?.task)
+    : undefined;
+  const task =
+    candidateTask &&
+    snapshot.projects.some((p) => p.id === candidateTask.projectId)
+      ? candidateTask
+      : undefined;
+  const fallbackSummary = selectedProject
+    ? snapshot.taskSummaries?.projects[selectedProject]?.[
+        section === "mine" ? "mine" : "all"
+      ]
+    : snapshot.taskSummaries?.[section === "mine" ? "mine" : "all"];
   const title =
     project?.name ?? (section === "mine" ? "自分のタスク" : "ワークスペース");
   return (
@@ -427,6 +561,9 @@ export default function App() {
           <button
             type="button"
             className={!selectedProject && section === "home" ? "active" : ""}
+            aria-current={
+              !selectedProject && section === "home" ? "page" : undefined
+            }
             onClick={() => selectProject(null)}
           >
             <LayoutDashboard size={17} />
@@ -435,6 +572,9 @@ export default function App() {
           <button
             type="button"
             className={!selectedProject && section === "mine" ? "active" : ""}
+            aria-current={
+              !selectedProject && section === "mine" ? "page" : undefined
+            }
             onClick={() => {
               selectProject(null);
               setSection("mine");
@@ -443,12 +583,13 @@ export default function App() {
             <CircleCheck size={17} />
             自分のタスク
             <span className="nav-count">
-              {
-                snapshot.tasks.filter(
-                  (t) =>
-                    t.assigneeId === snapshot.user.id && t.status !== "done",
-                ).length
-              }
+              {snapshot.taskSummaries
+                ? snapshot.taskSummaries.mine.all -
+                  snapshot.taskSummaries.mine.completed
+                : snapshot.tasks.filter(
+                    (t) =>
+                      t.assigneeId === snapshot.user.id && t.status !== "done",
+                  ).length}
             </span>
           </button>
           <button
@@ -480,29 +621,30 @@ export default function App() {
             <button
               type="button"
               className={selectedProject === p.id ? "active" : ""}
+              aria-current={selectedProject === p.id ? "page" : undefined}
               key={p.id}
               onClick={() => selectProject(p.id)}
             >
               <ProjectDot color={p.color} />
               <span>{p.name}</span>
               <small>
-                {
-                  snapshot.tasks.filter(
-                    (t) => t.projectId === p.id && t.status !== "done",
-                  ).length
-                }
+                {snapshot.taskSummaries?.projects[p.id]
+                  ? snapshot.taskSummaries.projects[p.id].all.all -
+                    snapshot.taskSummaries.projects[p.id].all.completed
+                  : snapshot.tasks.filter(
+                      (t) => t.projectId === p.id && t.status !== "done",
+                    ).length}
               </small>
             </button>
           ))}
         </nav>
         <div className="sidebar-note">
-          <span className="note-spark">✳</span>
+          <WorkspaceSprout />
           <p>
             小さな一歩を、
             <br />
             チームの前進に。
           </p>
-          <span>Make room for good work.</span>
         </div>
         <div className="sidebar-footer">
           <button
@@ -595,154 +737,162 @@ export default function App() {
               表示上限に達しています。チャットは「以前のメッセージを表示」で続きを確認できます。
             </div>
           )}
-          <div className="page-heading">
-            <div>
-              <div className="eyebrow">
-                {project
-                  ? "PROJECT"
-                  : section === "mine"
-                    ? "MY TASKS"
-                    : "YOUR WORKSPACE"}
-                <span />
-                {new Intl.DateTimeFormat("ja-JP", {
-                  month: "long",
-                  day: "numeric",
-                  weekday: "short",
-                  timeZone: "Asia/Tokyo",
-                }).format(new Date())}
-              </div>
-              <h1>
-                {project && (
-                  <span
-                    className="project-heading-icon"
-                    style={{
-                      backgroundColor: `${project.color}18`,
-                      color: project.color,
-                    }}
-                  >
-                    <FolderClosed size={25} />
-                  </span>
-                )}
-                {title}
-                <span className="heading-period">.</span>
-              </h1>
-              <p>
-                {project?.description ||
-                  (section === "mine"
-                    ? "今やることを整理して、自分のペースで進めましょう。"
-                    : "タスクも、スケジュールも。チームの今を、ひと目で。")}
-              </p>
-            </div>
-            <div className="heading-actions">
-              <div className="avatar-group">
-                {people.slice(0, 4).map((p) => (
-                  <Avatar key={p.id} person={p} />
-                ))}
-                {people.length > 4 && (
-                  <span className="avatar">+{people.length - 4}</span>
-                )}
-              </div>
-              {project?.role === "admin" && (
-                <Button
-                  variant="outline"
-                  onClick={() => setProjectDialog(project.id)}
-                  disabled={disabled}
-                >
-                  <Users size={14} />
-                  メンバー
-                </Button>
-              )}
-              <Button
-                className="primary-button"
-                onClick={() => {
-                  setNewStatus("todo");
-                  setNewTask(true);
-                  setTaskId(null);
-                  setSourceDetails(null);
-                }}
-                disabled={disabled || !snapshot.projects.length}
-              >
-                <Plus size={16} />
-                タスクを追加
-              </Button>
-            </div>
-          </div>
-          <div className="overview-strip">
-            <div className="overview-item">
-              <span className="stat-icon">
-                <ListIcon />
-              </span>
-              <span>すべてのタスク</span>
-              <strong>{String(visibleTasks.length).padStart(2, "0")}</strong>
-            </div>
-            <div className="overview-item">
-              <span className="stat-icon stat-today">
-                <Sun size={17} />
-              </span>
-              <span>今日が期限</span>
-              <strong>{String(todayTasks).padStart(2, "0")}</strong>
-            </div>
-            <div className="overview-item">
-              <span className="stat-icon stat-done">
-                <CircleCheck size={17} />
-              </span>
-              <span>完了したタスク</span>
-              <strong>{String(done).padStart(2, "0")}</strong>
-            </div>
-            <div className="progress-summary">
+          <div className="workspace-overview">
+            <div className="page-heading">
               <div>
-                <span>チームの進捗</span>
-                <strong>
-                  {visibleTasks.length
-                    ? Math.round((done / visibleTasks.length) * 100)
-                    : 0}
-                  %
-                </strong>
+                <div className="eyebrow">
+                  {project
+                    ? "プロジェクト"
+                    : section === "mine"
+                      ? "自分のタスク"
+                      : "チームスペース"}
+                  <span />
+                  {new Intl.DateTimeFormat("ja-JP", {
+                    month: "long",
+                    day: "numeric",
+                    weekday: "short",
+                    timeZone: "Asia/Tokyo",
+                  }).format(new Date())}
+                </div>
+                <h1>
+                  {project ? (
+                    <span
+                      className="project-heading-icon"
+                      style={{
+                        backgroundColor: `${project.color}18`,
+                        color: project.color,
+                      }}
+                    >
+                      <FolderClosed size={25} />
+                    </span>
+                  ) : (
+                    <span className="project-heading-icon">
+                      {section === "mine" ? (
+                        <CircleCheck size={25} />
+                      ) : (
+                        <LayoutDashboard size={25} />
+                      )}
+                    </span>
+                  )}
+                  {title}
+                </h1>
+                <p>
+                  {project?.description ||
+                    (section === "mine"
+                      ? "今やることを整理して、自分のペースで進めましょう。"
+                      : "タスクも、スケジュールも。チームの今を、ひと目で。")}
+                </p>
               </div>
-              <div className="progress-track">
-                <span
-                  style={{
-                    width: `${visibleTasks.length ? (done / visibleTasks.length) * 100 : 0}%`,
+              <div className="heading-actions">
+                <div className="avatar-group">
+                  {people.slice(0, 4).map((p) => (
+                    <Avatar key={p.id} person={p} />
+                  ))}
+                  {people.length > 4 && (
+                    <span className="avatar">+{people.length - 4}</span>
+                  )}
+                </div>
+                {project?.role === "admin" && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setProjectDialog(project.id)}
+                    disabled={disabled}
+                  >
+                    <Users size={14} />
+                    メンバー
+                  </Button>
+                )}
+                <Button
+                  className="primary-button"
+                  onClick={() => {
+                    setNewStatus("todo");
+                    setNewTask(true);
+                    setTaskId(null);
+                    setSourceDetails(null);
                   }}
-                />
+                  disabled={disabled || !snapshot.projects.length}
+                >
+                  <Plus size={16} />
+                  タスクを追加
+                </Button>
               </div>
             </div>
-          </div>
-          <div className="content-tabs">
-            <button
-              type="button"
-              className={tab === "tasks" ? "active" : ""}
-              onClick={() => setTab("tasks")}
-            >
-              <LayoutDashboard size={15} />
-              タスクビュー
-            </button>
-            {project && (
+            <TaskOverview
+              tasks={scopedTasks}
+              serverSummary={summaryQuery.data ?? fallbackSummary}
+              summaryError={summaryQuery.isError && readable}
+              onRetrySummary={() => void summaryQuery.refetch()}
+              cards={snapshot.layout.summaryCards}
+              disabled={disabled || !snapshot.workspace}
+              onSelect={setSummaryCard}
+              onSave={(summaryCards) =>
+                saveLayout({ ...snapshot.layout, summaryCards })
+              }
+            />
+            <div className="content-tabs">
               <button
                 type="button"
-                className={tab === "chat" ? "active" : ""}
-                onClick={() => setTab("chat")}
+                className={tab === "tasks" ? "active" : ""}
+                aria-pressed={tab === "tasks"}
+                onClick={() => setTab("tasks")}
               >
-                <MessageSquare size={15} />
-                チャット
-                <span className="count">
-                  {
-                    snapshot.messages.filter((m) => m.projectId === project.id)
-                      .length
-                  }
-                </span>
+                <LayoutDashboard size={15} />
+                タスクビュー
               </button>
-            )}
-            <span className="tab-spacer" />
-            {tab === "tasks" && (
-              <span className="personal-layout-label">
-                あなただけのレイアウト
-              </span>
-            )}
+              {project && (
+                <button
+                  type="button"
+                  className={tab === "chat" ? "active" : ""}
+                  aria-pressed={tab === "chat"}
+                  aria-label={
+                    tab !== "chat" &&
+                    (snapshot.chatStates?.[project.id]?.unread ?? 0) > 0
+                      ? `チャット（未読${snapshot.chatStates?.[project.id]?.unread}件）`
+                      : "チャット"
+                  }
+                  onClick={() => setTab("chat")}
+                >
+                  <MessageSquare size={15} />
+                  チャット
+                  {tab !== "chat" &&
+                    (snapshot.chatStates?.[project.id]?.unread ?? 0) > 0 && (
+                      <span className="count" aria-hidden="true">
+                        {snapshot.chatStates?.[project.id]?.unread}
+                      </span>
+                    )}
+                </button>
+              )}
+              {!!snapshot.projects.length && (
+                <button
+                  type="button"
+                  className={tab === "history" ? "active" : ""}
+                  aria-pressed={tab === "history"}
+                  onClick={() => setTab("history")}
+                >
+                  <Archive size={15} />
+                  過去のタスク
+                </button>
+              )}
+              <span className="tab-spacer" />
+              {tab === "tasks" && (
+                <span className="personal-layout-label">
+                  あなただけのレイアウト
+                </span>
+              )}
+            </div>
           </div>
-          {tab === "chat" && project ? (
+          {tab === "history" && snapshot.projects.length > 0 ? (
+            <CompletedTaskHistory
+              key={`${snapshot.user.id}:${selectedProject ?? "all"}:${section}`}
+              snapshot={snapshot}
+              projectId={selectedProject}
+              mine={section === "mine"}
+              online={readable}
+              onOpen={openTask}
+            />
+          ) : tab === "chat" && project ? (
             <Chat
-              key={project.id}
+              key={`${snapshot.user.id}:${project.id}`}
               snapshot={snapshot}
               project={project}
               disabled={disabled}
@@ -755,9 +905,7 @@ export default function App() {
                   .then(async (details) => {
                     if (details.message.taskId) {
                       await refresh();
-                      setSourceDetails(null);
-                      setNewTask(false);
-                      setTaskId(details.message.taskId);
+                      openTaskId(details.message.taskId);
                       return;
                     }
                     setSourceDetails(details);
@@ -768,10 +916,7 @@ export default function App() {
                   .catch((cause) => toast.error(errorMessage(cause)))
                   .finally(() => setBusy(false));
               }}
-              onTask={(id) => {
-                const t = snapshot.tasks.find((t) => t.id === id);
-                if (t) openTask(t);
-              }}
+              onTask={openTaskId}
             />
           ) : (
             <>
@@ -791,6 +936,7 @@ export default function App() {
                   <button
                     type="button"
                     className={`toolbar-button ${filterOpen ? "selected" : ""}`}
+                    aria-expanded={filterOpen}
                     onClick={() => setFilterOpen(!filterOpen)}
                   >
                     <SlidersHorizontal size={14} />
@@ -799,6 +945,7 @@ export default function App() {
                   <button
                     type="button"
                     className={`toolbar-button ${sortPriority ? "selected" : ""}`}
+                    aria-pressed={sortPriority}
                     onClick={() => setSortPriority(!sortPriority)}
                   >
                     <ArrowDownUp size={14} />
@@ -809,6 +956,7 @@ export default function App() {
                     <button
                       type="button"
                       className="toolbar-button add-view-button"
+                      aria-expanded={addMenu}
                       onClick={() => setAddMenu(!addMenu)}
                       disabled={
                         disabled ||
@@ -931,6 +1079,7 @@ export default function App() {
                           visibleTasks,
                           effective,
                           snapshot.user.id,
+                          now,
                         ).filter(
                           (t) =>
                             !query ||
@@ -970,10 +1119,38 @@ export default function App() {
           )}
         </div>
       </main>
+      {summaryCard && (
+        <TaskSummaryDetails
+          key={`${snapshot.user.id}:${selectedProject ?? "all"}:${section}:${summaryCard}`}
+          card={summaryCard}
+          snapshot={snapshot}
+          projectId={selectedProject}
+          mine={section === "mine"}
+          now={now}
+          online={readable}
+          onClose={() => setSummaryCard(null)}
+          onOpen={(task) => {
+            setSummaryCard(null);
+            openTask(task);
+          }}
+        />
+      )}
       {(newTask || task) && (
         <TaskDialog
           key={task?.id ?? source?.id ?? "new"}
-          snapshot={snapshot}
+          snapshot={
+            task && detail
+              ? {
+                  ...snapshot,
+                  attachments: [
+                    ...snapshot.attachments.filter(
+                      (a) => a.targetType !== "task" || a.targetId !== task.id,
+                    ),
+                    ...detail.attachments,
+                  ],
+                }
+              : snapshot
+          }
           task={task}
           source={source}
           sourceAttachments={sourceDetails?.attachments}
@@ -982,8 +1159,41 @@ export default function App() {
           onClose={closeTask}
           onSaved={refresh}
           onSource={setSourcePreviewId}
-          disabled={disabled}
+          disabled={disabled || (!!task && readable && taskDetails.isError)}
+          readError={
+            task && readable && taskDetails.isError
+              ? errorMessage(taskDetails.error)
+              : undefined
+          }
+          onRetryRead={() => void taskDetails.refetch()}
+          retryingRead={taskDetails.isFetching}
         />
+      )}
+      {taskId && !task && !newTask && (
+        <Modal title="タスクの詳細" onClose={closeTask}>
+          <div className="modal-body stack-form">
+            {taskDetails.isError ? (
+              <>
+                <p className="form-error" role="alert">
+                  タスクを開けませんでした。{errorMessage(taskDetails.error)}
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={!readable || taskDetails.isFetching}
+                  onClick={() => void taskDetails.refetch()}
+                >
+                  再読み込み
+                </Button>
+              </>
+            ) : readable ? (
+              <p role="status">
+                <LoaderCircle size={17} className="spin" /> 読み込み中…
+              </p>
+            ) : (
+              <p>このタスクの詳細はオンラインで確認してください。</p>
+            )}
+          </div>
+        </Modal>
       )}
       {sourcePreviewId && (
         <SourceDialog
@@ -1067,10 +1277,7 @@ export default function App() {
                       .catch((err) => toast.error(errorMessage(err)));
                     setNotificationsOpen(false);
                     if (n.taskId) {
-                      const task = snapshot.tasks.find(
-                        (t) => t.id === n.taskId,
-                      );
-                      if (task) openTask(task);
+                      openTaskId(n.taskId);
                     } else {
                       selectProject(n.projectId);
                       setTab("chat");
@@ -1112,7 +1319,11 @@ export default function App() {
         </Modal>
       )}
       {settingsOpen && (
-        <Modal title="設定とアカウント" onClose={() => setSettingsOpen(false)}>
+        <Modal
+          title="設定とアカウント"
+          closeOnBackdrop
+          onClose={() => setSettingsOpen(false)}
+        >
           <div className="modal-body stack-form">
             <div className="settings-profile">
               <Avatar person={snapshot.user} size="large" />
@@ -1137,8 +1348,36 @@ export default function App() {
                 <option value="dark">ダーク</option>
               </select>
             </Field>
+            <Field label="完了したタスクの表示">
+              <select
+                value={snapshot.layout.completedTaskVisibility ?? "keep"}
+                onChange={(e) =>
+                  void changeCompletedTaskVisibility(
+                    e.target.value as CompletedTaskVisibility,
+                  )
+                }
+                disabled={disabled || !snapshot.workspace}
+                aria-describedby="completed-task-visibility-hint"
+              >
+                <option value="keep">そのまま表示する</option>
+                <option value="immediate">完了したら非表示</option>
+                <option value="7_days">完了から7日後に非表示</option>
+                <option value="1_month">完了から1か月後に非表示</option>
+                <option value="3_months">完了から3か月後に非表示</option>
+              </select>
+            </Field>
+            <p id="completed-task-visibility-hint" className="form-hint">
+              自分の一覧・ボード・カレンダー・カードだけに適用されます。非表示のタスクは「過去のタスク」で確認できます。通常の一覧には直近50件の完了タスクを表示します。
+              <br />
+              完了日時からの経過で判定します。TOPは履歴内のタスクも含めて集計します。完了から1年を過ぎたタスクは、チーム全員の共有データから自動削除されます。
+            </p>
+            {completedTaskVisibilityError && (
+              <p className="form-error" role="alert">
+                保存できませんでした。{completedTaskVisibilityError}
+              </p>
+            )}
             <p className="form-hint">
-              ビューの配置と表示テーマは、あなたのアカウントに保存されます。期限の表示は日本時間です。
+              表示の設定は、あなたのアカウントに保存されます。期限の表示は日本時間です。
             </p>
             <Button
               variant="outline"
@@ -1198,23 +1437,5 @@ export default function App() {
         </Modal>
       )}
     </div>
-  );
-}
-function ListIcon() {
-  return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path
-        d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

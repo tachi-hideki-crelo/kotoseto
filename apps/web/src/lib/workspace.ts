@@ -23,7 +23,7 @@ export function useWorkspace() {
     queryFn: async () => {
       const generation = cacheGeneration();
       try {
-        const data = await api.snapshot();
+        const data = await api.snapshot({ completedHistory: true });
         if (generation !== cacheGeneration()) return null;
         await saveCache(data, generation).catch(warnCache);
         return generation === cacheGeneration() ? data : null;
@@ -40,10 +40,16 @@ export function useWorkspace() {
     refetchInterval: () => (document.hidden ? false : 60000),
     staleTime: 10000,
   });
-  const refresh = useCallback(
-    () => client.invalidateQueries({ queryKey: ["workspace"] }),
-    [client],
-  );
+  const refresh = useCallback(async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["workspace"] }),
+      client.invalidateQueries({ queryKey: ["completed-history"] }),
+      client.invalidateQueries({ queryKey: ["task-summary"] }),
+      client.invalidateQueries({ queryKey: ["task-summary-details"] }),
+      client.invalidateQueries({ queryKey: ["task-detail"] }),
+      client.invalidateQueries({ queryKey: ["chat-recent"] }),
+    ]);
+  }, [client]);
   useEffect(() => {
     if (!query.isError || query.data) return;
     let active = true;
@@ -98,8 +104,21 @@ export function useWorkspace() {
   useEffect(() => {
     if (!online || !userId) return;
     let stopped = false;
+    const openedScopes = new Set<string>();
     const sockets = new Set<WebSocket>(),
       timers = new Set<number>();
+    let refreshScheduled = false;
+    let initialSnapshotTimer: number | undefined;
+    function scheduleRefresh() {
+      if (stopped || refreshScheduled) return;
+      refreshScheduled = true;
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
+        refreshScheduled = false;
+        if (!stopped) void refresh();
+      }, 150);
+      timers.add(timer);
+    }
     function connect(projectId: string) {
       if (stopped) return;
       const url = new URL("/api/sync", window.location.origin);
@@ -108,7 +127,39 @@ export function useWorkspace() {
       const socket = new WebSocket(url);
       sockets.add(socket);
       socket.onopen = () => {
-        void refresh();
+        if (stopped) return;
+        // Close the gap between the initial reads and the sync connection.
+        // Keep failed detail/history reads on their explicit retry screen.
+        if (openedScopes.has(projectId)) scheduleRefresh();
+        else {
+          openedScopes.add(projectId);
+          if (initialSnapshotTimer !== undefined) {
+            clearTimeout(initialSnapshotTimer);
+            timers.delete(initialSnapshotTimer);
+          }
+          initialSnapshotTimer = window.setTimeout(() => {
+            if (initialSnapshotTimer !== undefined)
+              timers.delete(initialSnapshotTimer);
+            initialSnapshotTimer = undefined;
+            if (!stopped)
+              void client.invalidateQueries(
+                {
+                  predicate: (query) =>
+                    query.queryKey[0] === "workspace" ||
+                    (query.state.status === "success" &&
+                      [
+                        "completed-history",
+                        "task-summary",
+                        "task-summary-details",
+                        "task-detail",
+                        "chat-recent",
+                      ].includes(String(query.queryKey[0]))),
+                },
+                { cancelRefetch: false },
+              );
+          }, 150);
+          timers.add(initialSnapshotTimer);
+        }
       };
       socket.onmessage = (event) => {
         if (event.data === "pong") return;
@@ -122,8 +173,10 @@ export function useWorkspace() {
         if (data.type === "access-revoked") {
           client.setQueryData(["workspace"], null);
           void clearCache().catch(warnCache);
+          void refresh();
+          return;
         }
-        void refresh();
+        scheduleRefresh();
       };
       socket.onclose = () => {
         sockets.delete(socket);

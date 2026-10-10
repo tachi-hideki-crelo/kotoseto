@@ -13,6 +13,7 @@ import {
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { useChatRead } from "../lib/chat-read";
 import { useOperation } from "../lib/workspace";
 import {
   AttachmentList,
@@ -60,7 +61,12 @@ export default function Chat({
   const composer = useRef<HTMLTextAreaElement>(null);
   const operation = useOperation();
   const people = snapshot.people.filter((p) => p.projectId === project.id);
-  const current = snapshot.messages.filter((m) => m.projectId === project.id);
+  const {
+    messages: current,
+    readError,
+    retryRead,
+    recent,
+  } = useChatRead(snapshot, project.id, !disabled && !searchResult);
   const messages = [
     ...older.filter((m) => !current.some((n) => n.id === m.id)),
     ...current,
@@ -203,7 +209,30 @@ export default function Chat({
             </button>
           </div>
         )}
+        {recent.isError && (
+          <p className="form-error" role="alert">
+            最新のメッセージを読み込めませんでした。
+            <button
+              type="button"
+              onClick={() => void recent.refetch()}
+              disabled={disabled}
+            >
+              再読み込み
+            </button>
+          </p>
+        )}
+        {readError && (
+          <p className="form-error" role="alert">
+            既読状態を保存できませんでした。{errorMessage(readError)}
+            <button type="button" onClick={retryRead} disabled={disabled}>
+              再試行
+            </button>
+          </p>
+        )}
         <div className="chat-messages">
+          {recent.isFetching && current.length === 0 && (
+            <p role="status">最新のメッセージを読み込んでいます…</p>
+          )}
           {!searchResult && !allLoaded && (
             <button
               type="button"
@@ -219,16 +248,24 @@ export default function Chat({
           )}
           {shownMessages.map((message) => {
             const person = people.find((p) => p.id === message.authorId);
+            const isOwn = message.authorId === snapshot.user.id;
             return (
               <article
-                className="chat-message"
+                className={`chat-message ${isOwn ? "chat-message-own" : "chat-message-other"}`}
                 id={`message-${message.id}`}
                 key={message.id}
+                aria-label={
+                  isOwn
+                    ? "自分のメッセージ"
+                    : `${person?.name ?? "元メンバー"}のメッセージ`
+                }
               >
-                <Avatar person={person} />
-                <div className="message-content">
+                {!isOwn && <Avatar person={person} />}
+                <div className="message-stack">
                   <div className="message-meta">
-                    <strong>{person?.name ?? "元メンバー"}</strong>
+                    <strong>
+                      {isOwn ? "自分" : (person?.name ?? "元メンバー")}
+                    </strong>
                     <time>
                       {new Intl.DateTimeFormat("ja-JP", {
                         month: "numeric",
@@ -239,62 +276,64 @@ export default function Chat({
                       }).format(new Date(message.createdAt))}
                     </time>
                     {message.version > 1 && <small>編集済み</small>}
-                    <div className="message-actions">
-                      {message.authorId === snapshot.user.id ||
-                      project.role === "admin" ? (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label="メッセージを編集"
-                          onClick={() => {
-                            setEditing(message);
-                            setEditBody(message.body);
-                          }}
-                          disabled={disabled}
-                        >
-                          <Pencil size={13} />
-                        </button>
-                      ) : null}
+                  </div>
+                  <div className="message-content">
+                    <p className="message-body">
+                      <MessageText body={message.body} />
+                    </p>
+                    <AttachmentList
+                      attachments={snapshot.attachments.filter(
+                        (a) =>
+                          a.targetType === "message" &&
+                          a.targetId === message.id,
+                      )}
+                    />
+                    {message.taskId && (
+                      <button
+                        className="converted-task"
+                        type="button"
+                        onClick={() => onTask(message.taskId ?? "")}
+                      >
+                        <CheckCheck size={13} />
+                        このメッセージからタスクを作成済み
+                      </button>
+                    )}
+                  </div>
+                  <div className="message-actions">
+                    {isOwn || project.role === "admin" ? (
                       <button
                         type="button"
-                        className="message-task-button"
-                        onClick={() =>
-                          message.taskId
-                            ? onTask(message.taskId)
-                            : onConvert(message)
-                        }
+                        className="icon-button"
+                        aria-label="メッセージを編集"
+                        onClick={() => {
+                          setEditing(message);
+                          setEditBody(message.body);
+                        }}
                         disabled={disabled}
                       >
-                        {message.taskId ? (
-                          <ArrowUpRight size={13} />
-                        ) : (
-                          <ListPlus size={13} />
-                        )}
-                        <span>
-                          {message.taskId ? "タスクを開く" : "タスクにする"}
-                        </span>
+                        <Pencil size={13} />
                       </button>
-                    </div>
-                  </div>
-                  <p className="message-body">
-                    <MessageText body={message.body} />
-                  </p>
-                  <AttachmentList
-                    attachments={snapshot.attachments.filter(
-                      (a) =>
-                        a.targetType === "message" && a.targetId === message.id,
-                    )}
-                  />
-                  {message.taskId && (
+                    ) : null}
                     <button
-                      className="converted-task"
                       type="button"
-                      onClick={() => onTask(message.taskId ?? "")}
+                      className="message-task-button"
+                      onClick={() =>
+                        message.taskId
+                          ? onTask(message.taskId)
+                          : onConvert(message)
+                      }
+                      disabled={disabled}
                     >
-                      <CheckCheck size={13} />
-                      このメッセージからタスクを作成済み
+                      {message.taskId ? (
+                        <ArrowUpRight size={13} />
+                      ) : (
+                        <ListPlus size={13} />
+                      )}
+                      <span>
+                        {message.taskId ? "タスクを開く" : "タスクにする"}
+                      </span>
                     </button>
-                  )}
+                  </div>
                 </div>
               </article>
             );

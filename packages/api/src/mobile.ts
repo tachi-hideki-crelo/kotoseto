@@ -148,6 +148,7 @@ export async function readWidgets(ctx: Context) {
   const weekEnd = new Date(todayUtc.getTime() + 6 * 86400000)
     .toISOString()
     .slice(0, 10);
+  const monthStart = `${today.slice(0, 7)}-01`;
   const monthEnd = new Date(
     Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth() + 1, 0),
   )
@@ -195,7 +196,9 @@ export async function readWidgets(ctx: Context) {
         "COALESCE(t.due_date,substr(datetime(t.due_at,'+9 hours'),1,10))";
       filters.push(`${due} BETWEEN ? AND ?`);
       values.push(
-        today,
+        config.kind === "calendar" && config.period === "month"
+          ? monthStart
+          : today,
         config.period === "today"
           ? today
           : config.period === "week"
@@ -221,8 +224,8 @@ export async function readWidgets(ctx: Context) {
             ctx,
             `SELECT ${dueDay} AS date,COUNT(*) AS count FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} AND ${dueDay} BETWEEN ? AND ? GROUP BY ${dueDay}`,
             ...values,
-            today,
-            weekEnd,
+            monthStart,
+            monthEnd,
           )
         : [];
     result.push({

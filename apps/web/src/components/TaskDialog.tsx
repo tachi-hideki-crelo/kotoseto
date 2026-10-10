@@ -7,6 +7,7 @@ import {
   type Status,
   type Task,
   taskFieldsSchema,
+  validDateOnly,
 } from "@taskroom/shared";
 import { ArrowUpRight, CalendarDays, LoaderCircle, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -21,6 +22,7 @@ import {
   type Uploaded,
   UploadField,
 } from "./common";
+import { DateField } from "./DateField";
 export default function TaskDialog({
   snapshot,
   task,
@@ -32,6 +34,9 @@ export default function TaskDialog({
   onSaved,
   onSource,
   disabled,
+  readError,
+  onRetryRead,
+  retryingRead = false,
 }: {
   snapshot: Snapshot;
   task?: Task;
@@ -43,6 +48,9 @@ export default function TaskDialog({
   onSaved: (id?: string) => Promise<void>;
   onSource: (id: string) => void;
   disabled: boolean;
+  readError?: string;
+  onRetryRead?: () => void;
+  retryingRead?: boolean;
 }) {
   const [project, setProject] = useState(
     task?.projectId ??
@@ -90,6 +98,10 @@ export default function TaskDialog({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (disabled || busy || uploading) return;
+    if (dueMode === "date" && !validDateOnly(date)) {
+      setError("期限の日付を選択してください");
+      return;
+    }
     const dueAt =
       dueMode === "time" && time ? new Date(`${time}+09:00`).toJSON() : null;
     if (dueMode === "time" && !dueAt) {
@@ -144,7 +156,7 @@ export default function TaskDialog({
     }
   }
   function reload() {
-    if (!task) return;
+    if (!task || busy || disabled || retryingRead) return;
     setTitle(task.title);
     setDescription(task.description);
     setStatus(task.status);
@@ -199,6 +211,21 @@ export default function TaskDialog({
       onClose={onClose}
     >
       <form onSubmit={save} className="task-form">
+        {readError && (
+          <div className="form-error" role="alert">
+            <p>
+              詳細の再取得に失敗しました。入力内容は保持しています。{readError}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onRetryRead}
+              disabled={retryingRead}
+            >
+              詳細を再読み込み
+            </Button>
+          </div>
+        )}
         <label className="sr-only" htmlFor="task-title">
           タスク名
         </label>
@@ -282,24 +309,39 @@ export default function TaskDialog({
                 <option value="time">日時を指定</option>
               </select>
               {dueMode === "date" && (
-                <input
-                  aria-label="期限の日付"
-                  type="date"
+                <DateField
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  required
+                  onChange={(value) => {
+                    setDate(value);
+                    if (!value) setDueMode("none");
+                  }}
                   disabled={disabled}
                 />
               )}{" "}
               {dueMode === "time" && (
-                <input
-                  aria-label="期限の日時（日本時間）"
-                  type="datetime-local"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  required
-                  disabled={disabled}
-                />
+                <div className="deadline-timed-fields">
+                  <DateField
+                    label="期限の日時の日付（日本時間）"
+                    value={time.slice(0, 10)}
+                    onChange={(date) => {
+                      setTime(
+                        date ? `${date}T${time.slice(11) || "09:00"}` : "",
+                      );
+                      if (!date) setDueMode("none");
+                    }}
+                    disabled={disabled}
+                  />
+                  <input
+                    aria-label="期限の時刻（日本時間）"
+                    type="time"
+                    value={time.slice(11)}
+                    onChange={(event) =>
+                      setTime(`${time.slice(0, 10)}T${event.target.value}`)
+                    }
+                    required
+                    disabled={disabled || !time.slice(0, 10)}
+                  />
+                </div>
               )}
             </div>
           </Field>
@@ -365,7 +407,11 @@ export default function TaskDialog({
           <div role="alert" className="form-error">
             {error}
             {task && (
-              <button type="button" onClick={reload}>
+              <button
+                type="button"
+                onClick={reload}
+                disabled={busy || disabled || retryingRead}
+              >
                 最新の内容を読み込む（入力内容は置き換わります）
               </button>
             )}

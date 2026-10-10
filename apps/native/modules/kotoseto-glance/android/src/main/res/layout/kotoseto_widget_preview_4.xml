@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent" android:layout_height="match_parent"
+  android:orientation="vertical" android:padding="12dp"
+  android:background="@drawable/kotoseto_widget_background">
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:text="コトセト" android:textColor="#29334F" android:textSize="16sp" android:textStyle="bold" android:layout_marginTop="4dp" />
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:text="アプリを開いて同期してください" android:textColor="#59647E" android:textSize="11sp" android:layout_marginTop="6dp" />
+</LinearLayout>

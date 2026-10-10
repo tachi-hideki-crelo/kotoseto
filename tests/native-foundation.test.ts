@@ -69,7 +69,9 @@ describe("native task cache and calendar", () => {
 
   it("places timed deadlines on the Tokyo calendar date", () => {
     const days = monthGrid([task], "2026-10");
-    expect(days).toHaveLength(42);
+    expect(days).toHaveLength(35);
+    expect(days[0].date).toBe("2026-09-28");
+    expect(days.at(-1)?.date).toBe("2026-11-01");
     expect(days.find((day) => day.date === "2026-10-01")?.tasks).toEqual([
       task,
     ]);

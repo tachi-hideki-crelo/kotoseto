@@ -29,7 +29,7 @@ function readMarker(raw: string | null): OwnerMarker | null {
 }
 
 export function createWidgetSession(
-  publishSnapshot: (data: WidgetRead) => Promise<void>,
+  publishSnapshot: (data: WidgetRead, userId?: string) => Promise<void>,
   clearSnapshot: () => Promise<void>,
 ) {
   let pending: Promise<void> = Promise.resolve();
@@ -50,7 +50,7 @@ export function createWidgetSession(
       return ordered(async () => {
         const previous = readMarker(await SecureStore.getItemAsync(ownerKey));
         if (!previous || previous.userId !== userId) await clearSnapshot();
-        await publishSnapshot(data);
+        await publishSnapshot(data, userId);
         await SecureStore.setItemAsync(
           ownerKey,
           JSON.stringify({ userId, expiresAt: Date.now() + lifetimeMs }),

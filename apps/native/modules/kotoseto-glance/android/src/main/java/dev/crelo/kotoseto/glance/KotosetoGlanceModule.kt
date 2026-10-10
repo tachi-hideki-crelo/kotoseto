@@ -1,102 +1,281 @@
 package dev.crelo.kotoseto.glance
 
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.util.AtomicFile
+import android.util.Log
+import androidx.collection.intSetOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
+import androidx.glance.appwidget.AppWidgetId
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.action.clickable
+import androidx.glance.background
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.CheckBox
+import androidx.glance.appwidget.CheckboxDefaults
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import androidx.work.BackoffPolicy
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 private const val filename = "kotoseto-widget-snapshot.json"
-private val snapshotRevision = MutableStateFlow(0L)
+internal val snapshotRevision = MutableStateFlow(0L)
+internal val snapshotLock = Mutex()
+private const val previewRetryWork = "kotoseto-widget-preview-retry"
+private const val previewExpiryWork = "kotoseto-widget-preview-expiry"
+private const val calendarMetadata = "dev.crelo.kotoseto.CALENDAR_WIDGET"
+private val receivers = listOf(
+  KotosetoWidgetReceiver1::class,
+  KotosetoWidgetReceiver2::class,
+  KotosetoWidgetReceiver3::class,
+  KotosetoWidgetReceiver4::class
+)
 
-private fun snapshotFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, filename))
+internal fun snapshotFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, filename))
 
-private fun readSlot(context: Context, slot: Int): WidgetContent {
+internal fun readSnapshot(context: Context): JSONObject? = try {
+  JSONObject(snapshotFile(context).openRead().bufferedReader().use { it.readText() })
+} catch (_: Exception) {
+  null
+}
+
+internal fun readSlot(context: Context, slot: Int): WidgetContent {
   return try {
-    val root = JSONObject(snapshotFile(context).openRead().bufferedReader().use { it.readText() })
-    if (root.optLong("expiresAt", 0) <= System.currentTimeMillis()) return WidgetContent.empty()
-    val slots = root.optJSONArray("slots") ?: return WidgetContent.empty()
+    val root = readSnapshot(context) ?: return WidgetContent.empty(slot)
+    if (root.optLong("expiresAt", 0) <= System.currentTimeMillis()) return WidgetContent.empty(slot)
+    val slots = root.optJSONArray("slots") ?: return WidgetContent.empty(slot)
     for (index in 0 until slots.length()) {
       val item = slots.optJSONObject(index) ?: continue
       if (item.optInt("slot") != slot) continue
+      if (!item.optBoolean("available", true)) return WidgetContent.empty(slot)
       val tasks = item.optJSONArray("tasks")
-      val titles = ArrayList<String>()
-      if (tasks != null) for (taskIndex in 0 until minOf(3, tasks.length())) {
-        val title = tasks.optJSONObject(taskIndex)?.optString("title") ?: continue
-        titles.add(title.take(80))
+      val titles = ArrayList<WidgetTask>()
+      if (tasks != null) for (taskIndex in 0 until minOf(8, tasks.length())) {
+        val task = tasks.optJSONObject(taskIndex) ?: continue
+        val id = task.optString("id")
+        if (id.matches(Regex("[\\w-]{1,100}"))) titles.add(WidgetTask(id, task.optString("title").take(80)))
       }
-      val days = ArrayList<Pair<String, Int>>()
+      val days = ArrayList<WidgetCalendarDay>()
+      val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
+        timeZone = TimeZone.getTimeZone("Asia/Tokyo")
+      }.format(Date())
       val calendar = item.optJSONArray("days")
-      if (calendar != null) for (dayIndex in 0 until minOf(4, calendar.length())) {
+      if (calendar != null) for (dayIndex in 0 until minOf(42, calendar.length())) {
         val day = calendar.optJSONObject(dayIndex) ?: continue
-        days.add(Pair(day.optString("label"), day.optInt("count")))
+        val date = day.optString("date")
+        if (!date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) continue
+        days.add(WidgetCalendarDay(
+          date, date.takeLast(2).toInt().toString(), day.optInt("count") > 0,
+          day.optBoolean("inMonth"), date == today
+        ))
       }
-      return WidgetContent(item.optString("title", "コトセト").take(60), root.optString("updatedLabel", ""), titles, item.optString("kind") == "calendar", days)
+      return WidgetContent(
+        slot, item.optString("title", "コトセト").take(60),
+        item.optString("configLabel", "").take(120), root.optString("updatedLabel", ""),
+        withTaskFeedback(context, slot, titles), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
+        if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
+        month = today.take(7)
+      )
     }
-    WidgetContent.empty()
+    WidgetContent.empty(slot)
   } catch (_: Exception) {
-    WidgetContent.empty()
+    WidgetContent.empty(slot)
   }
 }
 
-private data class WidgetContent(val title: String, val updatedLabel: String, val tasks: List<String>, val calendar: Boolean, val days: List<Pair<String, Int>>) {
-  companion object { fun empty() = WidgetContent("コトセト", "同期してください", emptyList(), false, emptyList()) }
+internal data class WidgetCalendarDay(
+  val date: String,
+  val label: String,
+  val hasTasks: Boolean,
+  val inMonth: Boolean,
+  val isToday: Boolean
+)
+
+internal data class WidgetContent(
+  val slot: Int,
+  val title: String,
+  val configLabel: String,
+  val updatedLabel: String,
+  val tasks: List<WidgetTask>,
+  val calendar: Boolean,
+  val monthLabel: String,
+  val days: List<WidgetCalendarDay>,
+  val available: Boolean,
+  val month: String = "",
+  val notice: String = "",
+  val loading: Boolean = false
+) {
+  companion object {
+    fun empty(slot: Int) = WidgetContent(
+      slot, "コトセト", "アプリを開いて同期してください", "", emptyList(), false, "", emptyList(), false
+    )
+  }
 }
 
+internal data class WidgetTask(val id: String, val title: String, val phase: String = "idle")
+
 open class KotosetoGlanceWidget(private val slot: Int) : GlanceAppWidget() {
+  override val sizeMode = SizeMode.Exact
+  // Both lists and calendars start at 2×2 and adapt to the host size.
+  override val previewSizeMode = SizeMode.Single
+
+  override suspend fun providePreview(context: Context, widgetCategory: Int) {
+    val content = readSlot(context, slot)
+    provideContent { WidgetLayout(content, context) }
+  }
+
   override suspend fun provideGlance(context: Context, id: GlanceId) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///widgets?slot=$slot"))
-      .setPackage(context.packageName)
-      .addCategory(Intent.CATEGORY_BROWSABLE)
     provideContent {
       // An active Glance session keeps this composition alive across updateAll.
       // Observe each saved replacement so logout and access revocation hide old titles.
       val revision by snapshotRevision.collectAsState()
-      val content = remember(revision) { readSlot(context, slot) }
-      WidgetLayout(content, intent)
+      val content = remember(revision) { readCalendarContent(context, readSlot(context, slot), (id as? AppWidgetId)?.appWidgetId) }
+      WidgetLayout(content, context)
     }
   }
 }
 
 @Composable
-private fun WidgetLayout(content: WidgetContent, intent: Intent) {
-  Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp).clickable(actionStartActivity(intent))) {
-    Text(content.title)
-    if (content.calendar) Row {
-      for (day in content.days) Column(modifier = GlanceModifier.padding(end = 8.dp)) {
-        Text(day.first)
-        Text(day.second.toString())
+private fun WidgetLayout(content: WidgetContent, context: Context) {
+  val size = LocalSize.current
+  val ink = ColorProvider(Color(0xFF29334F))
+  val muted = ColorProvider(Color(0xFF59647E))
+  val compact = size.width < 200.dp || size.height < 210.dp
+  val padding = if (compact) 6.dp else 12.dp
+  val route = if (!content.available) "kotoseto:///" else if (content.calendar)
+    "kotoseto:///?mode=calendar&widget=${content.slot}&month=${content.month}" else "kotoseto:///?mode=list&widget=${content.slot}"
+  val intent = Intent(Intent.ACTION_VIEW, Uri.parse(route)).setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
+  // Nested controls have their own actions; the remaining surface opens the matching app section.
+  Column(modifier = GlanceModifier.fillMaxSize()
+    .background(ImageProvider(R.drawable.kotoseto_widget_background))
+    .appWidgetBackground().clickable(actionStartActivity(intent)).padding(padding)) {
+    if (content.calendar && content.available) {
+      Row(modifier = GlanceModifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        val controlWidth = if (compact) 20.dp else 32.dp
+        val parameters = actionParametersOf(widgetSlotKey to content.slot)
+        Text("‹", modifier = GlanceModifier.width(controlWidth).height(if (compact) 24.dp else 32.dp)
+          .clickable(actionRunCallback<PreviousMonthAction>(parameters)), style = TextStyle(color = ink, fontSize = 20.sp, textAlign = TextAlign.Center), maxLines = 1)
+        Text(if (compact) content.monthLabel.replace("年", "/").replace("月", "") else content.monthLabel,
+          modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(intent)),
+          style = TextStyle(color = ink, fontSize = if (compact) 11.sp else 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), maxLines = 1)
+        Text("›", modifier = GlanceModifier.width(controlWidth).height(if (compact) 24.dp else 32.dp)
+          .clickable(actionRunCallback<NextMonthAction>(parameters)), style = TextStyle(color = ink, fontSize = 20.sp, textAlign = TextAlign.Center), maxLines = 1)
       }
+    } else {
+      Text(content.title, modifier = GlanceModifier.padding(bottom = 6.dp).clickable(actionStartActivity(intent)),
+        style = TextStyle(color = ink, fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.Bold), maxLines = 1)
     }
-    for (title in content.tasks) Text("• $title")
-    if (content.tasks.isEmpty()) Text("表示するタスクはありません")
-    Text(content.updatedLabel)
+    if (!content.available) {
+      Text("アプリを開いて同期してください", modifier = GlanceModifier.clickable(actionStartActivity(intent)), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
+    } else if (content.calendar && content.days.isNotEmpty()) {
+      Row(modifier = GlanceModifier.fillMaxWidth().height(if (compact) 14.dp else 22.dp)) {
+        for (label in listOf("月", "火", "水", "木", "金", "土", "日")) Text(label,
+          modifier = GlanceModifier.defaultWeight(), style = TextStyle(color = muted, fontSize = if (compact) 8.sp else 10.sp, textAlign = TextAlign.Center), maxLines = 1)
+      }
+      val rowCount = (content.days.size / 7).coerceAtLeast(4)
+      val dateSize = ((size.height.value - padding.value * 2 - (if (compact) 38 else 54)) / rowCount - 5).coerceIn(8f, 24f).dp
+      Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().background(Color(0xFFE3DCF6)).padding(0.5.dp)) {
+        for (week in content.days.chunked(7)) Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+          for (day in week) Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(0.5.dp)) {
+            val dayIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///calendar-day?date=${day.date}&slot=${content.slot}"))
+              .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
+            Column(modifier = GlanceModifier.fillMaxSize()
+              .background(if (day.inMonth) Color(0xFFFAF8FF) else Color(0xFFF2EFF8))
+              .clickable(actionStartActivity(dayIntent)), horizontalAlignment = Alignment.CenterHorizontally) {
+              val dateModifier = GlanceModifier.width(dateSize).height(dateSize)
+              Box(modifier = if (day.isToday) dateModifier.background(ImageProvider(R.drawable.kotoseto_widget_today)) else dateModifier, contentAlignment = Alignment.Center) {
+                Text(day.label, style = TextStyle(color = if (day.inMonth) ink else ColorProvider(Color(0xFF9395A9)),
+                  fontSize = (dateSize.value * 0.8f).coerceIn(7f, 12f).sp, fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal), maxLines = 1)
+              }
+              Spacer(modifier = GlanceModifier.height(1.dp))
+              if (day.hasTasks && day.inMonth) Image(provider = ImageProvider(R.drawable.kotoseto_widget_dot), contentDescription = "タスクあり",
+                modifier = GlanceModifier.width(if (compact) 3.dp else 5.dp).height(if (compact) 3.dp else 5.dp))
+            }
+          }
+        }
+      }
+    } else if (content.calendar) {
+      Text("アプリを開いて同期してください", modifier = GlanceModifier.clickable(actionStartActivity(intent)), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
+    } else {
+      val taskCount = ((size.height.value - 38) / 36).toInt().coerceIn(1, 8)
+      for (task in content.tasks.take(taskCount)) Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        CheckBox(checked = task.phase in setOf("pending", "done"),
+          onCheckedChange = if (task.phase in setOf("pending", "done")) null else actionRunCallback<CompleteWidgetTaskAction>(actionParametersOf(widgetSlotKey to content.slot, widgetTaskKey to task.id)),
+          modifier = GlanceModifier.width(32.dp).height(32.dp),
+          colors = CheckboxDefaults.colors(checkedColor = ColorProvider(Color(0xFF725BD4)), uncheckedColor = muted))
+        val taskIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///task/${task.id}"))
+          .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
+        Column(modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(taskIntent))) {
+          Text(task.title, style = TextStyle(color = ink, fontSize = 12.sp), maxLines = if (task.phase == "idle") 2 else 1)
+          val label = when (task.phase) { "pending" -> "完了中…"; "done" -> "完了"; "error" -> "再試行してください"; else -> "" }
+          if (label.isNotEmpty()) Text(label, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
+        }
+      }
+      if (content.tasks.isEmpty()) Text("表示するタスクはありません", style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
+    }
+    if (content.notice.isNotEmpty()) Text(content.notice, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 2)
   }
 }
 
@@ -110,26 +289,146 @@ class KotosetoWidgetReceiver2 : GlanceAppWidgetReceiver() { override val glanceA
 class KotosetoWidgetReceiver3 : GlanceAppWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget3() }
 class KotosetoWidgetReceiver4 : GlanceAppWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget4() }
 
+private fun previewsStore(context: Context) = context.getSharedPreferences("kotoseto-widget-previews", Context.MODE_PRIVATE)
+
+private fun updateProviderDefinitions(context: Context) {
+  if (Build.VERSION.SDK_INT < 28) return
+  val slots = readSnapshot(context)?.optJSONArray("slots") ?: return
+  val manager = AppWidgetManager.getInstance(context)
+  val store = context.getSharedPreferences("kotoseto-widget-layouts", Context.MODE_PRIVATE)
+  for (index in 0 until slots.length()) {
+    val item = slots.optJSONObject(index) ?: continue
+    val slot = item.optInt("slot")
+    if (slot !in 1..4) continue
+    val calendar = item.optString("kind") == "calendar"
+    val key = "slot-$slot"
+    val definition = if (calendar) "calendar-2x2-v2" else "tasks-2x2"
+    if (store.getString(key, null) == definition) continue
+    manager.updateAppWidgetProviderInfo(ComponentName(context, receivers[slot - 1].java),
+      if (calendar) calendarMetadata else null)
+    store.edit().putString(key, definition).apply()
+  }
+}
+
+internal fun removePreviews(context: Context) {
+  if (Build.VERSION.SDK_INT >= 35) {
+    val manager = AppWidgetManager.getInstance(context)
+    for (receiver in receivers) manager.removeWidgetPreview(ComponentName(context, receiver.java), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+  }
+  previewsStore(context).edit().clear().apply()
+}
+
+// Only publish changed content. OS throttling must not make saving a widget fail.
+// Remove old previews before replacement so revoked titles are never kept as a fallback.
+internal suspend fun refreshPreviews(context: Context): Boolean {
+  if (Build.VERSION.SDK_INT < 35) return false
+  val store = previewsStore(context)
+  val manager = GlanceAppWidgetManager(context)
+  var retry = false
+  for ((index, receiver) in receivers.withIndex()) {
+    val content = readSlot(context, index + 1)
+    val key = "slot-${index + 1}"
+    if (!content.available) {
+      AppWidgetManager.getInstance(context).removeWidgetPreview(ComponentName(context, receiver.java), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+      store.edit().remove(key).remove("$key-retry-at").apply()
+      continue
+    }
+    val fingerprint = MessageDigest.getInstance("SHA-256").digest(content.copy(updatedLabel = "").toString().toByteArray()).joinToString("") { "%02x".format(it) }
+    if (store.getString(key, null) == fingerprint) continue
+    AppWidgetManager.getInstance(context).removeWidgetPreview(ComponentName(context, receiver.java), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+    store.edit().remove(key).apply()
+    if (store.getLong("$key-retry-at", 0) > System.currentTimeMillis()) {
+      retry = true
+      continue
+    }
+    try {
+      val result = manager.setWidgetPreviews(receiver, intSetOf(AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN))
+      if (result == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS) store.edit().putString(key, fingerprint).remove("$key-retry-at").apply()
+      else {
+        store.edit().putLong("$key-retry-at", System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(31)).apply()
+        retry = true
+      }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      Log.w("KotosetoWidget", "preview_update_failed")
+      retry = true
+    }
+  }
+  return retry
+}
+
+internal suspend fun updateWidgets(context: Context) {
+  snapshotRevision.update { it + 1 }
+  for (widget in listOf(KotosetoGlanceWidget1(), KotosetoGlanceWidget2(), KotosetoGlanceWidget3(), KotosetoGlanceWidget4())) widget.updateAll(context)
+}
+
+private fun previewWork(delay: Long) = OneTimeWorkRequestBuilder<KotosetoPreviewWorker>()
+  .setInitialDelay(delay.coerceAtLeast(0), TimeUnit.MILLISECONDS)
+  .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 31, TimeUnit.MINUTES).build()
+
+class KotosetoPreviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+  override suspend fun doWork(): Result = try {
+    snapshotLock.withLock {
+      if ((readSnapshot(applicationContext)?.optLong("expiresAt", 0) ?: 0) <= System.currentTimeMillis()) {
+        removePreviews(applicationContext)
+        updateWidgets(applicationContext)
+        Result.success()
+      } else if (refreshPreviews(applicationContext)) Result.retry() else Result.success()
+    }
+  } catch (error: CancellationException) {
+    throw error
+  } catch (_: Exception) {
+    Log.w("KotosetoWidget", "preview_refresh_failed")
+    Result.retry()
+  }
+}
+
 class KotosetoGlanceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("KotosetoGlance")
+    AsyncFunction("setSession") Coroutine { json: String ->
+      val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
+      snapshotLock.withLock { withContext(Dispatchers.IO) { saveWidgetSession(context, json) } }
+    }
+    AsyncFunction("installedVersion") { installedAppVersion(appContext.reactContext ?: throw IllegalStateException("React context unavailable")) }
+    AsyncFunction("installUpdate") Coroutine { json: String ->
+      installAppUpdate(appContext.reactContext ?: throw IllegalStateException("React context unavailable"), json)
+    }
     AsyncFunction("setSnapshot") Coroutine { json: String ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
-      withContext(Dispatchers.IO) {
-        // A complete replacement keeps revoked tasks out of the next render.
-        val file = snapshotFile(context)
-        val stream = file.startWrite()
-        try {
-          stream.write(json.toByteArray(Charsets.UTF_8))
-          file.finishWrite(stream)
-        } catch (error: Exception) {
-          file.failWrite(stream)
-          throw error
+      snapshotLock.withLock {
+        val expiresAt = JSONObject(json).optLong("expiresAt", 0)
+        withContext(Dispatchers.IO) {
+          // A complete replacement keeps revoked tasks out of the next render.
+          saveWidgetSnapshot(context, json)
+          reconcileWidgetActions(context, JSONObject(json))
         }
+        updateProviderDefinitions(context)
+        val work = WorkManager.getInstance(context)
+        if (expiresAt <= System.currentTimeMillis()) {
+          work.cancelUniqueWork(previewRetryWork)
+          work.cancelUniqueWork(previewExpiryWork)
+          removePreviews(context)
+        }
+        if (expiresAt > System.currentTimeMillis()) {
+          if (Build.VERSION.SDK_INT >= 35) work.enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.REPLACE, previewWork(expiresAt - System.currentTimeMillis()))
+          if (refreshPreviews(context)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31)))
+          else work.cancelUniqueWork(previewRetryWork)
+        }
+        updateWidgets(context)
       }
-      snapshotRevision.update { it + 1 }
-      for (widget in listOf(KotosetoGlanceWidget1(), KotosetoGlanceWidget2(), KotosetoGlanceWidget3(), KotosetoGlanceWidget4())) {
-        widget.updateAll(context)
+    }
+    AsyncFunction("requestPinWidget") Coroutine { slot: Int ->
+      require(slot in 1..4) { "Invalid widget slot" }
+      val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
+      snapshotLock.withLock {
+        updateProviderDefinitions(context)
+        GlanceAppWidgetManager(context).requestPinGlanceAppWidget(
+          receiver = receivers[slot - 1].java,
+          preview = KotosetoGlanceWidget(slot),
+          previewSize = DpSize(140.dp, 140.dp)
+        )
       }
     }
   }

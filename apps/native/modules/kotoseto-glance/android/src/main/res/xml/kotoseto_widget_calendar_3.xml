@@ -1,0 +1,11 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:minWidth="110dp" android:minHeight="110dp"
+  android:minResizeWidth="110dp" android:minResizeHeight="110dp"
+  android:targetCellWidth="2" android:targetCellHeight="2"
+  android:updatePeriodMillis="3600000"
+  android:initialLayout="@layout/kotoseto_widget_calendar_preview"
+  android:previewLayout="@layout/kotoseto_widget_calendar_preview"
+  android:previewImage="@drawable/kotoseto_widget_calendar_preview"
+  android:resizeMode="horizontal|vertical"
+  android:widgetCategory="home_screen"
+  android:description="@string/kotoseto_widget_3" />

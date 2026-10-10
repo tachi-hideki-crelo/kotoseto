@@ -45,5 +45,5 @@
     "_VARLOCK_ENV_KEY"
   ],
   "globalDependencies": [".env*", "apps/*/.env*", "packages/*/.env*"],
-  "globalPassThroughEnv": ["E2E_BASE_URL"]
+  "globalPassThroughEnv": ["E2E_BASE_URL", "E2E_PORT"]
 }

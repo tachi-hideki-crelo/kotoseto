@@ -40,6 +40,41 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 export { Button };
+export function WorkspaceSprout() {
+  return (
+    <svg
+      className="workspace-sprout"
+      viewBox="0 0 180 125"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle className="sprout-sun" cx="32" cy="30" r="13" />
+      <path
+        className="sprout-leaf"
+        d="M99 106C72 71 90 18 145 7C156 53 136 84 99 106Z"
+      />
+      <path
+        className="sprout-leaf-light"
+        d="M93 110C52 100 40 76 48 53C80 55 96 79 93 110Z"
+      />
+      <path
+        className="sprout-leaf-blue"
+        d="M103 112C108 78 131 65 155 72C149 99 131 112 103 112Z"
+      />
+      <path
+        className="sprout-stem"
+        d="M99 116C100 85 112 57 133 33M99 116C89 92 73 75 59 66M100 116C114 97 129 88 143 82"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <path
+        className="sprout-ground"
+        d="M9 125C16 107 41 104 61 113C77 98 112 97 129 114C147 103 171 109 180 125H9Z"
+      />
+    </svg>
+  );
+}
 export function Avatar({
   person,
   size = "small",
@@ -138,15 +173,34 @@ export function Modal({
   onClose,
   drawer = false,
   wide = false,
+  closeOnBackdrop = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   drawer?: boolean;
   wide?: boolean;
+  closeOnBackdrop?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropPress = useRef(false);
   const titleId = useRef(`dialog-${crypto.randomUUID()}`).current;
+  // The backdrop and the dialog's own border/padding both target <dialog>.
+  function isBackdrop(event: {
+    target: EventTarget;
+    currentTarget: HTMLDialogElement;
+    clientX: number;
+    clientY: number;
+  }) {
+    if (event.target !== event.currentTarget) return false;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return (
+      event.clientX < bounds.left ||
+      event.clientX > bounds.right ||
+      event.clientY < bounds.top ||
+      event.clientY > bounds.bottom
+    );
+  }
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -158,6 +212,35 @@ export function Modal({
     <dialog
       ref={ref}
       className={`${drawer ? "task-dialog" : "modal"} ${wide ? "modal-wide" : ""}`}
+      onPointerDown={(event) => {
+        backdropPress.current =
+          closeOnBackdrop &&
+          event.isPrimary &&
+          event.button === 0 &&
+          isBackdrop(event);
+      }}
+      onPointerCancel={() => {
+        backdropPress.current = false;
+      }}
+      onClick={(event) => {
+        const shouldClose =
+          closeOnBackdrop &&
+          backdropPress.current &&
+          event.button === 0 &&
+          isBackdrop(event);
+        backdropPress.current = false;
+        if (shouldClose) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (
+          closeOnBackdrop &&
+          event.key === "Escape" &&
+          !event.defaultPrevented
+        ) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

@@ -1,7 +1,9 @@
 import {
   type Attachment,
+  idSchema,
   PRIORITY_LABELS,
   type Priority,
+  prioritySchema,
   STATUS_LABELS,
   type Status,
   type Task,
@@ -21,8 +23,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AttachmentField } from "../../components/AttachmentField";
+import { DateField } from "../../components/DateField";
 import { api, errorMessage } from "../../lib/api";
 import type { UploadedFile } from "../../lib/attachments";
+import { validCalendarDate } from "../../lib/calendar-route";
 import {
   deadlineFields,
   deadlineInput,
@@ -30,15 +34,16 @@ import {
 } from "../../lib/deadline-input";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type FetchedMessage, taskSource } from "../../lib/task-source";
+import { type AppColors, useThemedStyles } from "../../lib/theme";
 import { useWorkspace } from "../../lib/workspace";
-
-const ink = "#26352e";
-const border = "#e7e7e1";
 
 type RouteParams = {
   id: string;
   projectId?: string;
   sourceMessageId?: string;
+  dueDate?: string;
+  assigneeId?: string;
+  priority?: string;
 };
 
 export default function TaskEditorRoute() {
@@ -46,13 +51,14 @@ export default function TaskEditorRoute() {
   const { userId } = useWorkspace();
   return (
     <TaskEditor
-      key={`${userId ?? "anonymous"}:${params.id}:${params.sourceMessageId ?? ""}`}
+      key={`${userId ?? "anonymous"}:${params.id}:${params.sourceMessageId ?? ""}:${params.projectId ?? ""}:${params.dueDate ?? ""}`}
       params={params}
     />
   );
 }
 
 function TaskEditor({ params }: { params: RouteParams }) {
+  const { colors, styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const snapshot = workspace.data;
   const editing = params.id !== "new";
@@ -108,9 +114,22 @@ function TaskEditor({ params }: { params: RouteParams }) {
     task?.description ?? source?.body ?? "",
   );
   const [status, setStatus] = useState<Status>(task?.status ?? "todo");
-  const [priority, setPriority] = useState<Priority>(task?.priority ?? "none");
-  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? null);
-  const initialDueDate = deadlineInput(task);
+  const requestedPriority = prioritySchema.safeParse(params.priority);
+  const [priority, setPriority] = useState<Priority>(
+    task?.priority ??
+      (!editing && requestedPriority.success ? requestedPriority.data : "none"),
+  );
+  const [assigneeId, setAssigneeId] = useState(
+    task?.assigneeId ??
+      (!editing && idSchema.safeParse(params.assigneeId).success
+        ? (params.assigneeId ?? null)
+        : null),
+  );
+  const initialDueDate =
+    deadlineInput(task) ||
+    (!editing && validCalendarDate(params.dueDate ?? "")
+      ? (params.dueDate ?? "")
+      : "");
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [dueTime, setDueTime] = useState(deadlineTimeInput(task));
   const [baseVersion, setBaseVersion] = useState(task?.version ?? 0);
@@ -325,7 +344,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
   )
     return (
       <SafeAreaView style={styles.center}>
-        <ActivityIndicator color={ink} />
+        <ActivityIndicator color={colors.foreground} />
         <Text style={styles.note}>タスクを読み込んでいます</Text>
       </SafeAreaView>
     );
@@ -442,14 +461,13 @@ function TaskEditor({ params }: { params: RouteParams }) {
           )}
         </View>
         <Text style={styles.label}>期限（日付）</Text>
-        <TextInput
-          style={styles.input}
+        <DateField
           value={dueDate}
-          onChangeText={setDueDate}
-          editable={workspace.editable}
-          keyboardType="numbers-and-punctuation"
-          placeholder="YYYY-MM-DD"
-          maxLength={10}
+          onChange={(date) => {
+            setDueDate(date);
+            if (!date) setDueTime("");
+          }}
+          disabled={!workspace.editable || busy}
         />
         <Text style={styles.label}>時刻（日本時間・任意）</Text>
         <TextInput
@@ -561,78 +579,92 @@ function TaskEditor({ params }: { params: RouteParams }) {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#fafaf8" },
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-    backgroundColor: "#fafaf8",
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 18,
-    borderBottomWidth: 1,
-    borderBottomColor: border,
-  },
-  heading: { color: ink, fontSize: 16, fontWeight: "700" },
-  link: { color: "#345c45", fontSize: 14, fontWeight: "700" },
-  form: { padding: 20, paddingBottom: 50 },
-  project: {
-    color: "#62866b",
-    fontSize: 12,
-    fontWeight: "700",
-    marginBottom: 12,
-  },
-  label: {
-    color: ink,
-    fontSize: 13,
-    fontWeight: "700",
-    marginTop: 18,
-    marginBottom: 7,
-  },
-  input: {
-    color: ink,
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 9,
-    padding: 12,
-    minHeight: 45,
-    fontSize: 15,
-  },
-  multiline: { height: 105 },
-  options: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  option: {
-    borderWidth: 1,
-    borderColor: border,
-    backgroundColor: "white",
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  selected: { backgroundColor: ink, borderColor: ink },
-  optionText: { color: ink, fontSize: 12 },
-  selectedText: { color: "white", fontSize: 12, fontWeight: "700" },
-  note: { color: "#6d776f", fontSize: 12, lineHeight: 19, marginTop: 10 },
-  error: { color: "#a33a38", marginTop: 16, fontSize: 13 },
-  conflictButton: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#d3dfa6",
-    borderRadius: 8,
-    backgroundColor: "#f1f5e5",
-  },
-  save: {
-    backgroundColor: ink,
-    borderRadius: 10,
-    alignItems: "center",
-    padding: 15,
-    marginTop: 30,
-  },
-  saveText: { color: "white", fontSize: 14, fontWeight: "700" },
-  disabled: { opacity: 0.45 },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    page: { flex: 1, backgroundColor: colors.background },
+    center: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 24,
+      backgroundColor: colors.background,
+    },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: 18,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    heading: { color: colors.foreground, fontSize: 16, fontWeight: "700" },
+    link: { color: colors.primary, fontSize: 14, fontWeight: "700" },
+    form: { padding: 20, paddingBottom: 50 },
+    project: {
+      color: colors.primary,
+      fontSize: 12,
+      fontWeight: "700",
+      marginBottom: 12,
+    },
+    label: {
+      color: colors.foreground,
+      fontSize: 13,
+      fontWeight: "700",
+      marginTop: 18,
+      marginBottom: 7,
+    },
+    input: {
+      color: colors.foreground,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      padding: 12,
+      minHeight: 45,
+      fontSize: 15,
+    },
+    multiline: { height: 105 },
+    options: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+    option: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.card,
+      borderRadius: 18,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    selected: { backgroundColor: colors.primary, borderColor: colors.primary },
+    optionText: { color: colors.foreground, fontSize: 12 },
+    selectedText: {
+      color: colors.primaryForeground,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    note: {
+      color: colors.mutedForeground,
+      fontSize: 12,
+      lineHeight: 19,
+      marginTop: 10,
+    },
+    error: { color: colors.destructive, marginTop: 16, fontSize: 13 },
+    conflictButton: {
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.primary,
+      borderRadius: 8,
+      backgroundColor: colors.secondary,
+    },
+    save: {
+      backgroundColor: colors.primary,
+      borderRadius: 14,
+      alignItems: "center",
+      padding: 15,
+      marginTop: 30,
+    },
+    saveText: {
+      color: colors.primaryForeground,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    disabled: { opacity: 0.45 },
+  });

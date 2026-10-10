@@ -1,4 +1,5 @@
 import type { Env } from "@taskroom/api/context";
+import { taskCompletionSql, taskExpirySql } from "@taskroom/db/task-retention";
 import {
   ATTACHMENT_RETENTION_MS,
   UNUSED_ATTACHMENT_RETENTION_MS,
@@ -105,9 +106,52 @@ export async function cleanupAttachments(env: Env, now = new Date()) {
   );
   if (failed) throw new Error("AttachmentCleanupFailed");
 }
+export async function cleanupCompletedTasks(env: Env, now = new Date()) {
+  // Three bulk statements share one transaction and fit the daily job's D1
+  // invocation budget. Recheck status/anniversary in the transaction so a task
+  // reopened or completed again before this batch is never removed accidentally.
+  const batchSize = 2000;
+  const expired = `SELECT id FROM tasks WHERE status='done' AND ${taskExpirySql}<=? ORDER BY ${taskCompletionSql},id LIMIT ${batchSize}`;
+  try {
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        `DELETE FROM notifications WHERE task_id IN (${expired})`,
+      ).bind(now.toISOString()),
+      env.DB.prepare(
+        `DELETE FROM attachment_links WHERE target_type='task' AND target_id IN (${expired})`,
+      ).bind(now.toISOString()),
+      env.DB.prepare(`DELETE FROM tasks WHERE id IN (${expired})`).bind(
+        now.toISOString(),
+      ),
+    ]);
+    const backlog = await env.DB.prepare(
+      `SELECT 1 FROM tasks WHERE status='done' AND ${taskExpirySql}<=? LIMIT 1`,
+    )
+      .bind(now.toISOString())
+      .first();
+    const deleted = results[2].meta.changes;
+    console.info(
+      JSON.stringify({
+        event: "completed_task_cleanup_completed",
+        deletedTasks: deleted,
+        possibleBacklog: !!backlog,
+      }),
+    );
+    if (backlog)
+      console.warn(
+        JSON.stringify({ event: "completed_task_cleanup_backlog", batchSize }),
+      );
+    return deleted;
+  } catch {
+    console.error(JSON.stringify({ event: "completed_task_cleanup_failed" }));
+    throw new Error("TaskCleanupFailed");
+  }
+}
+
 export async function dailyMaintenance(env: Env) {
   const failed: string[] = [];
   for (const step of [
+    { name: "completed_tasks", run: cleanupCompletedTasks },
     { name: "attachments", run: cleanupAttachments },
     { name: "mobile", run: cleanupMobile },
   ]) {
@@ -143,6 +187,7 @@ export function maintenanceErrorCode(error: unknown) {
   if (
     [
       "AttachmentCleanupFailed",
+      "TaskCleanupFailed",
       "BackupConfigurationMissing",
       "BackupEmptyExport",
       "BackupExportFailed",

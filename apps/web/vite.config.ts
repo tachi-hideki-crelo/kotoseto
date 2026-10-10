@@ -20,8 +20,8 @@ export default defineConfig({
         short_name: "コトセト",
         description:
           "やることが整う。毎日が進む。タスクと会話をひとつの場所で管理するKotoseto。",
-        theme_color: "#f6f5f2",
-        background_color: "#fbfaf8",
+        theme_color: "#f2efff",
+        background_color: "#f7f8ff",
         display: "standalone",
         lang: "ja",
         start_url: "/",

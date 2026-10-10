@@ -1,3 +1,4 @@
+import type { WidgetSlot } from "@taskroom/api/mobile";
 import {
   type Attachment,
   DEFAULT_LAYOUT,
@@ -7,6 +8,7 @@ import {
   type Notification,
   PRIORITY_LABELS,
   STATUS_LABELS,
+  summarizeTasks,
   type Task,
   tokyoDate,
   type ViewConfig,
@@ -32,14 +34,14 @@ import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { authClient } from "../lib/auth";
 import { monthGrid } from "../lib/calendar";
+import { HOME_MODES, parseHomeLink, tasksForWidget } from "../lib/home-link";
 import { hasMention, mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { disablePush, enablePush, isPushEnabled } from "../lib/push";
+import { type AppColors, useThemedStyles } from "../lib/theme";
+import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
 
-const ink = "#26352e";
-const muted = "#6d776f";
-const border = "#e7e7e1";
 type ViewMode = "page" | "list" | "calendar" | "cards" | "chat";
 interface ChatDraft {
   body: string;
@@ -57,6 +59,7 @@ function TaskRow({
   projectColor: string;
   card: boolean;
 }) {
+  const { styles } = useThemedStyles(createStyles);
   return (
     <Pressable
       accessibilityRole="button"
@@ -91,15 +94,25 @@ export default function HomeRoute() {
 }
 
 function HomeScreen() {
+  const { colors, styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const params = useLocalSearchParams<{
     project?: string;
     mode?: string;
     message?: string;
+    widget?: string;
+    month?: string;
   }>();
   const snapshot = workspace.data;
   const [busy, setBusy] = useState(false);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
+  const [widgetConfig, setWidgetConfig] = useState<WidgetSlot | null>(null);
+  const [widgetTitle, setWidgetTitle] = useState("");
+  const [monthResult, setMonthResult] = useState<{
+    key: string;
+    counts: Record<string, number>;
+  } | null>(null);
+  const [monthError, setMonthError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("page");
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -159,8 +172,16 @@ function HomeScreen() {
     projectId: project?.id ?? null,
   };
   const tasks = snapshot
-    ? filterTasks(snapshot.tasks, view, snapshot.user.id)
+    ? widgetConfig
+      ? tasksForWidget(
+          snapshot.tasks,
+          widgetConfig,
+          snapshot.user.id,
+          mode === "calendar",
+        )
+      : filterTasks(snapshot.tasks, view, snapshot.user.id)
     : [];
+  const summary = summarizeTasks(tasks);
   const calendar = useMemo(() => monthGrid(tasks, month), [tasks, month]);
 
   useEffect(() => {
@@ -182,53 +203,149 @@ function HomeScreen() {
   }, [workspace.userId]);
 
   useEffect(() => {
-    if (!workspace.data || !params.project) return;
-    if (!workspace.data.projects.some((item) => item.id === params.project))
+    if (!snapshot || !workspace.userId || workspace.authInvalid) return;
+    if (
+      ![
+        params.project,
+        params.mode,
+        params.message,
+        params.widget,
+        params.month,
+      ].some((value) => value !== undefined)
+    )
       return;
     let current = true;
-    const open = (message?: Message) => {
-      if (!current) return;
-      if (message)
-        setDirectByProject((state) => ({
-          ...state,
-          [message.projectId]: [
-            ...(state[message.projectId] ?? []).filter(
-              (item) => item.id !== message.id,
-            ),
-            message,
-          ],
-        }));
-      setSelectedProject(params.project ?? null);
-      if (params.mode === "chat") setMode("chat");
-      router.setParams({
-        project: undefined,
-        mode: undefined,
-        message: undefined,
-      });
-    };
-    if (params.message && params.mode === "chat" && workspace.online) {
-      void api.messages
-        .get({ id: params.message })
-        .then(({ message }) => {
-          if (message.projectId !== params.project)
-            throw new Error("通知の投稿を確認できませんでした");
-          open(message);
-        })
-        .catch((cause) => {
-          if (!current) return;
-          Alert.alert("投稿を開けませんでした", errorMessage(cause));
-          open();
+    async function openLink() {
+      try {
+        const target = parseHomeLink({
+          project: params.project,
+          mode: params.mode,
+          message: params.message,
+          widget: params.widget,
+          month: params.month,
         });
-    } else open();
+        if (!target) return;
+        if (
+          target.project &&
+          !snapshot?.projects.some((item) => item.id === target.project)
+        )
+          throw new Error("このプロジェクトにはアクセスできません");
+        let config: WidgetSlot | null = null;
+        let title = "";
+        if (target.widget) {
+          if (!workspace.online)
+            throw new Error("接続してウィジェットのタスクを確認してください");
+          const data = await api.widgets.read();
+          const slot = data.slots.find((item) => item.slot === target.widget);
+          if (
+            !slot ||
+            slot.accessRevoked ||
+            (slot.projectId &&
+              !snapshot?.projects.some((item) => item.id === slot.projectId))
+          )
+            throw new Error("ウィジェットのアクセス権を確認してください");
+          config = slot;
+          title = slot.title;
+        }
+        if (
+          target.message &&
+          target.mode === "chat" &&
+          target.project &&
+          workspace.online
+        ) {
+          const { message } = await api.messages.get({ id: target.message });
+          if (message.projectId !== target.project)
+            throw new Error("通知の投稿を確認できませんでした");
+          if (!current) return;
+          setDirectByProject((state) => ({
+            ...state,
+            [message.projectId]: [
+              ...(state[message.projectId] ?? []).filter(
+                (item) => item.id !== message.id,
+              ),
+              message,
+            ],
+          }));
+        }
+        if (!current) return;
+        setSelectedProject(config?.projectId ?? target.project ?? null);
+        setWidgetConfig(config);
+        setWidgetTitle(title);
+        setMode(
+          config
+            ? config.kind === "calendar"
+              ? "calendar"
+              : "list"
+            : target.mode,
+        );
+        if (target.month) setMonth(target.month);
+        setSelectedDay(null);
+      } catch (cause) {
+        if (current) Alert.alert("画面を開けませんでした", errorMessage(cause));
+      } finally {
+        if (current)
+          router.setParams({
+            project: undefined,
+            mode: undefined,
+            message: undefined,
+            widget: undefined,
+            month: undefined,
+          });
+      }
+    }
+    void openLink();
     return () => {
       current = false;
     };
   }, [
-    workspace.data,
+    snapshot,
+    workspace.userId,
+    workspace.authInvalid,
     workspace.online,
     params.project,
     params.mode,
     params.message,
+    params.widget,
+    params.month,
+  ]);
+
+  useEffect(() => {
+    if (
+      !snapshot?.serverTime ||
+      mode !== "calendar" ||
+      widgetConfig?.kind !== "calendar" ||
+      !workspace.userId ||
+      workspace.authInvalid ||
+      !workspace.online
+    )
+      return;
+    let current = true;
+    const key = `${workspace.userId}:${widgetConfig.slot}:${month}`;
+    setMonthError(null);
+    void fetchWidgetMonth(widgetConfig.slot, month)
+      .then((data) => {
+        if (current)
+          setMonthResult({
+            key,
+            counts: Object.fromEntries(
+              data.days.map((day) => [day.date, day.count]),
+            ),
+          });
+      })
+      .catch((cause) => {
+        if (current) setMonthError(errorMessage(cause));
+      });
+    return () => {
+      current = false;
+    };
+  }, [
+    mode,
+    widgetConfig,
+    month,
+    workspace.userId,
+    workspace.authInvalid,
+    workspace.online,
+    snapshot?.serverTime,
   ]);
 
   async function togglePush() {
@@ -523,7 +640,7 @@ function HomeScreen() {
   if (workspace.sessionPending || (workspace.loading && !snapshot))
     return (
       <SafeAreaView style={styles.center}>
-        <ActivityIndicator color={ink} />
+        <ActivityIndicator color={colors.foreground} />
         <Text style={styles.muted}>ワークスペースを読み込んでいます</Text>
       </SafeAreaView>
     );
@@ -661,7 +778,10 @@ function HomeScreen() {
         >
           <Pressable
             disabled={uploading}
-            onPress={() => setSelectedProject(null)}
+            onPress={() => {
+              setSelectedProject(null);
+              setWidgetConfig(null);
+            }}
             style={[styles.chip, !project && styles.activeChip]}
           >
             <Text style={!project ? styles.activeChipText : styles.chipText}>
@@ -672,7 +792,10 @@ function HomeScreen() {
             <Pressable
               key={item.id}
               disabled={uploading}
-              onPress={() => setSelectedProject(item.id)}
+              onPress={() => {
+                setSelectedProject(item.id);
+                setWidgetConfig(null);
+              }}
               style={[
                 styles.chip,
                 project?.id === item.id && styles.activeChip,
@@ -693,35 +816,76 @@ function HomeScreen() {
         </ScrollView>
       )}
       <View style={styles.tabs}>
-        {(["page", "list", "calendar", "cards", "chat"] as const).map(
-          (item) => (
-            <Pressable
-              key={item}
-              disabled={uploading}
-              onPress={() => setMode(item)}
-              style={[styles.tab, mode === item && styles.activeTab]}
+        {HOME_MODES.map((item) => (
+          <Pressable
+            key={item}
+            disabled={uploading}
+            onPress={() => {
+              setMode(item);
+              if (item !== "calendar" && item !== "list") setWidgetConfig(null);
+            }}
+            style={[styles.tab, mode === item && styles.activeTab]}
+          >
+            <Text
+              style={[styles.tabText, mode === item && styles.activeTabText]}
             >
-              <Text
-                style={[styles.tabText, mode === item && styles.activeTabText]}
-              >
+              {
                 {
-                  {
-                    page: "ページ",
-                    list: "一覧",
-                    calendar: "カレンダー",
-                    cards: "カード",
-                    chat: "チャット",
-                  }[item]
-                }
-              </Text>
-            </Pressable>
-          ),
-        )}
+                  page: "タスク",
+                  list: "一覧",
+                  calendar: "カレンダー",
+                  cards: "カード",
+                  chat: "チャット",
+                }[item]
+              }
+            </Text>
+          </Pressable>
+        ))}
       </View>
       <ScrollView
         style={styles.content}
         contentContainerStyle={{ paddingBottom: 90 }}
       >
+        {widgetConfig && (
+          <View style={styles.widgetScope}>
+            <Text style={styles.sectionTitle}>{widgetTitle}</Text>
+            <Text style={styles.muted}>ウィジェットと同じ条件のタスク</Text>
+          </View>
+        )}
+        {mode === "page" && (
+          <View style={styles.overview}>
+            {[
+              {
+                label: "すべてのタスク",
+                value: summary.all,
+                color: colors.sky,
+              },
+              {
+                label: "今日が期限",
+                value: summary.today,
+                color: colors.peach,
+              },
+              {
+                label: "完了したタスク",
+                value: summary.completed,
+                color: colors.mint,
+              },
+              {
+                label: "チームの進捗",
+                value: `${summary.progress}%`,
+                color: colors.lemon,
+              },
+            ].map((item) => (
+              <View
+                key={item.label}
+                style={[styles.overviewCard, { backgroundColor: item.color }]}
+              >
+                <Text style={styles.overviewLabel}>{item.label}</Text>
+                <Text style={styles.overviewValue}>{item.value}</Text>
+              </View>
+            ))}
+          </View>
+        )}
         {mode === "page" && (
           <>
             <View style={styles.pageHeading}>
@@ -785,7 +949,7 @@ function HomeScreen() {
                     projectColor={
                       snapshot.projects.find(
                         (project) => project.id === task.projectId,
-                      )?.color ?? ink
+                      )?.color ?? colors.foreground
                     }
                   />
                 )}
@@ -816,11 +980,29 @@ function HomeScreen() {
                 <Text style={styles.link}>翌月 ›</Text>
               </Pressable>
             </View>
+            {monthError && <Text style={styles.error}>{monthError}</Text>}
+            <View style={styles.weekdays}>
+              {["月", "火", "水", "木", "金", "土", "日"].map((day) => (
+                <Text key={day} style={styles.weekday}>
+                  {day}
+                </Text>
+              ))}
+            </View>
             <View style={styles.calendarGrid}>
               {calendar.map((day) => (
                 <Pressable
                   key={day.date}
-                  onPress={() => setSelectedDay(day.date)}
+                  onPress={() =>
+                    widgetConfig?.kind === "calendar"
+                      ? router.push({
+                          pathname: "/calendar-day",
+                          params: {
+                            date: day.date,
+                            slot: String(widgetConfig.slot),
+                          },
+                        })
+                      : setSelectedDay(day.date)
+                  }
                   style={[
                     styles.calendarDay,
                     selectedDay === day.date && styles.selectedDay,
@@ -831,7 +1013,12 @@ function HomeScreen() {
                   >
                     {Number(day.date.slice(-2))}
                   </Text>
-                  {day.tasks.length > 0 && <View style={styles.calendarDot} />}
+                  {(monthResult?.key ===
+                  `${workspace.userId}:${widgetConfig?.slot}:${month}`
+                    ? (monthResult.counts[day.date] ?? 0) > 0
+                    : day.tasks.length > 0) && (
+                    <View style={styles.calendarDot} />
+                  )}
                 </Pressable>
               ))}
             </View>
@@ -852,7 +1039,7 @@ function HomeScreen() {
                     task={task}
                     projectColor={
                       snapshot.projects.find((p) => p.id === task.projectId)
-                        ?.color ?? ink
+                        ?.color ?? colors.foreground
                     }
                     card={false}
                   />
@@ -874,7 +1061,7 @@ function HomeScreen() {
                 task={task}
                 projectColor={
                   snapshot.projects.find((p) => p.id === task.projectId)
-                    ?.color ?? ink
+                    ?.color ?? colors.foreground
                 }
                 card={mode === "cards"}
               />
@@ -953,7 +1140,15 @@ function HomeScreen() {
               </Text>
             )}
             {shownMessages.map((message) => (
-              <View key={message.id} style={styles.message}>
+              <View
+                key={message.id}
+                style={[
+                  styles.message,
+                  message.authorId === snapshot.user.id
+                    ? styles.myMessage
+                    : styles.otherMessage,
+                ]}
+              >
                 <Text style={styles.messageAuthor}>
                   {snapshot.people.find(
                     (person) => person.id === message.authorId,
@@ -1178,254 +1373,332 @@ function shiftMonth(month: string, offset: number) {
   return date.toISOString().slice(0, 7);
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#fafaf8" },
-  center: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 28,
-    gap: 16,
-    backgroundColor: "#fafaf8",
-  },
-  brandIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 18,
-    backgroundColor: ink,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  brandGlyph: { color: "#d3dfa6", fontSize: 24, fontWeight: "800" },
-  brand: { fontSize: 24, fontWeight: "800", color: ink },
-  loginHeadline: {
-    fontSize: 21,
-    fontWeight: "700",
-    color: ink,
-    textAlign: "center",
-  },
-  muted: { fontSize: 12, color: muted },
-  error: { color: "#a33a38", paddingHorizontal: 20, paddingVertical: 6 },
-  primaryButton: {
-    backgroundColor: ink,
-    paddingHorizontal: 24,
-    paddingVertical: 13,
-    borderRadius: 11,
-  },
-  primaryText: { color: "white", fontWeight: "700", textAlign: "center" },
-  disabled: { opacity: 0.45 },
-  link: { color: "#345c45", fontWeight: "700", fontSize: 13 },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 14,
-  },
-  notificationTrigger: { paddingHorizontal: 20, paddingBottom: 8 },
-  notificationHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: border,
-  },
-  sync: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#e9f2e5",
-    paddingHorizontal: 20,
-    paddingVertical: 9,
-  },
-  offline: { backgroundColor: "#f7ebd7" },
-  syncText: { color: ink, fontSize: 11, flex: 1 },
-  projectScroll: { flexGrow: 0 },
-  chips: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
-  chip: {
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "center",
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  activeChip: { backgroundColor: ink, borderColor: ink },
-  chipText: { color: ink, fontSize: 12 },
-  activeChipText: { color: "white", fontSize: 12, fontWeight: "700" },
-  dot: { width: 9, height: 9, borderRadius: 5 },
-  tabs: {
-    flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: border,
-    paddingHorizontal: 10,
-  },
-  tab: { flex: 1, paddingVertical: 12, alignItems: "center" },
-  activeTab: { borderBottomWidth: 2, borderBottomColor: ink },
-  tabText: { color: muted, fontSize: 12 },
-  activeTabText: { color: ink, fontWeight: "700" },
-  content: { flex: 1, paddingHorizontal: 16, paddingTop: 14 },
-  pageHeading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  retryMove: {
-    padding: 12,
-    marginBottom: 12,
-    borderRadius: 8,
-    backgroundColor: "#f1f5e5",
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: ink,
-    marginVertical: 12,
-  },
-  empty: { color: muted, textAlign: "center", paddingVertical: 36 },
-  task: {
-    flexDirection: "row",
-    gap: 11,
-    alignItems: "center",
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 10,
-    padding: 13,
-    marginBottom: 7,
-  },
-  card: {
-    minHeight: 110,
-    alignItems: "flex-start",
-    padding: 16,
-    marginBottom: 12,
-  },
-  projectMark: { width: 5, height: 29, borderRadius: 3 },
-  taskTitle: { color: ink, fontSize: 14, fontWeight: "600" },
-  description: { color: muted, fontSize: 12, marginTop: 7 },
-  meta: { color: muted, fontSize: 11, marginTop: 5 },
-  chevron: { color: muted, fontSize: 24 },
-  calendar: {
-    backgroundColor: "white",
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: border,
-  },
-  monthHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  calendarGrid: { flexDirection: "row", flexWrap: "wrap", marginBottom: 10 },
-  calendarDay: {
-    width: "14.28%",
-    height: 54,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 0.5,
-    borderColor: "#f4f4ef",
-  },
-  selectedDay: { backgroundColor: "#e9f2e5" },
-  dayNumber: { color: ink, fontSize: 12 },
-  faded: { color: "#bcc4bd" },
-  calendarDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: "#62866b",
-    marginTop: 5,
-  },
-  message: {
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 10,
-    padding: 14,
-    marginBottom: 10,
-  },
-  messageAuthor: { color: ink, fontWeight: "700", fontSize: 12 },
-  messageBody: { color: ink, fontSize: 14, lineHeight: 21, marginTop: 7 },
-  messageFile: { paddingVertical: 7 },
-  loadOlder: { alignItems: "center", paddingVertical: 10 },
-  chatSearch: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 10,
-  },
-  chatSearchInput: {
-    flex: 1,
-    minWidth: 0,
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: "white",
-    color: ink,
-  },
-  chatSearchButton: { padding: 8 },
-  chatSearchSummary: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    marginBottom: 8,
-  },
-  chatSearchCount: { flex: 1 },
-  messageFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 8,
-  },
-  composer: {
-    gap: 8,
-    padding: 12,
-    borderTopWidth: 1,
-    borderTopColor: border,
-    backgroundColor: "white",
-  },
-  composerTools: { gap: 4 },
-  mentionChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginRight: 6,
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 14,
-  },
-  mentionText: { color: ink, fontSize: 11 },
-  retentionHint: { color: muted, fontSize: 11 },
-  composerInput: {
-    minHeight: 42,
-    maxHeight: 110,
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 9,
-    padding: 9,
-    color: ink,
-  },
-  sendButton: {
-    backgroundColor: ink,
-    borderRadius: 9,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    alignSelf: "flex-end",
-    justifyContent: "center",
-  },
-  addButton: {
-    alignSelf: "center",
-    backgroundColor: ink,
-    borderRadius: 24,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    marginBottom: 14,
-  },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    widgetScope: {
+      marginBottom: 16,
+      padding: 14,
+      borderRadius: 16,
+      backgroundColor: colors.secondary,
+    },
+    weekdays: {
+      flexDirection: "row",
+      backgroundColor: colors.muted,
+      borderTopLeftRadius: 10,
+      borderTopRightRadius: 10,
+    },
+    weekday: {
+      width: "14.28%",
+      paddingVertical: 10,
+      textAlign: "center",
+      fontSize: 11,
+      color: colors.mutedForeground,
+    },
+    overview: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+      marginBottom: 12,
+    },
+    overviewCard: { width: "48%", borderRadius: 18, padding: 16, gap: 5 },
+    overviewLabel: { color: colors.foreground, fontSize: 11 },
+    overviewValue: {
+      color: colors.foreground,
+      fontSize: 25,
+      fontWeight: "800",
+    },
+    page: { flex: 1, backgroundColor: colors.background },
+    center: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 28,
+      gap: 16,
+      backgroundColor: colors.background,
+    },
+    brandIcon: {
+      width: 64,
+      height: 64,
+      borderRadius: 18,
+      backgroundColor: colors.accent,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    brandGlyph: { color: colors.primary, fontSize: 24, fontWeight: "800" },
+    brand: { fontSize: 24, fontWeight: "800", color: colors.foreground },
+    loginHeadline: {
+      fontSize: 21,
+      fontWeight: "700",
+      color: colors.foreground,
+      textAlign: "center",
+    },
+    muted: { fontSize: 12, color: colors.mutedForeground },
+    error: {
+      color: colors.destructive,
+      paddingHorizontal: 20,
+      paddingVertical: 6,
+    },
+    primaryButton: {
+      backgroundColor: colors.primary,
+      paddingHorizontal: 24,
+      paddingVertical: 13,
+      borderRadius: 11,
+    },
+    primaryText: {
+      color: colors.primaryForeground,
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    disabled: { opacity: 0.45 },
+    link: { color: colors.primary, fontWeight: "700", fontSize: 13 },
+    header: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 14,
+      backgroundColor: colors.sidebar,
+    },
+    notificationTrigger: { paddingHorizontal: 20, paddingBottom: 8 },
+    notificationHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      paddingHorizontal: 20,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    sync: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      backgroundColor: colors.mint,
+      paddingHorizontal: 20,
+      paddingVertical: 9,
+    },
+    offline: { backgroundColor: colors.lemon },
+    syncText: { color: colors.foreground, fontSize: 11, flex: 1 },
+    projectScroll: { flexGrow: 0 },
+    chips: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
+    chip: {
+      flexDirection: "row",
+      gap: 6,
+      alignItems: "center",
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 20,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    activeChip: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    chipText: { color: colors.foreground, fontSize: 12 },
+    activeChipText: {
+      color: colors.primaryForeground,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    dot: { width: 9, height: 9, borderRadius: 5 },
+    tabs: {
+      flexDirection: "row",
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+      paddingHorizontal: 10,
+    },
+    tab: { flex: 1, paddingVertical: 12, alignItems: "center" },
+    activeTab: {
+      borderBottomWidth: 3,
+      borderBottomColor: colors.primary,
+      backgroundColor: colors.secondary,
+      borderTopLeftRadius: 12,
+      borderTopRightRadius: 12,
+    },
+    tabText: { color: colors.mutedForeground, fontSize: 12 },
+    activeTabText: { color: colors.foreground, fontWeight: "700" },
+    content: { flex: 1, paddingHorizontal: 16, paddingTop: 14 },
+    pageHeading: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    retryMove: {
+      padding: 12,
+      marginBottom: 12,
+      borderRadius: 8,
+      backgroundColor: colors.secondary,
+    },
+    sectionTitle: {
+      fontSize: 16,
+      fontWeight: "700",
+      color: colors.foreground,
+      marginVertical: 12,
+    },
+    empty: {
+      color: colors.mutedForeground,
+      textAlign: "center",
+      paddingVertical: 36,
+    },
+    task: {
+      flexDirection: "row",
+      gap: 11,
+      alignItems: "center",
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 16,
+      padding: 13,
+      marginBottom: 7,
+    },
+    card: {
+      minHeight: 110,
+      alignItems: "flex-start",
+      padding: 16,
+      marginBottom: 12,
+    },
+    projectMark: { width: 5, height: 29, borderRadius: 3 },
+    taskTitle: { color: colors.foreground, fontSize: 14, fontWeight: "600" },
+    description: { color: colors.mutedForeground, fontSize: 12, marginTop: 7 },
+    meta: { color: colors.mutedForeground, fontSize: 11, marginTop: 5 },
+    chevron: { color: colors.mutedForeground, fontSize: 24 },
+    calendar: {
+      backgroundColor: colors.card,
+      borderRadius: 12,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    monthHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    calendarGrid: { flexDirection: "row", flexWrap: "wrap", marginBottom: 10 },
+    calendarDay: {
+      width: "14.28%",
+      height: 54,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 0.5,
+      borderColor: colors.border,
+    },
+    selectedDay: { backgroundColor: colors.mint },
+    dayNumber: { color: colors.foreground, fontSize: 12 },
+    faded: { color: colors.faded },
+    calendarDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: colors.primary,
+      marginTop: 5,
+    },
+    message: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 18,
+      padding: 14,
+      marginBottom: 10,
+      maxWidth: "88%",
+    },
+    myMessage: {
+      alignSelf: "flex-end",
+      backgroundColor: colors.mint,
+      borderTopRightRadius: 5,
+    },
+    otherMessage: {
+      alignSelf: "flex-start",
+      backgroundColor: colors.card,
+      borderTopLeftRadius: 5,
+    },
+    messageAuthor: {
+      color: colors.foreground,
+      fontWeight: "700",
+      fontSize: 12,
+    },
+    messageBody: {
+      color: colors.foreground,
+      fontSize: 14,
+      lineHeight: 21,
+      marginTop: 7,
+    },
+    messageFile: { paddingVertical: 7 },
+    loadOlder: { alignItems: "center", paddingVertical: 10 },
+    chatSearch: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginBottom: 10,
+    },
+    chatSearchInput: {
+      flex: 1,
+      minWidth: 0,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      backgroundColor: colors.card,
+      color: colors.foreground,
+    },
+    chatSearchButton: { padding: 8 },
+    chatSearchSummary: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      marginBottom: 8,
+    },
+    chatSearchCount: { flex: 1 },
+    messageFooter: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginTop: 8,
+    },
+    composer: {
+      gap: 8,
+      padding: 12,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      backgroundColor: colors.card,
+    },
+    composerTools: { gap: 4 },
+    mentionChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      marginRight: 6,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 14,
+    },
+    mentionText: { color: colors.foreground, fontSize: 11 },
+    retentionHint: { color: colors.mutedForeground, fontSize: 11 },
+    composerInput: {
+      minHeight: 42,
+      maxHeight: 110,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 9,
+      padding: 9,
+      color: colors.foreground,
+    },
+    sendButton: {
+      backgroundColor: colors.primary,
+      borderRadius: 9,
+      paddingHorizontal: 20,
+      paddingVertical: 10,
+      alignSelf: "flex-end",
+      justifyContent: "center",
+    },
+    addButton: {
+      alignSelf: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 24,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      marginBottom: 14,
+    },
+  });

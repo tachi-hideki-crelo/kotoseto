@@ -1,0 +1,61 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent" android:layout_height="match_parent"
+  android:orientation="vertical" android:padding="12dp"
+  android:background="@drawable/kotoseto_widget_background">
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:text="カレンダー" android:textColor="#29334F" android:textSize="16sp" android:textStyle="bold" android:layout_marginBottom="8dp" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="24dp" android:orientation="horizontal">
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="月" android:textColor="#59647E" android:textSize="10sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="火" android:textColor="#59647E" android:textSize="10sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="水" android:textColor="#59647E" android:textSize="10sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="木" android:textColor="#59647E" android:textSize="10sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="金" android:textColor="#59647E" android:textSize="10sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="土" android:textColor="#59647E" android:textSize="10sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="日" android:textColor="#59647E" android:textSize="10sp" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="1" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="2" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="3" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="4" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="5" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="6" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="7" android:textColor="#29334F" android:textSize="12sp" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="8" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="9" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="10" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="11" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="12" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="13" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="14" android:textColor="#29334F" android:textSize="12sp" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="15" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="16" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="17" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="18" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="19" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="20" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="21" android:textColor="#29334F" android:textSize="12sp" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="22" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="23" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="24" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="25" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="26" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="27" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="28" android:textColor="#29334F" android:textSize="12sp" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="29" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="30" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="31" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="" android:textColor="#29334F" android:textSize="12sp" />
+    <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="@drawable/kotoseto_widget_calendar_cell" android:text="" android:textColor="#29334F" android:textSize="12sp" />
+  </LinearLayout>
+</LinearLayout>

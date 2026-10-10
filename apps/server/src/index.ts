@@ -1,8 +1,15 @@
 import { ORPCError, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { Env } from "@taskroom/api/context";
+import { parseNativeRelease } from "@taskroom/api/native-release";
 import { appRouter } from "@taskroom/api/routers/index";
 import { member } from "@taskroom/api/services";
+import {
+  readWidgetCalendar,
+  readWidgetDay,
+  widgetCalendarInput,
+  widgetDayInput,
+} from "@taskroom/api/widget-calendar";
 import { createAuth } from "@taskroom/auth";
 import { createDb } from "@taskroom/db";
 import { idSchema } from "@taskroom/shared";
@@ -57,6 +64,34 @@ app.post("/api/dev/session", async (c) => {
     `taskroom_dev=${body.userId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`,
   );
   return c.json({ success: true });
+});
+app.get("/api/native/release", (c) =>
+  c.json({ release: parseNativeRelease(c.env.ANDROID_RELEASE) }),
+);
+app.get("/api/native/widgets/:slot/calendar", async (c) => {
+  const context = await contextFor(c.req.raw, c.env, (p) =>
+    c.executionCtx.waitUntil(p),
+  );
+  await rateLimit(c.req.raw, c.env);
+  const input = widgetCalendarInput.parse({
+    slot: c.req.param("slot"),
+    month: c.req.query("month"),
+  });
+  return c.json(await readWidgetCalendar(context, input));
+});
+app.get("/api/native/widgets/:slot/day", async (c) => {
+  const context = await contextFor(c.req.raw, c.env, (p) =>
+    c.executionCtx.waitUntil(p),
+  );
+  await rateLimit(c.req.raw, c.env);
+  const updatedAt = c.req.query("updatedAt"),
+    id = c.req.query("id");
+  const input = widgetDayInput.parse({
+    slot: c.req.param("slot"),
+    date: c.req.query("date"),
+    ...(updatedAt || id ? { cursor: { updatedAt, id } } : {}),
+  });
+  return c.json(await readWidgetDay(context, input));
 });
 app.on(["GET", "POST"], "/api/auth/*", (c) => {
   if (

@@ -1,6 +1,7 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "taskroom",
+  "keep_vars": true,
   "account_id": "3190db9afa5dd4f904afce396da579d8",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-30",

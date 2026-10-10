@@ -16,7 +16,7 @@ async function login(page: Page, user = "demo-owner") {
   ]);
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "ワークスペース .", exact: true }),
+    page.getByRole("heading", { name: "ワークスペース", exact: true }),
   ).toBeVisible();
 }
 async function create(page: Page, title: string) {
@@ -27,7 +27,8 @@ async function create(page: Page, title: string) {
   await page.getByLabel("タスク名", { exact: true }).fill(title);
   await page.getByLabel("優先度", { exact: true }).selectOption("high");
   await page.getByLabel("期限", { exact: true }).selectOption("date");
-  await page.getByLabel("期限の日付", { exact: true }).fill(tokyoDate());
+  await page.getByLabel("期限の日付", { exact: true }).click();
+  await page.getByRole("button", { name: "今日を選ぶ", exact: true }).click();
   await page.getByRole("button", { name: "タスクを作成", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByLabel("タスクを検索", { exact: true }).fill(title);
@@ -129,7 +130,7 @@ test("chat attachment becomes one task and source remains accessible", async ({
   await expect(message).toHaveCount(1);
   await page.getByLabel("チャットの本文を検索").fill(title);
   await page.getByRole("button", { name: "検索", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("結果 1件");
+  await expect(page.locator(".chat-search-summary")).toContainText("結果 1件");
   await expect(message).toHaveCount(1);
   await message
     .getByRole("button", { name: "タスクにする", exact: true })
@@ -278,7 +279,7 @@ test("cached tasks remain readable when the browser is online but the API is unr
   await page.reload();
   expect(await page.evaluate(() => navigator.onLine)).toBe(true);
   await expect(
-    page.getByRole("heading", { name: "ワークスペース .", exact: true }),
+    page.getByRole("heading", { name: "ワークスペース", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".offline-banner")).toContainText("接続が不安定");
   await expect(
@@ -344,11 +345,24 @@ test("board and calendar drag update one shared task", async ({ page }) => {
   await expect(
     page.locator(".board-in_progress .task-card").filter({ hasText: title }),
   ).toHaveCount(1);
-  await page.locator(".task-name").filter({ hasText: title }).click();
+  await expect(page.locator(".task-drag-preview")).toHaveCount(0);
+  const taskName = page.locator(".task-name").filter({ hasText: title });
+  await taskName.scrollIntoViewIfNeeded();
+  const taskNameBox = await taskName.boundingBox();
+  if (!taskNameBox) throw new Error("Task detail coordinates unavailable");
+  // Move between controls before clicking; the drag sensor briefly suppresses
+  // clicks on release to avoid opening a card at the end of a drag.
+  await page.mouse.move(
+    taskNameBox.x + taskNameBox.width / 2,
+    taskNameBox.y + taskNameBox.height / 2,
+    { steps: 12 },
+  );
+  await taskName.click();
   await expect(page.getByLabel("ステータス", { exact: true })).toHaveValue(
     "in_progress",
   );
   await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  await page.locator(".calendar-container").scrollIntoViewIfNeeded();
   const event = page.locator(".fc-event").filter({ hasText: title });
   await event.scrollIntoViewIfNeeded();
   const date = new Date(`${tokyoDate()}T12:00:00+09:00`);
@@ -366,14 +380,22 @@ test("board and calendar drag update one shared task", async ({ page }) => {
     box.y + box.height / 2,
   );
   await page.mouse.down();
-  await page.mouse.move(box.x + 15, box.y + 15, { steps: 4 });
+  await page.mouse.move(box.x + 35, box.y + 30, { steps: 8 });
+  await expect(
+    page.locator(".fc-event-dragging").filter({ hasText: title }),
+  ).toBeVisible();
   await page.mouse.move(day.x + day.width / 2, day.y + day.height / 2, {
     steps: 15,
   });
+  await expect(
+    page.locator(`.fc-daygrid-day[data-date="${moved}"] .fc-highlight`),
+  ).toBeVisible();
   await page.mouse.up();
   await expect(
     page
-      .locator(`.fc-daygrid-day[data-date="${moved}"] .fc-event`)
+      .locator(
+        `.fc-daygrid-day[data-date="${moved}"] .fc-event:not(.fc-event-dragging)`,
+      )
       .filter({ hasText: title }),
   ).toHaveCount(1);
   await page.locator(".task-name").filter({ hasText: title }).click();

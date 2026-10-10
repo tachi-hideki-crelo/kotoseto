@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { transformSync } from "@babel/core";
 import { expect, it, vi } from "vitest";
+import { widgetMonthDays } from "../apps/native/src/lib/widgets-data";
 
 const fake = vi.hoisted(() => ({
   render: null as null | ((props: unknown, environment: unknown) => unknown),
@@ -23,8 +24,11 @@ vi.mock("@expo/ui/swift-ui", () => ({
   VStack: "VStack",
 }));
 vi.mock("@expo/ui/swift-ui/modifiers", () => ({
+  background: () => ({}),
+  clipShape: () => ({}),
   font: () => ({}),
   foregroundStyle: () => ({}),
+  frame: () => ({}),
   widgetURL: () => ({}),
 }));
 
@@ -60,7 +64,7 @@ function widgetFunction(value: unknown): string | null {
   return null;
 }
 
-it("renders the isolated Babel-transformed iOS placeholder", () => {
+function isolatedWidgetRender() {
   const source = readFileSync(
     new URL("../apps/native/src/lib/widgets.ios.tsx", import.meta.url),
     "utf8",
@@ -76,14 +80,17 @@ it("renders the isolated Babel-transformed iOS placeholder", () => {
   if (!functionSource) throw new Error("Widget function not transformed");
   const element = (type: unknown, props: unknown) => ({ type, props });
   const modifier = () => ({});
-  const render = new Function(
+  return new Function(
     "_jsx",
     "_jsxs",
     "VStack",
     "Text",
     "HStack",
+    "background",
+    "clipShape",
     "font",
     "foregroundStyle",
+    "frame",
     "widgetURL",
     `return (${functionSource});`,
   )(
@@ -95,10 +102,65 @@ it("renders the isolated Babel-transformed iOS placeholder", () => {
     modifier,
     modifier,
     modifier,
+    modifier,
+    modifier,
+    modifier,
   ) as (props: unknown, environment: unknown) => unknown;
+}
+
+it("renders the isolated Babel-transformed iOS placeholder", () => {
+  const render = isolatedWidgetRender();
   const layout = render(
     {},
     { configuration: { slot: "slotOne" }, widgetFamily: "systemSmall" },
   );
   expect(JSON.stringify(layout)).toContain("アプリを開いて同期してください");
+});
+
+function visibleText(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(visibleText);
+  if (!value || typeof value !== "object") return [];
+  const element = value as { type?: string; props?: { children?: unknown } };
+  if (element.type === "Text") return [String(element.props?.children ?? "")];
+  return visibleText(element.props?.children);
+}
+
+it("renders the month and dots in the isolated widget runtime without task text or update metadata", () => {
+  const render = isolatedWidgetRender();
+  const payload = {
+    updatedLabel: "非表示の更新日時",
+    expiresAt: Date.now() + 86400000,
+    slots: [
+      {
+        slot: 1,
+        title: "カレンダー",
+        kind: "calendar",
+        monthLabel: "2026年10月",
+        configLabel: "全期間 · 全員 · 未設定",
+        tasks: [{ id: "task-one", title: "本文は非表示" }],
+        days: widgetMonthDays(
+          [{ date: "2026-10-09", count: 100 }],
+          "2026-10-10",
+        ),
+      },
+    ],
+  };
+  const text = visibleText(
+    render(payload, {
+      configuration: { slot: "slotOne" },
+      widgetFamily: "systemLarge",
+    }),
+  );
+  expect(text[0]).toBe("2026年10月");
+  expect(text.filter((label) => label === "●")).toHaveLength(1);
+  expect(text.join(" ")).not.toMatch(/本文|更新日時|全期間|全員|未設定|100/);
+  expect(text).toContain("31");
+  expect(
+    visibleText(
+      render(payload, {
+        configuration: { slot: "slotOne" },
+        widgetFamily: "systemSmall",
+      }),
+    ),
+  ).toContain("カレンダーは大きいサイズで追加してください");
 });

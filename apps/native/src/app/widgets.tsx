@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,8 +13,11 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { WidgetPreview } from "../components/WidgetPreview";
 import { api, errorMessage } from "../lib/api";
-import { publishUserWidgets } from "../lib/widgets";
+import { type AppColors, useThemedStyles } from "../lib/theme";
+import { publishUserWidgets, requestAddWidget } from "../lib/widgets";
+import { widgetDisplayData, widgetPayload } from "../lib/widgets-data";
 import { useWorkspace } from "../lib/workspace";
 
 type WidgetData = Awaited<ReturnType<typeof api.widgets.read>>;
@@ -44,6 +48,7 @@ function cycle<T>(options: readonly T[], current: T): T {
 }
 
 export default function WidgetsRoute() {
+  const { styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const params = useLocalSearchParams<{ slot?: string }>();
   const [data, setData] = useState<WidgetData | null>(null);
@@ -98,7 +103,7 @@ export default function WidgetsRoute() {
       [slot]: { ...current[slot], ...update },
     }));
   }
-  async function save(slot: number) {
+  async function save(slot: number, addToHome = false) {
     if (!workspace.editable || busy || !workspace.userId) return;
     const currentGeneration = loadGeneration.current;
     setBusy(true);
@@ -108,14 +113,30 @@ export default function WidgetsRoute() {
       const next = await api.widgets.read();
       if (currentGeneration !== loadGeneration.current) return;
       setData(next);
-      await publishUserWidgets(workspace.userId, next);
-      Alert.alert("ウィジェット", "設定を保存しました");
+      await publishUserWidgets(
+        workspace.userId,
+        widgetDisplayData(next, workspace.data?.projects ?? []),
+      );
+      if (currentGeneration !== loadGeneration.current) return;
+      if (addToHome) {
+        const supported = await requestAddWidget(slot);
+        if (!supported)
+          Alert.alert(
+            "ウィジェット",
+            `このホーム画面ではアプリからの追加に対応していません。ホーム画面のウィジェット一覧から「コトセト 表示枠${slot}」を追加してください。`,
+          );
+      } else Alert.alert("ウィジェット", "設定を保存しました");
     } catch (cause) {
       Alert.alert("ウィジェット", errorMessage(cause));
     } finally {
       setBusy(false);
     }
   }
+
+  const displayData = data
+    ? widgetDisplayData(data, workspace.data?.projects ?? [])
+    : null;
+  const previews = displayData ? widgetPayload(displayData).slots : [];
 
   if (!workspace.userId || workspace.authInvalid)
     return (
@@ -153,15 +174,23 @@ export default function WidgetsRoute() {
       {!data && !error && <ActivityIndicator />}
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.note}>
-          表示枠を設定してから、ホーム画面にウィジェットを追加してください。最終更新はアプリを開いて同期した時です。
+          表示枠を設定して保存すると、下のプレビューとホーム画面に反映されます。チェックでタスクを完了でき、カレンダーの矢印で月を切り替えられます。月の見出しを押すとアプリのカレンダーが開きます。
+          {Platform.OS === "android" &&
+            "「ホーム画面に追加」から、設定した内容を確認して追加できます。"}
         </Text>
-        {data?.slots
+        {Platform.OS === "android" && (
+          <Text style={styles.note}>
+            位置を移動するときは、長押ししたままドラッグしてください。指を離してサイズ変更の枠が出たら、枠外を押してからもう一度長押しして移動します。選択や移動の操作はホーム画面の仕様によって異なります。
+          </Text>
+        )}
+        {displayData?.slots
           .slice()
           .sort(
             (a, b) => Number(b.slot === selected) - Number(a.slot === selected),
           )
           .map((slot) => {
             const value = draft[slot.slot];
+            const preview = previews.find((item) => item.slot === slot.slot);
             if (!value) return null;
             const projectChoices = workspace.data?.projects ?? [];
             const allowedProjects = new Set(
@@ -186,10 +215,18 @@ export default function WidgetsRoute() {
                 </Text>
                 <Text style={styles.updated}>
                   最終更新{" "}
-                  {new Date(data.updatedAt).toLocaleString("ja-JP", {
+                  {new Date(displayData.updatedAt).toLocaleString("ja-JP", {
                     timeZone: "Asia/Tokyo",
                   })}
                 </Text>
+                {preview && <WidgetPreview slot={preview} />}
+                {Platform.OS === "android" && (
+                  <Text style={styles.note}>
+                    {value.kind === "calendar"
+                      ? "カレンダーは2×2から追加・サイズ変更できます。タスクのある日は丸印で表示し、日付を押すとその日のタスクを開きます。"
+                      : "タスク一覧は2×2から追加・サイズ変更できます。"}
+                  </Text>
+                )}
                 <Pressable
                   accessibilityRole="button"
                   style={styles.option}
@@ -272,6 +309,18 @@ export default function WidgetsRoute() {
                 >
                   <Text style={styles.saveText}>保存して反映</Text>
                 </Pressable>
+                {Platform.OS === "android" && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!workspace.editable || busy || accessRevoked}
+                    style={styles.addWidget}
+                    onPress={() => void save(slot.slot, true)}
+                  >
+                    <Text style={styles.addWidgetText}>
+                      保存してホーム画面に追加
+                    </Text>
+                  </Pressable>
+                )}
                 {accessRevoked && (
                   <Text style={styles.error}>
                     このプロジェクトへの参加権限はありません。設定を変更してください。
@@ -310,44 +359,58 @@ export default function WidgetsRoute() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#fafbf8" },
-  loginRequired: { padding: 20, gap: 16 },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: 18,
-  },
-  link: { color: "#557b63", fontWeight: "700" },
-  title: { color: "#26352e", fontSize: 21, fontWeight: "700" },
-  content: { padding: 16, gap: 16, paddingBottom: 48 },
-  note: { color: "#6d776f", lineHeight: 21 },
-  card: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#e7e7e1",
-    borderRadius: 12,
-    padding: 16,
-    gap: 9,
-  },
-  cardTitle: { fontSize: 17, fontWeight: "700", color: "#26352e" },
-  updated: { color: "#6d776f", fontSize: 12 },
-  option: { paddingVertical: 10, borderBottomWidth: 1, borderColor: "#f0f1ec" },
-  save: {
-    backgroundColor: "#30473d",
-    borderRadius: 8,
-    padding: 12,
-    alignItems: "center",
-  },
-  saveText: { color: "white", fontWeight: "700" },
-  task: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 7,
-  },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  taskText: { color: "#26352e", flex: 1 },
-  error: { color: "#a43d30", padding: 12 },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    page: { flex: 1, backgroundColor: colors.background },
+    loginRequired: { padding: 20, gap: 16 },
+    header: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      padding: 18,
+    },
+    link: { color: colors.primary, fontWeight: "700" },
+    title: { color: colors.foreground, fontSize: 21, fontWeight: "700" },
+    content: { padding: 16, gap: 16, paddingBottom: 48 },
+    note: { color: colors.mutedForeground, lineHeight: 21 },
+    card: {
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 18,
+      padding: 16,
+      gap: 9,
+    },
+    cardTitle: { fontSize: 17, fontWeight: "700", color: colors.foreground },
+    updated: { color: colors.mutedForeground, fontSize: 12 },
+    option: {
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    save: {
+      backgroundColor: colors.primary,
+      borderRadius: 8,
+      padding: 12,
+      alignItems: "center",
+    },
+    saveText: { color: colors.primaryForeground, fontWeight: "700" },
+    addWidget: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.secondary,
+      borderRadius: 8,
+      padding: 12,
+      alignItems: "center",
+    },
+    addWidgetText: { color: colors.primary, fontWeight: "700" },
+    task: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 7,
+    },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    taskText: { color: colors.foreground, flex: 1 },
+    error: { color: colors.destructive, padding: 12 },
+  });

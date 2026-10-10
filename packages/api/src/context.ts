@@ -18,6 +18,7 @@ export interface Env {
   BACKUP_API_TOKEN?: string;
   BACKUP_RECOVERY_AT?: string;
   EXPO_PUSH_ACCESS_TOKEN?: string;
+  ANDROID_RELEASE?: string;
 }
 export interface Context {
   env: Env;

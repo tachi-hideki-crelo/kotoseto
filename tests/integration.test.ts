@@ -5,8 +5,11 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import {
+  type CompletedTaskVisibility,
   DEFAULT_LAYOUT,
+  DEFAULT_SUMMARY_CARDS,
   MAX_FILE_SIZE,
+  type SummaryCard,
   tokyoDate,
 } from "../packages/shared/src/index";
 
@@ -105,6 +108,24 @@ beforeAll(async () => {
     "utf8",
   );
   for (const statement of mobileMigration
+    .split("--> statement-breakpoint")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
+  const historyMigration = await readFile(
+    "packages/db/migrations/0004_completed_history.sql",
+    "utf8",
+  );
+  for (const statement of historyMigration
+    .split("--> statement-breakpoint")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
+  const chatMigration = await readFile(
+    "packages/db/migrations/0005_chat_unread.sql",
+    "utf8",
+  );
+  for (const statement of chatMigration
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
     .filter(Boolean))
@@ -458,6 +479,229 @@ describe("atomic writes, optimistic versions and idempotency", () => {
         operationId: op(),
       }),
     ).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe("personal summary card persistence", () => {
+  it("saves the choice only for its owner, replays safely and rejects stale or other workspace writes", async () => {
+    const before = await owner.snapshot();
+    const memberBefore = await member.snapshot();
+    const summaryCards: SummaryCard[] = ["today", "upcoming", "overdue"];
+    const input = {
+      workspaceId: "workspace-main",
+      layout: { ...before.layout, summaryCards },
+      version: before.layoutVersion,
+      operationId: op(),
+    };
+    const result = await owner.layout.save(input);
+    expect(await owner.layout.save(input)).toEqual(result);
+    const saved = await owner.snapshot();
+    expect(saved.layout.summaryCards).toEqual(summaryCards);
+    expect(saved.layout.views).toEqual(before.layout.views);
+    expect(saved.layout.theme).toBe(before.layout.theme);
+    expect(saved.layoutVersion).toBe(before.layoutVersion + 1);
+    expect((await member.snapshot()).layout).toEqual(memberBefore.layout);
+    await expect(
+      owner.layout.save({ ...input, operationId: op() }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      outsider.layout.save({ ...input, version: 0, operationId: op() }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await owner.snapshot()).layout.summaryCards).toEqual(summaryCards);
+  });
+  it("preserves the choice when an older client saves only its views and theme", async () => {
+    const before = await owner.snapshot();
+    await owner.layout.save({
+      workspaceId: "workspace-main",
+      layout: { views: before.layout.views, theme: "dark" },
+      version: before.layoutVersion,
+      operationId: op(),
+    });
+    const after = await owner.snapshot();
+    expect(after.layout.summaryCards).toEqual(before.layout.summaryCards);
+    expect(after.layout.theme).toBe("dark");
+    expect(after.layoutVersion).toBe(before.layoutVersion + 1);
+  });
+  it("defaults old stored data without replacing its views or theme and saves an empty choice", async () => {
+    const before = await member.snapshot();
+    const legacy = { ...before.layout } as Partial<typeof before.layout>;
+    delete legacy.summaryCards;
+    await db
+      .prepare(
+        "INSERT INTO page_layouts(user_id,workspace_id,data,version) VALUES(?,?,?,1) ON CONFLICT(user_id,workspace_id) DO UPDATE SET data=excluded.data,version=page_layouts.version+1",
+      )
+      .bind("demo-member", "workspace-main", JSON.stringify(legacy))
+      .run();
+    const loaded = await member.snapshot();
+    expect(loaded.layout.summaryCards).toEqual(DEFAULT_SUMMARY_CARDS);
+    expect(loaded.layout.views).toEqual(before.layout.views);
+    expect(loaded.layout.theme).toBe(before.layout.theme);
+    await member.layout.save({
+      workspaceId: "workspace-main",
+      layout: { ...loaded.layout, summaryCards: [] },
+      version: loaded.layoutVersion,
+      operationId: op(),
+    });
+    expect((await member.snapshot()).layout.summaryCards).toEqual([]);
+  });
+  it("rejects invalid card choices without changing saved settings", async () => {
+    const before = await owner.snapshot();
+    for (const summaryCards of [
+      ["today", "today"],
+      ["unknown"],
+    ] as SummaryCard[][]) {
+      await expect(
+        owner.layout.save({
+          workspaceId: "workspace-main",
+          layout: { ...before.layout, summaryCards },
+          version: before.layoutVersion,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    const after = await owner.snapshot();
+    expect(after.layout).toEqual(before.layout);
+    expect(after.layoutVersion).toBe(before.layoutVersion);
+  });
+});
+
+describe("personal completed task visibility persistence", () => {
+  it("saves each policy only for the current account without removing shared tasks", async () => {
+    const memberBefore = await member.snapshot();
+    const originalTask = (await owner.tasks.get({ id: "task-design" })).task;
+    for (const completedTaskVisibility of [
+      "keep",
+      "immediate",
+      "7_days",
+      "1_month",
+      "3_months",
+    ] as const) {
+      const before = await owner.snapshot();
+      const input = {
+        workspaceId: "workspace-main",
+        layout: { ...before.layout, completedTaskVisibility },
+        version: before.layoutVersion,
+        operationId: op(),
+      };
+      const result = await owner.layout.save(input);
+      expect(await owner.layout.save(input)).toEqual(result);
+      const after = await owner.snapshot();
+      expect(after.layout.completedTaskVisibility).toBe(
+        completedTaskVisibility,
+      );
+      expect(after.layoutVersion).toBe(before.layoutVersion + 1);
+      expect(after.layout.views).toEqual(before.layout.views);
+      expect(after.layout.summaryCards).toEqual(before.layout.summaryCards);
+      expect(after.tasks).toEqual(before.tasks);
+      expect((await owner.tasks.get({ id: originalTask.id })).task).toEqual(
+        originalTask,
+      );
+      expect((await member.snapshot()).layout).toEqual(memberBefore.layout);
+      expect((await member.tasks.get({ id: originalTask.id })).task).toEqual(
+        originalTask,
+      );
+      await expect(
+        owner.layout.save({ ...input, operationId: op() }),
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    const saved = await owner.snapshot();
+    await expect(
+      outsider.layout.save({
+        workspaceId: "workspace-main",
+        layout: { ...saved.layout, completedTaskVisibility: "immediate" },
+        version: 0,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await owner.snapshot()).layout).toEqual(saved.layout);
+  });
+  it("preserves the policy when older clients change views, theme or summary cards", async () => {
+    const initial = await owner.snapshot();
+    await owner.layout.save({
+      workspaceId: "workspace-main",
+      layout: { ...initial.layout, completedTaskVisibility: "3_months" },
+      version: initial.layoutVersion,
+      operationId: op(),
+    });
+    const before = await owner.snapshot();
+    await owner.layout.save({
+      workspaceId: "workspace-main",
+      layout: { views: before.layout.views, theme: "light" },
+      version: before.layoutVersion,
+      operationId: op(),
+    });
+    const afterTheme = await owner.snapshot();
+    expect(afterTheme.layout.completedTaskVisibility).toBe("3_months");
+    expect(afterTheme.layout.summaryCards).toEqual(before.layout.summaryCards);
+    await owner.layout.save({
+      workspaceId: "workspace-main",
+      layout: {
+        views: afterTheme.layout.views,
+        theme: afterTheme.layout.theme,
+        summaryCards: ["all"],
+      },
+      version: afterTheme.layoutVersion,
+      operationId: op(),
+    });
+    const afterCards = await owner.snapshot();
+    expect(afterCards.layout.completedTaskVisibility).toBe("3_months");
+    expect(afterCards.layout.summaryCards).toEqual(["all"]);
+    const { summaryCards: _, ...withoutCards } = afterCards.layout;
+    await owner.layout.save({
+      workspaceId: "workspace-main",
+      layout: { ...withoutCards, completedTaskVisibility: "keep" },
+      version: afterCards.layoutVersion,
+      operationId: op(),
+    });
+    const restored = await owner.snapshot();
+    expect(restored.layout.completedTaskVisibility).toBe("keep");
+    expect(restored.layout.summaryCards).toEqual(["all"]);
+  });
+  it("defaults old stored layouts to keep and preserves that default on an old-client save", async () => {
+    const before = await member.snapshot();
+    const legacy = {
+      views: before.layout.views,
+      theme: before.layout.theme,
+      summaryCards: before.layout.summaryCards,
+    };
+    await db
+      .prepare(
+        "UPDATE page_layouts SET data=?,version=version+1 WHERE user_id=? AND workspace_id=?",
+      )
+      .bind(JSON.stringify(legacy), "demo-member", "workspace-main")
+      .run();
+    const loaded = await member.snapshot();
+    expect(loaded.layout.completedTaskVisibility).toBe("keep");
+    expect(loaded.layout.views).toEqual(before.layout.views);
+    await member.layout.save({
+      workspaceId: "workspace-main",
+      layout: legacy,
+      version: loaded.layoutVersion,
+      operationId: op(),
+    });
+    expect((await member.snapshot()).layout.completedTaskVisibility).toBe(
+      "keep",
+    );
+  });
+  it("rejects invalid policies without changing settings or task data", async () => {
+    const before = await owner.snapshot();
+    for (const invalid of ["delete", "30_days", null, 7, {}]) {
+      await expect(
+        owner.layout.save({
+          workspaceId: "workspace-main",
+          layout: {
+            ...before.layout,
+            completedTaskVisibility: invalid as CompletedTaskVisibility,
+          },
+          version: before.layoutVersion,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    const after = await owner.snapshot();
+    expect(after.layout).toEqual(before.layout);
+    expect(after.layoutVersion).toBe(before.layoutVersion);
+    expect(after.tasks).toEqual(before.tasks);
   });
 });
 
@@ -2068,6 +2312,95 @@ describe("mobile authorization and delivery", () => {
     }
   });
 
+  it("counts the whole selected month, including its past and final dates, within membership and filters", async () => {
+    const today = tokyoDate();
+    const month = today.slice(0, 7);
+    const [year, number] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+    const timedLast = new Date(
+      Date.UTC(year, number - 1, Number(last.slice(-2)) - 1, 15, 30),
+    ).toISOString();
+    await owner.widgets.configure({
+      slot: 2,
+      kind: "calendar",
+      projectId: "project-web",
+      assignee: "me",
+      period: "month",
+      priority: "high",
+    });
+    const before = (await owner.widgets.read()).slots[1];
+    const definitions = [
+      [
+        "first",
+        "project-web",
+        "todo",
+        "high",
+        "demo-owner",
+        `${month}-01`,
+        null,
+      ],
+      ["last", "project-web", "todo", "high", "demo-owner", null, timedLast],
+      ["done", "project-web", "done", "high", "demo-owner", last, null],
+      ["priority", "project-web", "todo", "low", "demo-owner", last, null],
+      ["assignee", "project-web", "todo", "high", "demo-member", last, null],
+      ["foreign", "project-private", "todo", "high", "demo-owner", last, null],
+      [
+        "outside",
+        "project-web",
+        "todo",
+        "high",
+        "demo-owner",
+        new Date(Date.UTC(year, number, 1)).toISOString().slice(0, 10),
+        null,
+      ],
+    ];
+    const createdAt = new Date().toISOString();
+    try {
+      await db.batch(
+        definitions.map(
+          ([name, project, status, priority, assignee, dueDate, dueAt]) =>
+            db
+              .prepare(
+                "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_date,due_at,created_at,updated_at) VALUES(?,?,'Widget month regression',?,?,?,?,?,?,?)",
+              )
+              .bind(
+                `widget-month-${name}`,
+                project,
+                status,
+                priority,
+                assignee,
+                dueDate,
+                dueAt,
+                createdAt,
+                createdAt,
+              ),
+        ),
+      );
+      const after = (await owner.widgets.read()).slots[1];
+      for (const date of [`${month}-01`, last]) {
+        const baseline =
+          before.days.find((day) => day.date === date)?.count ?? 0;
+        expect(after.days.find((day) => day.date === date)?.count).toBe(
+          baseline + 1,
+        );
+      }
+      expect(after.days.every((day) => day.date.startsWith(month))).toBe(true);
+      expect(after.tasks.some((task) => task.id === "widget-month-first")).toBe(
+        true,
+      );
+      expect(after.tasks.some((task) => task.id === "widget-month-last")).toBe(
+        true,
+      );
+      expect(
+        after.tasks.some((task) => task.id === "widget-month-foreign"),
+      ).toBe(false);
+    } finally {
+      await db
+        .prepare("DELETE FROM tasks WHERE id LIKE 'widget-month-%'")
+        .run();
+    }
+  });
+
   it("keeps timed calendar tasks inside every selected filter", async () => {
     const date = tokyoDate();
     await owner.widgets.configure({
@@ -2101,6 +2434,159 @@ describe("mobile authorization and delivery", () => {
     } finally {
       await db.prepare("DELETE FROM tasks WHERE id=?").bind(unrelatedId).run();
     }
+  });
+
+  it("navigates any calendar month and paginates only that day's authorized unfinished tasks", async () => {
+    await owner.widgets.configure({
+      slot: 2,
+      kind: "calendar",
+      projectId: "project-web",
+      assignee: "me",
+      period: "month",
+      priority: "high",
+    });
+    const date = "2027-02-28",
+      updatedAt = "2026-10-10T12:00:00.000Z";
+    const query = (path: string, user = "demo-owner") =>
+      mf.dispatchFetch(`http://localhost/api/native/widgets/2/${path}`, {
+        headers: { Cookie: `taskroom_dev=${user}` },
+      });
+    try {
+      await db
+        .prepare(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<55) INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_date,created_at,updated_at) SELECT 'interactive-day-' || i,'project-web','Day test','todo','high','demo-owner',?,?,? FROM n",
+        )
+        .bind(date, updatedAt, updatedAt)
+        .run();
+      await db.batch([
+        db
+          .prepare(
+            "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_date,created_at,updated_at) VALUES('interactive-day-foreign','project-private','Private test','todo','high','demo-owner',?,?,?)",
+          )
+          .bind(date, updatedAt, updatedAt),
+        db
+          .prepare(
+            "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_at,created_at,updated_at) VALUES('interactive-day-timed','project-web','Timed test','todo','high','demo-owner','2027-02-27T15:01:00Z',?,?)",
+          )
+          .bind(updatedAt, updatedAt),
+        db
+          .prepare(
+            "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_date,created_at,updated_at) VALUES('interactive-day-done','project-web','Done test','done','high','demo-owner',?,?,?)",
+          )
+          .bind(date, updatedAt, updatedAt),
+      ]);
+      const calendar = await query("calendar?month=2027-02");
+      expect(calendar.status).toBe(200);
+      expect(await calendar.json()).toMatchObject({
+        month: "2027-02",
+        days: [{ date, count: 56 }],
+      });
+      const first = (await (await query(`day?date=${date}`)).json()) as {
+        tasks: Array<{ id: string }>;
+        nextCursor: { updatedAt: string; id: string };
+      };
+      expect(first.tasks).toHaveLength(50);
+      expect(first.nextCursor).toBeTruthy();
+      const second = (await (
+        await query(`day?date=${date}&${new URLSearchParams(first.nextCursor)}`)
+      ).json()) as { tasks: Array<{ id: string }>; nextCursor: unknown };
+      expect(second.tasks).toHaveLength(6);
+      expect(second.nextCursor).toBeNull();
+      const offset = {
+        ...first.nextCursor,
+        updatedAt: "2026-10-10T21:00:00.000+09:00",
+      };
+      const samePage = await query(
+        `day?date=${date}&${new URLSearchParams(offset)}`,
+      );
+      expect(samePage.status).toBe(200);
+      expect(await samePage.json()).toEqual(second);
+      expect(
+        new Set([...first.tasks, ...second.tasks].map((task) => task.id)).size,
+      ).toBe(56);
+      expect(
+        [...first.tasks, ...second.tasks].some((task) =>
+          /foreign|done/.test(task.id),
+        ),
+      ).toBe(false);
+      expect((await query(`day?date=${date}`, "demo-outsider")).status).toBe(
+        200,
+      );
+      expect((await query(`day?date=${date}`, "logged-out")).status).toBe(401);
+      expect((await query("calendar?month=2027-13")).status).toBe(400);
+      expect((await query("day?date=2027-02-29")).status).toBe(400);
+      expect((await query(`day?date=${date}&id=missing`)).status).toBe(400);
+      await db
+        .prepare(
+          "DELETE FROM project_members WHERE project_id='project-web' AND user_id='demo-owner'",
+        )
+        .run();
+      expect((await query("calendar?month=2027-02")).status).toBe(403);
+      expect((await query(`day?date=${date}`)).status).toBe(403);
+    } finally {
+      await db
+        .prepare("DELETE FROM tasks WHERE id LIKE 'interactive-day-%'")
+        .run();
+      await db
+        .prepare(
+          "INSERT OR IGNORE INTO project_members(project_id,user_id,role) VALUES('project-web','demo-owner','admin')",
+        )
+        .run();
+    }
+  });
+
+  it("preserves task fields and attachments when the widget sends a completion and rejects a stale version", async () => {
+    const created = await owner.tasks.create({
+      ...defaults,
+      title: "Widget completion",
+      projectId: "project-web",
+      operationId: op(),
+      dueDate: "2027-02-28",
+      assigneeId: "demo-owner",
+    });
+    const read = await owner.tasks.get({ id: created.id });
+    const { task, attachments } = read;
+    const input = {
+      ...defaults,
+      ...task,
+      id: task.id,
+      version: task.version,
+      status: "done" as const,
+      attachmentIds: attachments.map((item) => item.id),
+      operationId: op(),
+    };
+    const response = await mf.dispatchFetch(
+      "http://localhost/api/rpc/tasks/update",
+      {
+        method: "POST",
+        headers: {
+          Cookie: "taskroom_dev=demo-owner",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ json: input }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      json: { id: task.id, version: task.version + 1 },
+    });
+    const after = (await owner.tasks.get({ id: task.id })).task;
+    expect(after).toMatchObject({
+      title: task.title,
+      description: task.description,
+      dueDate: task.dueDate,
+      assigneeId: task.assigneeId,
+      status: "done",
+    });
+    expect(after.completedAt).toBeTruthy();
+    await expect(
+      owner.tasks.update({ ...input, operationId: op() }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await owner.tasks.delete({
+      id: task.id,
+      version: after.version,
+      operationId: op(),
+    });
   });
 
   it("queues one generic push per notification and device and checks receipts", async () => {

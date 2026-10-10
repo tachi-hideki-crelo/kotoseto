@@ -1,13 +1,18 @@
 import {
+  type CollisionDetection,
   DndContext,
+  DragOverlay,
+  type KeyboardCoordinateGetter,
   KeyboardSensor,
   PointerSensor,
+  pointerWithin,
+  rectIntersection,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
+import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   type Snapshot,
@@ -19,6 +24,7 @@ import {
 } from "@taskroom/shared";
 import {
   CalendarDays,
+  Check,
   GripVertical,
   KanbanSquare,
   LayoutGrid,
@@ -26,7 +32,8 @@ import {
   MoreHorizontal,
   Plus,
 } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AttachmentList,
   Avatar,
@@ -75,45 +82,99 @@ function TaskCard({
   disabled: boolean;
   draggable?: boolean;
 }) {
-  const drag = useDraggable({ id: task.id, disabled: disabled || !draggable });
+  const drag = useDraggable({
+    id: task.id,
+    disabled: disabled || !draggable,
+    data: { status: task.status },
+  });
   return (
     <article
       ref={drag.setNodeRef}
-      className={`task-card ${task.status === "done" ? "task-done" : ""} ${drag.isDragging ? "dragging" : ""}`}
-      style={
-        drag.isDragging
-          ? { transform: CSS.Translate.toString(drag.transform), zIndex: 30 }
+      className={`task-card ${task.status === "done" ? "task-done" : ""} ${draggable && !disabled ? "task-card-draggable" : ""} ${drag.isDragging ? "dragging" : ""}`}
+      onPointerDown={
+        draggable && !disabled
+          ? (event) => {
+              if (
+                event.target instanceof Element &&
+                event.target.closest(".task-check")
+              )
+                return;
+              drag.listeners?.onPointerDown?.(event);
+            }
           : undefined
       }
     >
+      <TaskCardContent
+        task={task}
+        snapshot={snapshot}
+        onOpen={onOpen}
+        onChange={onChange}
+        disabled={disabled}
+        dragHandle={
+          draggable ? (
+            <button
+              ref={drag.setActivatorNodeRef}
+              type="button"
+              className="drag-handle"
+              aria-label={`${task.title}を移動`}
+              onKeyDown={(event) => drag.listeners?.onKeyDown?.(event)}
+              {...drag.attributes}
+              disabled={disabled}
+            >
+              <GripVertical size={14} />
+            </button>
+          ) : undefined
+        }
+      />
+    </article>
+  );
+}
+function TaskCardContent({
+  task,
+  snapshot,
+  onOpen,
+  onChange,
+  disabled,
+  dragHandle,
+}: {
+  task: Task;
+  snapshot: Snapshot;
+  onOpen?: () => void;
+  onChange?: (fields: Partial<TaskFields>) => void;
+  disabled: boolean;
+  dragHandle?: ReactNode;
+}) {
+  return (
+    <>
       <div className="card-top">
         <ProjectBadge
           project={snapshot.projects.find((p) => p.id === task.projectId)}
         />
-        {draggable && (
-          <button
-            type="button"
-            className="drag-handle"
-            aria-label={`${task.title}を移動`}
-            {...drag.listeners}
-            {...drag.attributes}
-            disabled={disabled}
-          >
-            <GripVertical size={14} />
-          </button>
-        )}
+        {dragHandle}
       </div>
       <div className="card-title">
-        <TaskCheck
-          task={task}
-          disabled={disabled}
-          onToggle={() =>
-            onChange({ status: task.status === "done" ? "todo" : "done" })
-          }
-        />
-        <button type="button" onClick={onOpen}>
-          {task.title}
-        </button>
+        {onChange ? (
+          <TaskCheck
+            task={task}
+            disabled={disabled}
+            onToggle={() =>
+              onChange({ status: task.status === "done" ? "todo" : "done" })
+            }
+          />
+        ) : (
+          <span
+            className={`task-check ${task.status === "done" ? "checked" : ""}`}
+          >
+            {task.status === "done" && <Check size={12} />}
+          </span>
+        )}
+        {onOpen ? (
+          <button type="button" onClick={onOpen}>
+            {task.title}
+          </button>
+        ) : (
+          <span className="card-name">{task.title}</span>
+        )}
       </div>
       {task.description && (
         <p className="card-description">{task.description}</p>
@@ -125,7 +186,7 @@ function TaskCard({
           person={snapshot.people.find((p) => p.id === task.assigneeId)}
         />
       </div>
-    </article>
+    </>
   );
 }
 function BoardColumn({
@@ -172,6 +233,107 @@ function BoardColumn({
     </section>
   );
 }
+const boardStatuses = Object.keys(STATUS_LABELS) as Status[];
+const boardCollisionDetection: CollisionDetection = (context) =>
+  context.pointerCoordinates
+    ? pointerWithin(context)
+    : rectIntersection(context);
+const boardKeyboardCoordinates: KeyboardCoordinateGetter = (
+  event,
+  { context },
+) => {
+  if (event.code !== "ArrowLeft" && event.code !== "ArrowRight") return;
+  event.preventDefault();
+  const { active, over, collisionRect, droppableRects } = context;
+  if (!active || !collisionRect) return;
+  const status = (over?.id ?? active.data.current?.status) as Status;
+  const next =
+    boardStatuses[
+      boardStatuses.indexOf(status) + (event.code === "ArrowRight" ? 1 : -1)
+    ];
+  if (!next || context.droppableContainers.get(next)?.disabled) return;
+  const rect = droppableRects.get(next);
+  if (rect)
+    return {
+      x: rect.left + (rect.width - collisionRect.width) / 2,
+      y: rect.top + (rect.height - collisionRect.height) / 2,
+    };
+};
+function BoardView({
+  tasks,
+  snapshot,
+  disabled,
+  onOpen,
+  onChange,
+  onAdd,
+}: Pick<
+  Props,
+  "tasks" | "snapshot" | "disabled" | "onOpen" | "onChange" | "onAdd"
+>) {
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeTask = tasks.find((task) => task.id === activeId);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
+  );
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={boardCollisionDetection}
+      onDragStart={({ active }) => setActiveId(String(active.id))}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={({ active, over }) => {
+        setActiveId(null);
+        if (disabled || !over) return;
+        const task = tasks.find((candidate) => candidate.id === active.id);
+        const status = boardStatuses.find((candidate) => candidate === over.id);
+        if (task && status && task.status !== status)
+          void onChange(task, { status });
+      }}
+    >
+      <div className="board-grid">
+        {boardStatuses.map((status) => (
+          <BoardColumn
+            key={status}
+            status={status}
+            tasks={tasks.filter((task) => task.status === status)}
+            snapshot={snapshot}
+            disabled={disabled}
+            onOpen={onOpen}
+            onChange={onChange}
+            onAdd={onAdd}
+          />
+        ))}
+      </div>
+      {createPortal(
+        <DragOverlay
+          className="task-drag-overlay"
+          zIndex={45}
+          dropAnimation={null}
+        >
+          {activeTask && (
+            <article
+              className={`task-card task-drag-preview ${activeTask.status === "done" ? "task-done" : ""}`}
+              aria-hidden="true"
+            >
+              <TaskCardContent
+                task={activeTask}
+                snapshot={snapshot}
+                disabled={false}
+                dragHandle={
+                  <span className="drag-handle">
+                    <GripVertical size={14} />
+                  </span>
+                }
+              />
+            </article>
+          )}
+        </DragOverlay>,
+        document.body,
+      )}
+    </DndContext>
+  );
+}
 export function ViewPanel(props: Props) {
   const {
     view,
@@ -185,12 +347,6 @@ export function ViewPanel(props: Props) {
   } = props;
   const sort = useSortable({ id: view.id, disabled });
   const Icon = VIEW_ICONS[view.type];
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
   return (
     <section
       ref={sort.setNodeRef}
@@ -294,30 +450,14 @@ export function ViewPanel(props: Props) {
         </div>
       )}
       {view.type === "board" && (
-        <DndContext
-          sensors={sensors}
-          onDragEnd={(event) => {
-            const task = tasks.find((t) => t.id === event.active.id);
-            const status = String(event.over?.id);
-            if (task && status in STATUS_LABELS && task.status !== status)
-              void onChange(task, { status: status as Status });
-          }}
-        >
-          <div className="board-grid">
-            {(Object.keys(STATUS_LABELS) as Status[]).map((status) => (
-              <BoardColumn
-                key={status}
-                status={status}
-                tasks={tasks.filter((t) => t.status === status)}
-                snapshot={snapshot}
-                disabled={disabled}
-                onOpen={onOpen}
-                onChange={onChange}
-                onAdd={onAdd}
-              />
-            ))}
-          </div>
-        </DndContext>
+        <BoardView
+          tasks={tasks}
+          snapshot={snapshot}
+          disabled={disabled}
+          onOpen={onOpen}
+          onChange={onChange}
+          onAdd={onAdd}
+        />
       )}
       {view.type === "calendar" && (
         <Suspense

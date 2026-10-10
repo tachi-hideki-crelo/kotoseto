@@ -72,3 +72,13 @@ dev-dist
 # Expo generated output
 .expo
 dist-native
+# Generated previews, APKs and local verification artifacts
+/output
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p12
+*.p8
+credentials.json

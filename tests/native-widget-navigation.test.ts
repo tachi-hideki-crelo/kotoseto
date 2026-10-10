@@ -1,0 +1,119 @@
+import { expect, it } from "vitest";
+import { monthGrid } from "../apps/native/src/lib/calendar";
+import {
+  parseHomeLink,
+  tasksForWidget,
+} from "../apps/native/src/lib/home-link";
+import type { WidgetSlot } from "../packages/api/src/mobile";
+import type { Task } from "../packages/shared/src";
+
+const config: WidgetSlot = {
+  slot: 2,
+  kind: "calendar",
+  projectId: "project-web",
+  assignee: "me",
+  period: "today",
+  priority: "high",
+};
+function task(id: string, patch: Partial<Task> = {}): Task {
+  return {
+    id,
+    projectId: "project-web",
+    title: id,
+    description: "",
+    status: "todo",
+    priority: "high",
+    assigneeId: "owner",
+    dueDate: "2026-10-10",
+    dueAt: null,
+    sourceMessageId: null,
+    version: 1,
+    createdAt: "2026-10-10T00:00:00Z",
+    updatedAt: "2026-10-10T00:00:00Z",
+    completedAt: null,
+    ...patch,
+  };
+}
+it("opens the requested app sections and preserves the month and widget scope", () => {
+  expect(
+    parseHomeLink({ mode: "calendar", widget: "2", month: "2026-11" }),
+  ).toEqual({ mode: "calendar", widget: 2, month: "2026-11" });
+  expect(parseHomeLink({ mode: "list", widget: "1" })).toEqual({
+    mode: "list",
+    widget: 1,
+  });
+  expect(
+    parseHomeLink({
+      project: "project-web",
+      mode: "chat",
+      message: "message-1",
+    }),
+  ).toMatchObject({ mode: "chat", project: "project-web" });
+  expect(parseHomeLink({})).toBeNull();
+  for (const invalid of [
+    { widget: "5" },
+    { widget: "1.5" },
+    { mode: "widgets" },
+    { month: "2026-13" },
+    { project: "../foreign" },
+    { mode: ["list", "calendar"] },
+  ])
+    expect(() => parseHomeLink(invalid)).toThrow();
+});
+it("calendar navigation overrides the time period but keeps the saved project, owner, priority and unfinished scope", () => {
+  const data = [
+    task("next-month", { dueDate: "2026-11-01" }),
+    task("today"),
+    task("completed", { status: "done" }),
+    task("someone-else", { assigneeId: "member" }),
+    task("other-project", { projectId: "other" }),
+    task("low", { priority: "low" }),
+  ];
+  expect(
+    tasksForWidget(data, config, "owner", true, "2026-10-10").map(
+      (item) => item.id,
+    ),
+  ).toEqual(["next-month", "today"]);
+  expect(
+    tasksForWidget(data, config, "owner", false, "2026-10-10").map(
+      (item) => item.id,
+    ),
+  ).toEqual(["today"]);
+});
+it("task list widget filters honor a seven-day boundary, unassigned tasks and mine", () => {
+  const data = [
+    task("first"),
+    task("last", { dueDate: "2026-10-16" }),
+    task("too-late", { dueDate: "2026-10-17" }),
+    task("yesterday", { dueDate: "2026-10-09" }),
+    task("no-date", { dueDate: null }),
+    task("unassigned", { assigneeId: null }),
+  ];
+  expect(
+    tasksForWidget(
+      data,
+      { ...config, kind: "mine", assignee: "all", period: "week" },
+      "owner",
+      false,
+      "2026-10-10",
+    ).map((item) => item.id),
+  ).toEqual(["first", "last"]);
+  expect(
+    tasksForWidget(
+      data,
+      { ...config, assignee: "unassigned", period: "all" },
+      "owner",
+      false,
+      "2026-10-10",
+    ).map((item) => item.id),
+  ).toEqual(["unassigned"]);
+});
+it("the app calendar matches Monday-first rows and covers leap years and six-week months", () => {
+  const october = monthGrid([], "2026-10");
+  expect(october[0].date).toBe("2026-09-28");
+  expect(october).toHaveLength(35);
+  expect(
+    monthGrid([], "2024-02").find((day) => day.date === "2024-02-29")?.inMonth,
+  ).toBe(true);
+  expect(monthGrid([], "2026-03")).toHaveLength(42);
+});

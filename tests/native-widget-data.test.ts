@@ -1,0 +1,215 @@
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  emptyWidgetPayload,
+  type WidgetRead,
+  widgetConfigLabel,
+  widgetDisplayData,
+  widgetMonthDays,
+  widgetPayload,
+} from "../apps/native/src/lib/widgets-data";
+
+const task = {
+  id: "task-one",
+  title: "原稿を確認",
+  projectId: "project-one",
+  projectName: "Web制作",
+  projectColor: "#9580cf",
+  dueDate: null,
+  dueAt: "2026-10-10T15:30:00Z",
+  priority: "high",
+};
+const slot = {
+  slot: 1,
+  kind: "mine",
+  projectId: "project-one",
+  assignee: "all",
+  period: "week",
+  priority: "all",
+  title: "自分のタスク",
+  color: "#9580cf",
+  accessRevoked: false,
+  tasks: [task],
+  days: [],
+} as WidgetRead["slots"][number];
+const data: WidgetRead = { updatedAt: "2026-10-10T10:00:00Z", slots: [slot] };
+
+afterEach(() => vi.useRealTimers());
+
+it("shows the saved period, effective assignee and priority instead of a generic slot label", () => {
+  expect(widgetConfigLabel(slot)).toBe("今後7日間 · 自分 · 全優先度");
+  expect(
+    widgetConfigLabel({
+      ...slot,
+      kind: "project",
+      period: "all",
+      assignee: "unassigned",
+      priority: "high",
+    }),
+  ).toBe("全期間 · 担当なし · 高");
+  expect(
+    widgetConfigLabel({
+      ...slot,
+      kind: "calendar",
+      period: "today",
+      assignee: "all",
+    }),
+  ).toBe("今日 · 全員 · 全優先度");
+});
+
+it("identifies the selected project even for an empty calendar or personal list", () => {
+  const empty = { ...data, slots: [{ ...slot, tasks: [] }] };
+  const display = widgetDisplayData(empty, [
+    { id: "project-one", name: "Web制作" },
+  ]);
+  expect(display.slots[0].title).toBe("自分のタスク · Web制作");
+  expect(widgetPayload(display).slots[0].title).toBe("自分のタスク · Web制作");
+  expect(empty.slots[0].title).toBe("自分のタスク");
+});
+
+it("does not duplicate project-widget titles or expose a revoked project's preview", () => {
+  const original = {
+    ...data,
+    slots: [
+      {
+        ...slot,
+        kind: "project" as const,
+        title: "Web制作",
+        days: [{ date: "2026-10-11", count: 2 }],
+      },
+    ],
+  };
+  expect(
+    widgetDisplayData(original, [{ id: "project-one", name: "Web制作" }])
+      .slots[0].title,
+  ).toBe("Web制作");
+  const revoked = widgetDisplayData(original, []);
+  expect(revoked.slots[0]).toMatchObject({
+    title: "プロジェクトを選択",
+    accessRevoked: true,
+    tasks: [],
+    days: [],
+  });
+  expect(JSON.stringify(widgetPayload(revoked))).not.toContain("Web制作");
+  expect(JSON.stringify(widgetPayload(revoked))).not.toContain("原稿を確認");
+  expect(widgetPayload(revoked).slots[0].configLabel).toBe(
+    "プロジェクトを選び直してください",
+  );
+});
+
+it("filters foreign tasks from an all-project preview and honors confirmed revocation", () => {
+  const all = {
+    ...data,
+    slots: [
+      {
+        ...slot,
+        projectId: null,
+        tasks: [
+          task,
+          {
+            ...task,
+            id: "foreign-task",
+            projectId: "foreign",
+            title: "非公開のタイトル",
+          },
+        ],
+      },
+    ],
+  };
+  const display = widgetDisplayData(all, [
+    { id: "project-one", name: "Web制作" },
+  ]);
+  expect(display.slots[0].tasks).toEqual([task]);
+  const revoked = widgetDisplayData(
+    { ...data, slots: [{ ...slot, accessRevoked: true }] },
+    [{ id: "project-one", name: "Web制作" }],
+  );
+  expect(revoked.slots[0].tasks).toEqual([]);
+  expect(revoked.slots[0].title).toBe("自分のタスク");
+});
+
+it("keeps independent slots, Tokyo dates, daily totals and the 24-hour snapshot lifetime", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));
+  const snapshot = widgetPayload({
+    ...data,
+    slots: [
+      slot,
+      {
+        ...slot,
+        slot: 4,
+        title: "カレンダー",
+        kind: "calendar",
+        period: "month",
+        days: [{ date: "2026-10-11", count: 25 }],
+      },
+    ],
+  });
+  expect(snapshot.slots.map((item) => item.slot)).toEqual([1, 4]);
+  expect(snapshot.slots[0].tasks[0].dueDate).toBe("2026-10-11");
+  expect(snapshot.slots[1].days).toHaveLength(35);
+  expect(snapshot.slots[1].monthLabel).toBe("2026年10月");
+  expect(
+    snapshot.slots[1].days.find((day) => day.date === "2026-10-11")?.count,
+  ).toBe(25);
+  expect(snapshot.slots[1].tasks).toEqual([]);
+  expect(snapshot.expiresAt).toBe(Date.now() + 86400000);
+  expect(emptyWidgetPayload()).toMatchObject({ expiresAt: 0, slots: [] });
+});
+
+it("shows a Monday-first full month including overdue dates and the last day", () => {
+  const days = widgetMonthDays(
+    [
+      { date: "2026-09-28", count: 50 },
+      { date: "2026-10-01", count: 2 },
+      { date: "2026-10-31", count: 100 },
+      { date: "2026-11-01", count: 50 },
+    ],
+    "2026-10-10",
+  );
+  expect(days).toHaveLength(35);
+  expect(days[0]).toMatchObject({
+    date: "2026-09-28",
+    count: 0,
+    inMonth: false,
+  });
+  expect(days.at(-1)).toMatchObject({
+    date: "2026-11-01",
+    count: 0,
+    inMonth: false,
+  });
+  expect(days.filter((day) => day.inMonth)).toHaveLength(31);
+  expect(days.find((day) => day.date === "2026-10-01")?.count).toBe(2);
+  expect(days.find((day) => day.date === "2026-10-31")?.count).toBe(100);
+  expect(days.filter((day) => day.isToday).map((day) => day.date)).toEqual([
+    "2026-10-10",
+  ]);
+});
+
+it.each([
+  ["2027-02-01", 28, 28],
+  ["2024-02-29", 35, 29],
+  ["2026-08-31", 42, 31],
+  ["2026-12-31", 35, 31],
+])(
+  "lays out %s without dropping or duplicating dates",
+  (today, cells, days) => {
+    const grid = widgetMonthDays([], today as string);
+    expect(grid).toHaveLength(cells as number);
+    expect(grid.filter((day) => day.inMonth)).toHaveLength(days as number);
+    expect(new Set(grid.map((day) => day.date)).size).toBe(cells);
+    expect(new Date(`${grid[0].date}T00:00:00Z`).getUTCDay()).toBe(1);
+  },
+);
+
+it("uses the Tokyo month at the UTC month boundary", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-31T15:30:00Z"));
+  const payload = widgetPayload({
+    ...data,
+    slots: [{ ...slot, kind: "calendar" }],
+  });
+  expect(payload.slots[0].monthLabel).toBe("2026年11月");
+  expect(
+    payload.slots[0].days.find((day) => day.date === "2026-11-01")?.isToday,
+  ).toBe(true);
+});

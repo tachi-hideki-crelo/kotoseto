@@ -1,0 +1,97 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { validCalendarDate } from "../apps/native/src/lib/calendar-route";
+import { parseNativeRelease } from "../packages/api/src/native-release";
+
+const release = {
+  version: "0.1.4",
+  versionCode: 5,
+  packageName: "dev.crelo.kotoseto",
+  downloadUrl: "https://expo.dev/artifacts/eas/test-only.apk",
+  sha256: "a".repeat(64),
+  notes: "更新内容",
+};
+const fake = vi.hoisted(() => ({
+  installedVersion: vi.fn(async () => ({ version: "0.1.3", versionCode: 4 })),
+  installUpdate: vi.fn(async (_json: string) => "installer_opened"),
+  fetch: vi.fn(),
+}));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => fake }));
+vi.mock("../apps/native/src/lib/auth", () => ({
+  API_ORIGIN: "https://taskroom.crelo1119.workers.dev",
+}));
+
+beforeEach(() => {
+  fake.fetch.mockReset();
+  fake.installUpdate.mockClear();
+  vi.stubGlobal("fetch", fake.fetch);
+});
+it("accepts only the expected app, HTTPS public EAS artifacts and verified checksums", () => {
+  expect(parseNativeRelease(JSON.stringify(release))).toEqual(release);
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  for (const patch of [
+    { packageName: "other.app" },
+    { downloadUrl: "http://expo.dev/artifacts/eas/test.apk" },
+    { downloadUrl: "https://expo.dev.evil.test/artifacts/eas/test.apk" },
+    { downloadUrl: "https://expo.dev/artifacts/eas/test.apk?token=secret" },
+    { sha256: "not-a-hash" },
+    { versionCode: -1 },
+  ])
+    expect(
+      parseNativeRelease(JSON.stringify({ ...release, ...patch })),
+    ).toBeNull();
+  expect(parseNativeRelease("invalid-json")).toBeNull();
+  expect(parseNativeRelease(undefined)).toBeNull();
+  expect(error.mock.calls.flat().join(" ")).not.toContain("secret");
+  error.mockRestore();
+});
+it("offers only a newer version and never sends authentication to the public release endpoint", async () => {
+  const { checkAppUpdate } = await import("../apps/native/src/lib/app-updates");
+  fake.fetch.mockResolvedValueOnce(Response.json({ release }));
+  await expect(checkAppUpdate()).resolves.toEqual({
+    installed: "0.1.3",
+    release,
+  });
+  expect(fake.fetch.mock.calls[0][1]).toMatchObject({ credentials: "omit" });
+  expect(fake.fetch.mock.calls[0][1].headers).toBeUndefined();
+  fake.fetch.mockResolvedValueOnce(
+    Response.json({ release: { ...release, versionCode: 4 } }),
+  );
+  await expect(checkAppUpdate()).resolves.toMatchObject({ release: null });
+  fake.fetch.mockResolvedValueOnce(
+    Response.json({
+      release: { ...release, downloadUrl: "https://evil.test/x.apk" },
+    }),
+  );
+  await expect(checkAppUpdate()).rejects.toThrow("確認できません");
+  fake.fetch.mockResolvedValueOnce(
+    new Response("Unavailable", { status: 503 }),
+  );
+  await expect(checkAppUpdate()).rejects.toThrow("取得できません");
+});
+it("passes verified release data to the Android installer and propagates failure", async () => {
+  const { installAppUpdate } = await import(
+    "../apps/native/src/lib/app-updates"
+  );
+  await expect(
+    installAppUpdate(release as Parameters<typeof installAppUpdate>[0]),
+  ).resolves.toBe("installer_opened");
+  expect(JSON.parse(fake.installUpdate.mock.calls[0][0])).toEqual(release);
+  fake.installUpdate.mockRejectedValueOnce(new Error("署名を確認できません"));
+  await expect(
+    installAppUpdate(release as Parameters<typeof installAppUpdate>[0]),
+  ).rejects.toThrow("署名");
+});
+it("accepts leap days and rejects malformed or impossible widget deep-link dates without crashing", () => {
+  expect(validCalendarDate("2028-02-29")).toBe(true);
+  expect(validCalendarDate("2026-12-31")).toBe(true);
+  for (const day of [
+    "2026-02-29",
+    "2026-11-31",
+    "2026-10-00",
+    "2026-10-99",
+    "../../",
+    "2026-01-01&slot=5",
+    "",
+  ])
+    expect(validCalendarDate(day)).toBe(false);
+});

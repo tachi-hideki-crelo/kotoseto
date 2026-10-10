@@ -21,6 +21,7 @@ import {
   publishUserWidgets,
   reconcileUserWidgets,
 } from "./widgets";
+import { widgetDisplayData } from "./widgets-data";
 
 interface WorkspaceState {
   data: Snapshot | null;
@@ -110,7 +111,10 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           try {
             const widgets = await api.widgets.read();
             if (currentGeneration === generation.current)
-              await publishUserWidgets(userId, widgets);
+              await publishUserWidgets(
+                userId,
+                widgetDisplayData(widgets, next.projects),
+              );
           } catch {
             if (currentGeneration === generation.current)
               await clearUserWidgets().catch(() => undefined);

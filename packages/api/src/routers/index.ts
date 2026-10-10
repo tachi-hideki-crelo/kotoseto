@@ -1,9 +1,10 @@
 import { ORPCError, type RouterClient } from "@orpc/server";
 import {
   idSchema,
-  layoutSchema,
+  layoutSaveSchema,
   type Notification,
   operationSchema,
+  SUMMARY_CARD_IDS,
   taskFieldsSchema,
 } from "@taskroom/shared";
 import { z } from "zod";
@@ -27,16 +28,20 @@ import {
 import {
   activeAttachmentLinkSql,
   attachmentCutoff,
+  completedTaskHistory,
   createMessage,
   createTask,
   deleteTask,
   editMessage,
   member,
   notify,
+  readChat,
+  readTaskSummaries,
   rows,
   snapshot,
   sql,
   taskForUser,
+  taskSummaryDetails,
   updateTask,
 } from "../services";
 
@@ -46,10 +51,71 @@ const projectFields = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 });
 export const appRouter = {
-  snapshot: p.handler(({ context }) =>
-    runService("snapshot", context, () => snapshot(context)),
-  ),
+  snapshot: p
+    .input(z.object({ completedHistory: z.boolean().optional() }).optional())
+    .handler(({ context, input }) =>
+      runService("snapshot", context, () =>
+        snapshot(context, input?.completedHistory),
+      ),
+    ),
   tasks: {
+    summaryDetails: p
+      .input(
+        z.object({
+          projectId: idSchema.optional(),
+          mine: z.boolean().default(false),
+          card: z.enum(SUMMARY_CARD_IDS),
+          at: z.iso.datetime({ offset: true }).optional(),
+          cursor: z
+            .object({
+              updatedAt: z.iso.datetime({ offset: true }),
+              id: idSchema,
+            })
+            .optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("task.summaryDetails", context, () =>
+          taskSummaryDetails(context, input),
+        ),
+      ),
+    summary: p
+      .input(
+        z.object({
+          projectId: idSchema.optional(),
+          mine: z.boolean().default(false),
+          at: z.iso.datetime({ offset: true }).optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("task.summary", context, async () => {
+          const summaries = await readTaskSummaries(
+            context,
+            input.at ? new Date(input.at) : new Date(),
+            input.projectId,
+          );
+          return input.mine ? summaries.mine : summaries.all;
+        }),
+      ),
+    history: p
+      .input(
+        z.object({
+          projectId: idSchema.optional(),
+          mine: z.boolean().default(false),
+          query: z.string().trim().max(100).optional(),
+          cursor: z
+            .object({
+              completedAt: z.iso.datetime({ offset: true }),
+              id: idSchema,
+            })
+            .optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("task.history", context, () =>
+          completedTaskHistory(context, input),
+        ),
+      ),
     get: p.input(z.object({ id: idSchema })).handler(({ context, input }) =>
       runService("task.get", context, async () => {
         const task = await taskForUser(context, input.id);
@@ -144,6 +210,32 @@ export const appRouter = {
       ),
   },
   messages: {
+    read: p
+      .input(z.object({ projectId: idSchema, throughId: idSchema }))
+      .handler(({ context, input }) =>
+        runService("message.read", context, () => readChat(context, input)),
+      ),
+    recent: p
+      .input(z.object({ projectId: idSchema }))
+      .handler(({ context, input }) =>
+        runService("message.recent", context, async () => {
+          await member(context, input.projectId);
+          const messages = await rows<
+            Omit<import("@taskroom/shared").Message, "mentions"> & {
+              mentions: string;
+            }
+          >(
+            context,
+            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) ORDER BY mp.sequence DESC LIMIT 50",
+            input.projectId,
+            context.user.id,
+          );
+          return messages.reverse().map((message) => ({
+            ...message,
+            mentions: JSON.parse(message.mentions) as string[],
+          }));
+        }),
+      ),
     search: p
       .input(
         z.object({
@@ -160,7 +252,7 @@ export const appRouter = {
             }
           >(
             context,
-            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId FROM messages m LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) AND instr(lower(m.body),lower(?))>0 ORDER BY m.created_at DESC,m.id DESC LIMIT 51",
+            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) AND instr(lower(m.body),lower(?))>0 ORDER BY m.created_at DESC,m.id DESC LIMIT 51",
             input.projectId,
             context.user.id,
             input.query,
@@ -178,7 +270,7 @@ export const appRouter = {
       runService("message.get", context, async () => {
         const record = await sql(
           context,
-          "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId FROM messages m LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.id=?",
+          "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.id=?",
           input.id,
         ).first<
           Omit<import("@taskroom/shared").Message, "mentions"> & {
@@ -259,10 +351,11 @@ export const appRouter = {
             createdAt: string;
             updatedAt: string;
             taskId: string | null;
+            sequence: number;
             mentions: string;
           }>(
             context,
-            `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId FROM messages m LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=?${input.before ? " AND (m.created_at<? OR (m.created_at=? AND m.id<?))" : ""} ORDER BY m.created_at DESC,m.id DESC LIMIT 50`,
+            `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=?${input.before ? " AND (m.created_at<? OR (m.created_at=? AND m.id<?))" : ""} ORDER BY m.created_at DESC,m.id DESC LIMIT 50`,
             input.projectId,
             ...(input.before
               ? [input.before, input.before, input.beforeId]
@@ -281,7 +374,7 @@ export const appRouter = {
       .input(
         operationSchema.extend({
           workspaceId: idSchema,
-          layout: layoutSchema,
+          layout: layoutSaveSchema,
           version: z.number().int().nonnegative(),
         }),
       )

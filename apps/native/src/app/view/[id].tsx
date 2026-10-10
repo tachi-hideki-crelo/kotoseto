@@ -20,10 +20,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../../lib/api";
 import { operationFor, type PendingOperation } from "../../lib/operation";
+import { type AppColors, useThemedStyles } from "../../lib/theme";
 import { useWorkspace } from "../../lib/workspace";
 
-const ink = "#26352e";
-const border = "#e7e7e1";
 type ChoiceValue = string | number | null;
 
 function Choice<T extends ChoiceValue>({
@@ -39,6 +38,7 @@ function Choice<T extends ChoiceValue>({
   onChange: (value: T) => void;
   disabled: boolean;
 }) {
+  const { styles } = useThemedStyles(createStyles);
   return (
     <View>
       <Text style={styles.label}>{label}</Text>
@@ -66,6 +66,7 @@ function Choice<T extends ChoiceValue>({
 }
 
 export default function ViewEditorRoute() {
+  const { styles } = useThemedStyles(createStyles);
   const { id } = useLocalSearchParams<{ id: string }>();
   const workspace = useWorkspace();
   const snapshot = workspace.data;
@@ -101,6 +102,7 @@ function ViewEditor({
   id: string;
   initial: ViewConfig | null;
 }) {
+  const { styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const snapshot = workspace.data;
   const [draft, setDraft] = useState<ViewConfig>(
@@ -411,72 +413,86 @@ function ViewEditor({
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#fafaf8" },
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 18,
-    borderBottomWidth: 1,
-    borderBottomColor: border,
-  },
-  heading: { color: ink, fontSize: 16, fontWeight: "700" },
-  link: { color: "#345c45", fontSize: 13, fontWeight: "700" },
-  form: { padding: 20, paddingBottom: 50 },
-  label: {
-    color: ink,
-    fontSize: 13,
-    fontWeight: "700",
-    marginTop: 18,
-    marginBottom: 7,
-  },
-  input: {
-    color: ink,
-    backgroundColor: "white",
-    borderWidth: 1,
-    borderColor: border,
-    borderRadius: 9,
-    padding: 12,
-    minHeight: 45,
-    fontSize: 15,
-  },
-  options: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  option: {
-    borderWidth: 1,
-    borderColor: border,
-    backgroundColor: "white",
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  selected: { backgroundColor: ink, borderColor: ink },
-  optionText: { color: ink, fontSize: 12 },
-  selectedText: { color: "white", fontSize: 12, fontWeight: "700" },
-  note: { color: "#6d776f", fontSize: 12, lineHeight: 19, marginTop: 14 },
-  error: { color: "#a33a38", marginTop: 16, fontSize: 13 },
-  conflictButton: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#d3dfa6",
-    borderRadius: 8,
-    backgroundColor: "#f1f5e5",
-  },
-  save: {
-    backgroundColor: ink,
-    borderRadius: 10,
-    alignItems: "center",
-    padding: 15,
-    marginTop: 28,
-  },
-  saveText: { color: "white", fontSize: 14, fontWeight: "700" },
-  delete: { alignItems: "center", padding: 15, marginTop: 12 },
-  deleteText: { color: "#9a4440", fontSize: 13, fontWeight: "700" },
-  disabled: { opacity: 0.45 },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    page: { flex: 1, backgroundColor: colors.background },
+    center: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 24,
+    },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: 18,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    heading: { color: colors.foreground, fontSize: 16, fontWeight: "700" },
+    link: { color: colors.primary, fontSize: 13, fontWeight: "700" },
+    form: { padding: 20, paddingBottom: 50 },
+    label: {
+      color: colors.foreground,
+      fontSize: 13,
+      fontWeight: "700",
+      marginTop: 18,
+      marginBottom: 7,
+    },
+    input: {
+      color: colors.foreground,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      padding: 12,
+      minHeight: 45,
+      fontSize: 15,
+    },
+    options: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+    option: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.card,
+      borderRadius: 18,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    selected: { backgroundColor: colors.primary, borderColor: colors.primary },
+    optionText: { color: colors.foreground, fontSize: 12 },
+    selectedText: {
+      color: colors.primaryForeground,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    note: {
+      color: colors.mutedForeground,
+      fontSize: 12,
+      lineHeight: 19,
+      marginTop: 14,
+    },
+    error: { color: colors.destructive, marginTop: 16, fontSize: 13 },
+    conflictButton: {
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.primary,
+      borderRadius: 8,
+      backgroundColor: colors.secondary,
+    },
+    save: {
+      backgroundColor: colors.primary,
+      borderRadius: 14,
+      alignItems: "center",
+      padding: 15,
+      marginTop: 28,
+    },
+    saveText: {
+      color: colors.primaryForeground,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    delete: { alignItems: "center", padding: 15, marginTop: 12 },
+    deleteText: { color: colors.destructive, fontSize: 13, fontWeight: "700" },
+    disabled: { opacity: 0.45 },
+  });
