@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.12\",\"versionCode\":13,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/CLewwi1gidKSntJTM4tM1QQ1jE6FoI9xAuhmZnSNMnE.apk\",\"sha256\":\"6435675f12778ccd31a3e4718bc9a3016d26d167bf9110f137213ee0058d4f8a\",\"notes\":\"スマホの表示テーマ・完了タスク・概要カードを設定できるようになりました。プロジェクトの作成・変更、カレンダーの期間バーに対応し、ビューと概要カードの設定をPCとスマホで分離しました。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.13\",\"versionCode\":14,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/8He3DjDnvVXzuXnseMbcTS4g98sL8rE8M7ru5qB5pc0.apk\",\"sha256\":\"01513a0aa9d81f3ff698556d4e58eb52d4b33988e018d91a58fb3ace70f24636\",\"notes\":\"スマホのタスクビューからプロジェクトを選択できるように修正しました。「すべて」と各プロジェクトを切り替えられ、タスクビューから作成・設定にも進めます。\"}"
   },
   "d1_databases": [
     {

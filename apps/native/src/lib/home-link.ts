@@ -11,6 +11,7 @@ export const HOME_MODES = [
   "history",
   "notes",
 ] as const;
+export type HomeMode = (typeof HOME_MODES)[number];
 const destination = z.object({
   project: idSchema.optional(),
   mode: z.enum(HOME_MODES).default("page"),

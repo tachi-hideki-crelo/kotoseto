@@ -36,6 +36,7 @@ import { ModalSheet } from "../components/ModalSheet";
 import { MonthCalendar } from "../components/MonthCalendar";
 import { Notes } from "../components/Notes";
 import { ProfileSettings } from "../components/ProfileSettings";
+import { ProjectSelector } from "../components/ProjectSelector";
 import {
   SUMMARY_LABELS,
   TaskCollectionSheet,
@@ -46,7 +47,7 @@ import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { authClient } from "../lib/auth";
 import { mergeChatMessages, useChatRead } from "../lib/chat-read";
-import { parseHomeLink, tasksForWidget } from "../lib/home-link";
+import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
 import { hasMention, mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { disablePush, enablePush, isPushEnabled } from "../lib/push";
@@ -54,14 +55,7 @@ import { type AppColors, useThemedStyles } from "../lib/theme";
 import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
 
-type ViewMode =
-  | "page"
-  | "list"
-  | "calendar"
-  | "cards"
-  | "chat"
-  | "history"
-  | "notes";
+type ViewMode = HomeMode;
 interface ChatDraft {
   body: string;
   mentions: { id: string; token: string }[];
@@ -793,67 +787,24 @@ function HomeScreen() {
         </Pressable>
       </View>
       {workspace.error && <Text style={styles.error}>{workspace.error}</Text>}
-      {mode !== "page" && mode !== "chat" && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.projectScroll}
-          contentContainerStyle={styles.chips}
-        >
-          <Pressable
-            disabled={uploading}
-            onPress={() => {
-              setSelectedProject(null);
-              setWidgetConfig(null);
-            }}
-            style={[styles.chip, !project && styles.activeChip]}
-          >
-            <Text style={!project ? styles.activeChipText : styles.chipText}>
-              すべて
-            </Text>
-          </Pressable>
-          {snapshot.projects.map((item) => (
-            <Pressable
-              key={item.id}
-              disabled={uploading}
-              onPress={() => {
-                setSelectedProject(item.id);
-                setWidgetConfig(null);
-              }}
-              style={[
-                styles.chip,
-                project?.id === item.id && styles.activeChip,
-              ]}
-            >
-              <View style={[styles.dot, { backgroundColor: item.color }]} />
-              <Text
-                style={
-                  project?.id === item.id
-                    ? styles.activeChipText
-                    : styles.chipText
-                }
-              >
-                {item.emoji ? `${item.emoji} ` : ""}
-                {item.name}
-              </Text>
-            </Pressable>
-          ))}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="プロジェクトを作成"
-            disabled={!workspace.editable || uploading}
-            onPress={() =>
-              router.push({ pathname: "/project/[id]", params: { id: "new" } })
-            }
-            style={[
-              styles.chip,
-              (!workspace.editable || uploading) && styles.disabled,
-            ]}
-          >
-            <Text style={styles.link}>＋ 作成</Text>
-          </Pressable>
-        </ScrollView>
-      )}
+      <ProjectSelector
+        mode={mode}
+        projects={snapshot.projects}
+        selectedId={project?.id ?? null}
+        disabled={uploading}
+        canCreate={workspace.editable}
+        onSelect={(id) => {
+          setSelectedProject(id);
+          setWidgetConfig(null);
+          setWidgetTitle("");
+          setMonthResult(null);
+          setMonthError(null);
+          setSelectedDay(null);
+        }}
+        onCreate={() =>
+          router.push({ pathname: "/project/[id]", params: { id: "new" } })
+        }
+      />
       <View style={styles.tabs}>
         {(["page", "chat", "history", "notes"] as const).map((item) => (
           <Pressable
