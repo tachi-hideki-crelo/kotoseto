@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.10\",\"versionCode\":11,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/GOORhgvzpC7KR9C7K6bcAMfkWA4r1yji-TaoWPuntBM.apk\",\"sha256\":\"05dfdb7b070331c45df28529dd9493fde2b093d0a1aa36b1c42de59f39a9f3ea\",\"notes\":\"ビューの設定で項目が常に同じ位置に表示されるようになりました。自分のタスクでは担当者、プロジェクトではプロジェクトの項目が暗く表示され、選択できない状態になります。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.11\",\"versionCode\":12,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/mqmNWn3cryomZfD4NiUbwe9mvCVhp5Ios2JneHogtI4.apk\",\"sha256\":\"7b1986c1dad9ebe08aeaafd70d05c33c98d027533092ff85f9c952aa9cd5c3d5\",\"notes\":\"ボードのステータス設定が列の表示に反映されるようになりました。自分だけが見られるメモ、タスクへの変換、TXT・Markdown・HTML・JSONでの出力に対応しました。\"}"
   },
   "d1_databases": [
     {
