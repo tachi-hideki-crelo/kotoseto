@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.9\",\"versionCode\":10,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/jEzAmhOuLbe_1twWipJh3LxKGt595GZ8xmtNGjoa6hY.apk\",\"sha256\":\"63d06a085c40ba2b3df451f7fa61317b03bb1719e40473fea80940c7c2af1bb2\",\"notes\":\"タスクに開始日・開始時刻を設定できるようになりました。タイムラインのビューで、開始から期限までをプロジェクトの色で確認できます。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.10\",\"versionCode\":11,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/GOORhgvzpC7KR9C7K6bcAMfkWA4r1yji-TaoWPuntBM.apk\",\"sha256\":\"05dfdb7b070331c45df28529dd9493fde2b093d0a1aa36b1c42de59f39a9f3ea\",\"notes\":\"ビューの設定で項目が常に同じ位置に表示されるようになりました。自分のタスクでは担当者、プロジェクトではプロジェクトの項目が暗く表示され、選択できない状態になります。\"}"
   },
   "d1_databases": [
     {
