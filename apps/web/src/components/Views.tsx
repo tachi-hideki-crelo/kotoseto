@@ -123,7 +123,7 @@ function TaskCard({
   return (
     <article
       ref={drag.setNodeRef}
-      className={`task-card ${task.status === "done" ? "task-done" : ""} ${draggable && !disabled ? "task-card-draggable" : ""} ${drag.isDragging ? "dragging" : ""}`}
+      className={`task-card task-open-surface ${task.status === "done" ? "task-done" : ""} ${draggable && !disabled ? "task-card-draggable" : ""} ${drag.isDragging ? "dragging" : ""}`}
       onPointerDown={
         draggable && !disabled
           ? (event) => {
@@ -202,7 +202,7 @@ function TaskCardContent({
           </span>
         )}
         {onOpen ? (
-          <button type="button" onClick={onOpen}>
+          <button type="button" className="task-open-target" onClick={onOpen}>
             {task.title}
           </button>
         ) : (
@@ -405,7 +405,7 @@ function SortableTaskCard({
         transform: CSS.Translate.toString(sort.transform),
         transition: sort.transition,
       }}
-      className={`gallery-card ${sort.isDragging ? "dragging" : ""}`}
+      className={`gallery-card task-open-surface ${sort.isDragging ? "dragging" : ""}`}
       onMouseDown={(event) => {
         if (
           disabled ||
@@ -607,7 +607,7 @@ function TaskListRow({
       ref={drag.ref}
       onMouseDown={drag.onMouseDown}
       onTouchStart={drag.onTouchStart}
-      className={`task-row project-task-row ${disabled ? "" : "task-external-draggable"} ${task.status === "done" ? "task-done" : ""} ${drag.isDragging ? "dragging" : ""}`}
+      className={`task-row project-task-row task-open-surface ${disabled ? "" : "task-external-draggable"} ${task.status === "done" ? "task-done" : ""} ${drag.isDragging ? "dragging" : ""}`}
       style={
         {
           "--project-color":
@@ -628,7 +628,7 @@ function TaskListRow({
         />
         <button
           type="button"
-          className="task-name"
+          className="task-name task-open-target"
           onClick={() => onOpen(task)}
         >
           <span>{task.title}</span>

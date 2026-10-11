@@ -31,7 +31,7 @@ function TimelineTaskRow({
       ref={drag.ref}
       onMouseDown={drag.onMouseDown}
       onTouchStart={drag.onTouchStart}
-      className={`${unscheduled ? "timeline-unscheduled-task" : "timeline-row"} ${disabled ? "" : "task-external-draggable"} ${task.status === "done" ? "task-done" : ""} ${drag.isDragging ? "dragging" : ""}`}
+      className={`${unscheduled ? "timeline-unscheduled-task task-open-surface" : "timeline-row"} ${disabled ? "" : "task-external-draggable"} ${task.status === "done" ? "task-done" : ""} ${drag.isDragging ? "dragging" : ""}`}
     >
       {children}
     </article>
@@ -150,7 +150,7 @@ export default function TimelineView({
               const project = projects.get(task.projectId);
               return (
                 <TimelineTaskRow key={task.id} task={task} disabled={disabled}>
-                  <div className="timeline-task-label">
+                  <div className="timeline-task-label task-open-surface">
                     <TaskCheck
                       task={task}
                       disabled={disabled}
@@ -162,14 +162,14 @@ export default function TimelineView({
                     />
                     <button
                       type="button"
-                      className="timeline-task-title"
+                      className="timeline-task-title task-open-target"
                       onClick={() => onOpen(task)}
                     >
                       <span className="timeline-task-text">{task.title}</span>
                       <ProjectBadge project={project} />
                     </button>
                   </div>
-                  <div className="timeline-track">
+                  <div className="timeline-track task-open-surface">
                     {days.map((day, index) => (
                       <div
                         key={day}
@@ -180,7 +180,7 @@ export default function TimelineView({
                     ))}
                     <button
                       type="button"
-                      className={`timeline-bar ${span.continuesBefore ? "continues-before" : ""} ${span.continuesAfter ? "continues-after" : ""}`}
+                      className={`timeline-bar task-open-target ${span.continuesBefore ? "continues-before" : ""} ${span.continuesAfter ? "continues-after" : ""}`}
                       style={
                         {
                           gridColumn: `${span.offset + 1} / span ${span.length}`,
@@ -237,7 +237,7 @@ export default function TimelineView({
                 />
                 <button
                   type="button"
-                  className="timeline-task-title"
+                  className="timeline-task-title task-open-target"
                   onClick={() => onOpen(task)}
                 >
                   <span className="timeline-task-text">{task.title}</span>

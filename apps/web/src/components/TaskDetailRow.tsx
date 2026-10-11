@@ -26,7 +26,7 @@ export default function TaskDetailRow({
   const project = snapshot.projects.find((item) => item.id === task.projectId);
   return (
     <div
-      className={`summary-detail-task project-task-row ${task.status === "done" ? "task-done" : ""}`}
+      className={`summary-detail-task project-task-row task-open-surface ${task.status === "done" ? "task-done" : ""}`}
       style={
         { "--project-color": project?.color ?? "#62866b" } as CSSProperties
       }
@@ -44,7 +44,7 @@ export default function TaskDetailRow({
       />
       <button
         type="button"
-        className="summary-detail-open"
+        className="summary-detail-open task-open-target"
         onClick={() => onOpen(task)}
         aria-label={`${task.title}の詳細を開く`}
       >

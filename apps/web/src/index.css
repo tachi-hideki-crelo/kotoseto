@@ -1132,6 +1132,29 @@ h1 {
 .task-external-draggable.dragging {
   opacity: 0.3;
 }
+/* Stretch the existing detail button across its task without nesting controls
+   or adding a second click handler. Keep completion, drag and file actions above. */
+:where(.task-open-surface) {
+  position: relative;
+  isolation: isolate;
+}
+.task-open-target::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  cursor: inherit;
+}
+.task-open-target:focus-visible::after {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+.task-open-surface
+  :where(button:not(.task-open-target), a, input, textarea, select) {
+  position: relative;
+  z-index: 2;
+}
 .task-name-cell {
   display: flex;
   align-items: center;
