@@ -194,6 +194,19 @@ export function viewSelections(view: ViewConfig) {
     periods: view.periods ?? (view.period === "all" ? [] : [view.period]),
   };
 }
+export type ViewScope = { projectId?: string | null; mine?: boolean };
+// Page constraints take precedence over filters hidden by that page. Keep the
+// stored view intact so its Home filters remain available when switching back.
+export function viewForScope(view: ViewConfig, scope: ViewScope): ViewConfig {
+  if (!scope.projectId && !scope.mine) return view;
+  return {
+    ...view,
+    ...(scope.projectId
+      ? { projectId: scope.projectId, projectIds: [scope.projectId] }
+      : {}),
+    ...(scope.mine ? { assignee: "me" as const, assignees: ["me"] } : {}),
+  };
+}
 export type Layout = z.infer<typeof layoutSchema>;
 export type LayoutSave = z.infer<typeof layoutSaveSchema>;
 export const DEFAULT_LAYOUT: Layout = {

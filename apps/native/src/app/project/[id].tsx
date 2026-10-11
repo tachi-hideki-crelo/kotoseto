@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../components/Avatar";
+import { ModalSheet } from "../../components/ModalSheet";
 import { api, errorMessage } from "../../lib/api";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
@@ -43,10 +44,15 @@ function ProjectEditor({ project }: { project: Project }) {
   const [description, setDescription] = useState(project.description);
   const [color, setColor] = useState(project.color);
   const [emoji, setEmoji] = useState<Project["emoji"]>(project.emoji ?? null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<PendingOperation | null>(null);
   const disabled = !workspace.editable || busy;
+  function chooseEmoji(value: Project["emoji"]) {
+    setEmoji(value);
+    setEmojiOpen(false);
+  }
   async function save() {
     if (disabled) return;
     const input = {
@@ -84,14 +90,26 @@ function ProjectEditor({ project }: { project: Project }) {
       </View>
       <ScrollView contentContainerStyle={styles.form}>
         <Text style={styles.label}>プロジェクト名</Text>
-        <TextInput
-          accessibilityLabel="プロジェクト名"
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          maxLength={60}
-          editable={!disabled}
-        />
+        <View style={styles.nameRow}>
+          <TextInput
+            accessibilityLabel="プロジェクト名"
+            style={[styles.input, styles.nameInput]}
+            value={name}
+            onChangeText={setName}
+            maxLength={60}
+            editable={!disabled}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="プロジェクトの絵文字を選択"
+            accessibilityState={{ expanded: emojiOpen }}
+            disabled={disabled}
+            onPress={() => setEmojiOpen(true)}
+            style={styles.emoji}
+          >
+            <Text style={styles.emojiText}>{emoji ?? "☺"}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.label}>説明</Text>
         <TextInput
           accessibilityLabel="説明"
@@ -102,32 +120,6 @@ function ProjectEditor({ project }: { project: Project }) {
           multiline
           editable={!disabled}
         />
-        <Text style={styles.label}>プロジェクトの絵文字</Text>
-        <View style={styles.options}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="絵文字なし"
-            accessibilityState={{ selected: !emoji }}
-            disabled={disabled}
-            onPress={() => setEmoji(null)}
-            style={[styles.emoji, !emoji && styles.selected]}
-          >
-            <Text style={styles.label}>−</Text>
-          </Pressable>
-          {PROJECT_EMOJIS.map((item) => (
-            <Pressable
-              key={item}
-              accessibilityRole="button"
-              accessibilityLabel={`絵文字 ${item}`}
-              accessibilityState={{ selected: emoji === item }}
-              disabled={disabled}
-              onPress={() => setEmoji(item)}
-              style={[styles.emoji, emoji === item && styles.selected]}
-            >
-              <Text style={{ fontSize: 24 }}>{item}</Text>
-            </Pressable>
-          ))}
-        </View>
         <Text style={styles.label}>プロジェクトカラー</Text>
         <View style={styles.options}>
           {PROJECT_COLORS.map((item) => (
@@ -173,6 +165,37 @@ function ProjectEditor({ project }: { project: Project }) {
             </View>
           ))}
       </ScrollView>
+      <ModalSheet
+        title="プロジェクトの絵文字"
+        visible={emojiOpen}
+        onClose={() => setEmojiOpen(false)}
+      >
+        <ScrollView contentContainerStyle={styles.emojiOptions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="絵文字なし"
+            accessibilityState={{ selected: !emoji }}
+            disabled={disabled}
+            onPress={() => chooseEmoji(null)}
+            style={[styles.emoji, !emoji && styles.selected]}
+          >
+            <Text style={styles.emojiText}>−</Text>
+          </Pressable>
+          {PROJECT_EMOJIS.map((item) => (
+            <Pressable
+              key={item}
+              accessibilityRole="button"
+              accessibilityLabel={`絵文字 ${item}`}
+              accessibilityState={{ selected: emoji === item }}
+              disabled={disabled}
+              onPress={() => chooseEmoji(item)}
+              style={[styles.emoji, emoji === item && styles.selected]}
+            >
+              <Text style={styles.emojiText}>{item}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </ModalSheet>
     </SafeAreaView>
   );
 }
@@ -200,6 +223,15 @@ const createStyles = (colors: AppColors) =>
     link: { color: colors.primary, fontSize: 15 },
     error: { color: colors.destructive, lineHeight: 21 },
     options: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    nameRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    nameInput: { flex: 1 },
+    emojiText: { color: colors.foreground, fontSize: 24 },
+    emojiOptions: {
+      padding: 20,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
     emoji: {
       minWidth: 44,
       height: 44,

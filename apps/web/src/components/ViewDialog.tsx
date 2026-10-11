@@ -15,6 +15,8 @@ export default function ViewDialog({
   view,
   projects,
   people,
+  projectScoped,
+  mine,
   onClose,
   onSave,
   onDelete,
@@ -23,6 +25,8 @@ export default function ViewDialog({
   view: ViewConfig;
   projects: Project[];
   people: Person[];
+  projectScoped: boolean;
+  mine: boolean;
   onClose: () => void;
   onSave: (view: ViewConfig) => Promise<void>;
   onDelete: () => Promise<void>;
@@ -89,18 +93,20 @@ export default function ViewDialog({
               <option value="3">全幅</option>
             </select>
           </Field>
-          <MultiSelect
-            label="プロジェクト"
-            values={selected.projectIds}
-            options={projects.map((project) => ({
-              value: project.id,
-              label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
-            }))}
-            disabled={disabled}
-            onChange={(projectIds) =>
-              setValue({ ...value, projectId: null, projectIds })
-            }
-          />
+          {!projectScoped && (
+            <MultiSelect
+              label="プロジェクト"
+              values={selected.projectIds}
+              options={projects.map((project) => ({
+                value: project.id,
+                label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
+              }))}
+              disabled={disabled}
+              onChange={(projectIds) =>
+                setValue({ ...value, projectId: null, projectIds })
+              }
+            />
+          )}
           <MultiSelect
             label="ステータス"
             values={selected.statuses}
@@ -113,26 +119,28 @@ export default function ViewDialog({
               setValue({ ...value, status: "all", statuses })
             }
           />
-          <MultiSelect
-            label="担当者"
-            values={selected.assignees}
-            options={[
-              { value: "me", label: "自分" },
-              { value: "unassigned", label: "未割り当て" },
-              ...[
-                ...new Map(
-                  people.map((person) => [person.id, person]),
-                ).values(),
-              ].map((person) => ({
-                value: `user:${person.id}`,
-                label: person.name,
-              })),
-            ]}
-            disabled={disabled}
-            onChange={(assignees) =>
-              setValue({ ...value, assignee: "all", assignees })
-            }
-          />
+          {!mine && (
+            <MultiSelect
+              label="担当者"
+              values={selected.assignees}
+              options={[
+                { value: "me", label: "自分" },
+                { value: "unassigned", label: "未割り当て" },
+                ...[
+                  ...new Map(
+                    people.map((person) => [person.id, person]),
+                  ).values(),
+                ].map((person) => ({
+                  value: `user:${person.id}`,
+                  label: person.name,
+                })),
+              ]}
+              disabled={disabled}
+              onChange={(assignees) =>
+                setValue({ ...value, assignee: "all", assignees })
+              }
+            />
+          )}
           <MultiSelect
             label="優先度"
             values={selected.priorities}

@@ -10,6 +10,7 @@ import {
   summarizeTasks,
   tokyoDate,
   type ViewConfig,
+  viewForScope,
   viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
@@ -984,7 +985,12 @@ function HomeScreen() {
                     onPress={() =>
                       router.push({
                         pathname: "/view/[id]",
-                        params: { id: "new" },
+                        params: {
+                          id: "new",
+                          projectId: project?.id,
+                          mine:
+                            widgetConfig?.kind === "mine" ? "true" : undefined,
+                        },
                       })
                     }
                   >
@@ -1017,7 +1023,10 @@ function HomeScreen() {
               {snapshot.layout.views.map((layoutView, index) => (
                 <TaskView
                   key={layoutView.id}
-                  view={layoutView}
+                  view={viewForScope(layoutView, {
+                    projectId: project?.id,
+                    mine: widgetConfig?.kind === "mine",
+                  })}
                   snapshot={snapshot}
                   index={index}
                   count={snapshot.layout.views.length}
@@ -1025,7 +1034,12 @@ function HomeScreen() {
                   onConfigure={() =>
                     router.push({
                       pathname: "/view/[id]",
-                      params: { id: layoutView.id },
+                      params: {
+                        id: layoutView.id,
+                        projectId: project?.id,
+                        mine:
+                          widgetConfig?.kind === "mine" ? "true" : undefined,
+                      },
                     })
                   }
                   onMove={(offset) => moveView(index, offset)}

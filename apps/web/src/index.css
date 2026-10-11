@@ -3498,6 +3498,30 @@ dialog::backdrop {
   border-color: var(--primary);
   background: var(--accent);
 }
+.project-name-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.project-name-input input {
+  flex: 1;
+  min-width: 0;
+}
+.project-emoji-trigger {
+  flex: 0 0 46px;
+  height: 46px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--foreground);
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+}
+.project-emoji-trigger[aria-expanded="true"] {
+  border-color: var(--primary);
+  background: var(--accent);
+}
 .summary-detail-scroll > .form-error {
   padding: 0 24px;
   text-align: center;

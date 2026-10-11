@@ -3,6 +3,7 @@ import {
   DEFAULT_LAYOUT,
   filterTasks,
   type Task,
+  viewForScope,
   viewSchema,
   viewSelections,
 } from "../packages/shared/src/index";
@@ -28,6 +29,79 @@ function task(id: string, fields: Partial<Task> = {}): Task {
     ...fields,
   };
 }
+describe("page view scope", () => {
+  it("keeps Home filters intact when another page overrides a hidden filter", () => {
+    const saved = {
+      ...view,
+      projectId: "other",
+      projectIds: ["other"],
+      assignee: "unassigned" as const,
+      assignees: ["unassigned"],
+    };
+    expect(viewForScope(saved, {})).toBe(saved);
+    const scoped = viewForScope(saved, { projectId: "one", mine: true });
+    expect(viewSelections(scoped)).toMatchObject({
+      projectIds: ["one"],
+      assignees: ["me"],
+    });
+    expect(viewSelections(saved)).toMatchObject({
+      projectIds: ["other"],
+      assignees: ["unassigned"],
+    });
+    expect(
+      filterTasks(
+        [
+          task("own"),
+          task("unassigned", { assigneeId: null }),
+          task("other", { projectId: "other" }),
+        ],
+        scoped,
+        "owner",
+        now,
+      ).map((task) => task.id),
+    ).toEqual(["own"]);
+  });
+  it("replaces only the hidden group and keeps all visible filters effective", () => {
+    const saved = {
+      ...view,
+      projectIds: ["other"],
+      assignees: ["unassigned"],
+      statuses: ["todo" as const],
+      priorities: ["high" as const],
+      periods: ["today" as const],
+    };
+    const tasks = [
+      task("own"),
+      task("none", { assigneeId: null }),
+      task("other-own", { projectId: "other" }),
+      task("other-none", { projectId: "other", assigneeId: null }),
+      task("low", { priority: "low" }),
+      task("done", { status: "done" }),
+      task("tomorrow", { dueDate: "2026-10-12" }),
+    ];
+    expect(
+      filterTasks(tasks, viewForScope(saved, { mine: true }), "owner", now).map(
+        (task) => task.id,
+      ),
+    ).toEqual(["other-own"]);
+    expect(
+      filterTasks(
+        tasks,
+        viewForScope(saved, { projectId: "one" }),
+        "owner",
+        now,
+      ).map((task) => task.id),
+    ).toEqual(["none"]);
+    expect(
+      filterTasks(
+        tasks,
+        viewForScope(saved, { projectId: "one", mine: true }),
+        "owner",
+        now,
+      ).map((task) => task.id),
+    ).toEqual(["own"]);
+  });
+});
 describe("multi-select views", () => {
   it("inherits scalar filters from legacy layouts, while explicit empty arrays mean all", () => {
     const old = {

@@ -4,8 +4,8 @@ import {
   type Project,
   type Snapshot,
 } from "@taskroom/shared";
-import { Check, Copy, Link2, LoaderCircle, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, Link2, LoaderCircle, Smile, Trash2 } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
@@ -27,11 +27,19 @@ export default function ProjectDialog({
     [description, setDescription] = useState(project?.description ?? ""),
     [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]);
   const [emoji, setEmoji] = useState<Project["emoji"]>(project?.emoji ?? null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const emojiPickerId = useId();
+  const emojiTrigger = useRef<HTMLButtonElement>(null);
   const [email, setEmail] = useState(""),
     [link, setLink] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const operation = useOperation();
+  function chooseEmoji(value: Project["emoji"]) {
+    setEmoji(value);
+    setEmojiOpen(false);
+    emojiTrigger.current?.focus();
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!snapshot.workspace) return;
@@ -110,15 +118,74 @@ export default function ProjectDialog({
       <div className="modal-body">
         <form onSubmit={save} className="stack-form">
           <Field label="プロジェクト名">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例：Webサイトのリニューアル"
-              required
-              maxLength={60}
-              disabled={disabled}
-            />
+            <div className="project-name-input">
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="例：Webサイトのリニューアル"
+                required
+                maxLength={60}
+                disabled={disabled}
+              />
+              <button
+                ref={emojiTrigger}
+                type="button"
+                className="project-emoji-trigger"
+                aria-label="プロジェクトの絵文字を選択"
+                aria-expanded={emojiOpen}
+                aria-controls={emojiPickerId}
+                disabled={disabled || busy}
+                onClick={() => setEmojiOpen((open) => !open)}
+                onKeyDown={(event) => {
+                  if (emojiOpen && event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setEmojiOpen(false);
+                  }
+                }}
+              >
+                {emoji ?? <Smile size={24} aria-hidden="true" />}
+              </button>
+            </div>
           </Field>
+          {emojiOpen && (
+            <fieldset
+              id={emojiPickerId}
+              className="emoji-picker"
+              disabled={disabled || busy}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setEmojiOpen(false);
+                  emojiTrigger.current?.focus();
+                }
+              }}
+            >
+              <legend>プロジェクトの絵文字</legend>
+              <div className="emoji-options">
+                <button
+                  type="button"
+                  aria-label="絵文字なし"
+                  aria-pressed={!emoji}
+                  onClick={() => chooseEmoji(null)}
+                >
+                  −
+                </button>
+                {PROJECT_EMOJIS.map((item) => (
+                  <button
+                    type="button"
+                    key={item}
+                    aria-label={`絵文字 ${item}`}
+                    aria-pressed={emoji === item}
+                    onClick={() => chooseEmoji(item)}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <Field label="説明">
             <textarea
               value={description}
@@ -129,30 +196,6 @@ export default function ProjectDialog({
               disabled={disabled}
             />
           </Field>
-          <fieldset className="emoji-picker" disabled={disabled || busy}>
-            <legend>プロジェクトの絵文字</legend>
-            <div className="emoji-options">
-              <button
-                type="button"
-                aria-label="絵文字なし"
-                aria-pressed={!emoji}
-                onClick={() => setEmoji(null)}
-              >
-                −
-              </button>
-              {PROJECT_EMOJIS.map((item) => (
-                <button
-                  type="button"
-                  key={item}
-                  aria-label={`絵文字 ${item}`}
-                  aria-pressed={emoji === item}
-                  onClick={() => setEmoji(item)}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-          </fieldset>
           <div className="field">
             <span>プロジェクトカラー</span>
             <div className="color-options">

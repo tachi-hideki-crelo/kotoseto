@@ -26,6 +26,7 @@ import {
   type Task,
   type TaskFields,
   type ViewConfig,
+  viewForScope,
   viewSelections,
 } from "@taskroom/shared";
 import {
@@ -1139,7 +1140,10 @@ export default function App() {
                     <div className="views-grid">
                       {snapshot.layout.views.map((view) => {
                         const effective = {
-                          ...view,
+                          ...viewForScope(view, {
+                            projectId: selectedProject,
+                            mine: section === "mine",
+                          }),
                           ...(sortPriority
                             ? { sort: "priority" as const }
                             : {}),
@@ -1334,6 +1338,8 @@ export default function App() {
           view={viewDialog}
           projects={snapshot.projects}
           people={snapshot.people}
+          projectScoped={Boolean(selectedProject)}
+          mine={section === "mine"}
           onClose={() => setViewDialog(null)}
           canDelete={
             snapshot.layout.views.length > 1 &&

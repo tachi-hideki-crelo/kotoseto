@@ -4,6 +4,7 @@ import {
   PRIORITY_LABELS,
   STATUS_LABELS,
   type ViewConfig,
+  type ViewScope,
   viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
@@ -134,7 +135,11 @@ function Choice<T extends ChoiceValue>({
 
 export default function ViewEditorRoute() {
   const { styles } = useThemedStyles(createStyles);
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, projectId, mine } = useLocalSearchParams<{
+    id: string;
+    projectId?: string;
+    mine?: string;
+  }>();
   const workspace = useWorkspace();
   const snapshot = workspace.data;
   if (!snapshot)
@@ -144,6 +149,12 @@ export default function ViewEditorRoute() {
       </SafeAreaView>
     );
   const existing = snapshot.layout.views.find((view) => view.id === id);
+  const scope: ViewScope = {
+    projectId: snapshot.projects.some((project) => project.id === projectId)
+      ? projectId
+      : null,
+    mine: mine === "true",
+  };
   if (id !== "new" && !existing)
     return (
       <SafeAreaView style={styles.center}>
@@ -155,9 +166,10 @@ export default function ViewEditorRoute() {
     );
   return (
     <ViewEditor
-      key={`${snapshot.user.id}:${id}`}
+      key={`${snapshot.user.id}:${id}:${scope.projectId ?? "all"}:${scope.mine}`}
       id={id}
       initial={existing ?? null}
+      scope={scope}
     />
   );
 }
@@ -165,9 +177,11 @@ export default function ViewEditorRoute() {
 function ViewEditor({
   id,
   initial,
+  scope,
 }: {
   id: string;
   initial: ViewConfig | null;
+  scope: ViewScope;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
@@ -178,6 +192,7 @@ function ViewEditor({
       id: Crypto.randomUUID(),
       title: "新しいビュー",
       width: 1,
+      projectId: scope.projectId ?? null,
     },
   );
   const [baseVersion, setBaseVersion] = useState(snapshot?.layoutVersion ?? 0);
@@ -375,18 +390,20 @@ function ViewEditor({
           onChange={(value) => change("type", value)}
           disabled={!workspace.editable || busy || conflict}
         />
-        <MultiChoice
-          label="プロジェクト"
-          values={selected.projectIds}
-          options={[
-            ...snapshot.projects.map((project) => ({
-              value: project.id,
-              label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
-            })),
-          ]}
-          onChange={(value) => change("projectIds", value)}
-          disabled={!workspace.editable || busy || conflict}
-        />
+        {!scope.projectId && (
+          <MultiChoice
+            label="プロジェクト"
+            values={selected.projectIds}
+            options={[
+              ...snapshot.projects.map((project) => ({
+                value: project.id,
+                label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
+              })),
+            ]}
+            onChange={(value) => change("projectIds", value)}
+            disabled={!workspace.editable || busy || conflict}
+          />
+        )}
         <MultiChoice
           label="ステータス"
           values={selected.statuses}
@@ -399,24 +416,26 @@ function ViewEditor({
           onChange={(value) => change("statuses", value)}
           disabled={!workspace.editable || busy || conflict}
         />
-        <MultiChoice
-          label="担当者"
-          values={selected.assignees}
-          options={[
-            { value: "me", label: "自分" },
-            { value: "unassigned", label: "未割り当て" },
-            ...[
-              ...new Map(
-                snapshot.people.map((person) => [person.id, person]),
-              ).values(),
-            ].map((person) => ({
-              value: `user:${person.id}`,
-              label: person.name,
-            })),
-          ]}
-          onChange={(value) => change("assignees", value)}
-          disabled={!workspace.editable || busy || conflict}
-        />
+        {!scope.mine && (
+          <MultiChoice
+            label="担当者"
+            values={selected.assignees}
+            options={[
+              { value: "me", label: "自分" },
+              { value: "unassigned", label: "未割り当て" },
+              ...[
+                ...new Map(
+                  snapshot.people.map((person) => [person.id, person]),
+                ).values(),
+              ].map((person) => ({
+                value: `user:${person.id}`,
+                label: person.name,
+              })),
+            ]}
+            onChange={(value) => change("assignees", value)}
+            disabled={!workspace.editable || busy || conflict}
+          />
+        )}
         <MultiChoice
           label="優先度"
           values={selected.priorities}

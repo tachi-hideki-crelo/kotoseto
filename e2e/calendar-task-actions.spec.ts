@@ -307,9 +307,29 @@ test("project settings edit emoji and phone day details fit with tappable comple
     name: "プロジェクトの設定",
     exact: true,
   });
+  const emojiTrigger = settings.getByRole("button", {
+    name: "プロジェクトの絵文字を選択",
+    exact: true,
+  });
+  await expect(
+    settings.getByRole("button", { name: "絵文字 🚀", exact: true }),
+  ).toHaveCount(0);
+  await emojiTrigger.click();
+  await expect(emojiTrigger).toHaveAttribute("aria-expanded", "true");
+  await settings
+    .getByRole("button", { name: "絵文字 🎨", exact: true })
+    .press("Escape");
+  await expect(emojiTrigger).toBeFocused();
+  await expect(settings).toBeVisible();
+  await expect(emojiTrigger).toHaveAttribute("aria-expanded", "false");
+  await emojiTrigger.click();
   await settings
     .getByRole("button", { name: "絵文字 🚀", exact: true })
     .click();
+  await expect(emojiTrigger).toHaveText("🚀");
+  await expect(
+    settings.getByRole("button", { name: "絵文字 🚀", exact: true }),
+  ).toHaveCount(0);
   await settings
     .getByRole("button", { name: "設定を保存", exact: true })
     .click();
