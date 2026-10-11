@@ -59,11 +59,15 @@ const ThemeContext = createContext(lightColors);
 export function AppThemeProvider({
   children,
   mode,
-}: PropsWithChildren<{ mode?: "light" | "dark" }>) {
+}: PropsWithChildren<{ mode?: "light" | "dark" | "system" }>) {
   const system = useColorScheme();
   return (
     <ThemeContext
-      value={(mode ?? system) === "dark" ? darkColors : lightColors}
+      value={
+        (mode === "system" || !mode ? system : mode) === "dark"
+          ? darkColors
+          : lightColors
+      }
     >
       {children}
     </ThemeContext>

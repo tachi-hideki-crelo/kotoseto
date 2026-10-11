@@ -1,6 +1,7 @@
 import { CACHE_TTL, type Snapshot } from "@taskroom/shared";
 
 interface CacheRecord {
+  layoutPlatform: "mobile";
   savedAt: number;
   snapshot: Snapshot;
 }
@@ -10,6 +11,7 @@ export function serializeTaskCache(
   savedAt: number,
 ): string {
   const record: CacheRecord = {
+    layoutPlatform: "mobile",
     savedAt,
     snapshot: {
       ...snapshot,
@@ -30,7 +32,7 @@ export function parseTaskCache(
   try {
     const record = JSON.parse(raw) as CacheRecord;
     if (
-      !record ||
+      record?.layoutPlatform !== "mobile" ||
       !Number.isFinite(record.savedAt) ||
       record.savedAt > now ||
       now - record.savedAt >= CACHE_TTL ||

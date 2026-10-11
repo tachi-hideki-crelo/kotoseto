@@ -1,7 +1,7 @@
 import { PROJECT_COLORS, PROJECT_EMOJIS, type Project } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -24,7 +24,10 @@ export default function ProjectRoute() {
   const workspace = useWorkspace();
   const project = workspace.data?.projects.find((project) => project.id === id);
   const { styles } = useThemedStyles(createStyles);
-  if (project?.role !== "admin")
+  if (
+    (id === "new" && !workspace.data?.workspace) ||
+    (id !== "new" && project?.role !== "admin")
+  )
     return (
       <SafeAreaView style={styles.page}>
         <Text style={styles.error}>
@@ -37,26 +40,34 @@ export default function ProjectRoute() {
     );
   return <ProjectEditor key={`${workspace.userId}:${id}`} project={project} />;
 }
-function ProjectEditor({ project }: { project: Project }) {
+function ProjectEditor({ project }: { project?: Project }) {
   const workspace = useWorkspace();
   const { colors, styles } = useThemedStyles(createStyles);
-  const [name, setName] = useState(project.name);
-  const [description, setDescription] = useState(project.description);
-  const [color, setColor] = useState(project.color);
-  const [emoji, setEmoji] = useState<Project["emoji"]>(project.emoji ?? null);
+  const [name, setName] = useState(project?.name ?? "");
+  const [description, setDescription] = useState(project?.description ?? "");
+  const [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]);
+  const [emoji, setEmoji] = useState<Project["emoji"]>(project?.emoji ?? null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<PendingOperation | null>(null);
+  const lock = useRef(false),
+    savedId = useRef<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const disabled = !workspace.editable || busy;
   function chooseEmoji(value: Project["emoji"]) {
     setEmoji(value);
     setEmojiOpen(false);
   }
   async function save() {
-    if (disabled) return;
+    if (disabled || lock.current || !workspace.data?.workspace) return;
     const input = {
-      id: project.id,
       name: name.trim(),
       description,
       color,
@@ -66,27 +77,66 @@ function ProjectEditor({ project }: { project: Project }) {
       setError("プロジェクト名を入力してください");
       return;
     }
+    lock.current = true;
     setBusy(true);
     setError(null);
     try {
-      pending.current = operationFor(pending.current, input, Crypto.randomUUID);
-      await api.projects.update({ ...input, operationId: pending.current.id });
-      pending.current = null;
-      await workspace.refresh(true);
-      router.back();
+      if (!savedId.current) {
+        const fields = project
+          ? { ...input, id: project.id }
+          : { ...input, workspaceId: workspace.data.workspace.id };
+        pending.current = operationFor(
+          pending.current,
+          fields,
+          Crypto.randomUUID,
+        );
+        const result = project
+          ? await api.projects.update({
+              ...input,
+              id: project.id,
+              operationId: pending.current.id,
+            })
+          : await api.projects.create({
+              ...input,
+              workspaceId: workspace.data.workspace.id,
+              operationId: pending.current.id,
+            });
+        savedId.current = result.id;
+        if (!mounted.current) return;
+        pending.current = null;
+      }
+      const refreshed = await workspace.refresh(true);
+      if (!mounted.current) return;
+      if (!refreshed) {
+        setError("保存は完了しました。画面の再読み込みを再試行してください。");
+        return;
+      }
+      if (project) router.back();
+      else
+        router.replace({
+          pathname: "/",
+          params: { project: savedId.current, mode: "page" },
+        });
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (mounted.current) setError(errorMessage(cause));
     } finally {
-      setBusy(false);
+      lock.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => router.back()}
+        >
           <Text style={styles.link}>‹ 戻る</Text>
         </Pressable>
-        <Text style={styles.heading}>プロジェクトの設定</Text>
+        <Text style={styles.heading}>
+          {project ? "プロジェクトの設定" : "新しいプロジェクト"}
+        </Text>
       </View>
       <ScrollView contentContainerStyle={styles.form}>
         <Text style={styles.label}>プロジェクト名</Text>
@@ -97,13 +147,13 @@ function ProjectEditor({ project }: { project: Project }) {
             value={name}
             onChangeText={setName}
             maxLength={60}
-            editable={!disabled}
+            editable={!disabled && !savedId.current}
           />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="プロジェクトの絵文字を選択"
             accessibilityState={{ expanded: emojiOpen }}
-            disabled={disabled}
+            disabled={disabled || Boolean(savedId.current)}
             onPress={() => setEmojiOpen(true)}
             style={styles.emoji}
           >
@@ -118,7 +168,7 @@ function ProjectEditor({ project }: { project: Project }) {
           onChangeText={setDescription}
           maxLength={500}
           multiline
-          editable={!disabled}
+          editable={!disabled && !savedId.current}
         />
         <Text style={styles.label}>プロジェクトカラー</Text>
         <View style={styles.options}>
@@ -128,7 +178,7 @@ function ProjectEditor({ project }: { project: Project }) {
               accessibilityRole="button"
               accessibilityLabel={`カラー ${item}`}
               accessibilityState={{ selected: color === item }}
-              disabled={disabled}
+              disabled={disabled || Boolean(savedId.current)}
               onPress={() => setColor(item)}
               style={[styles.emoji, { backgroundColor: item }]}
             >
@@ -152,12 +202,18 @@ function ProjectEditor({ project }: { project: Project }) {
           {busy ? (
             <ActivityIndicator color={colors.primaryForeground} />
           ) : (
-            <Text style={styles.saveText}>設定を保存</Text>
+            <Text style={styles.saveText}>
+              {savedId.current
+                ? "画面を再読み込み"
+                : project
+                  ? "設定を保存"
+                  : "プロジェクトを作成"}
+            </Text>
           )}
         </Pressable>
-        <Text style={styles.label}>プロジェクトのメンバー</Text>
+        {project && <Text style={styles.label}>プロジェクトのメンバー</Text>}
         {workspace.data?.people
-          .filter((person) => person.projectId === project.id)
+          .filter((person) => person.projectId === project?.id)
           .map((person) => (
             <View key={person.id} style={styles.member}>
               <Avatar person={person} size={32} />

@@ -264,10 +264,13 @@ export async function saveLayout(
   input: {
     workspaceId: string;
     layout: LayoutSave;
+    platform?: "web" | "mobile";
     version: number;
     operationId: string;
   },
 ) {
+  const table =
+    input.platform === "mobile" ? "mobile_page_layouts" : "page_layouts";
   let layout = input.layout;
   if (
     layout.summaryCards === undefined ||
@@ -284,7 +287,7 @@ export async function saveLayout(
   ) {
     const stored = await sql(
       ctx,
-      "SELECT data FROM page_layouts WHERE user_id=? AND workspace_id=?",
+      `SELECT data FROM ${table} WHERE user_id=? AND workspace_id=?`,
       ctx.user.id,
       input.workspaceId,
     ).first<{ data: string }>();
@@ -340,7 +343,7 @@ export async function saveLayout(
     [
       sql(
         ctx,
-        "INSERT INTO page_layouts(user_id,workspace_id,data,version) SELECT ?,?,?,1 WHERE ?=0 OR EXISTS(SELECT 1 FROM page_layouts WHERE user_id=? AND workspace_id=?) ON CONFLICT(user_id,workspace_id) DO UPDATE SET data=excluded.data,version=page_layouts.version+1 WHERE page_layouts.version=?",
+        `INSERT INTO ${table}(user_id,workspace_id,data,version) SELECT ?,?,?,1 WHERE ?=0 OR EXISTS(SELECT 1 FROM ${table} WHERE user_id=? AND workspace_id=?) ON CONFLICT(user_id,workspace_id) DO UPDATE SET data=excluded.data,version=${table}.version+1 WHERE ${table}.version=?`,
         ctx.user.id,
         input.workspaceId,
         JSON.stringify(layout),

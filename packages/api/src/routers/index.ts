@@ -2,6 +2,7 @@ import { ORPCError, type RouterClient } from "@orpc/server";
 import {
   dateOnlySchema,
   idSchema,
+  layoutPlatformSchema,
   layoutSaveSchema,
   type Notification,
   noteFieldsSchema,
@@ -146,10 +147,17 @@ export const appRouter = {
       ),
   },
   snapshot: p
-    .input(z.object({ completedHistory: z.boolean().optional() }).optional())
+    .input(
+      z
+        .object({
+          completedHistory: z.boolean().optional(),
+          platform: layoutPlatformSchema.optional(),
+        })
+        .optional(),
+    )
     .handler(({ context, input }) =>
       runService("snapshot", context, () =>
-        snapshot(context, input?.completedHistory),
+        snapshot(context, input?.completedHistory, input?.platform),
       ),
     ),
   tasks: {
@@ -500,6 +508,7 @@ export const appRouter = {
         operationSchema.extend({
           workspaceId: idSchema,
           layout: layoutSaveSchema,
+          platform: layoutPlatformSchema.optional(),
           version: z.number().int().nonnegative(),
         }),
       )

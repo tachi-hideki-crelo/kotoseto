@@ -90,7 +90,10 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       };
       const work = (async (): Promise<boolean> => {
         try {
-          const next = await api.snapshot();
+          const next = await api.snapshot({
+            platform: "mobile",
+            completedHistory: true,
+          });
           if (currentGeneration !== generation.current) return false;
           if (next.user.id !== userId) {
             await invalidate(

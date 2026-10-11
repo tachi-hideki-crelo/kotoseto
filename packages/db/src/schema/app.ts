@@ -256,6 +256,21 @@ export const pageLayouts = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.workspaceId] })],
 );
+// Mobile display preferences have independent versions and never overwrite Web.
+export const mobilePageLayouts = sqliteTable(
+  "mobile_page_layouts",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    data: text().notNull(),
+    version: integer().notNull().default(1),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workspaceId] })],
+);
 export const notifications = sqliteTable(
   "notifications",
   {

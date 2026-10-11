@@ -188,6 +188,8 @@ export const completedTaskVisibilitySchema = z.enum([
 export type CompletedTaskVisibility = z.infer<
   typeof completedTaskVisibilitySchema
 >;
+export const layoutPlatformSchema = z.enum(["web", "mobile"]);
+export type LayoutPlatform = z.infer<typeof layoutPlatformSchema>;
 export const layoutSaveSchema = z
   .object({
     views: z.array(viewSchema).min(1).max(12),

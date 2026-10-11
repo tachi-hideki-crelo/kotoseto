@@ -256,6 +256,7 @@ export async function bootstrapOwner(ctx: Context) {
 export async function snapshot(
   ctx: Context,
   completedHistory = false,
+  platform: "web" | "mobile" = "web",
 ): Promise<Snapshot> {
   await bootstrapOwner(ctx);
   const projects = await rows<Project>(
@@ -271,7 +272,7 @@ export async function snapshot(
   const layoutRecord = workspace
     ? await sql(
         ctx,
-        "SELECT data,version FROM page_layouts WHERE user_id=? AND workspace_id=?",
+        `SELECT data,version FROM ${platform === "mobile" ? "mobile_page_layouts" : "page_layouts"} WHERE user_id=? AND workspace_id=?`,
         ctx.user.id,
         workspace.id,
       ).first<{ data: string; version: number }>()

@@ -260,6 +260,7 @@ function ViewEditor({
       pending.current = operationFor(pending.current, value, Crypto.randomUUID);
       await api.layout.save({
         ...value,
+        platform: "mobile",
         layout: parsed.data,
         operationId: pending.current.id,
       });
@@ -322,6 +323,7 @@ function ViewEditor({
       );
       await api.layout.save({
         ...input,
+        platform: "mobile",
         operationId: pendingDelete.current.id,
       });
       pendingDelete.current = null;
@@ -475,19 +477,8 @@ function ViewEditor({
           onChange={(value) => change("sort", value)}
           disabled={!workspace.editable || busy || conflict}
         />
-        <Choice
-          label="PCでの横幅"
-          value={draft.width}
-          options={[
-            { value: 1, label: "1列" },
-            { value: 2, label: "2列" },
-            { value: 3, label: "全幅" },
-          ]}
-          onChange={(value) => change("width", value)}
-          disabled={!workspace.editable || busy || conflict}
-        />
         <Text style={styles.note}>
-          この設定はWeb版とほかの端末にも同期されます。スマホでは縦に並びます。
+          ビューの並びと設定はスマホ専用です。PCの設定には反映されません。スマホでは縦に並びます。
         </Text>
         {error && <Text style={styles.error}>{error}</Text>}
         <Pressable

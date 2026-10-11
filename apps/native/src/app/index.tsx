@@ -3,6 +3,7 @@ import {
   type Attachment,
   DEFAULT_LAYOUT,
   filterTasks,
+  isTaskVisible,
   type Layout,
   type Message,
   type Notification,
@@ -15,10 +16,11 @@ import {
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,6 +33,7 @@ import { AttachmentField } from "../components/AttachmentField";
 import { Avatar } from "../components/Avatar";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
 import { ModalSheet } from "../components/ModalSheet";
+import { MonthCalendar } from "../components/MonthCalendar";
 import { Notes } from "../components/Notes";
 import { ProfileSettings } from "../components/ProfileSettings";
 import {
@@ -42,7 +45,6 @@ import { TaskView } from "../components/TaskView";
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { authClient } from "../lib/auth";
-import { monthGrid } from "../lib/calendar";
 import { mergeChatMessages, useChatRead } from "../lib/chat-read";
 import { parseHomeLink, tasksForWidget } from "../lib/home-link";
 import { hasMention, mentionToken } from "../lib/mentions";
@@ -195,13 +197,18 @@ function HomeScreen() {
           snapshot.user.id,
           mode === "calendar",
         )
-      : filterTasks(snapshot.tasks, view, snapshot.user.id)
+      : filterTasks(
+          snapshot.tasks.filter((task) =>
+            isTaskVisible(task, snapshot.layout.completedTaskVisibility),
+          ),
+          view,
+          snapshot.user.id,
+        )
     : [];
   const summary =
     (project
       ? snapshot?.taskSummaries?.projects[project.id]?.all
       : snapshot?.taskSummaries?.all) ?? summarizeTasks(tasks);
-  const calendar = useMemo(() => monthGrid(tasks, month), [tasks, month]);
 
   useEffect(() => {
     if (!workspace.userId) {
@@ -468,6 +475,7 @@ function HomeScreen() {
       );
       await api.layout.save({
         ...input,
+        platform: "mobile",
         operationId: pendingLayout.current.id,
       });
       pendingLayout.current = null;
@@ -728,7 +736,12 @@ function HomeScreen() {
     <SafeAreaView style={styles.page}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.brand}>コトセト</Text>
+          <Image
+            accessible
+            source={require("../../assets/icon.png")}
+            accessibilityLabel="コトセト"
+            style={{ width: 44, height: 44, borderRadius: 12 }}
+          />
           <Text style={styles.muted}>{snapshot.user.name} さん</Text>
         </View>
         <Pressable
@@ -825,6 +838,20 @@ function HomeScreen() {
               </Text>
             </Pressable>
           ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="プロジェクトを作成"
+            disabled={!workspace.editable || uploading}
+            onPress={() =>
+              router.push({ pathname: "/project/[id]", params: { id: "new" } })
+            }
+            style={[
+              styles.chip,
+              (!workspace.editable || uploading) && styles.disabled,
+            ]}
+          >
+            <Text style={styles.link}>＋ 作成</Text>
+          </Pressable>
         </ScrollView>
       )}
       <View style={styles.tabs}>
@@ -974,37 +1001,48 @@ function HomeScreen() {
             </View>
           )}
           {mode === "page" && (
-            <View style={styles.overview}>
-              {snapshot.layout.summaryCards.map((card) => (
+            <>
+              <View style={styles.pageHeading}>
+                <Text style={styles.sectionTitle}>タスクの概要</Text>
                 <Pressable
-                  key={card}
                   accessibilityRole="button"
-                  accessibilityLabel={`${SUMMARY_LABELS[card]}の詳細を見る`}
-                  onPress={() => setSummaryCard(card)}
-                  style={[
-                    styles.overviewCard,
-                    {
-                      backgroundColor: {
-                        all: colors.sky,
-                        today: colors.peach,
-                        completed: colors.mint,
-                        progress: colors.lemon,
-                        upcoming: colors.secondary,
-                        overdue: colors.peach,
-                      }[card],
-                    },
-                  ]}
+                  onPress={() => router.push("/settings")}
                 >
-                  <Text style={styles.overviewLabel}>
-                    {SUMMARY_LABELS[card]}
-                  </Text>
-                  <Text style={styles.overviewValue}>
-                    {summary[card]}
-                    {card === "progress" ? "%" : ""}
-                  </Text>
+                  <Text style={styles.link}>カードの設定</Text>
                 </Pressable>
-              ))}
-            </View>
+              </View>
+              <View style={styles.overview}>
+                {snapshot.layout.summaryCards.map((card) => (
+                  <Pressable
+                    key={card}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${SUMMARY_LABELS[card]}の詳細を見る`}
+                    onPress={() => setSummaryCard(card)}
+                    style={[
+                      styles.overviewCard,
+                      {
+                        backgroundColor: {
+                          all: colors.sky,
+                          today: colors.peach,
+                          completed: colors.mint,
+                          progress: colors.lemon,
+                          upcoming: colors.secondary,
+                          overdue: colors.peach,
+                        }[card],
+                      },
+                    ]}
+                  >
+                    <Text style={styles.overviewLabel}>
+                      {SUMMARY_LABELS[card]}
+                    </Text>
+                    <Text style={styles.overviewValue}>
+                      {summary[card]}
+                      {card === "progress" ? "%" : ""}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
           )}
           {mode === "page" && (
             <>
@@ -1093,94 +1131,34 @@ function HomeScreen() {
           )}
           {mode === "calendar" && (
             <View style={styles.calendar}>
-              <View style={styles.monthHeader}>
-                <Pressable
-                  onPress={() => {
-                    setMonth(shiftMonth(month, -1));
-                    setSelectedDay(null);
-                  }}
-                >
-                  <Text style={styles.link}>‹ 前月</Text>
-                </Pressable>
-                <Text style={styles.sectionTitle}>
-                  {month.replace("-", "年")}月
-                </Text>
-                <Pressable
-                  onPress={() => {
-                    setMonth(shiftMonth(month, 1));
-                    setSelectedDay(null);
-                  }}
-                >
-                  <Text style={styles.link}>翌月 ›</Text>
-                </Pressable>
-              </View>
               {monthError && <Text style={styles.error}>{monthError}</Text>}
-              <View style={styles.weekdays}>
-                {["月", "火", "水", "木", "金", "土", "日"].map((day) => (
-                  <Text key={day} style={styles.weekday}>
-                    {day}
-                  </Text>
-                ))}
-              </View>
-              <View style={styles.calendarGrid}>
-                {calendar.map((day) => (
-                  <Pressable
-                    key={day.date}
-                    onPress={() => {
-                      if (widgetConfig?.kind === "calendar") {
-                        router.push({
-                          pathname: "/calendar-day",
-                          params: {
-                            date: day.date,
-                            slot: String(widgetConfig.slot),
-                          },
-                        });
-                      } else {
-                        setSelectedDay(day.date);
-                        setCalendarDay({ date: day.date, view });
-                      }
-                    }}
-                    style={[
-                      styles.calendarDay,
-                      selectedDay === day.date && styles.selectedDay,
-                    ]}
-                  >
-                    <Text
-                      style={[styles.dayNumber, !day.inMonth && styles.faded]}
-                    >
-                      {Number(day.date.slice(-2))}
-                    </Text>
-                    {(monthResult?.key ===
-                    `${workspace.userId}:${widgetConfig?.slot}:${month}`
-                      ? (monthResult.counts[day.date] ?? 0) > 0
-                      : day.tasks.length > 0) && (
-                      <View style={styles.calendarDot} />
-                    )}
-                  </Pressable>
-                ))}
-              </View>
-              <Text style={styles.sectionTitle}>
-                {selectedDay ?? "日付を選択してください"}
-              </Text>
-              {selectedDay &&
-                tasks
-                  .filter(
-                    (task) =>
-                      (task.dueDate ??
-                        (task.dueAt ? tokyoDate(task.dueAt) : null)) ===
-                      selectedDay,
-                  )
-                  .map((task) => (
-                    <TaskRow
-                      key={task.id}
-                      task={task}
-                      projectColor={
-                        snapshot.projects.find((p) => p.id === task.projectId)
-                          ?.color ?? colors.foreground
-                      }
-                      card={false}
-                    />
-                  ))}
+              <MonthCalendar
+                tasks={tasks}
+                projects={snapshot.projects}
+                month={month}
+                selectedDay={selectedDay}
+                counts={
+                  monthResult?.key ===
+                  `${workspace.userId}:${widgetConfig?.slot}:${month}`
+                    ? monthResult.counts
+                    : undefined
+                }
+                onMonth={(next) => {
+                  setMonth(next);
+                  setSelectedDay(null);
+                }}
+                onDay={(date) => {
+                  if (widgetConfig?.kind === "calendar")
+                    router.push({
+                      pathname: "/calendar-day",
+                      params: { date, slot: String(widgetConfig.slot) },
+                    });
+                  else {
+                    setSelectedDay(date);
+                    setCalendarDay({ date, view });
+                  }
+                }}
+              />
             </View>
           )}
           {(mode === "list" || mode === "cards") && (
@@ -1612,6 +1590,21 @@ function HomeScreen() {
         onClose={() => setShowSettings(false)}
       >
         {showSettings && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="表示設定を開く"
+            onPress={() => {
+              setShowSettings(false);
+              router.push("/settings");
+            }}
+            style={styles.notificationTrigger}
+          >
+            <Text style={styles.link}>
+              表示テーマ・完了タスク・概要カード ›
+            </Text>
+          </Pressable>
+        )}
+        {showSettings && (
           <ProfileSettings
             key={snapshot.user.id}
             snapshot={snapshot}
@@ -1623,12 +1616,6 @@ function HomeScreen() {
       </ModalSheet>
     </SafeAreaView>
   );
-}
-
-function shiftMonth(month: string, offset: number) {
-  const [year, number] = month.split("-").map(Number);
-  const date = new Date(Date.UTC(year, number - 1 + offset, 1));
-  return date.toISOString().slice(0, 7);
 }
 
 const createStyles = (colors: AppColors) =>

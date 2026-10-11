@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.11\",\"versionCode\":12,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/mqmNWn3cryomZfD4NiUbwe9mvCVhp5Ios2JneHogtI4.apk\",\"sha256\":\"7b1986c1dad9ebe08aeaafd70d05c33c98d027533092ff85f9c952aa9cd5c3d5\",\"notes\":\"ボードのステータス設定が列の表示に反映されるようになりました。自分だけが見られるメモ、タスクへの変換、TXT・Markdown・HTML・JSONでの出力に対応しました。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.12\",\"versionCode\":13,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/CLewwi1gidKSntJTM4tM1QQ1jE6FoI9xAuhmZnSNMnE.apk\",\"sha256\":\"6435675f12778ccd31a3e4718bc9a3016d26d167bf9110f137213ee0058d4f8a\",\"notes\":\"スマホの表示テーマ・完了タスク・概要カードを設定できるようになりました。プロジェクトの作成・変更、カレンダーの期間バーに対応し、ビューと概要カードの設定をPCとスマホで分離しました。\"}"
   },
   "d1_databases": [
     {

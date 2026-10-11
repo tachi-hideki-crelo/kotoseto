@@ -1,6 +1,6 @@
 import {
-  deadline,
   filterTasks,
+  isTaskVisible,
   type Snapshot,
   STATUS_LABELS,
   statusesForBoard,
@@ -10,8 +10,8 @@ import {
 } from "@taskroom/shared";
 import { type ReactNode, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { monthGrid } from "../lib/calendar";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { MonthCalendar } from "./MonthCalendar";
 import { TimelineView } from "./TimelineView";
 
 export function TaskView({
@@ -40,10 +40,21 @@ export function TaskView({
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(40);
   const tasks = useMemo(
-    () => filterTasks(snapshot.tasks, view, snapshot.user.id),
-    [snapshot.tasks, snapshot.user.id, view],
+    () =>
+      filterTasks(
+        snapshot.tasks.filter((task) =>
+          isTaskVisible(task, snapshot.layout.completedTaskVisibility),
+        ),
+        view,
+        snapshot.user.id,
+      ),
+    [
+      snapshot.tasks,
+      snapshot.user.id,
+      snapshot.layout.completedTaskVisibility,
+      view,
+    ],
   );
-  const calendar = useMemo(() => monthGrid(tasks, month), [tasks, month]);
   const visible = tasks.slice(0, limit);
   const remaining =
     view.type === "board"
@@ -135,67 +146,20 @@ export function TaskView({
         </View>
       )}
       {view.type === "calendar" && (
-        <View>
-          <View style={styles.monthHeader}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setMonth(shiftMonth(month, -1));
-                setSelectedDay(null);
-              }}
-            >
-              <Text style={styles.action}>‹ 前月</Text>
-            </Pressable>
-            <Text style={styles.title}>{month.replace("-", "年")}月</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setMonth(shiftMonth(month, 1));
-                setSelectedDay(null);
-              }}
-            >
-              <Text style={styles.action}>翌月 ›</Text>
-            </Pressable>
-          </View>
-          <View style={styles.weekdays}>
-            {["月", "火", "水", "木", "金", "土", "日"].map((day) => (
-              <Text key={day} style={styles.weekday}>
-                {day}
-              </Text>
-            ))}
-          </View>
-          <View style={styles.calendarGrid}>
-            {calendar.map((day) => (
-              <Pressable
-                key={day.date}
-                accessibilityRole="button"
-                accessibilityLabel={`${day.date}、タスク${day.tasks.length}件`}
-                onPress={() => {
-                  setSelectedDay(day.date);
-                  onDay(day.date, view);
-                }}
-                style={[
-                  styles.calendarDay,
-                  selectedDay === day.date && styles.selectedDay,
-                ]}
-              >
-                <Text style={[styles.dayNumber, !day.inMonth && styles.faded]}>
-                  {Number(day.date.slice(-2))}
-                </Text>
-                {day.tasks.length > 0 && <View style={styles.calendarDot} />}
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.sub}>
-            {selectedDay ?? "日付を選択してください"}
-          </Text>
-          {selectedDay &&
-            tasks
-              .filter((task) => deadline(task) === selectedDay)
-              .map((task) => (
-                <View key={task.id}>{renderTask(task, false)}</View>
-              ))}
-        </View>
+        <MonthCalendar
+          tasks={tasks}
+          projects={snapshot.projects}
+          month={month}
+          selectedDay={selectedDay}
+          onMonth={(next) => {
+            setMonth(next);
+            setSelectedDay(null);
+          }}
+          onDay={(date) => {
+            setSelectedDay(date);
+            onDay(date, view);
+          }}
+        />
       )}
       {view.type === "timeline" && (
         <TimelineView
@@ -217,13 +181,6 @@ export function TaskView({
         )}
     </View>
   );
-}
-
-function shiftMonth(month: string, offset: number) {
-  const [year, number] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, number - 1 + offset, 1))
-    .toISOString()
-    .slice(0, 7);
 }
 
 const createStyles = (colors: AppColors) =>

@@ -1,4 +1,4 @@
-import { deadline, type Task } from "@taskroom/shared";
+import { type Task, timelineRange, timelineSpan } from "@taskroom/shared";
 
 export interface CalendarDay {
   date: string;
@@ -15,14 +15,10 @@ export function monthGrid(tasks: Task[], month: string): CalendarDay[] {
   start.setUTCDate(1 - offset);
   const last = new Date(Date.UTC(year, number, 0));
   const length = Math.ceil((offset + last.getUTCDate()) / 7) * 7;
-  const byDay = new Map<string, Task[]>();
-  for (const task of tasks) {
-    const due = deadline(task);
-    if (!due) continue;
-    const list = byDay.get(due) ?? [];
-    list.push(task);
-    byDay.set(due, list);
-  }
+  const ranges = tasks.flatMap((task) => {
+    const range = timelineRange(task);
+    return range ? [{ task, range }] : [];
+  });
   return Array.from({ length }, (_, index) => {
     const day = new Date(start);
     day.setUTCDate(start.getUTCDate() + index);
@@ -30,7 +26,38 @@ export function monthGrid(tasks: Task[], month: string): CalendarDay[] {
     return {
       date,
       inMonth: date.startsWith(month),
-      tasks: byDay.get(date) ?? [],
+      tasks: ranges
+        .filter(({ range }) => range.start <= date && date <= range.end)
+        .map(({ task }) => task),
     };
   });
+}
+
+export function monthWeeks(tasks: Task[], month: string) {
+  const days = monthGrid(tasks, month),
+    weeks = [];
+  for (let i = 0; i < days.length; i += 7) {
+    const week = days.slice(i, i + 7),
+      dates = week.map((day) => day.date);
+    const segments = tasks
+      .flatMap((task) => {
+        const span = timelineSpan(task, dates);
+        return span ? [{ task, ...span }] : [];
+      })
+      .sort(
+        (a, b) =>
+          a.offset - b.offset ||
+          b.length - a.length ||
+          a.task.id.localeCompare(b.task.id),
+      );
+    const ends: number[] = [];
+    const bars = segments.map((segment) => {
+      let lane = ends.findIndex((end) => end <= segment.offset);
+      if (lane < 0) lane = ends.length;
+      ends[lane] = segment.offset + segment.length;
+      return { ...segment, lane };
+    });
+    weeks.push({ days: week, bars, lanes: ends.length });
+  }
+  return weeks;
 }
