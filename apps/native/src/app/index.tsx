@@ -31,6 +31,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AttachmentField } from "../components/AttachmentField";
 import { Avatar } from "../components/Avatar";
+import { BottomNavigation } from "../components/BottomNavigation";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
 import { ModalSheet } from "../components/ModalSheet";
 import { MonthCalendar } from "../components/MonthCalendar";
@@ -727,7 +728,7 @@ function HomeScreen() {
     : [];
   const shownMessages = activeChatSearch?.messages ?? messages;
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
       <View style={styles.header}>
         <View>
           <Image
@@ -805,61 +806,6 @@ function HomeScreen() {
           router.push({ pathname: "/project/[id]", params: { id: "new" } })
         }
       />
-      <View style={styles.tabs}>
-        {(["page", "chat", "history", "notes"] as const).map((item) => (
-          <Pressable
-            key={item}
-            disabled={uploading}
-            onPress={() => {
-              setMode(item);
-              setWidgetConfig(null);
-              if (item === "chat") setSelectedProject(null);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={
-              item === "chat" && chatUnread
-                ? `チャット、未読${chatUnread}件`
-                : {
-                    page: "タスクビュー",
-                    history: "過去のタスク",
-                    chat: "チャット",
-                    notes: "メモ",
-                  }[item]
-            }
-            style={[
-              styles.tab,
-              (mode === item ||
-                (item === "page" &&
-                  mode !== "history" &&
-                  mode !== "chat" &&
-                  mode !== "notes")) &&
-                styles.activeTab,
-            ]}
-          >
-            <Text
-              style={[
-                styles.tabText,
-                (mode === item ||
-                  (item === "page" &&
-                    mode !== "history" &&
-                    mode !== "chat" &&
-                    mode !== "notes")) &&
-                  styles.activeTabText,
-              ]}
-            >
-              {
-                {
-                  page: "タスクビュー",
-                  history: "過去のタスク",
-                  chat: "チャット",
-                  notes: "メモ",
-                }[item]
-              }
-              {item === "chat" && chatUnread > 0 ? ` ${chatUnread}` : ""}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
       {project?.role === "admin" && (
         <Pressable
           accessibilityRole="button"
@@ -873,41 +819,6 @@ function HomeScreen() {
         >
           <Text style={styles.link}>プロジェクトの設定 ›</Text>
         </Pressable>
-      )}
-      {mode !== "history" && mode !== "chat" && mode !== "notes" && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.projectScroll}
-          contentContainerStyle={styles.chips}
-        >
-          {(["page", "list", "calendar", "cards"] as const).map((item) => (
-            <Pressable
-              key={item}
-              accessibilityRole="button"
-              disabled={uploading}
-              style={[styles.chip, mode === item && styles.activeChip]}
-              onPress={() => {
-                setMode(item);
-                if (item !== "calendar" && item !== "list")
-                  setWidgetConfig(null);
-              }}
-            >
-              <Text
-                style={mode === item ? styles.activeChipText : styles.chipText}
-              >
-                {
-                  {
-                    page: "マイページ",
-                    list: "一覧",
-                    calendar: "カレンダー",
-                    cards: "カード",
-                  }[item]
-                }
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
       )}
       {mode === "notes" ? (
         <Notes
@@ -943,7 +854,7 @@ function HomeScreen() {
       ) : (
         <ScrollView
           style={styles.content}
-          contentContainerStyle={{ paddingBottom: 90 }}
+          contentContainerStyle={{ paddingBottom: 20 }}
         >
           {widgetConfig && (
             <View style={styles.widgetScope}>
@@ -1359,94 +1270,93 @@ function HomeScreen() {
           )}
         </ScrollView>
       )}
-      {mode === "notes" ? null : mode === "chat" ? (
-        visibleProject && (
-          <View style={styles.composer}>
-            <View style={styles.composerTools}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {snapshot.people
-                  .filter((person) => person.projectId === visibleProject?.id)
-                  .map((person) => (
-                    <Pressable
-                      key={person.id}
-                      accessibilityRole="button"
-                      disabled={!workspace.editable || !visibleProject || busy}
-                      onPress={() => addMention(person)}
-                      style={styles.mentionChip}
-                    >
-                      <Text style={styles.mentionText}>@{person.name}</Text>
-                    </Pressable>
-                  ))}
-              </ScrollView>
-              {visibleProject && (
-                <AttachmentField
-                  key={visibleProject.id}
-                  projectId={visibleProject.id}
-                  files={chatDraft.files}
-                  onChange={(files) =>
-                    updateChatDraft(visibleProject.id, { files })
-                  }
-                  disabled={!workspace.editable || busy}
-                  onBusy={setUploading}
-                />
-              )}
-              <Text style={styles.retentionHint}>
-                チャットの添付は投稿から7日間保存します。
-              </Text>
-            </View>
-            <TextInput
-              style={styles.composerInput}
-              value={chatDraft.body}
-              onChangeText={(body) =>
-                visibleProject && updateChatDraft(visibleProject.id, { body })
-              }
-              editable={workspace.editable && Boolean(visibleProject) && !busy}
-              placeholder="メッセージを書く"
-              multiline
-              maxLength={10000}
-            />
-            <Pressable
-              onPress={() => void sendMessage()}
-              disabled={
-                !workspace.editable ||
+      {mode === "chat" && visibleProject && (
+        <View style={styles.composer}>
+          <View style={styles.composerTools}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {snapshot.people
+                .filter((person) => person.projectId === visibleProject?.id)
+                .map((person) => (
+                  <Pressable
+                    key={person.id}
+                    accessibilityRole="button"
+                    disabled={!workspace.editable || !visibleProject || busy}
+                    onPress={() => addMention(person)}
+                    style={styles.mentionChip}
+                  >
+                    <Text style={styles.mentionText}>@{person.name}</Text>
+                  </Pressable>
+                ))}
+            </ScrollView>
+            {visibleProject && (
+              <AttachmentField
+                key={visibleProject.id}
+                projectId={visibleProject.id}
+                files={chatDraft.files}
+                onChange={(files) =>
+                  updateChatDraft(visibleProject.id, { files })
+                }
+                disabled={!workspace.editable || busy}
+                onBusy={setUploading}
+              />
+            )}
+            <Text style={styles.retentionHint}>
+              チャットの添付は投稿から7日間保存します。
+            </Text>
+          </View>
+          <TextInput
+            style={styles.composerInput}
+            value={chatDraft.body}
+            onChangeText={(body) =>
+              visibleProject && updateChatDraft(visibleProject.id, { body })
+            }
+            editable={workspace.editable && Boolean(visibleProject) && !busy}
+            placeholder="メッセージを書く"
+            multiline
+            maxLength={10000}
+          />
+          <Pressable
+            onPress={() => void sendMessage()}
+            disabled={
+              !workspace.editable ||
+              !visibleProject ||
+              (!chatDraft.body.trim() && !chatDraft.files.length) ||
+              uploading ||
+              busy
+            }
+            style={[
+              styles.sendButton,
+              (!workspace.editable ||
                 !visibleProject ||
                 (!chatDraft.body.trim() && !chatDraft.files.length) ||
                 uploading ||
-                busy
-              }
-              style={[
-                styles.sendButton,
-                (!workspace.editable ||
-                  !visibleProject ||
-                  (!chatDraft.body.trim() && !chatDraft.files.length) ||
-                  uploading ||
-                  busy) &&
-                  styles.disabled,
-              ]}
-            >
-              <Text style={styles.primaryText}>送信</Text>
-            </Pressable>
-          </View>
-        )
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          disabled={!workspace.editable || !visibleProject}
-          onPress={() =>
-            visibleProject &&
+                busy) &&
+                styles.disabled,
+            ]}
+          >
+            <Text style={styles.primaryText}>送信</Text>
+          </Pressable>
+        </View>
+      )}
+      <BottomNavigation
+        mode={mode}
+        unread={chatUnread}
+        disabled={uploading}
+        canAdd={workspace.editable && !busy && snapshot.projects.length > 0}
+        onSelect={(section) => {
+          setMode(section);
+          setWidgetConfig(null);
+          if (section === "chat") setSelectedProject(null);
+        }}
+        onAdd={() => {
+          const projectId = project?.id ?? snapshot.projects[0]?.id;
+          if (workspace.editable && !busy && !uploading && projectId)
             router.push({
               pathname: "/task/[id]",
-              params: { id: "new", projectId: visibleProject.id },
-            })
-          }
-          style={[
-            styles.addButton,
-            (!workspace.editable || !visibleProject) && styles.disabled,
-          ]}
-        >
-          <Text style={styles.primaryText}>＋ タスクを追加</Text>
-        </Pressable>
-      )}
+              params: { id: "new", projectId },
+            });
+        }}
+      />
       {summaryCard && (
         <TaskCollectionSheet
           key={`summary:${snapshot.user.id}:${project?.id ?? "all"}:${summaryCard}`}
@@ -1699,46 +1609,7 @@ const createStyles = (colors: AppColors) =>
     },
     offline: { backgroundColor: colors.lemon },
     syncText: { color: colors.foreground, fontSize: 11, flex: 1 },
-    projectScroll: { flexGrow: 0 },
-    chips: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
-    chip: {
-      flexDirection: "row",
-      gap: 6,
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 20,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-    },
-    activeChip: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    chipText: { color: colors.foreground, fontSize: 12 },
-    activeChipText: {
-      color: colors.primaryForeground,
-      fontSize: 12,
-      fontWeight: "700",
-    },
     dot: { width: 9, height: 9, borderRadius: 5 },
-    tabs: {
-      flexDirection: "row",
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
-      paddingHorizontal: 10,
-    },
-    tab: { flex: 1, paddingVertical: 12, alignItems: "center" },
-    activeTab: {
-      borderBottomWidth: 3,
-      borderBottomColor: colors.primary,
-      backgroundColor: colors.secondary,
-      borderTopLeftRadius: 12,
-      borderTopRightRadius: 12,
-    },
-    tabText: { color: colors.mutedForeground, fontSize: 12 },
-    activeTabText: { color: colors.foreground, fontWeight: "700" },
     content: { flex: 1, paddingHorizontal: 16, paddingTop: 14 },
     pageHeading: {
       flexDirection: "row",

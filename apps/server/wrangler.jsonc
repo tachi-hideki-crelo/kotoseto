@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.13\",\"versionCode\":14,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/8He3DjDnvVXzuXnseMbcTS4g98sL8rE8M7ru5qB5pc0.apk\",\"sha256\":\"01513a0aa9d81f3ff698556d4e58eb52d4b33988e018d91a58fb3ace70f24636\",\"notes\":\"スマホのタスクビューからプロジェクトを選択できるように修正しました。「すべて」と各プロジェクトを切り替えられ、タスクビューから作成・設定にも進めます。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.14\",\"versionCode\":15,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/khhtIWG2Ms9lA9kBedxV29UFf38IobGRjNX_dQcGiH4.apk\",\"sha256\":\"ec3acd0efc6dd2eae82b2cbddbc428dccf1ed79d6149aaff09930f19ebcea6e0\",\"notes\":\"画面下部にホーム・チャット・＋・メモ・過去のタスクのナビゲーションを追加しました。ホームはタスクビューを表示し、中央の＋から各画面でタスクを追加できます。プロジェクト選択の下にあったタブは削除しました。\"}"
   },
   "d1_databases": [
     {

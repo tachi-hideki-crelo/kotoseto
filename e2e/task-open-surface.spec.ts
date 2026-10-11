@@ -332,6 +332,9 @@ test("dragging list metadata onto a calendar changes the deadline without openin
   await expect
     .poll(async () => (await client().tasks.get({ id })).task.dueDate)
     .toBe("2026-10-22");
+  // dnd-kit keeps its document click guard for 50ms after pointer release.
+  // Let the installed clock finish that cleanup before a separate click.
+  await page.clock.runFor(60);
   await click(page, source.locator(".task-row .due"));
   await expectDetails(page);
 });
