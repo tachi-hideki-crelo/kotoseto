@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.7\",\"versionCode\":8,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/VwKUkqNlJk0GQGzugle-nJNtuzggbpJqqDjtqi6IoOc.apk\",\"sha256\":\"446cf4cf20804558d5230698433402f5e20acc6f6d8abffb07d5ba2169535ddc\",\"notes\":\"カレンダーの日付からタスクの確認・追加ができるようになりました。概要一覧と詳細からの完了、ビューの複数選択、プロジェクトの色分け・絵文字設定に対応しました。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.8\",\"versionCode\":9,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/mCtWgCv6eHbIjIXpGaC8p9V4bYpdABh14XfpSluC7S8.apk\",\"sha256\":\"d13e11d675967a50b95a0834066a0e57f69fddf811f36ac36f250305b0c909e9\",\"notes\":\"プロジェクト名の横のボタンから絵文字を選べるようになりました。自分のタスクとプロジェクト内では、表示範囲に合わないビュー設定の項目を非表示にしました。\"}"
   },
   "d1_databases": [
     {
