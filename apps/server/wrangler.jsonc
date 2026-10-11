@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.8\",\"versionCode\":9,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/mCtWgCv6eHbIjIXpGaC8p9V4bYpdABh14XfpSluC7S8.apk\",\"sha256\":\"d13e11d675967a50b95a0834066a0e57f69fddf811f36ac36f250305b0c909e9\",\"notes\":\"プロジェクト名の横のボタンから絵文字を選べるようになりました。自分のタスクとプロジェクト内では、表示範囲に合わないビュー設定の項目を非表示にしました。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.9\",\"versionCode\":10,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/jEzAmhOuLbe_1twWipJh3LxKGt595GZ8xmtNGjoa6hY.apk\",\"sha256\":\"63d06a085c40ba2b3df451f7fa61317b03bb1719e40473fea80940c7c2af1bb2\",\"notes\":\"タスクに開始日・開始時刻を設定できるようになりました。タイムラインのビューで、開始から期限までをプロジェクトの色で確認できます。\"}"
   },
   "d1_databases": [
     {
