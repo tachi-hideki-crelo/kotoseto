@@ -496,3 +496,129 @@ describe("saved multi-select view compatibility", () => {
     expect(changed.layout.views[0].projectIds).toEqual(view.projectIds);
   });
 });
+
+describe("start date persistence and compatibility", () => {
+  it("creates periods, preserves starts on legacy edits and status changes, and allows explicit clearing", async () => {
+    const id = await create(await project(), {
+      startDate: "2026-10-09",
+      startAt: null,
+    });
+    const before = (await client().tasks.get({ id })).task;
+    expect(before).toMatchObject({
+      startDate: "2026-10-09",
+      startAt: null,
+      version: 1,
+    });
+    const { startDate: _startDate, startAt: _startAt, ...legacy } = before;
+    await client().tasks.update({
+      ...legacy,
+      title: "旧アプリの編集",
+      attachmentIds: [],
+      operationId: op(),
+    });
+    expect((await client().tasks.get({ id })).task).toMatchObject({
+      startDate: "2026-10-09",
+      startAt: null,
+      version: 2,
+    });
+    await client().tasks.setStatus({
+      id,
+      version: 2,
+      status: "done",
+      operationId: op(),
+    });
+    const done = (await client().tasks.get({ id })).task;
+    expect(done.startDate).toBe("2026-10-09");
+    expect(
+      (
+        await client().tasks.history({ projectId: before.projectId })
+      ).tasks.find((task) => task.id === id)?.startDate,
+    ).toBe("2026-10-09");
+    expect(
+      (await client().snapshot()).tasks.find((task) => task.id === id)
+        ?.startDate,
+    ).toBe("2026-10-09");
+    await client().tasks.update({
+      ...done,
+      startDate: null,
+      startAt: null,
+      attachmentIds: [],
+      operationId: op(),
+    });
+    expect((await client().tasks.get({ id })).task).toMatchObject({
+      startDate: null,
+      startAt: null,
+    });
+  });
+  it("rejects invalid ranges, unauthorized writes and version races without partial changes", async () => {
+    const id = await create(await project(), {
+      startDate: null,
+      startAt: "2026-10-10T15:00:00Z",
+    });
+    const before = (await client().tasks.get({ id })).task;
+    const input = { ...before, attachmentIds: [], operationId: op() };
+    await expect(
+      client().tasks.update({ ...input, dueDate: "2026-10-10" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const { startDate: _startDate, startAt: _startAt, ...legacy } = input;
+    await expect(
+      client().tasks.update({ ...legacy, dueDate: "2026-10-10" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      client("demo-outsider").tasks.update({
+        ...input,
+        startAt: null,
+        startDate: "2026-10-09",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect((await client().tasks.get({ id })).task).toEqual(before);
+    const results = await Promise.allSettled([
+      client().tasks.update({ ...input, title: "同時変更1" }),
+      client().tasks.update({
+        ...input,
+        title: "同時変更2",
+        operationId: op(),
+      }),
+    ]);
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(
+      results.find((result) => result.status === "rejected"),
+    ).toMatchObject({ reason: { code: "CONFLICT" } });
+    expect((await client().tasks.get({ id })).task.startAt).toBe(
+      before.startAt,
+    );
+    await expect(
+      client().tasks.create({
+        ...input,
+        sourceMessageId: undefined,
+        projectId: before.projectId,
+        startAt: "2026-10-11T15:00:00Z",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+  it("saves timelines as a personal view without changing other members' layouts", async () => {
+    const snapshot = await client().snapshot();
+    const view: ViewConfig = {
+      ...DEFAULT_LAYOUT.views[0],
+      id: op(),
+      title: "期間の表示",
+      type: "timeline",
+      projectIds: ["project-web", "project-brand"],
+    };
+    await client().layout.save({
+      workspaceId: "workspace-main",
+      version: snapshot.layoutVersion,
+      layout: { ...snapshot.layout, views: [...snapshot.layout.views, view] },
+      operationId: op(),
+    });
+    expect((await client().snapshot()).layout.views.at(-1)).toEqual(view);
+    expect(
+      (await client("demo-member").snapshot()).layout.views.some(
+        (view) => view.type === "timeline",
+      ),
+    ).toBe(false);
+  });
+});

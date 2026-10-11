@@ -20,10 +20,12 @@ export function DateField({
   value,
   onChange,
   disabled,
+  label = "期限の日付を選択",
 }: {
   value: string;
   onChange: (date: string) => void;
   disabled: boolean;
+  label?: string;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const [open, setOpen] = useState(false);
@@ -38,7 +40,7 @@ export function DateField({
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`期限の日付を選択${value ? `、${value}` : ""}`}
+        accessibilityLabel={`${label}${value ? `、${value}` : ""}`}
         disabled={disabled}
         onPress={() => {
           Keyboard.dismiss();
@@ -75,7 +77,7 @@ export function DateField({
           >
             <View style={styles.headingRow}>
               <Text accessibilityRole="header" style={styles.heading}>
-                期限の日付を選択
+                {label}
               </Text>
               <Pressable
                 accessibilityRole="button"

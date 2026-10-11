@@ -118,6 +118,8 @@ export const tasks = sqliteTable(
       enum: ["none", "low", "medium", "high", "urgent"],
     }).notNull(),
     assigneeId: text("assignee_id").references(() => user.id),
+    startDate: text("start_date"),
+    startAt: text("start_at"),
     dueDate: text("due_date"),
     dueAt: text("due_at"),
     remindAt: text("remind_at"),

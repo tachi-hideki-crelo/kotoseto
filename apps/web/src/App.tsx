@@ -340,6 +340,8 @@ export default function App() {
         status: task.status,
         priority: task.priority,
         assigneeId: task.assigneeId,
+        startDate: task.startDate ?? null,
+        startAt: task.startAt ?? null,
         dueDate: task.dueDate,
         dueAt: task.dueAt,
         attachmentIds: snapshot.attachments
@@ -1056,7 +1058,10 @@ export default function App() {
                                     id: crypto.randomUUID(),
                                     title: VIEW_LABELS[type],
                                     type,
-                                    width: type === "board" ? 3 : 1,
+                                    width:
+                                      type === "board" || type === "timeline"
+                                        ? 3
+                                        : 1,
                                     projectId: selectedProject,
                                   });
                                   setAddMenu(false);

@@ -132,6 +132,18 @@ function TaskEditor({ params }: { params: RouteParams }) {
       : "");
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [dueTime, setDueTime] = useState(deadlineTimeInput(task));
+  const [startDate, setStartDate] = useState(
+    deadlineInput({
+      dueDate: task?.startDate ?? null,
+      dueAt: task?.startAt ?? null,
+    }),
+  );
+  const [startTime, setStartTime] = useState(
+    deadlineTimeInput({
+      dueDate: task?.startDate ?? null,
+      dueAt: task?.startAt ?? null,
+    }),
+  );
   const [baseVersion, setBaseVersion] = useState(task?.version ?? 0);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -217,6 +229,18 @@ function TaskEditor({ params }: { params: RouteParams }) {
     setStatus(task.status);
     setPriority(task.priority);
     setAssigneeId(task.assigneeId);
+    setStartDate(
+      deadlineInput({
+        dueDate: task.startDate ?? null,
+        dueAt: task.startAt ?? null,
+      }),
+    );
+    setStartTime(
+      deadlineTimeInput({
+        dueDate: task.startDate ?? null,
+        dueAt: task.startAt ?? null,
+      }),
+    );
     setDueDate(deadlineInput(task));
     setDueTime(deadlineTimeInput(task));
     setBaseVersion(task.version);
@@ -234,6 +258,18 @@ function TaskEditor({ params }: { params: RouteParams }) {
       setStatus(task.status);
       setPriority(task.priority);
       setAssigneeId(task.assigneeId);
+      setStartDate(
+        deadlineInput({
+          dueDate: task.startDate ?? null,
+          dueAt: task.startAt ?? null,
+        }),
+      );
+      setStartTime(
+        deadlineTimeInput({
+          dueDate: task.startDate ?? null,
+          dueAt: task.startAt ?? null,
+        }),
+      );
       setDueDate(deadlineInput(task));
       setDueTime(deadlineTimeInput(task));
       setBaseVersion(task.version);
@@ -298,12 +334,23 @@ function TaskEditor({ params }: { params: RouteParams }) {
       setError("期限は有効な日付と日本時間の HH:mm で入力してください");
       return;
     }
+    const start = deadlineFields(
+      { dueDate: task?.startDate ?? null, dueAt: task?.startAt ?? null },
+      startDate,
+      startTime,
+    );
+    if (!start) {
+      setError("開始は有効な日付と日本時間の HH:mm で入力してください");
+      return;
+    }
     const fields = taskFieldsSchema.safeParse({
       title,
       description,
       status,
       priority,
       assigneeId,
+      startDate: start.dueDate,
+      startAt: start.dueAt,
       ...deadline,
       attachmentIds: files.map((file) => file.id),
     });
@@ -515,6 +562,26 @@ function TaskEditor({ params }: { params: RouteParams }) {
             ),
           )}
         </View>
+        <Text style={styles.label}>開始（日付）</Text>
+        <DateField
+          value={startDate}
+          label="開始の日付を選択"
+          onChange={(date) => {
+            setStartDate(date);
+            if (!date) setStartTime("");
+          }}
+          disabled={!workspace.editable || busy}
+        />
+        <Text style={styles.label}>開始の時刻（日本時間・任意）</Text>
+        <TextInput
+          style={styles.input}
+          value={startTime}
+          onChangeText={setStartTime}
+          editable={workspace.editable}
+          keyboardType="numbers-and-punctuation"
+          placeholder="HH:mm"
+          maxLength={5}
+        />
         <Text style={styles.label}>期限（日付）</Text>
         <DateField
           value={dueDate}

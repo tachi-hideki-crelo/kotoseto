@@ -26,6 +26,7 @@ import {
 import {
   CalendarDays,
   Check,
+  GanttChart,
   GripVertical,
   KanbanSquare,
   LayoutGrid,
@@ -51,18 +52,21 @@ import {
   TaskCheck,
 } from "./common";
 
+const TimelineView = lazy(() => import("./TimelineView"));
 const CalendarView = lazy(() => import("./CalendarView"));
 export const VIEW_ICONS = {
   list: List,
   calendar: CalendarDays,
   board: KanbanSquare,
   cards: LayoutGrid,
+  timeline: GanttChart,
 };
 export const VIEW_LABELS = {
   list: "一覧",
   calendar: "カレンダー",
   board: "ボード",
   cards: "カード",
+  timeline: "タイムライン",
 };
 interface Props {
   view: ViewConfig;
@@ -488,6 +492,22 @@ export function ViewPanel(props: Props) {
             onDay={onDay}
             disabled={disabled}
             onMove={onChange}
+          />
+        </Suspense>
+      )}
+      {view.type === "timeline" && (
+        <Suspense
+          fallback={
+            <div className="empty-inline">タイムラインを読み込み中…</div>
+          }
+        >
+          <TimelineView
+            tasks={tasks}
+            snapshot={snapshot}
+            onOpen={onOpen}
+            onChange={onChange}
+            onAdd={onAdd}
+            disabled={disabled}
           />
         </Suspense>
       )}

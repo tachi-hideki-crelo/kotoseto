@@ -290,7 +290,15 @@ for (const width of [360, 390, 768]) {
           return range.getClientRects().length;
         }),
       );
-    expect(labelLines).toEqual([1, 1, 1, 1, 1]);
+    expect(labelLines).toEqual([1, 1, 1, 1, 1, 1]);
+    await expect(page.locator(".task-properties label")).toHaveText([
+      "プロジェクト",
+      "ステータス",
+      "優先度",
+      "担当者",
+      "開始",
+      "期限",
+    ]);
     const save = page.getByRole("button", {
       name: "タスクを作成",
       exact: true,

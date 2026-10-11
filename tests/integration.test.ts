@@ -144,6 +144,10 @@ beforeAll(async () => {
       await readFile("packages/db/migrations/0007_project_emoji.sql", "utf8"),
     )
     .run();
+  for (const statement of (
+    await readFile("packages/db/migrations/0008_task_start.sql", "utf8")
+  ).split("--> statement-breakpoint"))
+    await db.prepare(statement.trim()).run();
 });
 
 describe("chat history search", () => {

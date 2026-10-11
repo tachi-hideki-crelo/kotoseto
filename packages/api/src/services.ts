@@ -21,6 +21,7 @@ import {
   type TaskFields,
   type TaskSummaries,
   type TaskSummary,
+  taskFieldsSchema,
   tokyoDate,
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
@@ -33,7 +34,7 @@ import {
 } from "./profile";
 
 export const taskColumns =
-  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt";
+  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt";
 export const activeAttachmentLinkSql = `(
   (l.target_type='message' AND EXISTS(SELECT 1 FROM messages m WHERE m.id=l.target_id AND m.created_at>?))
   OR (l.target_type='task' AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=l.target_id AND (t.status!='done' OR COALESCE(t.completed_at,t.updated_at)>?)))
@@ -766,6 +767,8 @@ export async function createTask(
   const now = new Date().toISOString();
   const task: Task = {
     ...input,
+    startDate: input.startDate ?? null,
+    startAt: input.startAt ?? null,
     id: crypto.randomUUID(),
     version: 1,
     sourceMessageId: input.sourceMessageId ?? null,
@@ -788,7 +791,7 @@ export async function createTask(
       [
         sql(
           ctx,
-          "INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
+          "INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
           task.id,
           task.projectId,
           task.title,
@@ -796,6 +799,8 @@ export async function createTask(
           task.status,
           task.priority,
           task.assigneeId,
+          task.startDate,
+          task.startAt,
           task.dueDate,
           task.dueAt,
           reminderTime(task),
@@ -828,6 +833,18 @@ export async function updateTask(
   input: TaskFields & { id: string; version: number; operationId: string },
 ) {
   const previous = await taskForUser(ctx, input.id);
+  const startDate =
+    input.startDate === undefined
+      ? (previous.startDate ?? null)
+      : input.startDate;
+  const startAt =
+    input.startAt === undefined ? (previous.startAt ?? null) : input.startAt;
+  const period = taskFieldsSchema.safeParse({ ...input, startDate, startAt });
+  if (!period.success)
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        period.error.issues[0]?.message ?? "開始と期限を確認してください",
+    });
   await validateAssignee(ctx, previous.projectId, input.assigneeId);
   if (
     previous.status === "done" &&
@@ -851,6 +868,8 @@ export async function updateTask(
   const updated = {
     ...previous,
     ...input,
+    startDate,
+    startAt,
     version: input.version + 1,
     updatedAt: new Date().toISOString(),
   };
@@ -875,12 +894,14 @@ export async function updateTask(
     [
       sql(
         ctx,
-        "UPDATE tasks SET title=?,description=?,status=?,priority=?,assignee_id=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=?,completed_at=? WHERE id=? AND version=?",
+        "UPDATE tasks SET title=?,description=?,status=?,priority=?,assignee_id=?,start_date=?,start_at=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=?,completed_at=? WHERE id=? AND version=?",
         input.title,
         input.description,
         input.status,
         input.priority,
         input.assigneeId,
+        startDate,
+        startAt,
         input.dueDate,
         input.dueAt,
         reminderTime(input),

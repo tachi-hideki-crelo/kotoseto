@@ -11,6 +11,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { monthGrid } from "../lib/calendar";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { TimelineView } from "./TimelineView";
 
 export function TaskView({
   view,
@@ -60,6 +61,7 @@ export function TaskView({
     calendar: "カレンダー",
     board: "ボード",
     cards: "カード",
+    timeline: "タイムライン",
   }[view.type];
   return (
     <View style={styles.panel}>
@@ -194,15 +196,24 @@ export function TaskView({
               ))}
         </View>
       )}
-      {view.type !== "calendar" && remaining > 0 && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setLimit((value) => value + 40)}
-          style={styles.more}
-        >
-          <Text style={styles.action}>さらに表示（残り{remaining}件）</Text>
-        </Pressable>
+      {view.type === "timeline" && (
+        <TimelineView
+          tasks={tasks}
+          snapshot={snapshot}
+          renderTask={renderTask}
+        />
       )}
+      {view.type !== "calendar" &&
+        view.type !== "timeline" &&
+        remaining > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setLimit((value) => value + 40)}
+            style={styles.more}
+          >
+            <Text style={styles.action}>さらに表示（残り{remaining}件）</Text>
+          </Pressable>
+        )}
     </View>
   );
 }

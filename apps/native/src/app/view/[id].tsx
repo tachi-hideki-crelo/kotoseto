@@ -386,6 +386,7 @@ function ViewEditor({
             { value: "calendar", label: "カレンダー" },
             { value: "board", label: "ボード" },
             { value: "cards", label: "カード" },
+            { value: "timeline", label: "タイムライン" },
           ]}
           onChange={(value) => change("type", value)}
           disabled={!workspace.editable || busy || conflict}

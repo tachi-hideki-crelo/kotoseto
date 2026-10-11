@@ -29,6 +29,14 @@ import {
   UploadField,
 } from "./common";
 import { DateField } from "./DateField";
+
+function dateTimeInput(value: string | null | undefined) {
+  return value
+    ? new Date(new Date(value).getTime() + 9 * 3600000)
+        .toISOString()
+        .slice(0, 16)
+    : "";
+}
 export default function TaskDialog({
   snapshot,
   task,
@@ -87,6 +95,17 @@ export default function TaskDialog({
           .slice(0, 16)
       : "",
   );
+  const [startMode, setStartMode] = useState(
+    task?.startAt ? "time" : task?.startDate ? "date" : "none",
+  );
+  const [startDate, setStartDate] = useState(task?.startDate ?? "");
+  const [startTime, setStartTime] = useState(
+    task?.startAt
+      ? new Date(new Date(task.startAt).getTime() + 9 * 3600000)
+          .toISOString()
+          .slice(0, 16)
+      : "",
+  );
   const [version, setVersion] = useState(task?.version ?? 0);
   const [files, setFiles] = useState<Uploaded[]>(
     source
@@ -111,9 +130,27 @@ export default function TaskDialog({
       return;
     }
     const dueAt =
-      dueMode === "time" && time ? new Date(`${time}+09:00`).toJSON() : null;
+      dueMode === "time" && time
+        ? task?.dueAt && time === dateTimeInput(task.dueAt)
+          ? task.dueAt
+          : new Date(`${time}+09:00`).toJSON()
+        : null;
     if (dueMode === "time" && !dueAt) {
       setError("有効な日時を指定してください");
+      return;
+    }
+    if (startMode === "date" && !validDateOnly(startDate)) {
+      setError("開始の日付を選択してください");
+      return;
+    }
+    const startAt =
+      startMode === "time" && startTime
+        ? task?.startAt && startTime === dateTimeInput(task.startAt)
+          ? task.startAt
+          : new Date(`${startTime}+09:00`).toJSON()
+        : null;
+    if (startMode === "time" && !startAt) {
+      setError("開始の有効な日時を指定してください");
       return;
     }
     const parsed = taskFieldsSchema.safeParse({
@@ -122,6 +159,8 @@ export default function TaskDialog({
       status,
       priority,
       assigneeId: assignee || null,
+      startDate: startMode === "date" ? startDate || null : null,
+      startAt,
       dueDate: dueMode === "date" ? date || null : null,
       dueAt: dueAt,
       attachmentIds: files.map((f) => f.id),
@@ -183,6 +222,15 @@ export default function TaskDialog({
       snapshot.attachments.filter(
         (a) => a.targetType === "task" && a.targetId === task.id,
       ),
+    );
+    setStartMode(task.startAt ? "time" : task.startDate ? "date" : "none");
+    setStartDate(task.startDate ?? "");
+    setStartTime(
+      task.startAt
+        ? new Date(new Date(task.startAt).getTime() + 9 * 3600000)
+            .toISOString()
+            .slice(0, 16)
+        : "",
     );
     setVersion(task.version);
     setError("");
@@ -344,6 +392,57 @@ export default function TaskDialog({
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label="開始">
+            <div className="deadline-input">
+              <select
+                value={startMode}
+                onChange={(e) => setStartMode(e.target.value)}
+                disabled={disabled}
+              >
+                <option value="none">開始日なし</option>
+                <option value="date">日付を指定</option>
+                <option value="time">日時を指定</option>
+              </select>
+              {startMode === "date" && (
+                <DateField
+                  label="開始の日付"
+                  value={startDate}
+                  onChange={(value) => {
+                    setStartDate(value);
+                    if (!value) setStartMode("none");
+                  }}
+                  disabled={disabled}
+                />
+              )}{" "}
+              {startMode === "time" && (
+                <div className="deadline-timed-fields">
+                  <DateField
+                    label="開始の日時の日付（日本時間）"
+                    value={startTime.slice(0, 10)}
+                    onChange={(date) => {
+                      setStartTime(
+                        date ? `${date}T${startTime.slice(11) || "09:00"}` : "",
+                      );
+                      if (!date) setStartMode("none");
+                    }}
+                    disabled={disabled}
+                  />
+                  <input
+                    aria-label="開始の時刻（日本時間）"
+                    type="time"
+                    value={startTime.slice(11)}
+                    onChange={(event) =>
+                      setStartTime(
+                        `${startTime.slice(0, 10)}T${event.target.value}`,
+                      )
+                    }
+                    required
+                    disabled={disabled || !startTime.slice(0, 10)}
+                  />
+                </div>
+              )}
+            </div>
           </Field>
           <Field label="期限">
             <div className="deadline-input">

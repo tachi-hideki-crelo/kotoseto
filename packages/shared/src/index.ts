@@ -5,6 +5,7 @@ export {
   shiftCalendarMonth,
   validDateOnly,
 } from "./calendar-date";
+export { timelineDays, timelineRange, timelineSpan } from "./timeline";
 
 export const statusSchema = z.enum(["todo", "in_progress", "done"]);
 export const prioritySchema = z.enum([
@@ -92,6 +93,9 @@ export const taskFieldsSchema = z
     status: statusSchema.default("todo"),
     priority: prioritySchema.default("none"),
     assigneeId: idSchema.nullable().default(null),
+    // Older clients omit both fields. Updates preserve the saved start in that case.
+    startDate: dateOnlySchema.nullable().optional(),
+    startAt: z.iso.datetime({ offset: true }).nullable().optional(),
     dueDate: dateOnlySchema.nullable().default(null),
     dueAt: z.iso.datetime({ offset: true }).nullable().default(null),
     attachmentIds: z.array(idSchema).max(5).default([]),
@@ -99,7 +103,23 @@ export const taskFieldsSchema = z
   .refine(
     (v) => !(v.dueDate && v.dueAt),
     "期限は日付か日時のどちらかを指定してください",
-  );
+  )
+  .refine(
+    (v) => (v.startDate === undefined) === (v.startAt === undefined),
+    "開始日と開始日時の指定を確認してください",
+  )
+  .refine(
+    (v) => !(v.startDate && v.startAt),
+    "開始は日付か日時のどちらかを指定してください",
+  )
+  .refine((v) => {
+    const start =
+      v.startAt ?? (v.startDate ? `${v.startDate}T00:00:00+09:00` : null);
+    // A date-only deadline includes the entire day in Japan.
+    const end =
+      v.dueAt ?? (v.dueDate ? `${v.dueDate}T23:59:59.999+09:00` : null);
+    return !start || !end || Date.parse(start) <= Date.parse(end);
+  }, "期限は開始以降の日付・日時を指定してください");
 export type TaskFields = z.infer<typeof taskFieldsSchema>;
 const periodSchema = z.enum(["today", "week", "overdue"]);
 const assigneeSelectionSchema = z.union([
@@ -117,7 +137,7 @@ const uniqueSelections = <T extends z.ZodType>(schema: T, maximum: number) =>
 export const viewSchema = z.object({
   id: idSchema,
   title: z.string().trim().min(1).max(80),
-  type: z.enum(["list", "calendar", "board", "cards"]),
+  type: z.enum(["list", "calendar", "board", "cards", "timeline"]),
   width: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   projectId: idSchema.nullable().default(null),
   status: z.union([statusSchema, z.literal("all")]).default("all"),
