@@ -1908,6 +1908,22 @@ dialog::backdrop {
   line-height: 1.85;
   font-size: 12px;
 }
+.task-delete-confirm {
+  display: grid;
+  gap: 14px;
+}
+.task-delete-title {
+  font-weight: 650;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.task-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
 .form-error {
   color: var(--destructive);
   background: color-mix(in srgb, var(--destructive) 7%, transparent);

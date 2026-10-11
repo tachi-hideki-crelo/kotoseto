@@ -17,7 +17,7 @@ import {
   LoaderCircle,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
@@ -126,6 +126,12 @@ export default function TaskDialog({
   const [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!confirmDelete) return;
+    return () => deleteButton.current?.focus();
+  }, [confirmDelete]);
   const operation = useOperation();
   const people = snapshot.people.filter((p) => p.projectId === project);
   async function save(e: React.FormEvent) {
@@ -250,19 +256,28 @@ export default function TaskDialog({
     setError("");
   }
   async function remove() {
-    if (!task || !window.confirm("このタスクを削除しますか？")) return;
+    if (!task || !confirmDelete || disabled || busy || uploading) return;
     setBusy(true);
+    setError("");
     try {
+      const input = { id: task.id, version };
       await api.tasks.delete({
-        id: task.id,
-        version,
-        operationId: crypto.randomUUID(),
+        ...input,
+        operationId: operation(input),
       });
       toast.success("タスクを削除しました");
       await onSaved();
       onClose();
     } catch (err) {
+      setConfirmDelete(false);
       setError(errorMessage(err));
+      try {
+        await onSaved();
+      } catch (refreshError) {
+        setError(
+          `${errorMessage(err)} 最新の内容の取得にも失敗しました。${errorMessage(refreshError)}`,
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -294,7 +309,7 @@ export default function TaskDialog({
     }
   }
   const linkedSourceId = task?.sourceMessageId ?? source?.id;
-  return (
+  const detailDialog = (
     <Modal
       title={
         task
@@ -588,11 +603,12 @@ export default function TaskDialog({
         <div className="dialog-actions">
           {task && (
             <Button
+              ref={deleteButton}
               type="button"
               variant="ghost"
               className="delete-button"
-              onClick={() => void remove()}
-              disabled={disabled || busy}
+              onClick={() => setConfirmDelete(true)}
+              disabled={disabled || busy || uploading}
             >
               <Trash2 size={15} />
               削除
@@ -613,5 +629,47 @@ export default function TaskDialog({
         </div>
       </form>
     </Modal>
+  );
+  return (
+    <>
+      {detailDialog}
+      {confirmDelete && task && (
+        <Modal
+          title="タスクを削除"
+          onClose={() => !busy && setConfirmDelete(false)}
+        >
+          <div className="modal-body task-delete-confirm">
+            <p>このタスクを削除しますか？</p>
+            <p className="task-delete-title">{task.title}</p>
+            <p className="form-hint">
+              チーム全員の共有データから削除されます。この操作は取り消せません。
+            </p>
+            <div className="task-delete-actions">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirmDelete(false)}
+              >
+                キャンセル
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={disabled || busy || uploading}
+                onClick={() => void remove()}
+              >
+                {busy ? (
+                  <LoaderCircle size={15} className="spin" />
+                ) : (
+                  <Trash2 size={15} />
+                )}
+                {busy ? "削除中…" : "タスクを削除する"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
