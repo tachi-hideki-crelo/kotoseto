@@ -15,6 +15,7 @@ import type { ViewConfig } from "@taskroom/shared";
 import { GripVertical } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { TaskCalendarDragProvider } from "./TaskCalendarDrag";
 
 type Target = { id: string; side: "before" | "after" };
 export default function ViewGrid({
@@ -196,15 +197,17 @@ export default function ViewGrid({
         items={views.map((view) => view.id)}
         strategy={() => null}
       >
-        <section
-          className="views-grid"
-          aria-label="ビューの配置"
-          aria-busy={saving}
-        >
-          {views.map((view) =>
-            children(view, target?.id === view.id ? target.side : undefined),
-          )}
-        </section>
+        <TaskCalendarDragProvider>
+          <section
+            className="views-grid"
+            aria-label="ビューの配置"
+            aria-busy={saving}
+          >
+            {views.map((view) =>
+              children(view, target?.id === view.id ? target.side : undefined),
+            )}
+          </section>
+        </TaskCalendarDragProvider>
       </SortableContext>
       {createPortal(
         <DragOverlay zIndex={45} dropAnimation={null}>

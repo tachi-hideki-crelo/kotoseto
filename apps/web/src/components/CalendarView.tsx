@@ -2,6 +2,7 @@ import type {
   AllowFunc,
   DatesSetArg,
   DayCellContentArg,
+  DayCellMountArg,
   EventClickArg,
   EventDropArg,
   EventInput,
@@ -24,6 +25,7 @@ import {
   tokyoDate,
 } from "@taskroom/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCalendarTaskDrop } from "./TaskCalendarDrag";
 
 const calendarPlugins = [
   dayGridPlugin,
@@ -63,6 +65,29 @@ export default function CalendarView({
   const [week, setWeek] = useState(false);
   const calendar = useRef<FullCalendar | null>(null);
   const container = useRef<HTMLDivElement | null>(null);
+  const calendarDrop = useCalendarTaskDrop();
+  const dayNodes = useRef(new Set<HTMLElement>());
+  const dayCellDidMount = useCallback(
+    (info: DayCellMountArg) => {
+      dayNodes.current.add(info.el);
+      calendarDrop.register(info.el, tokyoDate(info.date));
+    },
+    [calendarDrop],
+  );
+  const dayCellWillUnmount = useCallback(
+    (info: DayCellMountArg) => {
+      dayNodes.current.delete(info.el);
+      calendarDrop.unregister(info.el);
+    },
+    [calendarDrop],
+  );
+  useEffect(
+    () => () => {
+      for (const node of dayNodes.current) calendarDrop.unregister(node);
+      dayNodes.current.clear();
+    },
+    [calendarDrop],
+  );
   const serializedEvents = JSON.stringify(
     tasks
       .filter((t) => t.dueDate || t.dueAt || t.startDate || t.startAt)
@@ -91,6 +116,22 @@ export default function CalendarView({
     () => JSON.parse(serializedEvents) as EventInput[],
     [serializedEvents],
   );
+  // FullCalendar reuses event nodes after a deadline edit; mount hooks alone
+  // leave the tooltip and accessible period label at the previous dates.
+  useEffect(() => {
+    const labels = new Map(
+      events.map((event) => [event.id, event.extendedProps?.label]),
+    );
+    for (const node of container.current?.querySelectorAll<HTMLElement>(
+      ".fc-event[data-task-id]",
+    ) ?? []) {
+      const label = labels.get(node.dataset.taskId);
+      if (typeof label === "string") {
+        node.setAttribute("aria-label", label);
+        node.setAttribute("title", label);
+      }
+    }
+  }, [events]);
   const interaction = useRef({ tasks, onOpen, onDay, onMove, disabled });
   useEffect(() => {
     interaction.current = { tasks, onOpen, onDay, onMove, disabled };
@@ -182,11 +223,15 @@ export default function CalendarView({
         eventDisplay="block"
         dateClick={dateClick}
         dayCellContent={dayCellContent}
+        dayCellDidMount={dayCellDidMount}
+        dayCellWillUnmount={dayCellWillUnmount}
         eventClick={eventClick}
         eventDidMount={eventDidMount}
         eventDrop={eventDrop}
       />
-      <p className="calendar-caption">開始・期限のあるタスクを表示・日本時間</p>
+      <p className="calendar-caption">
+        タスクを日付へドラッグして期限を変更 · 日本時間
+      </p>
     </div>
   );
 }

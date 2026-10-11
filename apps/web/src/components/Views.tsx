@@ -63,6 +63,11 @@ import {
   StatusBadge,
   TaskCheck,
 } from "./common";
+import {
+  CalendarTaskDragArea,
+  useCalendarTaskDrop,
+  useTaskDrag,
+} from "./TaskCalendarDrag";
 
 const TimelineView = lazy(() => import("./TimelineView"));
 const CalendarView = lazy(() => import("./CalendarView"));
@@ -305,6 +310,7 @@ function BoardView({
   "view" | "tasks" | "snapshot" | "disabled" | "onOpen" | "onChange" | "onAdd"
 >) {
   const boardStatuses = statusesForBoard(view);
+  const calendarDrop = useCalendarTaskDrop();
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeTask = tasks.find((task) => task.id === activeId);
   const sensors = useSensors(
@@ -314,13 +320,25 @@ function BoardView({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={boardCollisionDetection}
-      onDragStart={({ active }) => setActiveId(String(active.id))}
-      onDragCancel={() => setActiveId(null)}
+      collisionDetection={(context) =>
+        calendarDrop.hit(context.pointerCoordinates)
+          ? []
+          : boardCollisionDetection(context)
+      }
+      onDragStart={({ active }) => {
+        setActiveId(String(active.id));
+        calendarDrop.begin(tasks.find((task) => task.id === active.id));
+      }}
+      onDragMove={() => calendarDrop.preview()}
+      onDragCancel={() => {
+        setActiveId(null);
+        calendarDrop.cancel();
+      }}
       onDragEnd={({ active, over }) => {
         setActiveId(null);
-        if (disabled || !over) return;
         const task = tasks.find((candidate) => candidate.id === active.id);
+        if (calendarDrop.finish(task, disabled, onChange)) return;
+        if (disabled || !over) return;
         const status = boardStatuses.find((candidate) => candidate === over.id);
         if (task && status && task.status !== status)
           void onChange(task, { status });
@@ -460,6 +478,7 @@ function CardsView({
   | "onAdd"
   | "onTaskOrder"
 >) {
+  const calendarDrop = useCalendarTaskDrop();
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeTask = tasks.find((task) => task.id === activeId);
   const sensors = useSensors(
@@ -475,6 +494,7 @@ function CardsView({
     <DndContext
       sensors={sensors}
       collisionDetection={(context) => {
+        if (calendarDrop.hit(context.pointerCoordinates)) return [];
         const point = context.pointerCoordinates;
         const grid = context.droppableContainers.find(
           (item) => item.id === context.active.id,
@@ -491,10 +511,25 @@ function CardsView({
           return [];
         return closestCenter(context);
       }}
-      onDragStart={({ active }) => setActiveId(String(active.id))}
-      onDragCancel={() => setActiveId(null)}
+      onDragStart={({ active }) => {
+        setActiveId(String(active.id));
+        calendarDrop.begin(tasks.find((task) => task.id === active.id));
+      }}
+      onDragMove={() => calendarDrop.preview()}
+      onDragCancel={() => {
+        setActiveId(null);
+        calendarDrop.cancel();
+      }}
       onDragEnd={({ active, over }) => {
         setActiveId(null);
+        if (
+          calendarDrop.finish(
+            tasks.find((task) => task.id === active.id),
+            disabled,
+            onChange,
+          )
+        )
+          return;
         if (disabled || !over || active.id === over.id) return;
         const from = tasks.findIndex((task) => task.id === active.id),
           to = tasks.findIndex((task) => task.id === over.id);
@@ -554,6 +589,58 @@ function CardsView({
         document.body,
       )}
     </DndContext>
+  );
+}
+
+function TaskListRow({
+  task,
+  snapshot,
+  disabled,
+  onOpen,
+  onChange,
+}: Pick<Props, "snapshot" | "disabled" | "onOpen" | "onChange"> & {
+  task: Task;
+}) {
+  const drag = useTaskDrag(task, disabled);
+  return (
+    <article
+      ref={drag.ref}
+      onMouseDown={drag.onMouseDown}
+      onTouchStart={drag.onTouchStart}
+      className={`task-row project-task-row ${disabled ? "" : "task-external-draggable"} ${task.status === "done" ? "task-done" : ""} ${drag.isDragging ? "dragging" : ""}`}
+      style={
+        {
+          "--project-color":
+            snapshot.projects.find((project) => project.id === task.projectId)
+              ?.color ?? "#62866b",
+        } as CSSProperties
+      }
+    >
+      <div className="task-name-cell">
+        <TaskCheck
+          task={task}
+          disabled={disabled}
+          onToggle={() =>
+            void onChange(task, {
+              status: task.status === "done" ? "todo" : "done",
+            })
+          }
+        />
+        <button
+          type="button"
+          className="task-name"
+          onClick={() => onOpen(task)}
+        >
+          <span>{task.title}</span>
+          <ProjectBadge
+            project={snapshot.projects.find((p) => p.id === task.projectId)}
+          />
+        </button>
+      </div>
+      <PriorityBadge priority={task.priority} />
+      <Avatar person={snapshot.people.find((p) => p.id === task.assigneeId)} />
+      <DueBadge task={task} />
+    </article>
   );
 }
 
@@ -646,69 +733,43 @@ export function ViewPanel(props: Props) {
         </button>
       </div>
       {view.type === "list" && (
-        <div className="task-table">
-          <div className="table-head">
-            <span>タスク名</span>
-            <span>優先度</span>
-            <span>担当</span>
-            <span>期限</span>
-          </div>
-          {tasks.map((task) => (
-            <div
-              className={`task-row project-task-row ${task.status === "done" ? "task-done" : ""}`}
-              style={
-                {
-                  "--project-color":
-                    snapshot.projects.find(
-                      (project) => project.id === task.projectId,
-                    )?.color ?? "#62866b",
-                } as CSSProperties
-              }
-              key={task.id}
-            >
-              <div className="task-name-cell">
-                <TaskCheck
-                  task={task}
-                  disabled={disabled}
-                  onToggle={() =>
-                    void onChange(task, {
-                      status: task.status === "done" ? "todo" : "done",
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  className="task-name"
-                  onClick={() => onOpen(task)}
-                >
-                  <span>{task.title}</span>
-                  <ProjectBadge
-                    project={snapshot.projects.find(
-                      (p) => p.id === task.projectId,
-                    )}
-                  />
-                </button>
-              </div>
-              <PriorityBadge priority={task.priority} />
-              <Avatar
-                person={snapshot.people.find((p) => p.id === task.assigneeId)}
-              />
-              <DueBadge task={task} />
+        <CalendarTaskDragArea
+          tasks={tasks}
+          snapshot={snapshot}
+          disabled={disabled}
+          onChange={onChange}
+        >
+          <div className="task-table">
+            <div className="table-head">
+              <span>タスク名</span>
+              <span>優先度</span>
+              <span>担当</span>
+              <span>期限</span>
             </div>
-          ))}
-          {!tasks.length && (
-            <div className="empty-inline">表示するタスクはありません</div>
-          )}
-          <button
-            type="button"
-            className="add-row"
-            onClick={() => onAdd()}
-            disabled={disabled}
-          >
-            <Plus size={15} />
-            タスクを追加
-          </button>
-        </div>
+            {tasks.map((task) => (
+              <TaskListRow
+                key={task.id}
+                task={task}
+                snapshot={snapshot}
+                disabled={disabled}
+                onOpen={onOpen}
+                onChange={onChange}
+              />
+            ))}
+            {!tasks.length && (
+              <div className="empty-inline">表示するタスクはありません</div>
+            )}
+            <button
+              type="button"
+              className="add-row"
+              onClick={() => onAdd()}
+              disabled={disabled}
+            >
+              <Plus size={15} />
+              タスクを追加
+            </button>
+          </div>
+        </CalendarTaskDragArea>
       )}
       {view.type === "board" && (
         <BoardView

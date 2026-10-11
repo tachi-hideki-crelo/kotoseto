@@ -318,7 +318,8 @@ export default function App() {
   ): Promise<boolean> {
     if (Object.keys(fields).length === 1 && fields.status)
       return changeStatus(task, fields.status);
-    if (disabled || !snapshot) return false;
+    if (disabled || !snapshot || pendingTaskChanges.current.has(task.id))
+      return false;
     let write: Promise<unknown> | undefined;
     try {
       write = api.tasks.update({

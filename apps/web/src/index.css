@@ -1125,6 +1125,13 @@ h1 {
 .task-row:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
+.task-external-draggable {
+  cursor: grab;
+  touch-action: auto;
+}
+.task-external-draggable.dragging {
+  opacity: 0.3;
+}
 .task-name-cell {
   display: flex;
   align-items: center;
@@ -1557,6 +1564,16 @@ h1 {
 }
 .calendar-container {
   padding: 16px;
+}
+.fc [data-task-drop] {
+  position: relative;
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--primary) 22%, var(--card));
+}
+.fc [data-task-drop="invalid"] {
+  outline-color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 15%, var(--card));
 }
 .fc {
   --fc-border-color: var(--border);
@@ -4153,4 +4170,10 @@ dialog::backdrop {
   margin: 0;
   flex: 1;
   min-width: 140px;
+}
+
+.task-external-draggable .task-name,
+.task-external-draggable .timeline-task-title,
+.task-external-draggable .timeline-bar {
+  cursor: grab;
 }

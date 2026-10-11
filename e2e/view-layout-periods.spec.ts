@@ -245,11 +245,16 @@ test("view keyboard moves/cancel, failed saves, offline handles and resize cance
   await page.mouse.up();
   await expect(list).toHaveAttribute("data-width", "2");
   expect((await client().snapshot()).layoutVersion).toBe(beforeCancel);
-  await page.mouse.move(edgeBox.x + 4, edgeBox.y + 70);
+  // Cancelling the wider grid can move the viewport through scroll anchoring.
+  // Locate the same handle again rather than resizing a neighbouring panel.
+  await edge.scrollIntoViewIfNeeded();
+  const returnBox = await edge.boundingBox();
+  if (!returnBox) throw new Error("Resize return coordinates missing");
+  await page.mouse.move(returnBox.x + 4, returnBox.y + 70);
   await page.mouse.down();
-  await page.mouse.move(edgeBox.x + 504, edgeBox.y + 70, { steps: 12 });
+  await page.mouse.move(returnBox.x + 504, returnBox.y + 70, { steps: 12 });
   await expect(list).toHaveAttribute("data-width", "3");
-  await page.mouse.move(edgeBox.x + 4, edgeBox.y + 70, { steps: 12 });
+  await page.mouse.move(returnBox.x + 4, returnBox.y + 70, { steps: 12 });
   await expect(list).toHaveAttribute("data-width", "2");
   await page.mouse.up();
   expect((await client().snapshot()).layoutVersion).toBe(beforeCancel);
