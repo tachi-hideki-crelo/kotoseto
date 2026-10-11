@@ -27,6 +27,7 @@ import {
   type Snapshot,
   STATUS_LABELS,
   type Status,
+  statusesForBoard,
   type Task,
   type TaskFields,
   type ViewConfig,
@@ -81,6 +82,7 @@ export const VIEW_LABELS = {
 };
 interface Props {
   view: ViewConfig;
+  effectiveView?: ViewConfig;
   tasks: Task[];
   snapshot: Snapshot;
   disabled: boolean;
@@ -259,7 +261,6 @@ function BoardColumn({
     </section>
   );
 }
-const boardStatuses = Object.keys(STATUS_LABELS) as Status[];
 const boardCollisionDetection: CollisionDetection = (context) =>
   context.pointerCoordinates
     ? pointerWithin(context)
@@ -273,6 +274,12 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (
   const { active, over, collisionRect, droppableRects } = context;
   if (!active || !collisionRect) return;
   const status = (over?.id ?? active.data.current?.status) as Status;
+  const boardStatuses = (Object.keys(STATUS_LABELS) as Status[]).filter(
+    (candidate) => {
+      const column = context.droppableContainers.get(candidate);
+      return column && !column.disabled;
+    },
+  );
   const next =
     boardStatuses[
       boardStatuses.indexOf(status) + (event.code === "ArrowRight" ? 1 : -1)
@@ -286,6 +293,7 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (
     };
 };
 function BoardView({
+  view,
   tasks,
   snapshot,
   disabled,
@@ -294,8 +302,9 @@ function BoardView({
   onAdd,
 }: Pick<
   Props,
-  "tasks" | "snapshot" | "disabled" | "onOpen" | "onChange" | "onAdd"
+  "view" | "tasks" | "snapshot" | "disabled" | "onOpen" | "onChange" | "onAdd"
 >) {
+  const boardStatuses = statusesForBoard(view);
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeTask = tasks.find((task) => task.id === activeId);
   const sensors = useSensors(
@@ -317,7 +326,7 @@ function BoardView({
           void onChange(task, { status });
       }}
     >
-      <div className="board-grid">
+      <div className={`board-grid board-columns-${boardStatuses.length}`}>
         {boardStatuses.map((status) => (
           <BoardColumn
             key={status}
@@ -703,6 +712,7 @@ export function ViewPanel(props: Props) {
       )}
       {view.type === "board" && (
         <BoardView
+          view={props.effectiveView ?? view}
           tasks={tasks}
           snapshot={snapshot}
           disabled={disabled}

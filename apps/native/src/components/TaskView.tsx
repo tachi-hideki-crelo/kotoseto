@@ -3,6 +3,7 @@ import {
   filterTasks,
   type Snapshot,
   STATUS_LABELS,
+  statusesForBoard,
   type Task,
   tokyoDate,
   type ViewConfig,
@@ -46,7 +47,7 @@ export function TaskView({
   const visible = tasks.slice(0, limit);
   const remaining =
     view.type === "board"
-      ? (["todo", "in_progress", "done"] as const).reduce(
+      ? statusesForBoard(view).reduce(
           (sum, status) =>
             sum +
             Math.max(
@@ -116,7 +117,7 @@ export function TaskView({
       )}
       {view.type === "board" && (
         <View style={styles.board}>
-          {(["todo", "in_progress", "done"] as const).map((status) => {
+          {statusesForBoard(view).map((status) => {
             const columnTasks = tasks.filter((task) => task.status === status);
             const column = columnTasks.slice(0, limit);
             return (

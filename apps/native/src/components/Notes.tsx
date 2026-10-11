@@ -1,0 +1,682 @@
+import {
+  NOTE_EXPORT_FORMATS,
+  type Note,
+  type NoteExportFormat,
+  type NoteSummary,
+  noteExport,
+  noteFieldsSchema,
+  type Snapshot,
+} from "@taskroom/shared";
+import * as Crypto from "expo-crypto";
+import { File, Paths } from "expo-file-system";
+import { router } from "expo-router";
+import * as Sharing from "expo-sharing";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { api, errorMessage } from "../lib/api";
+import { operationFor, type PendingOperation } from "../lib/operation";
+import { type AppColors, useThemedStyles } from "../lib/theme";
+import { ModalSheet } from "./ModalSheet";
+
+type Cursor = { updatedAt: string; id: string };
+export function Notes({
+  snapshot,
+  enabled,
+  editable,
+  projectId,
+  onRefresh,
+}: {
+  snapshot: Snapshot;
+  enabled: boolean;
+  editable: boolean;
+  projectId?: string;
+  onRefresh: () => Promise<void>;
+}) {
+  const { colors, styles } = useThemedStyles(createStyles);
+  const [items, setItems] = useState<NoteSummary[]>([]);
+  const [cursor, setCursor] = useState<Cursor | null>(null);
+  const [search, setSearch] = useState(""),
+    [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [editor, setEditor] = useState<Note | "new" | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const load = useCallback(
+    async (next?: Cursor) => {
+      if (!enabled) {
+        setBusy(false);
+        return;
+      }
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setBusy(true);
+      setError("");
+      try {
+        const page = await api.notes.list(
+          { ...(query ? { query } : {}), ...(next ? { cursor: next } : {}) },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setItems((previous) =>
+          Array.from(
+            new Map(
+              [...(next ? previous : []), ...page.notes].map((note) => [
+                note.id,
+                note,
+              ]),
+            ).values(),
+          ),
+        );
+        setCursor(page.nextCursor);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(errorMessage(cause));
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    },
+    [enabled, query],
+  );
+  useEffect(() => {
+    void load();
+    return () => request.current?.abort();
+  }, [load]);
+  async function open(id: string) {
+    if (!enabled || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      setEditor(await api.notes.get({ id }));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={styles.container}>
+      <FlatList
+        data={items}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            <View style={styles.row}>
+              <View style={styles.grow}>
+                <Text style={styles.heading}>メモ</Text>
+                <Text style={styles.hint}>🔒 自分だけが見られるメモ</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!editable}
+                onPress={() => setEditor("new")}
+              >
+                <Text style={[styles.action, !editable && styles.disabled]}>
+                  ＋ メモを追加
+                </Text>
+              </Pressable>
+            </View>
+            <View style={styles.row}>
+              <TextInput
+                style={[styles.input, styles.grow]}
+                placeholder="メモを検索"
+                placeholderTextColor={colors.mutedForeground}
+                accessibilityLabel="メモを検索"
+                value={search}
+                onChangeText={setSearch}
+                maxLength={100}
+                editable={enabled}
+                onSubmitEditing={() => setQuery(search.trim())}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={!enabled}
+                onPress={() => setQuery(search.trim())}
+              >
+                <Text style={styles.action}>検索</Text>
+              </Pressable>
+            </View>
+            {!enabled && (
+              <Text style={styles.hint}>
+                メモの読み込みにはインターネット接続が必要です。
+              </Text>
+            )}
+            {!!error && (
+              <View>
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {error}
+                </Text>
+                <Pressable
+                  disabled={!enabled || busy}
+                  onPress={() => void load()}
+                >
+                  <Text style={styles.action}>再読み込み</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        }
+        renderItem={({ item }) => (
+          <Pressable
+            accessibilityRole="button"
+            disabled={!enabled || busy}
+            onPress={() => void open(item.id)}
+            style={styles.card}
+          >
+            <Text style={styles.title}>{item.title}</Text>
+            <Text style={styles.preview} numberOfLines={3}>
+              {item.preview || "本文はありません"}
+            </Text>
+            <Text style={styles.hint}>
+              {new Date(item.updatedAt).toLocaleString("ja-JP")}
+            </Text>
+          </Pressable>
+        )}
+        ListEmptyComponent={
+          !busy && enabled && !error ? (
+            <Text style={styles.empty}>
+              {query
+                ? "一致するメモはありません。"
+                : "メモを追加して、必要になったらタスクに変換できます。"}
+            </Text>
+          ) : null
+        }
+        ListFooterComponent={
+          <View style={styles.footer}>
+            {busy && <ActivityIndicator color={colors.primary} />}
+            {cursor && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={!enabled || busy}
+                onPress={() => void load(cursor)}
+              >
+                <Text style={styles.action}>さらにメモを読み込む</Text>
+              </Pressable>
+            )}
+          </View>
+        }
+      />
+      {editor && (
+        <NoteEditor
+          key={editor === "new" ? "new" : editor.id}
+          initial={editor === "new" ? undefined : editor}
+          snapshot={snapshot}
+          projectId={projectId}
+          editable={editable}
+          onClose={() => setEditor(null)}
+          onSaved={() => load()}
+          onRefresh={onRefresh}
+        />
+      )}
+    </View>
+  );
+}
+
+function NoteEditor({
+  initial,
+  snapshot,
+  projectId,
+  editable,
+  onClose,
+  onSaved,
+  onRefresh,
+}: {
+  initial?: Note;
+  snapshot: Snapshot;
+  projectId?: string;
+  editable: boolean;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+}) {
+  const { colors, styles } = useThemedStyles(createStyles);
+  const [base, setBase] = useState(initial),
+    [title, setTitle] = useState(initial?.title ?? ""),
+    [body, setBody] = useState(initial?.body ?? "");
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [format, setFormat] = useState<NoteExportFormat>("txt");
+  const [converting, setConverting] = useState(false);
+  const [destination, setDestination] = useState(
+    projectId ?? snapshot.projects[0]?.id ?? "",
+  );
+  const pending = useRef<PendingOperation | null>(null);
+  const dirty = title !== (base?.title ?? "") || body !== (base?.body ?? "");
+  function close() {
+    if (busy) return;
+    if (dirty)
+      Alert.alert("未保存の変更", "変更を保存せずに閉じますか？", [
+        { text: "編集を続ける", style: "cancel" },
+        { text: "保存せずに閉じる", style: "destructive", onPress: onClose },
+      ]);
+    else onClose();
+  }
+  async function save() {
+    if (!editable || busy) return;
+    const parsed = noteFieldsSchema.safeParse({ title, body });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const input = {
+        ...parsed.data,
+        ...(base ? { id: base.id, version: base.version } : {}),
+      };
+      pending.current = operationFor(pending.current, input, Crypto.randomUUID);
+      const note = base
+        ? await api.notes.update({
+            ...parsed.data,
+            id: base.id,
+            version: base.version,
+            operationId: pending.current.id,
+          })
+        : await api.notes.create({
+            ...parsed.data,
+            operationId: pending.current.id,
+          });
+      setBase(note);
+      setTitle(note.title);
+      setBody(note.body);
+      pending.current = null;
+      await onSaved();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reload() {
+    if (!base || !editable || busy) return;
+    setBusy(true);
+    try {
+      const note = await api.notes.get({ id: base.id });
+      setBase(note);
+      setTitle(note.title);
+      setBody(note.body);
+      setError("");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    if (!base || !editable || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const input = { id: base.id, version: base.version };
+      pending.current = operationFor(pending.current, input, Crypto.randomUUID);
+      await api.notes.delete({ ...input, operationId: pending.current.id });
+      pending.current = null;
+      await onSaved();
+      onClose();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function share() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    let file: File | undefined;
+    try {
+      if (!(await Sharing.isAvailableAsync()))
+        throw new Error("この端末ではファイルを出力できません");
+      const exported = noteExport(
+        {
+          title: title.trim() || "無題のメモ",
+          body,
+          createdAt: base?.createdAt ?? "",
+          updatedAt: base?.updatedAt ?? "",
+        },
+        format,
+      );
+      file = new File(Paths.cache, `${Crypto.randomUUID()}-${exported.name}`);
+      file.write(exported.contents);
+      await Sharing.shareAsync(file.uri, {
+        mimeType: exported.mime.split(";")[0],
+        dialogTitle: "メモを出力",
+      });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      try {
+        if (file?.exists) file.delete();
+      } catch {
+        console.warn(JSON.stringify({ event: "note_export_cleanup_failed" }));
+      } finally {
+        setBusy(false);
+      }
+    }
+  }
+  async function convert() {
+    if (!base || !destination || !editable || busy || dirty) return;
+    setBusy(true);
+    setError("");
+    try {
+      const input = {
+        noteId: base.id,
+        noteVersion: base.version,
+        projectId: destination,
+        title: base.title,
+        description: base.body,
+        status: "todo" as const,
+        priority: "none" as const,
+        assigneeId: null,
+        dueDate: null,
+        dueAt: null,
+        attachmentIds: [],
+      };
+      pending.current = operationFor(pending.current, input, Crypto.randomUUID);
+      const task = await api.notes.convert({
+        ...input,
+        operationId: pending.current.id,
+      });
+      pending.current = null;
+      setBase(await api.notes.get({ id: base.id }));
+      setConverting(false);
+      await Promise.all([onSaved(), onRefresh()]);
+      onClose();
+      router.push({ pathname: "/task/[id]", params: { id: task.id } });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <ModalSheet
+      title={
+        converting ? "メモをタスクに変換" : base ? "メモの編集" : "新しいメモ"
+      }
+      visible
+      onClose={converting ? () => !busy && setConverting(false) : close}
+    >
+      <ScrollView
+        contentContainerStyle={styles.editor}
+        keyboardShouldPersistTaps="handled"
+      >
+        {converting ? (
+          <>
+            <Text style={styles.title}>{base?.title}</Text>
+            <Text style={styles.hint}>
+              作成したタスクは、選択したプロジェクトのメンバーに共有されます。元のメモは自分だけのメモとして残ります。
+            </Text>
+            <Text style={styles.label}>プロジェクト</Text>
+            {snapshot.projects.map((project) => (
+              <Pressable
+                key={project.id}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: destination === project.id }}
+                onPress={() => setDestination(project.id)}
+                disabled={busy}
+                style={[
+                  styles.choice,
+                  destination === project.id && styles.selected,
+                ]}
+              >
+                <Text style={styles.title}>
+                  {destination === project.id ? "● " : "○ "}
+                  {project.emoji ? `${project.emoji} ` : ""}
+                  {project.name}
+                </Text>
+              </Pressable>
+            ))}
+            <Pressable
+              accessibilityRole="button"
+              disabled={!editable || busy || !destination}
+              onPress={() => void convert()}
+              style={styles.primary}
+            >
+              <Text style={styles.primaryText}>
+                {busy ? "変換中…" : "タスクに変換する"}
+              </Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Text style={styles.hint}>🔒 自分だけのメモ</Text>
+            <Text style={styles.label}>メモのタイトル</Text>
+            <TextInput
+              accessibilityLabel="メモのタイトル"
+              style={styles.input}
+              placeholder="タイトルを入力"
+              placeholderTextColor={colors.mutedForeground}
+              value={title}
+              onChangeText={setTitle}
+              maxLength={200}
+              editable={editable && !busy}
+            />
+            <Text style={styles.label}>メモの本文</Text>
+            <TextInput
+              accessibilityLabel="メモの本文"
+              style={[styles.input, styles.body]}
+              placeholder="メモを書いてください…"
+              placeholderTextColor={colors.mutedForeground}
+              value={body}
+              onChangeText={setBody}
+              multiline
+              textAlignVertical="top"
+              maxLength={10000}
+              editable={editable && !busy}
+            />
+            <Text style={styles.hint}>
+              {dirty
+                ? "未保存の変更があります"
+                : base
+                  ? "保存済み"
+                  : "新しいメモ"}{" "}
+              · {body.length.toLocaleString()} / 10,000文字
+            </Text>
+            <Text style={styles.label}>出力形式</Text>
+            <View style={styles.formats}>
+              {(Object.keys(NOTE_EXPORT_FORMATS) as NoteExportFormat[]).map(
+                (key) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: format === key }}
+                    onPress={() => setFormat(key)}
+                    style={[styles.choice, format === key && styles.selected]}
+                  >
+                    <Text style={styles.action}>{key.toUpperCase()}</Text>
+                  </Pressable>
+                ),
+              )}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy || (!title && !body)}
+              onPress={() => void share()}
+            >
+              <Text style={styles.action}>ファイルを出力</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={
+                !editable || busy || !title.trim() || (!dirty && !!base)
+              }
+              onPress={() => void save()}
+              style={[
+                styles.primary,
+                (!editable || busy || (!dirty && !!base)) && styles.disabled,
+              ]}
+            >
+              <Text style={styles.primaryText}>
+                {busy ? "処理中…" : "メモを保存"}
+              </Text>
+            </Pressable>
+            {base?.taskId ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || dirty}
+                onPress={() => {
+                  onClose();
+                  router.push({
+                    pathname: "/task/[id]",
+                    params: { id: base.taskId ?? "" },
+                  });
+                }}
+              >
+                <Text style={styles.action}>変換したタスクを開く ›</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                disabled={
+                  !editable ||
+                  busy ||
+                  dirty ||
+                  !base ||
+                  !snapshot.projects.length
+                }
+                onPress={() => setConverting(true)}
+              >
+                <Text
+                  style={[
+                    styles.action,
+                    (!editable ||
+                      dirty ||
+                      !base ||
+                      !snapshot.projects.length) &&
+                      styles.disabled,
+                  ]}
+                >
+                  タスクに変換
+                </Text>
+              </Pressable>
+            )}
+            {base && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={!editable || busy}
+                onPress={() =>
+                  Alert.alert(
+                    "メモを削除",
+                    "このメモを削除します。変換したタスクは残ります。",
+                    [
+                      { text: "キャンセル", style: "cancel" },
+                      {
+                        text: "削除",
+                        style: "destructive",
+                        onPress: () => void remove(),
+                      },
+                    ],
+                  )
+                }
+              >
+                <Text style={styles.error}>メモを削除</Text>
+              </Pressable>
+            )}
+          </>
+        )}
+        {!!error && (
+          <View>
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+            {base && (
+              <Pressable
+                disabled={!editable || busy}
+                onPress={() =>
+                  Alert.alert(
+                    "最新の内容を読み込む",
+                    "入力内容を最新の保存内容で置き換えます。",
+                    [
+                      { text: "キャンセル", style: "cancel" },
+                      { text: "読み込む", onPress: () => void reload() },
+                    ],
+                  )
+                }
+              >
+                <Text style={styles.action}>最新の内容を読み込む</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </ScrollView>
+    </ModalSheet>
+  );
+}
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    container: { flex: 1 },
+    content: { padding: 16, paddingBottom: 40 },
+    header: { gap: 16, marginBottom: 18 },
+    row: { flexDirection: "row", alignItems: "center", gap: 12 },
+    grow: { flex: 1 },
+    heading: { fontSize: 21, color: colors.foreground, fontWeight: "700" },
+    title: { color: colors.foreground, fontSize: 16, fontWeight: "700" },
+    hint: { color: colors.mutedForeground, fontSize: 12, lineHeight: 20 },
+    preview: { color: colors.mutedForeground, fontSize: 14, lineHeight: 22 },
+    card: {
+      padding: 18,
+      gap: 10,
+      marginBottom: 12,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.card,
+    },
+    action: {
+      color: colors.primary,
+      fontWeight: "700",
+      fontSize: 13,
+      paddingVertical: 8,
+    },
+    input: {
+      color: colors.foreground,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 12,
+      borderRadius: 12,
+      backgroundColor: colors.muted,
+      fontSize: 15,
+    },
+    body: { minHeight: 220, maxHeight: 360, lineHeight: 24 },
+    label: { color: colors.mutedForeground, fontSize: 12, fontWeight: "700" },
+    editor: { padding: 20, gap: 14 },
+    error: { color: colors.destructive, fontSize: 13, lineHeight: 21 },
+    empty: {
+      textAlign: "center",
+      padding: 30,
+      color: colors.mutedForeground,
+      lineHeight: 24,
+    },
+    footer: { alignItems: "center", padding: 16, gap: 10 },
+    primary: {
+      backgroundColor: colors.primary,
+      padding: 15,
+      borderRadius: 12,
+      alignItems: "center",
+    },
+    primaryText: { color: colors.primaryForeground, fontWeight: "700" },
+    disabled: { opacity: 0.4 },
+    choice: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 12,
+      borderRadius: 12,
+    },
+    selected: {
+      backgroundColor: colors.secondary,
+      borderColor: colors.primary,
+    },
+    formats: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  });

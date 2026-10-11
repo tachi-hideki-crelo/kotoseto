@@ -31,6 +31,7 @@ import { AttachmentField } from "../components/AttachmentField";
 import { Avatar } from "../components/Avatar";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
 import { ModalSheet } from "../components/ModalSheet";
+import { Notes } from "../components/Notes";
 import { ProfileSettings } from "../components/ProfileSettings";
 import {
   SUMMARY_LABELS,
@@ -51,7 +52,14 @@ import { type AppColors, useThemedStyles } from "../lib/theme";
 import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
 
-type ViewMode = "page" | "list" | "calendar" | "cards" | "chat" | "history";
+type ViewMode =
+  | "page"
+  | "list"
+  | "calendar"
+  | "cards"
+  | "chat"
+  | "history"
+  | "notes";
 interface ChatDraft {
   body: string;
   mentions: { id: string; token: string }[];
@@ -171,7 +179,12 @@ function HomeScreen() {
   const view: ViewConfig = {
     ...baseView,
     type:
-      mode === "chat" || mode === "page" || mode === "history" ? "list" : mode,
+      mode === "chat" ||
+      mode === "page" ||
+      mode === "history" ||
+      mode === "notes"
+        ? "list"
+        : mode,
     projectId: project?.id ?? null,
   };
   const tasks = snapshot
@@ -815,7 +828,7 @@ function HomeScreen() {
         </ScrollView>
       )}
       <View style={styles.tabs}>
-        {(["page", "history", "chat"] as const).map((item) => (
+        {(["page", "chat", "history", "notes"] as const).map((item) => (
           <Pressable
             key={item}
             disabled={uploading}
@@ -832,12 +845,16 @@ function HomeScreen() {
                     page: "タスクビュー",
                     history: "過去のタスク",
                     chat: "チャット",
+                    notes: "メモ",
                   }[item]
             }
             style={[
               styles.tab,
               (mode === item ||
-                (item === "page" && mode !== "history" && mode !== "chat")) &&
+                (item === "page" &&
+                  mode !== "history" &&
+                  mode !== "chat" &&
+                  mode !== "notes")) &&
                 styles.activeTab,
             ]}
           >
@@ -845,7 +862,10 @@ function HomeScreen() {
               style={[
                 styles.tabText,
                 (mode === item ||
-                  (item === "page" && mode !== "history" && mode !== "chat")) &&
+                  (item === "page" &&
+                    mode !== "history" &&
+                    mode !== "chat" &&
+                    mode !== "notes")) &&
                   styles.activeTabText,
               ]}
             >
@@ -854,6 +874,7 @@ function HomeScreen() {
                   page: "タスクビュー",
                   history: "過去のタスク",
                   chat: "チャット",
+                  notes: "メモ",
                 }[item]
               }
               {item === "chat" && chatUnread > 0 ? ` ${chatUnread}` : ""}
@@ -875,7 +896,7 @@ function HomeScreen() {
           <Text style={styles.link}>プロジェクトの設定 ›</Text>
         </Pressable>
       )}
-      {mode !== "history" && mode !== "chat" && (
+      {mode !== "history" && mode !== "chat" && mode !== "notes" && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -910,7 +931,18 @@ function HomeScreen() {
           ))}
         </ScrollView>
       )}
-      {mode === "history" ? (
+      {mode === "notes" ? (
+        <Notes
+          key={snapshot.user.id}
+          snapshot={snapshot}
+          enabled={focused && workspace.online && !workspace.authInvalid}
+          editable={workspace.editable}
+          projectId={project?.id}
+          onRefresh={async () => {
+            await workspace.refresh(true);
+          }}
+        />
+      ) : mode === "history" ? (
         <CompletedTaskHistory
           key={`${snapshot.user.id}:${snapshot.projects
             .map((p) => p.id)
@@ -1398,7 +1430,7 @@ function HomeScreen() {
           )}
         </ScrollView>
       )}
-      {mode === "chat" ? (
+      {mode === "notes" ? null : mode === "chat" ? (
         visibleProject && (
           <View style={styles.composer}>
             <View style={styles.composerTools}>

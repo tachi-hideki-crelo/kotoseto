@@ -33,6 +33,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  NotebookPen,
   Plus,
   RefreshCw,
   Search,
@@ -58,6 +59,7 @@ import {
   ProjectDot,
   WorkspaceSprout,
 } from "./components/common";
+import Notes from "./components/Notes";
 import ProfileSettings from "./components/ProfileSettings";
 import ProjectDialog from "./components/ProjectDialog";
 import SourceDialog from "./components/SourceDialog";
@@ -108,9 +110,11 @@ export default function App() {
     null,
   );
   const [section, setSection] = useState<"home" | "mine">("home"),
-    [tab, setTab] = useState<"tasks" | "chat" | "history">(() => {
+    [tab, setTab] = useState<"tasks" | "chat" | "history" | "notes">(() => {
       const value = new URLSearchParams(location.search).get("tab");
-      return value === "chat" || value === "history" ? value : "tasks";
+      return value === "chat" || value === "history" || value === "notes"
+        ? value
+        : "tasks";
     });
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
@@ -898,6 +902,15 @@ export default function App() {
                   過去のタスク
                 </button>
               )}
+              <button
+                type="button"
+                className={tab === "notes" ? "active" : ""}
+                aria-pressed={tab === "notes"}
+                onClick={() => setTab("notes")}
+              >
+                <NotebookPen size={15} />
+                メモ
+              </button>
               <span className="tab-spacer" />
               {tab === "tasks" && (
                 <span className="personal-layout-label">
@@ -906,7 +919,17 @@ export default function App() {
               )}
             </div>
           </div>
-          {tab === "history" && snapshot.projects.length > 0 ? (
+          {tab === "notes" ? (
+            <Notes
+              key={snapshot.user.id}
+              snapshot={snapshot}
+              projectId={selectedProject ?? undefined}
+              online={readable}
+              disabled={disabled}
+              onOpenTask={openTask}
+              onRefresh={refresh}
+            />
+          ) : tab === "history" && snapshot.projects.length > 0 ? (
             <CompletedTaskHistory
               key={`${snapshot.user.id}:${selectedProject ?? "all"}:${section}`}
               snapshot={snapshot}
@@ -1145,6 +1168,7 @@ export default function App() {
                       <ViewPanel
                         key={view.id}
                         view={view}
+                        effectiveView={effective}
                         tasks={tasks}
                         snapshot={snapshot}
                         disabled={disabled}

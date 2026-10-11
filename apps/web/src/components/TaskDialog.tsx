@@ -1,6 +1,7 @@
 import {
   type Attachment,
   type Message,
+  type Note,
   PRIORITY_LABELS,
   type Snapshot,
   STATUS_LABELS,
@@ -41,6 +42,7 @@ export default function TaskDialog({
   snapshot,
   task,
   source,
+  note,
   sourceAttachments,
   projectId,
   initialStatus = "todo",
@@ -56,6 +58,7 @@ export default function TaskDialog({
   snapshot: Snapshot;
   task?: Task;
   source?: Message;
+  note?: Note;
   sourceAttachments?: Attachment[];
   projectId?: string;
   initialStatus?: Status;
@@ -76,10 +79,13 @@ export default function TaskDialog({
       "",
   );
   const [title, setTitle] = useState(
-    task?.title ?? source?.body.split("\n")[0].slice(0, 200) ?? "",
+    task?.title ??
+      note?.title ??
+      source?.body.split("\n")[0].slice(0, 200) ??
+      "",
   );
   const [description, setDescription] = useState(
-    task?.description ?? source?.body ?? "",
+    task?.description ?? note?.body ?? source?.body ?? "",
   );
   const [status, setStatus] = useState(task?.status ?? initialStatus);
   const [priority, setPriority] = useState(task?.priority ?? "none");
@@ -183,13 +189,21 @@ export default function TaskDialog({
           projectId: project,
           ...(source ? { sourceMessageId: source.id } : {}),
         };
-        const result = await api.tasks.create({
-          ...input,
-          operationId: operation(input),
-        });
+        const result = note
+          ? await api.notes.convert({
+              ...input,
+              noteId: note.id,
+              noteVersion: note.version,
+              operationId: operation({
+                ...input,
+                noteId: note.id,
+                noteVersion: note.version,
+              }),
+            })
+          : await api.tasks.create({ ...input, operationId: operation(input) });
         toast.success(
           result.reused
-            ? "この投稿はすでにタスクになっています"
+            ? "すでにタスクに変換されています"
             : "タスクを追加しました",
         );
         await onSaved(result.id);
@@ -285,14 +299,21 @@ export default function TaskDialog({
       title={
         task
           ? "タスクの詳細"
-          : source
-            ? "チャットからタスクを作成"
-            : "新しいタスク"
+          : note
+            ? "メモからタスクを作成"
+            : source
+              ? "チャットからタスクを作成"
+              : "新しいタスク"
       }
       drawer
       onClose={onClose}
     >
       <form onSubmit={save} className="task-form">
+        {note && (
+          <p className="note-sharing-hint">
+            作成したタスクは、選択したプロジェクトのメンバーに共有されます。元のメモは自分だけのメモとして残ります。
+          </p>
+        )}
         {task && (
           <Button
             type="button"

@@ -159,6 +159,7 @@ test("history loads only on opening, pages on scroll, retries without losing row
     "タスクビュー",
     "チャット",
     "過去のタスク",
+    "メモ",
   ]);
   await expand(page);
   await expect(page.locator(".view-panel")).toHaveCount(0);

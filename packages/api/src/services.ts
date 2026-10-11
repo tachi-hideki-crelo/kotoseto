@@ -731,8 +731,39 @@ export async function createTask(
     projectId: string;
     operationId: string;
     sourceMessageId?: string;
+    sourceNoteId?: string;
+    sourceNoteVersion?: number;
   },
 ) {
+  if (input.sourceNoteId) {
+    const note = await sql(
+      ctx,
+      "SELECT task_id AS taskId FROM personal_notes WHERE id=? AND user_id=?",
+      input.sourceNoteId,
+      ctx.user.id,
+    ).first<{ taskId: string | null }>();
+    if (!note)
+      throw new ORPCError("NOT_FOUND", { message: "メモが見つかりません" });
+    if (note.taskId) {
+      const existing = await taskForUser(ctx, note.taskId);
+      if (existing.projectId !== input.projectId)
+        throw new ORPCError("CONFLICT", {
+          message: "このメモはすでに別のプロジェクトのタスクに変換されています",
+        });
+      const guard = projectGuard(ctx, input.projectId);
+      guard.query +=
+        " AND EXISTS(SELECT 1 FROM personal_notes WHERE id=? AND user_id=? AND task_id=?)";
+      guard.values.push(input.sourceNoteId, ctx.user.id, existing.id);
+      return atomic(
+        ctx,
+        "note.convert",
+        input,
+        guard,
+        { id: existing.id, reused: true },
+        [],
+      );
+    }
+  }
   await member(ctx, input.projectId);
   await validateAssignee(ctx, input.projectId, input.assigneeId);
   let attachmentIds = input.attachmentIds;
@@ -776,17 +807,23 @@ export async function createTask(
     updatedAt: now,
     completedAt: input.status === "done" ? now : null,
   };
+  const guard = writeGuard(
+    ctx,
+    input.projectId,
+    attachmentIds,
+    input.assigneeId ? [input.assigneeId] : [],
+  );
+  if (input.sourceNoteId) {
+    guard.query +=
+      " AND EXISTS(SELECT 1 FROM personal_notes WHERE id=? AND user_id=? AND version=? AND task_id IS NULL)";
+    guard.values.push(input.sourceNoteId, ctx.user.id, input.sourceNoteVersion);
+  }
   try {
     const result = await atomic(
       ctx,
-      "task.create",
+      input.sourceNoteId ? "note.convert" : "task.create",
       input,
-      writeGuard(
-        ctx,
-        input.projectId,
-        attachmentIds,
-        input.assigneeId ? [input.assigneeId] : [],
-      ),
+      guard,
       { id: task.id, reused: false },
       [
         sql(
@@ -811,11 +848,48 @@ export async function createTask(
         ),
         ...attachmentStatements(ctx, "task", task.id, attachmentIds),
         ...assignment(ctx, task, input.operationId),
+        ...(input.sourceNoteId
+          ? [
+              sql(
+                ctx,
+                "UPDATE personal_notes SET task_id=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? AND task_id IS NULL",
+                task.id,
+                now,
+                input.sourceNoteId,
+                ctx.user.id,
+                input.sourceNoteVersion,
+              ),
+            ]
+          : []),
       ],
     );
     notify(ctx, input.projectId);
     return result;
   } catch (error) {
+    if (input.sourceNoteId) {
+      const existing = await sql(
+        ctx,
+        "SELECT t.id FROM personal_notes n JOIN tasks t ON t.id=n.task_id WHERE n.id=? AND n.user_id=? AND t.project_id=?",
+        input.sourceNoteId,
+        ctx.user.id,
+        input.projectId,
+      ).first<{ id: string }>();
+      if (existing) {
+        await member(ctx, input.projectId);
+        const guard = projectGuard(ctx, input.projectId);
+        guard.query +=
+          " AND EXISTS(SELECT 1 FROM personal_notes WHERE id=? AND user_id=? AND task_id=?)";
+        guard.values.push(input.sourceNoteId, ctx.user.id, existing.id);
+        return atomic(
+          ctx,
+          "note.convert",
+          input,
+          guard,
+          { id: existing.id, reused: true },
+          [],
+        );
+      }
+    }
     if (input.sourceMessageId) {
       const existing = await sql(
         ctx,

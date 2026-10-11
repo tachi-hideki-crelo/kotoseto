@@ -4,6 +4,7 @@ import {
   idSchema,
   layoutSaveSchema,
   type Notification,
+  noteFieldsSchema,
   operationSchema,
   profileSaveSchema,
   projectEmojiSchema,
@@ -22,6 +23,13 @@ import {
   unregisterPush,
   widgetSlotSchema,
 } from "../mobile";
+import {
+  createNote,
+  deleteNote,
+  listNotes,
+  readNote,
+  updateNote,
+} from "../notes";
 import { readProfile, saveProfile } from "../profile";
 import {
   acceptInvitation,
@@ -60,6 +68,73 @@ const projectFields = z.object({
   emoji: projectEmojiSchema.optional(),
 });
 export const appRouter = {
+  notes: {
+    list: p
+      .input(
+        z.object({
+          query: z.string().trim().max(100).optional(),
+          cursor: z
+            .object({
+              updatedAt: z.iso.datetime({ offset: true }),
+              id: idSchema,
+            })
+            .optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("note.list", context, () => listNotes(context, input)),
+      ),
+    get: p
+      .input(z.object({ id: idSchema }))
+      .handler(({ context, input }) =>
+        runService("note.get", context, () => readNote(context, input.id)),
+      ),
+    create: p
+      .input(noteFieldsSchema.extend({ operationId: z.uuid() }))
+      .handler(({ context, input }) =>
+        runService("note.create", context, () => createNote(context, input)),
+      ),
+    update: p
+      .input(
+        noteFieldsSchema.extend({
+          id: idSchema,
+          version: z.number().int().positive(),
+          operationId: z.uuid(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("note.update", context, () => updateNote(context, input)),
+      ),
+    delete: p
+      .input(
+        operationSchema.extend({
+          id: idSchema,
+          version: z.number().int().positive(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("note.delete", context, () => deleteNote(context, input)),
+      ),
+    convert: p
+      .input(
+        taskFieldsSchema.safeExtend({
+          noteId: idSchema,
+          noteVersion: z.number().int().positive(),
+          projectId: idSchema,
+          operationId: z.uuid(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("note.convert", context, () => {
+          const { noteId, noteVersion, ...task } = input;
+          return createTask(context, {
+            ...task,
+            sourceNoteId: noteId,
+            sourceNoteVersion: noteVersion,
+          });
+        }),
+      ),
+  },
   profile: {
     get: p.handler(({ context }) =>
       runService("profile.get", context, () => readProfile(context)),

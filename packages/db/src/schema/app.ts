@@ -142,6 +142,29 @@ export const tasks = sqliteTable(
     uniqueIndex("task_source_unique").on(t.sourceMessageId),
   ],
 );
+export const personalNotes = sqliteTable(
+  "personal_notes",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    body: text().notNull().default(""),
+    version: integer().notNull().default(1),
+    taskId: text("task_id").references(() => tasks.id, {
+      onDelete: "set null",
+    }),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("note_user_updated_idx").on(t.userId, t.updatedAt, t.id),
+    check("note_title", sql`length(${t.title}) BETWEEN 1 AND 200`),
+    check("note_body", sql`length(${t.body})<=10000`),
+    check("note_version", sql`${t.version}>0`),
+  ],
+);
 export const messages = sqliteTable(
   "messages",
   {

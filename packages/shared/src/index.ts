@@ -6,6 +6,7 @@ export {
   validDateOnly,
 } from "./calendar-date";
 export { calendarTaskRange, shiftTaskPeriod } from "./calendar-period";
+export * from "./notes";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";
 
 export const statusSchema = z.enum(["todo", "in_progress", "done"]);
@@ -216,6 +217,12 @@ export function viewSelections(view: ViewConfig) {
       view.priorities ?? (view.priority === "all" ? [] : [view.priority]),
     periods: view.periods ?? (view.period === "all" ? [] : [view.period]),
   };
+}
+export function statusesForBoard(view: ViewConfig): Status[] {
+  const selected = viewSelections(view).statuses;
+  return (Object.keys(STATUS_LABELS) as Status[]).filter(
+    (status) => !selected.length || selected.includes(status),
+  );
 }
 export type ViewScope = { projectId?: string | null; mine?: boolean };
 // Page constraints take precedence over filters hidden by that page. Keep the
