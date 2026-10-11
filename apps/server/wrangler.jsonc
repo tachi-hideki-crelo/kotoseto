@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.15\",\"versionCode\":16,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/DobhrOzJ2yhAfUuwBFHYruL0w9K6qWNo3zDG7Ke0wIg.apk\",\"sha256\":\"a7ae349c25e6eb4f83c689d27e5e2c66b112eeb0d65c61b683762721a57ad869\",\"notes\":\"タスク概要のカードを長押しで並べ替えられるようになりました。ボードのタスクは長押しして進行中・完了へ移動できます。ビューは上部のタイトル部分を長押しして移動できます。画面端での自動スクロールにも対応しました。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.16\",\"versionCode\":17,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/rP57s-r8YaHbQFZoXCcLapf73QVHCEoufIFS8luxp0Y.apk\",\"sha256\":\"0a84f1fd032bb18d3e383e38f68f2c1f58c76da2bd97a13dac291ce1c136fb7a\",\"notes\":\"アプリ内更新のエラーを修正しました。以前の版で更新できない場合は、修正版APKをブラウザからダウンロードして上書き更新してください。タスク概要・ビュー・ボードの長押し移動にも対応しています。\"}"
   },
   "d1_databases": [
     {

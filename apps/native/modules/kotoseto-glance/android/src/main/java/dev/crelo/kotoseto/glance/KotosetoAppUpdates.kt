@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
@@ -38,26 +37,6 @@ internal fun installedAppVersion(context: Context): Map<String, Any> {
 
 private fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-// Follow only HTTPS EAS artifact redirects. No login cookie is ever attached to downloads.
-private fun openApk(url: URL): HttpURLConnection {
-  var current = url
-  repeat(5) {
-    require(current.protocol == "https" && current.userInfo == null && current.port in listOf(-1, 443))
-    require(current.host in setOf("expo.dev", "api.expo.dev", "wf-artifacts.eascdn.net"))
-    val connection = current.openConnection() as HttpURLConnection
-    connection.instanceFollowRedirects = false; connection.connectTimeout = 15000; connection.readTimeout = 30000
-    val status = connection.responseCode
-    if (status in listOf(301, 302, 303, 307, 308)) {
-      val location = connection.getHeaderField("Location") ?: throw IllegalStateException("更新ファイルを取得できませんでした")
-      connection.disconnect(); current = URL(current, location)
-    } else {
-      if (status != 200) { connection.disconnect(); throw IllegalStateException("更新ファイルを取得できませんでした。再試行してください") }
-      return connection
-    }
-  }
-  throw IllegalStateException("更新ファイルを取得できませんでした")
-}
-
 @Suppress("DEPRECATION")
 internal suspend fun installAppUpdate(context: Context, json: String): String {
   // The setting is enabled by the user through Android's own confirmation UI.
@@ -69,8 +48,8 @@ internal suspend fun installAppUpdate(context: Context, json: String): String {
   }
   val value = JSONObject(json)
   val url = value.getString("downloadUrl"); val hash = value.getString("sha256"); val targetCode = value.getLong("versionCode")
-  require(url.matches(Regex("https://expo\\.dev/artifacts/eas/[A-Za-z0-9_-]+\\.apk")) && hash.matches(Regex("[a-f0-9]{64}")))
-  require(value.getString("packageName") == context.packageName && context.packageName == "dev.crelo.kotoseto")
+  require(url.matches(Regex("https://expo\\.dev/artifacts/eas/[A-Za-z0-9_-]+\\.apk")) && hash.matches(Regex("[a-f0-9]{64}"))) { "アプリの更新情報を確認できませんでした" }
+  require(value.getString("packageName") == context.packageName && context.packageName == "dev.crelo.kotoseto") { "このアプリの更新ファイルではありません" }
   require(targetCode > versionCode(installed(context))) { "このアプリは最新です" }
   val file = withContext(Dispatchers.IO) {
     val directory = File(context.cacheDir, "kotoseto-updates").apply { mkdirs() }
@@ -78,7 +57,7 @@ internal suspend fun installAppUpdate(context: Context, json: String): String {
     directory.listFiles()?.forEach { it.delete() }
     val temporary = File(directory, "update.tmp"); val apk = File(directory, "update.apk")
     try {
-      val connection = openApk(URL(url))
+      val connection = openAppUpdateDownload(URL(url))
       val sha = MessageDigest.getInstance("SHA-256")
       var size = 0L
       try {

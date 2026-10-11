@@ -11,8 +11,11 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { errorMessage } from "../lib/api";
-import { checkAppUpdate, installAppUpdate } from "../lib/app-updates";
+import {
+  appUpdateErrorMessage,
+  checkAppUpdate,
+  installAppUpdate,
+} from "../lib/app-updates";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 
 export function AppUpdateNotice() {
@@ -30,7 +33,7 @@ export function AppUpdateNotice() {
       setRelease(next?.release ?? null);
       setError(null);
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(appUpdateErrorMessage(cause));
     } finally {
       running.current = false;
     }
@@ -61,7 +64,7 @@ export function AppUpdateNotice() {
           "コトセトからのインストールを許可した後、戻ってもう一度「更新する」を押してください。",
         );
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(appUpdateErrorMessage(cause));
     } finally {
       busyRef.current = false;
       setBusy(false);

@@ -95,3 +95,31 @@ it("accepts leap days and rejects malformed or impossible widget deep-link dates
   ])
     expect(validCalendarDate(day)).toBe(false);
 });
+
+it("shows a safe Japanese update error without exposing the native exception or signed download URL", async () => {
+  const { appUpdateErrorMessage } = await import(
+    "../apps/native/src/lib/app-updates"
+  );
+  expect(
+    appUpdateErrorMessage(
+      new Error(
+        "Call to function 'KotosetoGlance.installUpdate' has been rejected. Caused by: java.lang.IllegalArgumentException: 更新ファイルの配信先を確認できませんでした https://storage.googleapis.com/file?X-Goog-Signature=secret",
+      ),
+    ),
+  ).toBe("更新ファイルの配信先を確認できませんでした。");
+  expect(
+    appUpdateErrorMessage(
+      new Error("java.lang.IllegalArgumentException: Failed requirement."),
+    ),
+  ).toBe(
+    "アプリを更新できませんでした。通信状況を確認して、もう一度お試しください。",
+  );
+  expect(appUpdateErrorMessage(null)).toBe(
+    "アプリを更新できませんでした。通信状況を確認して、もう一度お試しください。",
+  );
+  expect(
+    appUpdateErrorMessage(
+      new Error("Caused by: 更新ファイルの署名を確認できませんでした"),
+    ),
+  ).toBe("更新ファイルの署名を確認できませんでした。");
+});

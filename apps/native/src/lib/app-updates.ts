@@ -12,6 +12,28 @@ interface UpdatesModule {
   ): Promise<"permission_required" | "installer_opened">;
 }
 const native = requireOptionalNativeModule<UpdatesModule>("KotosetoGlance");
+
+export function appUpdateErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  const safeMessages = [
+    "アプリの更新情報を取得できませんでした。再試行してください。",
+    "アプリの更新情報を確認できませんでした",
+    "更新ファイルの配信先を確認できませんでした",
+    "このアプリの更新ファイルではありません",
+    "このアプリは最新です",
+    "更新ファイルが大きすぎます",
+    "更新ファイルのバージョンを確認できませんでした",
+    "更新ファイルの署名を確認できませんでした",
+    "更新ファイルを保存できませんでした",
+    "更新ファイルを取得できませんでした",
+    "更新ファイルを確認できませんでした",
+  ];
+  const safe = safeMessages.find((candidate) => message.includes(candidate));
+  return safe
+    ? `${safe.replace(/。$/, "")}。`
+    : "アプリを更新できませんでした。通信状況を確認して、もう一度お試しください。";
+}
+
 export async function checkAppUpdate(): Promise<{
   installed: string;
   release: NativeRelease | null;
