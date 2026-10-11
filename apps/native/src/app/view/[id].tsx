@@ -5,6 +5,7 @@ import {
   STATUS_LABELS,
   type ViewConfig,
   type ViewScope,
+  viewForScope,
   viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
@@ -41,12 +42,12 @@ function MultiChoice<T extends string>({
 }) {
   const { styles } = useThemedStyles(createStyles);
   return (
-    <View>
+    <View style={disabled ? styles.disabled : undefined}>
       <Text style={styles.label}>{label}</Text>
       <View style={styles.options}>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ selected: values.length === 0 }}
+          accessibilityState={{ selected: values.length === 0, disabled }}
           disabled={disabled}
           onPress={() => onChange([])}
           style={[styles.option, !values.length && styles.selected]}
@@ -62,7 +63,10 @@ function MultiChoice<T extends string>({
             key={option.value}
             accessibilityRole="checkbox"
             accessibilityLabel={option.label}
-            accessibilityState={{ checked: values.includes(option.value) }}
+            accessibilityState={{
+              checked: values.includes(option.value),
+              disabled,
+            }}
             disabled={disabled}
             onPress={() =>
               onChange(
@@ -348,7 +352,7 @@ function ViewEditor({
       </SafeAreaView>
     );
 
-  const selected = viewSelections(draft);
+  const selected = viewSelections(viewForScope(draft, scope));
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.header}>
@@ -391,20 +395,20 @@ function ViewEditor({
           onChange={(value) => change("type", value)}
           disabled={!workspace.editable || busy || conflict}
         />
-        {!scope.projectId && (
-          <MultiChoice
-            label="プロジェクト"
-            values={selected.projectIds}
-            options={[
-              ...snapshot.projects.map((project) => ({
-                value: project.id,
-                label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
-              })),
-            ]}
-            onChange={(value) => change("projectIds", value)}
-            disabled={!workspace.editable || busy || conflict}
-          />
-        )}
+        <MultiChoice
+          label="プロジェクト"
+          values={selected.projectIds}
+          options={[
+            ...snapshot.projects.map((project) => ({
+              value: project.id,
+              label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
+            })),
+          ]}
+          onChange={(value) => change("projectIds", value)}
+          disabled={
+            !workspace.editable || busy || conflict || Boolean(scope.projectId)
+          }
+        />
         <MultiChoice
           label="ステータス"
           values={selected.statuses}
@@ -417,26 +421,26 @@ function ViewEditor({
           onChange={(value) => change("statuses", value)}
           disabled={!workspace.editable || busy || conflict}
         />
-        {!scope.mine && (
-          <MultiChoice
-            label="担当者"
-            values={selected.assignees}
-            options={[
-              { value: "me", label: "自分" },
-              { value: "unassigned", label: "未割り当て" },
-              ...[
-                ...new Map(
-                  snapshot.people.map((person) => [person.id, person]),
-                ).values(),
-              ].map((person) => ({
-                value: `user:${person.id}`,
-                label: person.name,
-              })),
-            ]}
-            onChange={(value) => change("assignees", value)}
-            disabled={!workspace.editable || busy || conflict}
-          />
-        )}
+        <MultiChoice
+          label="担当者"
+          values={selected.assignees}
+          options={[
+            { value: "me", label: "自分" },
+            { value: "unassigned", label: "未割り当て" },
+            ...[
+              ...new Map(
+                snapshot.people.map((person) => [person.id, person]),
+              ).values(),
+            ].map((person) => ({
+              value: `user:${person.id}`,
+              label: person.name,
+            })),
+          ]}
+          onChange={(value) => change("assignees", value)}
+          disabled={
+            !workspace.editable || busy || conflict || scope.mine === true
+          }
+        />
         <MultiChoice
           label="優先度"
           values={selected.priorities}

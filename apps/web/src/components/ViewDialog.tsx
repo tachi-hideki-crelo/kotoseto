@@ -4,6 +4,7 @@ import {
   type Project,
   STATUS_LABELS,
   type ViewConfig,
+  viewForScope,
   viewSelections,
 } from "@taskroom/shared";
 import { Trash2 } from "lucide-react";
@@ -15,7 +16,7 @@ export default function ViewDialog({
   view,
   projects,
   people,
-  projectScoped,
+  projectId,
   mine,
   onClose,
   onSave,
@@ -25,7 +26,7 @@ export default function ViewDialog({
   view: ViewConfig;
   projects: Project[];
   people: Person[];
-  projectScoped: boolean;
+  projectId: string | null;
   mine: boolean;
   onClose: () => void;
   onSave: (view: ViewConfig) => Promise<void>;
@@ -37,7 +38,7 @@ export default function ViewDialog({
     [error, setError] = useState("");
   const change = <K extends keyof ViewConfig>(key: K, v: ViewConfig[K]) =>
     setValue({ ...value, [key]: v });
-  const selected = viewSelections(value);
+  const selected = viewSelections(viewForScope(value, { projectId, mine }));
   const disabled = busy;
   return (
     <Modal title="ビューの設定" onClose={onClose}>
@@ -93,20 +94,18 @@ export default function ViewDialog({
               <option value="3">全幅</option>
             </select>
           </Field>
-          {!projectScoped && (
-            <MultiSelect
-              label="プロジェクト"
-              values={selected.projectIds}
-              options={projects.map((project) => ({
-                value: project.id,
-                label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
-              }))}
-              disabled={disabled}
-              onChange={(projectIds) =>
-                setValue({ ...value, projectId: null, projectIds })
-              }
-            />
-          )}
+          <MultiSelect
+            label="プロジェクト"
+            values={selected.projectIds}
+            options={projects.map((project) => ({
+              value: project.id,
+              label: `${project.emoji ? `${project.emoji} ` : ""}${project.name}`,
+            }))}
+            disabled={disabled || Boolean(projectId)}
+            onChange={(projectIds) =>
+              setValue({ ...value, projectId: null, projectIds })
+            }
+          />
           <MultiSelect
             label="ステータス"
             values={selected.statuses}
@@ -119,28 +118,26 @@ export default function ViewDialog({
               setValue({ ...value, status: "all", statuses })
             }
           />
-          {!mine && (
-            <MultiSelect
-              label="担当者"
-              values={selected.assignees}
-              options={[
-                { value: "me", label: "自分" },
-                { value: "unassigned", label: "未割り当て" },
-                ...[
-                  ...new Map(
-                    people.map((person) => [person.id, person]),
-                  ).values(),
-                ].map((person) => ({
-                  value: `user:${person.id}`,
-                  label: person.name,
-                })),
-              ]}
-              disabled={disabled}
-              onChange={(assignees) =>
-                setValue({ ...value, assignee: "all", assignees })
-              }
-            />
-          )}
+          <MultiSelect
+            label="担当者"
+            values={selected.assignees}
+            options={[
+              { value: "me", label: "自分" },
+              { value: "unassigned", label: "未割り当て" },
+              ...[
+                ...new Map(
+                  people.map((person) => [person.id, person]),
+                ).values(),
+              ].map((person) => ({
+                value: `user:${person.id}`,
+                label: person.name,
+              })),
+            ]}
+            disabled={disabled || mine}
+            onChange={(assignees) =>
+              setValue({ ...value, assignee: "all", assignees })
+            }
+          />
           <MultiSelect
             label="優先度"
             values={selected.priorities}

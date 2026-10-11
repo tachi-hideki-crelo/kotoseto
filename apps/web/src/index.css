@@ -3482,6 +3482,15 @@ dialog::backdrop {
   margin: 0;
   accent-color: var(--primary);
 }
+.multi-select:disabled {
+  opacity: 0.45;
+}
+.multi-select:disabled .multi-select-options > label {
+  cursor: not-allowed;
+}
+:where(.multi-select:disabled .multi-select-options) > button:disabled {
+  opacity: 1;
+}
 .emoji-options {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));

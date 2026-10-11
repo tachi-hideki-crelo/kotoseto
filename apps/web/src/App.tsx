@@ -1343,7 +1343,7 @@ export default function App() {
           view={viewDialog}
           projects={snapshot.projects}
           people={snapshot.people}
-          projectScoped={Boolean(selectedProject)}
+          projectId={selectedProject}
           mine={section === "mine"}
           onClose={() => setViewDialog(null)}
           canDelete={
