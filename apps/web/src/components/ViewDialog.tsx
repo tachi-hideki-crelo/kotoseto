@@ -165,14 +165,27 @@ export default function ViewDialog({
           />
           <Field label="並び順">
             <select
-              value={value.sort}
+              value={
+                value.type === "cards" && value.taskOrder?.length
+                  ? "manual"
+                  : value.sort
+              }
               onChange={(e) =>
-                change("sort", e.target.value as ViewConfig["sort"])
+                e.target.value === "manual"
+                  ? undefined
+                  : setValue({
+                      ...value,
+                      sort: e.target.value as ViewConfig["sort"],
+                      taskOrder: [],
+                    })
               }
             >
               <option value="due">期限が近い順</option>
               <option value="priority">優先度が高い順</option>
               <option value="updated">更新が新しい順</option>
+              {value.type === "cards" && Boolean(value.taskOrder?.length) && (
+                <option value="manual">ドラッグで並べた順</option>
+              )}
             </select>
           </Field>
         </div>

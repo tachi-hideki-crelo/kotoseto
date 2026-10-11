@@ -23,7 +23,7 @@ export async function tasksForDay(
   if (input.projectId) await member(ctx, input.projectId);
   const conditions = [
     "project_id IN (SELECT project_id FROM project_members WHERE user_id=?)",
-    "(due_date=? OR (due_date IS NULL AND date(due_at,'+9 hours')=?))",
+    "coalesce(start_date,date(start_at,'+9 hours'),due_date,date(due_at,'+9 hours'))<=? AND coalesce(due_date,date(due_at,'+9 hours'),start_date,date(start_at,'+9 hours'))>=?",
   ];
   const values: unknown[] = [ctx.user.id, input.date, input.date];
   const match = (column: string, selected: string[]) => {
@@ -67,11 +67,13 @@ export async function tasksForDay(
       const periods: string[] = [];
       for (const period of selected.periods) {
         if (period === "today") {
-          periods.push("?=?");
-          values.push(input.date, today);
+          periods.push("coalesce(due_date,date(due_at,'+9 hours'))=?");
+          values.push(today);
         } else if (period === "week") {
-          periods.push("? BETWEEN ? AND ?");
-          values.push(input.date, today, week);
+          periods.push(
+            "coalesce(due_date,date(due_at,'+9 hours')) BETWEEN ? AND ?",
+          );
+          values.push(today, week);
         } else {
           periods.push(
             "status<>'done' AND ((due_at IS NOT NULL AND julianday(due_at)<julianday(?)) OR (due_at IS NULL AND due_date<?))",

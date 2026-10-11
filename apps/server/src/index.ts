@@ -43,7 +43,24 @@ app.use("/api/*", async (c, next) => {
   if (c.req.method !== "GET") await rateLimit(c.req.raw, c.env);
   await next();
 });
-app.use("/api/rpc/*", bodyLimit({ maxSize: 64 * 1024 }));
+// Personal card orders can contain up to 2,000 IDs per view. Keep the larger
+// bounded payload exclusive to layout saves; all other RPC limits stay intact.
+const layoutBodyLimit = bodyLimit({
+  maxSize: 1024 * 1024,
+  onError: (c) =>
+    c.json({ message: "送信データのサイズが上限を超えています" }, 413),
+});
+const rpcBodyLimit = bodyLimit({
+  maxSize: 64 * 1024,
+  onError: (c) =>
+    c.json({ message: "送信データのサイズが上限を超えています" }, 413),
+});
+app.use("/api/rpc/*", (c, next) =>
+  (c.req.path === "/api/rpc/layout/save" ? layoutBodyLimit : rpcBodyLimit)(
+    c,
+    next,
+  ),
+);
 app.use("/api/auth/*", bodyLimit({ maxSize: 32 * 1024 }));
 app.get("/api/config", (c) =>
   c.json({

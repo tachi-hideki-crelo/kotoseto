@@ -5,6 +5,7 @@ export {
   shiftCalendarMonth,
   validDateOnly,
 } from "./calendar-date";
+export { calendarTaskRange, shiftTaskPeriod } from "./calendar-period";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";
 
 export const statusSchema = z.enum(["todo", "in_progress", "done"]);
@@ -151,6 +152,8 @@ export const viewSchema = z.object({
   assignees: uniqueSelections(assigneeSelectionSchema, 32).optional(),
   priorities: uniqueSelections(prioritySchema, 5).optional(),
   periods: uniqueSelections(periodSchema, 3).optional(),
+  // Card order is personal to this view. Missing IDs never add tasks to its scope.
+  taskOrder: uniqueSelections(idSchema, 2000).optional(),
 });
 export const SUMMARY_CARD_IDS = [
   "all",
@@ -490,6 +493,11 @@ export function filterTasks(
   const today = tokyoDate(now);
   const week = tokyoDate(new Date(now.getTime() + 6 * 86400000));
   const selected = viewSelections(view);
+  const positions = new Map(
+    view.type === "cards"
+      ? view.taskOrder?.map((id, index) => [id, index] as const)
+      : [],
+  );
   return tasks
     .filter((t) => {
       const due = deadline(t);
@@ -520,14 +528,16 @@ export function filterTasks(
             )))
       );
     })
-    .sort((a, b) =>
-      view.sort === "priority"
-        ? PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority]
-        : view.sort === "updated"
-          ? b.updatedAt.localeCompare(a.updatedAt)
-          : (reminderTime(a) ?? "9999").localeCompare(
-              reminderTime(b) ?? "9999",
-            ) || a.title.localeCompare(b.title, "ja"),
+    .sort(
+      (a, b) =>
+        (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity) ||
+        (view.sort === "priority"
+          ? PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority]
+          : view.sort === "updated"
+            ? b.updatedAt.localeCompare(a.updatedAt)
+            : (reminderTime(a) ?? "9999").localeCompare(
+                reminderTime(b) ?? "9999",
+              ) || a.title.localeCompare(b.title, "ja")),
     );
 }
 export function safeFileName(name: string): string {

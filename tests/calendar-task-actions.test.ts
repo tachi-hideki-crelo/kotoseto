@@ -215,6 +215,88 @@ describe("status-only task completion", () => {
   });
 });
 describe("day task pagination and project colors/emojis", () => {
+  it("includes every Japan date in a period, including mixed endpoints and start-only tasks", async () => {
+    const projectId = await project();
+    const dateOnly = await create(projectId, {
+      startDate: "2026-10-09",
+      startAt: null,
+      dueDate: "2026-10-13",
+    });
+    const timed = await create(projectId, {
+      startDate: null,
+      startAt: "2026-10-10T15:00:30.500Z",
+      dueDate: null,
+      dueAt: "2026-10-12T14:59:59.999Z",
+    });
+    const mixed = await create(projectId, {
+      startDate: null,
+      startAt: "2026-10-09T15:00:00Z",
+      dueDate: "2026-10-12",
+    });
+    const startOnly = await create(projectId, {
+      startDate: "2026-10-11",
+      startAt: null,
+      dueDate: null,
+      dueAt: null,
+    });
+    const ids = async (date: string) =>
+      (await client().tasks.forDay({ date, projectId })).tasks
+        .map((t) => t.id)
+        .sort();
+    expect(await ids("2026-10-08")).toEqual([]);
+    expect(await ids("2026-10-09")).toEqual([dateOnly]);
+    expect(await ids("2026-10-10")).toEqual([dateOnly, mixed].sort());
+    expect(await ids("2026-10-11")).toEqual(
+      [dateOnly, timed, mixed, startOnly].sort(),
+    );
+    expect(await ids("2026-10-12")).toEqual([dateOnly, timed, mixed].sort());
+    expect(await ids("2026-10-13")).toEqual([dateOnly]);
+    expect(await ids("2026-10-14")).toEqual([]);
+    await expect(
+      client("demo-outsider").tasks.forDay({ date: "2026-10-11", projectId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+  it("uses the deadline for period filters when opening an interior date of a bar", async () => {
+    const projectId = await project();
+    const today = await create(projectId, {
+      startDate: "2026-10-09",
+      startAt: null,
+      dueDate: "2026-10-11",
+    });
+    const nextWeek = await create(projectId, {
+      startDate: "2026-10-09",
+      startAt: null,
+      dueDate: "2026-10-13",
+    });
+    await create(projectId, {
+      startDate: "2026-10-09",
+      startAt: null,
+      dueDate: "2026-10-20",
+    });
+    const all = (await client().tasks.forDay({ date: "2026-10-09", projectId }))
+      .tasks;
+    for (const periods of [["today"], ["week"]] as const) {
+      const view: ViewConfig = {
+        ...DEFAULT_LAYOUT.views[0],
+        projectIds: [projectId],
+        periods: [...periods],
+      };
+      const result = await client().tasks.forDay({
+        date: "2026-10-09",
+        projectId,
+        view,
+        at: "2026-10-11T02:00:00Z",
+      });
+      expect(result.tasks.map((t) => t.id).sort()).toEqual(
+        filterTasks(all, view, "demo-owner", new Date("2026-10-11T02:00:00Z"))
+          .map((t) => t.id)
+          .sort(),
+      );
+      expect(result.tasks.map((t) => t.id).sort()).toEqual(
+        periods[0] === "today" ? [today] : [today, nextWeek].sort(),
+      );
+    }
+  });
   it("selects both deadline types by Japan date and excludes foreign projects", async () => {
     const projectId = await project();
     const dateOnly = await create(projectId),
@@ -444,6 +526,113 @@ describe("day task pagination and project colors/emojis", () => {
   });
 });
 describe("saved multi-select view compatibility", () => {
+  it("supports full card orders while keeping payload limits on layouts and other RPCs", async () => {
+    const api = client(),
+      before = await api.snapshot();
+    const taskOrder = Array.from({ length: 2000 }, () => crypto.randomUUID());
+    const views: ViewConfig[] = Array.from({ length: 12 }, (_, i) => ({
+      ...DEFAULT_LAYOUT.views[0],
+      id: `large-cards-${i}`,
+      type: "cards",
+      taskOrder,
+    }));
+    const layout = { ...before.layout, views };
+    expect(
+      new TextEncoder().encode(JSON.stringify(layout)).length,
+    ).toBeGreaterThan(64 * 1024);
+    await api.layout.save({
+      workspaceId: "workspace-main",
+      layout,
+      version: before.layoutVersion,
+      operationId: op(),
+    });
+    const saved = await api.snapshot();
+    expect(saved.layout.views).toEqual(views);
+    for (const [path, length] of [
+      ["layout/save", 1024 * 1024 + 1],
+      ["tasks/create", 64 * 1024 + 1],
+    ] as const) {
+      const response = await mf.dispatchFetch(
+        `http://localhost/api/rpc/${path}`,
+        {
+          method: "POST",
+          headers: {
+            Cookie: "taskroom_dev=demo-owner",
+            "Content-Type": "application/json",
+          },
+          body: " ".repeat(length),
+        },
+      );
+      expect(response.status).toBe(413);
+    }
+    await api.layout.save({
+      workspaceId: "workspace-main",
+      layout: before.layout,
+      version: saved.layoutVersion,
+      operationId: op(),
+    });
+  });
+  it("persists personal card orders, preserves them for older clients and clears them on explicit sorting", async () => {
+    const api = client(),
+      before = await api.snapshot(),
+      memberBefore = await client("demo-member").snapshot();
+    const view: ViewConfig = {
+      ...DEFAULT_LAYOUT.views[0],
+      type: "cards",
+      taskOrder: ["task-design", "task-copy"],
+    };
+    const save = async (next: ViewConfig) => {
+      const current = await api.snapshot();
+      await api.layout.save({
+        workspaceId: "workspace-main",
+        version: current.layoutVersion,
+        layout: { ...before.layout, views: [next] },
+        operationId: op(),
+      });
+      return api.snapshot();
+    };
+    const first = await save(view);
+    expect(first.layout.views[0].taskOrder).toEqual(view.taskOrder);
+    expect((await client("demo-member").snapshot()).layout).toEqual(
+      memberBefore.layout,
+    );
+    const { taskOrder: _order, ...legacy } = view;
+    expect(
+      (await save({ ...legacy, width: 2 })).layout.views[0].taskOrder,
+    ).toEqual(view.taskOrder);
+    expect(
+      (await save({ ...legacy, sort: "priority" })).layout.views[0].taskOrder,
+    ).toBeUndefined();
+    await save(view);
+    expect(
+      (await save({ ...view, taskOrder: [] })).layout.views[0].taskOrder,
+    ).toEqual([]);
+    await save(view);
+    expect(
+      (await save({ ...legacy, type: "list" })).layout.views[0].taskOrder,
+    ).toBeUndefined();
+    const current = await api.snapshot();
+    await expect(
+      api.layout.save({
+        workspaceId: "workspace-main",
+        version: current.layoutVersion,
+        layout: {
+          ...current.layout,
+          views: [{ ...view, taskOrder: ["same", "same"] }],
+        },
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect((await api.snapshot()).layout).toEqual(current.layout);
+    await expect(
+      client("demo-outsider").layout.save({
+        workspaceId: "workspace-main",
+        version: 0,
+        layout: current.layout,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
   it("synchronizes selections while preserving them when older clients save other settings", async () => {
     const api = client(),
       snapshot = await api.snapshot();

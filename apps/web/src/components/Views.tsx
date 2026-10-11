@@ -1,18 +1,27 @@
 import {
   type CollisionDetection,
+  closestCenter,
   DndContext,
   DragOverlay,
   type KeyboardCoordinateGetter,
   KeyboardSensor,
+  MouseSensor,
   PointerSensor,
   pointerWithin,
   rectIntersection,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { useSortable } from "@dnd-kit/sortable";
+import {
+  arrayMove,
+  rectSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   type Snapshot,
@@ -39,9 +48,11 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { mergeCardOrder } from "../lib/card-order";
 import {
   AttachmentList,
   Avatar,
@@ -78,6 +89,9 @@ interface Props {
   onAdd: (status?: Status) => void;
   onSettings: () => void;
   onDay: (date: string) => void;
+  dropSide?: "before" | "after";
+  onResize: (width: ViewConfig["width"]) => Promise<void>;
+  onTaskOrder: (order: string[]) => Promise<void>;
 }
 function TaskCard({
   task,
@@ -346,6 +360,194 @@ function BoardView({
     </DndContext>
   );
 }
+
+function SortableTaskCard({
+  task,
+  snapshot,
+  disabled,
+  onOpen,
+  onChange,
+}: Pick<Props, "snapshot" | "disabled" | "onOpen" | "onChange"> & {
+  task: Task;
+}) {
+  const sort = useSortable({ id: task.id, disabled });
+  return (
+    <article
+      ref={sort.setNodeRef}
+      style={{
+        transform: CSS.Translate.toString(sort.transform),
+        transition: sort.transition,
+      }}
+      className={`gallery-card ${sort.isDragging ? "dragging" : ""}`}
+      onMouseDown={(event) => {
+        if (
+          disabled ||
+          (event.target instanceof Element &&
+            event.target.closest(".task-check,a,input,textarea,select"))
+        )
+          return;
+        sort.listeners?.onMouseDown?.(event);
+      }}
+      onTouchStart={(event) => {
+        if (
+          disabled ||
+          (event.target instanceof Element &&
+            event.target.closest(".task-check,a,input,textarea,select"))
+        )
+          return;
+        sort.listeners?.onTouchStart?.(event);
+      }}
+    >
+      <div
+        className={`task-card task-card-draggable ${task.status === "done" ? "task-done" : ""}`}
+      >
+        <TaskCardContent
+          task={task}
+          snapshot={snapshot}
+          disabled={disabled}
+          onOpen={() => onOpen(task)}
+          onChange={(fields) => void onChange(task, fields)}
+          dragHandle={
+            <button
+              ref={sort.setActivatorNodeRef}
+              type="button"
+              className="drag-handle"
+              aria-label={`${task.title}を並び替え`}
+              {...sort.attributes}
+              onKeyDown={(event) => sort.listeners?.onKeyDown?.(event)}
+              disabled={disabled}
+            >
+              <GripVertical size={14} />
+            </button>
+          }
+        />
+      </div>
+      <AttachmentList
+        attachments={snapshot.attachments
+          .filter((a) => a.targetType === "task" && a.targetId === task.id)
+          .slice(0, 1)}
+      />
+    </article>
+  );
+}
+
+function CardsView({
+  view,
+  tasks,
+  snapshot,
+  disabled,
+  onOpen,
+  onChange,
+  onAdd,
+  onTaskOrder,
+}: Pick<
+  Props,
+  | "view"
+  | "tasks"
+  | "snapshot"
+  | "disabled"
+  | "onOpen"
+  | "onChange"
+  | "onAdd"
+  | "onTaskOrder"
+>) {
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeTask = tasks.find((task) => task.id === activeId);
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 250, tolerance: 6 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={(context) => {
+        const point = context.pointerCoordinates;
+        const grid = context.droppableContainers.find(
+          (item) => item.id === context.active.id,
+        )?.node.current?.parentElement;
+        const bounds = grid?.getBoundingClientRect();
+        if (
+          point &&
+          (!bounds ||
+            point.x < bounds.left ||
+            point.x > bounds.right ||
+            point.y < bounds.top ||
+            point.y > bounds.bottom)
+        )
+          return [];
+        return closestCenter(context);
+      }}
+      onDragStart={({ active }) => setActiveId(String(active.id))}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={({ active, over }) => {
+        setActiveId(null);
+        if (disabled || !over || active.id === over.id) return;
+        const from = tasks.findIndex((task) => task.id === active.id),
+          to = tasks.findIndex((task) => task.id === over.id);
+        if (from < 0 || to < 0) return;
+        const ordered = arrayMove(
+          tasks.map((task) => task.id),
+          from,
+          to,
+        );
+        void onTaskOrder(mergeCardOrder(view.taskOrder ?? [], ordered)).catch(
+          () => undefined,
+        );
+      }}
+    >
+      <SortableContext
+        items={tasks.map((task) => task.id)}
+        strategy={rectSortingStrategy}
+      >
+        <div className="gallery-grid">
+          {tasks.map((task) => (
+            <SortableTaskCard
+              key={task.id}
+              task={task}
+              snapshot={snapshot}
+              onOpen={onOpen}
+              onChange={onChange}
+              disabled={disabled}
+            />
+          ))}
+          <button
+            type="button"
+            className="gallery-add"
+            onClick={() => onAdd()}
+            disabled={disabled}
+          >
+            <Plus size={20} />
+            新しいタスク
+          </button>
+        </div>
+      </SortableContext>
+      {createPortal(
+        <DragOverlay
+          className="task-drag-overlay"
+          zIndex={45}
+          dropAnimation={null}
+        >
+          {activeTask && (
+            <article className="task-card task-drag-preview" aria-hidden="true">
+              <TaskCardContent
+                task={activeTask}
+                snapshot={snapshot}
+                disabled={false}
+              />
+            </article>
+          )}
+        </DragOverlay>,
+        document.body,
+      )}
+    </DndContext>
+  );
+}
+
 export function ViewPanel(props: Props) {
   const {
     view,
@@ -357,27 +559,55 @@ export function ViewPanel(props: Props) {
     onAdd,
     onSettings,
     onDay,
+    dropSide,
+    onResize,
+    onTaskOrder,
   } = props;
-  const sort = useSortable({ id: view.id, disabled });
+  const sort = useSortable({
+    id: view.id,
+    disabled,
+    animateLayoutChanges: () => false,
+  });
+  const [resizeWidth, setResizeWidth] = useState<ViewConfig["width"] | null>(
+    null,
+  );
+  const resize = useRef<{
+    x: number;
+    physicalWidth: number;
+    gap: number;
+    unit: number;
+    columns: number;
+    side: "left" | "right";
+    width: ViewConfig["width"];
+  } | null>(null);
   const Icon = VIEW_ICONS[view.type];
   return (
     <section
       ref={sort.setNodeRef}
-      style={{
-        transform: CSS.Transform.toString(sort.transform),
-        transition: sort.transition,
-      }}
-      className={`view-panel view-${view.type} ${sort.isDragging ? "panel-dragging" : ""}`}
-      data-width={view.width}
+      className={`view-panel view-${view.type} ${sort.isDragging ? "panel-dragging" : ""} ${resizeWidth ? "panel-resizing" : ""} ${dropSide ? `view-drop-${dropSide}` : ""}`}
+      data-width={resizeWidth ?? view.width}
+      data-view-id={view.id}
       aria-label={view.title}
     >
-      <div className="panel-header">
+      <div
+        className={`panel-header ${disabled ? "" : "panel-header-draggable"}`}
+        onPointerDown={(event) => {
+          if (
+            disabled ||
+            (event.target instanceof Element &&
+              event.target.closest("button:not(.panel-grip)"))
+          )
+            return;
+          sort.listeners?.onPointerDown?.(event);
+        }}
+      >
         <button
           type="button"
           className="drag-handle panel-grip"
           aria-label={`${view.title}の配置を変更`}
           {...sort.attributes}
-          {...sort.listeners}
+          ref={sort.setActivatorNodeRef}
+          onKeyDown={(event) => sort.listeners?.onKeyDown?.(event)}
           disabled={disabled}
         >
           <GripVertical size={15} />
@@ -512,36 +742,100 @@ export function ViewPanel(props: Props) {
         </Suspense>
       )}
       {view.type === "cards" && (
-        <div className="gallery-grid">
-          {tasks.map((task) => (
-            <div key={task.id}>
-              <TaskCard
-                task={task}
-                snapshot={snapshot}
-                onOpen={() => onOpen(task)}
-                onChange={(fields) => void onChange(task, fields)}
-                disabled={disabled}
-              />
-              <AttachmentList
-                attachments={snapshot.attachments
-                  .filter(
-                    (a) => a.targetType === "task" && a.targetId === task.id,
-                  )
-                  .slice(0, 1)}
-              />
-            </div>
-          ))}
-          <button
-            type="button"
-            className="gallery-add"
-            onClick={() => onAdd()}
-            disabled={disabled}
-          >
-            <Plus size={20} />
-            新しいタスク
-          </button>
-        </div>
+        <CardsView
+          view={view}
+          tasks={tasks}
+          snapshot={snapshot}
+          disabled={disabled}
+          onOpen={onOpen}
+          onChange={onChange}
+          onAdd={onAdd}
+          onTaskOrder={onTaskOrder}
+        />
       )}
+      {(["left", "right"] as const).map((side) => (
+        <button
+          key={side}
+          type="button"
+          className={`view-resize-handle resize-${side}`}
+          aria-label={`${view.title}の横幅を変更（${side === "left" ? "左" : "右"}側）`}
+          disabled={disabled}
+          onPointerDown={(event) => {
+            if (disabled || event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.focus({ preventScroll: true });
+            const panel = event.currentTarget.parentElement,
+              grid = panel?.parentElement;
+            if (!panel || !grid) return;
+            const style = getComputedStyle(grid),
+              columns = style.gridTemplateColumns.split(" ").length;
+            if (columns < 2) return;
+            const gap = Number.parseFloat(style.columnGap) || 0;
+            resize.current = {
+              x: event.clientX,
+              physicalWidth: panel.getBoundingClientRect().width,
+              gap,
+              unit: (grid.clientWidth - gap * (columns - 1)) / columns,
+              columns,
+              side,
+              width: view.width,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const start = resize.current;
+            if (!start) return;
+            const delta =
+              (event.clientX - start.x) * (start.side === "right" ? 1 : -1);
+            if (Math.abs(delta) < 8) {
+              start.width = view.width;
+              setResizeWidth(null);
+              return;
+            }
+            start.width = Math.max(
+              1,
+              Math.min(
+                start.columns,
+                Math.round(
+                  (start.physicalWidth + delta + start.gap) /
+                    (start.unit + start.gap),
+                ),
+              ),
+            ) as ViewConfig["width"];
+            setResizeWidth(start.width);
+          }}
+          onPointerUp={(event) => {
+            const width = resize.current?.width;
+            resize.current = null;
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            if (!disabled && width && width !== view.width)
+              void onResize(width).catch(() => undefined);
+            setResizeWidth(null);
+          }}
+          onPointerCancel={() => {
+            resize.current = null;
+            setResizeWidth(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              resize.current = null;
+              setResizeWidth(null);
+              return;
+            }
+            if (disabled || !["ArrowLeft", "ArrowRight"].includes(event.key))
+              return;
+            event.preventDefault();
+            const width = Math.max(
+              1,
+              Math.min(3, view.width + (event.key === "ArrowRight" ? 1 : -1)),
+            ) as ViewConfig["width"];
+            if (width !== view.width)
+              void onResize(width).catch(() => undefined);
+          }}
+        />
+      ))}
     </section>
   );
 }

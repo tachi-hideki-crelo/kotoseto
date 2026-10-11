@@ -1016,7 +1016,85 @@ h1 {
 }
 .panel-dragging {
   z-index: 30;
+  opacity: 0.25;
+}
+.panel-header-draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.panel-header-draggable:active {
+  cursor: grabbing;
+}
+.view-drag-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 18px;
+  background: var(--card);
+  color: var(--foreground);
+  border: 2px solid var(--ring);
+  border-radius: 14px;
   box-shadow: var(--shadow-dialog);
+  pointer-events: none;
+  font-size: 14px;
+}
+.view-drag-preview span {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.view-drop-before::after,
+.view-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--primary);
+  z-index: 6;
+  pointer-events: none;
+}
+.view-drop-before::after {
+  top: 0;
+}
+.view-drop-after::after {
+  bottom: 0;
+}
+.view-resize-handle {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 9px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.resize-left {
+  left: 0;
+}
+.resize-right {
+  right: 0;
+}
+.view-resize-handle:hover,
+.view-resize-handle:focus-visible,
+.panel-resizing .view-resize-handle {
+  background: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.view-resize-handle:disabled {
+  cursor: default;
+  background: transparent;
+}
+.gallery-card {
+  min-width: 0;
+  touch-action: auto;
+}
+.gallery-card.dragging {
+  opacity: 0.25;
 }
 .task-table {
   max-height: 386px;
@@ -1232,6 +1310,9 @@ h1 {
   cursor: grab;
   touch-action: none;
   user-select: none;
+}
+.gallery-card .task-card-draggable {
+  touch-action: auto;
 }
 .card-top {
   display: flex;
@@ -2604,8 +2685,7 @@ dialog::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .view-panel[data-width="3"],
-  .view-panel[data-width="2"],
-  .view-calendar[data-width="1"] {
+  .view-panel[data-width="2"] {
     grid-column: span 2;
   }
   .chat-layout {
@@ -2786,6 +2866,9 @@ dialog::backdrop {
   }
   .view-panel {
     border-radius: 18px;
+  }
+  .view-resize-handle {
+    display: none;
   }
   .panel-header {
     height: 54px;

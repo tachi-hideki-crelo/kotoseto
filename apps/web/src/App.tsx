@@ -1,16 +1,3 @@
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import {
-  arrayMove,
-  rectSortingStrategy,
-  SortableContext,
-  sortableKeyboardCoordinates,
-} from "@dnd-kit/sortable";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Attachment,
@@ -78,9 +65,12 @@ import TaskDialog from "./components/TaskDialog";
 import TaskOverview from "./components/TaskOverview";
 import TaskSummaryDetails from "./components/TaskSummaryDetails";
 import ViewDialog from "./components/ViewDialog";
+import ViewGrid from "./components/ViewGrid";
 import { VIEW_ICONS, VIEW_LABELS, ViewPanel } from "./components/Views";
 import { api, errorMessage, unauthorized } from "./lib/api";
 import { clearCache } from "./lib/cache";
+import type { LayoutUpdate } from "./lib/layout-writes";
+import { useLayoutEditor } from "./lib/use-layout-editor";
 import { useWorkspace } from "./lib/workspace";
 
 export default function App() {
@@ -107,7 +97,8 @@ export default function App() {
   }, []);
   const workspace = useWorkspace();
   const pendingTaskChanges = useRef(new Map<string, Promise<unknown>>());
-  const snapshot = workspace.data;
+  const layoutEditor = useLayoutEditor(workspace.data, workspace.refresh);
+  const snapshot = layoutEditor.snapshot;
   const queryClient = useQueryClient();
   const { setTheme } = useTheme();
   const [selectedProject, setSelectedProject] = useState<string | null>(
@@ -168,12 +159,6 @@ export default function App() {
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
   useEffect(() => {
     void fetch("/api/config")
       .then((r) => r.json())
@@ -386,24 +371,10 @@ export default function App() {
         pendingTaskChanges.current.delete(task.id);
     }
   }
-  async function saveLayout(layout: Layout) {
-    if (!snapshot?.workspace) return;
-    setBusy(true);
-    try {
-      await api.layout.save({
-        workspaceId: snapshot.workspace.id,
-        layout,
-        version: snapshot.layoutVersion,
-        operationId: crypto.randomUUID(),
-      });
-      await refresh();
-    } catch (err) {
-      toast.error(errorMessage(err));
-      await refresh();
-      throw err;
-    } finally {
-      setBusy(false);
-    }
+  async function saveLayout(layout: LayoutUpdate) {
+    if (disabled || !snapshot?.workspace)
+      throw new Error("オンラインで設定を変更してください");
+    await layoutEditor.save(layout);
   }
   async function changeCompletedTaskVisibility(value: CompletedTaskVisibility) {
     if (!snapshot?.workspace) return;
@@ -1120,84 +1091,101 @@ export default function App() {
                   </Button>
                 </div>
               ) : (
-                <DndContext
-                  sensors={sensors}
-                  onDragEnd={(event) => {
-                    if (!event.over || event.active.id === event.over.id)
-                      return;
-                    const from = snapshot.layout.views.findIndex(
-                        (v) => v.id === event.active.id,
-                      ),
-                      to = snapshot.layout.views.findIndex(
-                        (v) => v.id === event.over?.id,
+                <ViewGrid
+                  views={snapshot.layout.views}
+                  disabled={disabled}
+                  saving={layoutEditor.saving}
+                  onMove={(active, target, side) =>
+                    saveLayout((layout) => {
+                      const views = [...layout.views];
+                      const from = views.findIndex(
+                        (view) => view.id === active,
                       );
-                    if (from >= 0 && to >= 0)
-                      void saveLayout({
-                        ...snapshot.layout,
-                        views: arrayMove(snapshot.layout.views, from, to),
-                      }).catch(() => undefined);
-                  }}
+                      const to = views.findIndex((view) => view.id === target);
+                      if (from < 0 || to < 0) return layout;
+                      const [moved] = views.splice(from, 1);
+                      const index = side
+                        ? views.findIndex((view) => view.id === target) +
+                          (side === "after" ? 1 : 0)
+                        : to;
+                      views.splice(index, 0, moved);
+                      return { ...layout, views };
+                    })
+                  }
                 >
-                  <SortableContext
-                    items={snapshot.layout.views.map((v) => v.id)}
-                    strategy={rectSortingStrategy}
-                  >
-                    <div className="views-grid">
-                      {snapshot.layout.views.map((view) => {
-                        const effective = {
-                          ...viewForScope(view, {
-                            projectId: selectedProject,
-                            mine: section === "mine",
-                          }),
-                          ...(sortPriority
-                            ? { sort: "priority" as const }
-                            : {}),
-                          ...(filter !== "all"
-                            ? {
-                                status: filter as Task["status"],
-                                statuses: [filter as Task["status"]],
-                              }
-                            : {}),
-                        };
-                        const tasks = filterTasks(
-                          visibleTasks,
-                          effective,
-                          snapshot.user.id,
-                          now,
-                        ).filter(
-                          (t) =>
-                            !query ||
-                            `${t.title} ${t.description}`
-                              .toLocaleLowerCase()
-                              .includes(query.toLocaleLowerCase()),
-                        );
-                        return (
-                          <ViewPanel
-                            key={view.id}
-                            view={view}
-                            tasks={tasks}
-                            snapshot={snapshot}
-                            disabled={disabled}
-                            onOpen={openTask}
-                            onChange={changeTask}
-                            onSettings={() => setViewDialog(view)}
-                            onDay={(date) =>
-                              setCalendarDay({ date, view: effective })
-                            }
-                            onAdd={(status = "todo") => {
-                              setNewDueDate(undefined);
-                              setNewProjectId(undefined);
-                              setNewStatus(status);
-                              setNewTask(true);
-                              setTaskId(null);
-                              setSourceDetails(null);
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  </SortableContext>
-                </DndContext>
+                  {(view, dropSide) => {
+                    const effective = {
+                      ...viewForScope(view, {
+                        projectId: selectedProject,
+                        mine: section === "mine",
+                      }),
+                      ...(sortPriority
+                        ? { sort: "priority" as const, taskOrder: [] }
+                        : {}),
+                      ...(filter !== "all"
+                        ? {
+                            status: filter as Task["status"],
+                            statuses: [filter as Task["status"]],
+                          }
+                        : {}),
+                    };
+                    const tasks = filterTasks(
+                      visibleTasks,
+                      effective,
+                      snapshot.user.id,
+                      now,
+                    ).filter(
+                      (t) =>
+                        !query ||
+                        `${t.title} ${t.description}`
+                          .toLocaleLowerCase()
+                          .includes(query.toLocaleLowerCase()),
+                    );
+                    return (
+                      <ViewPanel
+                        key={view.id}
+                        view={view}
+                        tasks={tasks}
+                        snapshot={snapshot}
+                        disabled={disabled}
+                        dropSide={dropSide}
+                        onResize={(width) =>
+                          saveLayout((layout) => ({
+                            ...layout,
+                            views: layout.views.map((item) =>
+                              item.id === view.id ? { ...item, width } : item,
+                            ),
+                          }))
+                        }
+                        onTaskOrder={(taskOrder) => {
+                          setSortPriority(false);
+                          return saveLayout((layout) => ({
+                            ...layout,
+                            views: layout.views.map((item) =>
+                              item.id === view.id
+                                ? { ...item, taskOrder }
+                                : item,
+                            ),
+                          }));
+                        }}
+                        onOpen={openTask}
+                        onChange={changeTask}
+                        onSettings={() => setViewDialog(view)}
+                        onDay={(date) =>
+                          setCalendarDay({ date, view: effective })
+                        }
+                        onAdd={(status = "todo") => {
+                          setNewDueDate(undefined);
+                          setNewProjectId(undefined);
+                          setNewStatus(status);
+                          setNewTask(true);
+                          setTaskId(null);
+                          setSourceDetails(null);
+                        }}
+                      />
+                    );
+                  }}
+                </ViewGrid>
               )}
               <div className="page-footnote">
                 <CheckCheck size={13} />

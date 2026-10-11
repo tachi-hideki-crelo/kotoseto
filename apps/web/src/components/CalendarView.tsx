@@ -1,7 +1,11 @@
 import type {
+  AllowFunc,
+  DatesSetArg,
+  DayCellContentArg,
   EventClickArg,
   EventDropArg,
   EventInput,
+  EventMountArg,
 } from "@fullcalendar/core";
 import jaLocale from "@fullcalendar/core/locales/ja";
 import dayGridPlugin from "@fullcalendar/daygrid";
@@ -10,8 +14,16 @@ import interactionPlugin from "@fullcalendar/interaction";
 import luxonPlugin from "@fullcalendar/luxon3";
 import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
-import { type Snapshot, type Task, tokyoDate } from "@taskroom/shared";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  calendarTaskRange,
+  type Snapshot,
+  shiftTaskPeriod,
+  type Task,
+  type TaskFields,
+  timelineRange,
+  tokyoDate,
+} from "@taskroom/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const calendarPlugins = [
   dayGridPlugin,
@@ -25,6 +37,14 @@ const headerToolbar = {
   right: "prev,next today dayGridMonth,timeGridWeek",
 };
 const buttonText = { today: "今日", month: "月", week: "週" };
+const eventAllow: AllowFunc = (drop, event) =>
+  !event?.extendedProps.hasStart || drop.allDay === event.allDay;
+const eventDidMount = (info: EventMountArg) => {
+  const label = info.event.extendedProps.label as string;
+  info.el.setAttribute("aria-label", label);
+  info.el.setAttribute("title", label);
+  info.el.dataset.taskId = info.event.id;
+};
 export default function CalendarView({
   tasks,
   snapshot,
@@ -37,20 +57,26 @@ export default function CalendarView({
   snapshot: Snapshot;
   onOpen: (task: Task) => void;
   onDay: (date: string) => void;
-  onMove: (
-    task: Task,
-    due: { dueDate: string | null; dueAt: string | null },
-  ) => Promise<boolean>;
+  onMove: (task: Task, due: Partial<TaskFields>) => Promise<boolean>;
   disabled: boolean;
 }) {
+  const [week, setWeek] = useState(false);
+  const calendar = useRef<FullCalendar | null>(null);
+  const container = useRef<HTMLDivElement | null>(null);
   const serializedEvents = JSON.stringify(
     tasks
-      .filter((t) => t.dueDate || t.dueAt)
+      .filter((t) => t.dueDate || t.dueAt || t.startDate || t.startAt)
       .map((t) => ({
         id: t.id,
         title: t.title,
-        start: t.dueAt ?? t.dueDate,
-        allDay: !!t.dueDate,
+        ...calendarTaskRange(t, week),
+        extendedProps: {
+          hasStart: Boolean(t.startDate || t.startAt),
+          label:
+            t.startDate || t.startAt
+              ? `${t.title} · ${timelineRange(t)?.start}〜${timelineRange(t)?.end}`
+              : t.title,
+        },
         backgroundColor:
           snapshot.projects.find((p) => p.id === t.projectId)?.color ??
           "#62866b",
@@ -77,6 +103,44 @@ export default function CalendarView({
     const task = tasks.find((t) => t.id === info.event.id);
     if (task) onOpen(task);
   }, []);
+  const datesSet = useCallback((info: DatesSetArg) => {
+    setWeek(info.view.type === "timeGridWeek");
+  }, []);
+  const dayCellContent = useCallback(
+    (info: DayCellContentArg) => (
+      <button
+        type="button"
+        className="calendar-day-button"
+        aria-label={`${tokyoDate(info.date)}のタスクを見る`}
+        onClick={(event) => {
+          event.stopPropagation();
+          interaction.current.onDay(tokyoDate(info.date));
+        }}
+      >
+        {info.dayNumberText}
+      </button>
+    ),
+    [],
+  );
+  useEffect(() => {
+    const node = container.current;
+    if (!node) return;
+    let width = node.clientWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (Math.abs(node.clientWidth - width) < 1) return;
+      width = node.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() =>
+        calendar.current?.getApi().updateSize(),
+      );
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   const eventDrop = useCallback((info: EventDropArg) => {
     const { tasks, onMove, disabled } = interaction.current;
     const task = tasks.find((t) => t.id === info.event.id);
@@ -86,16 +150,19 @@ export default function CalendarView({
     }
     void onMove(
       task,
-      info.event.allDay
-        ? { dueDate: info.event.startStr.slice(0, 10), dueAt: null }
-        : { dueAt: info.event.start.toISOString(), dueDate: null },
+      task.startDate || task.startAt
+        ? shiftTaskPeriod(task, info.delta)
+        : info.event.allDay
+          ? { dueDate: info.event.startStr.slice(0, 10), dueAt: null }
+          : { dueAt: info.event.start.toISOString(), dueDate: null },
     ).then((ok) => {
       if (!ok) info.revert();
     });
   }, []);
   return (
-    <div className="calendar-container">
+    <div className="calendar-container" ref={container}>
       <FullCalendar
+        ref={calendar}
         plugins={calendarPlugins}
         locale={jaLocale}
         timeZone="Asia/Tokyo"
@@ -109,26 +176,17 @@ export default function CalendarView({
         editable={!disabled}
         eventDurationEditable={false}
         eventStartEditable={!disabled}
+        eventAllow={eventAllow}
+        datesSet={datesSet}
         events={events}
         eventDisplay="block"
         dateClick={dateClick}
-        dayCellContent={(info) => (
-          <button
-            type="button"
-            className="calendar-day-button"
-            aria-label={`${tokyoDate(info.date)}のタスクを見る`}
-            onClick={(event) => {
-              event.stopPropagation();
-              interaction.current.onDay(tokyoDate(info.date));
-            }}
-          >
-            {info.dayNumberText}
-          </button>
-        )}
+        dayCellContent={dayCellContent}
         eventClick={eventClick}
+        eventDidMount={eventDidMount}
         eventDrop={eventDrop}
       />
-      <p className="calendar-caption">期限のあるタスクを表示・日本時間</p>
+      <p className="calendar-caption">開始・期限のあるタスクを表示・日本時間</p>
     </div>
   );
 }
