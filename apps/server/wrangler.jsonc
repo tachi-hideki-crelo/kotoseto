@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.14\",\"versionCode\":15,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/khhtIWG2Ms9lA9kBedxV29UFf38IobGRjNX_dQcGiH4.apk\",\"sha256\":\"ec3acd0efc6dd2eae82b2cbddbc428dccf1ed79d6149aaff09930f19ebcea6e0\",\"notes\":\"画面下部にホーム・チャット・＋・メモ・過去のタスクのナビゲーションを追加しました。ホームはタスクビューを表示し、中央の＋から各画面でタスクを追加できます。プロジェクト選択の下にあったタブは削除しました。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.15\",\"versionCode\":16,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/DobhrOzJ2yhAfUuwBFHYruL0w9K6qWNo3zDG7Ke0wIg.apk\",\"sha256\":\"a7ae349c25e6eb4f83c689d27e5e2c66b112eeb0d65c61b683762721a57ad869\",\"notes\":\"タスク概要のカードを長押しで並べ替えられるようになりました。ボードのタスクは長押しして進行中・完了へ移動できます。ビューは上部のタイトル部分を長押しして移動できます。画面端での自動スクロールにも対応しました。\"}"
   },
   "d1_databases": [
     {

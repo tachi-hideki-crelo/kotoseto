@@ -1,0 +1,477 @@
+import {
+  createContext,
+  type PropsWithChildren,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Animated,
+  PanResponder,
+  Pressable,
+  type PressableProps,
+  ScrollView,
+  type ScrollViewProps,
+  StyleSheet,
+  Text,
+  View,
+  type ViewProps,
+} from "react-native";
+import {
+  type DragItem,
+  type DragPoint,
+  type DragRect,
+  type DragTarget,
+  dragScrollStep,
+  dragTargetAt,
+  LONG_PRESS_MS,
+  measureDragRect,
+  movedEnough,
+} from "../lib/mobile-drag";
+import { useAppColors } from "../lib/theme";
+
+interface TargetRegistration extends Omit<DragTarget, "rect"> {
+  node: View;
+  enabled: () => boolean;
+  onDrop: (item: DragItem, point: DragPoint, target: DragTarget) => void;
+}
+interface ScrollControl {
+  node: ScrollView;
+  rect: DragRect;
+  offset: number;
+  max: number;
+}
+interface DragSession {
+  item: DragItem;
+  start: DragPoint;
+  point: DragPoint;
+  targets: DragTarget[];
+  ready: boolean;
+}
+interface DragContextValue {
+  sourceKey: string | null;
+  targetKey: string | null;
+  isActive: (key: string) => boolean;
+  start: (item: DragItem, point: DragPoint, node: View) => void;
+  cancel: () => void;
+  register: (target: TargetRegistration) => () => void;
+  scroll: (control: ScrollControl | null) => void;
+  scrollOffset: (offset: number) => void;
+}
+const DragContext = createContext<DragContextValue | null>(null);
+export function MobileDragProvider({ children }: PropsWithChildren) {
+  const colors = useAppColors();
+  const root = useRef<View>(null);
+  const targets = useRef(new Map<string, TargetRegistration>());
+  const scrollControl = useRef<ScrollControl | null>(null);
+  const session = useRef<DragSession | null>(null);
+  const offset = useRef(new Animated.ValueXY()).current;
+  const [sourceKey, setSourceKey] = useState<string | null>(null);
+  const [targetKey, setTargetKey] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{
+    label: string;
+    x: number;
+    y: number;
+    width: number;
+  } | null>(null);
+
+  const updateTarget = useCallback(() => {
+    const current = session.current;
+    setTargetKey(
+      current?.ready
+        ? (dragTargetAt(current.item, current.point, current.targets)?.key ??
+            null)
+        : null,
+    );
+  }, []);
+  const finish = useCallback((commit: boolean) => {
+    const current = session.current;
+    session.current = null;
+    setSourceKey(null);
+    setTargetKey(null);
+    setPreview(null);
+    if (
+      !commit ||
+      !current?.ready ||
+      !movedEnough(current.start, current.point)
+    )
+      return;
+    const target = dragTargetAt(current.item, current.point, current.targets);
+    const registration = target && targets.current.get(target.key);
+    if (target && registration?.enabled())
+      registration.onDrop(current.item, current.point, target);
+  }, []);
+  const cancel = useCallback(() => finish(false), [finish]);
+  const move = useCallback(
+    (point: DragPoint) => {
+      const current = session.current;
+      if (!current) return;
+      current.point = point;
+      offset.setValue({
+        x: point.x - current.start.x,
+        y: point.y - current.start.y,
+      });
+      updateTarget();
+    },
+    [offset, updateTarget],
+  );
+  const start = useCallback(
+    (item: DragItem, point: DragPoint, node: View) => {
+      if (session.current || !root.current) return;
+      const current: DragSession = {
+        item,
+        start: point,
+        point,
+        targets: [],
+        ready: false,
+      };
+      session.current = current;
+      offset.setValue({ x: 0, y: 0 });
+      setSourceKey(item.key);
+      const registrations = [...targets.current.values()].filter(
+        (target) =>
+          target.kind === item.kind &&
+          target.scope === item.scope &&
+          target.enabled(),
+      );
+      void Promise.all([
+        measureDragRect(root.current),
+        measureDragRect(node),
+        Promise.all(
+          registrations.map(async (target) => ({
+            key: target.key,
+            kind: target.kind,
+            scope: target.scope,
+            id: target.id,
+            rect: await measureDragRect(target.node),
+          })),
+        ),
+      ]).then(([rootRect, sourceRect, measuredTargets]) => {
+        if (session.current !== current) return;
+        current.targets = measuredTargets;
+        current.ready = true;
+        setPreview({
+          label: item.label,
+          x: sourceRect.x - rootRect.x,
+          y: sourceRect.y - rootRect.y,
+          width: sourceRect.width,
+        });
+        updateTarget();
+      });
+    },
+    [offset, updateTarget],
+  );
+  const register = useCallback((target: TargetRegistration) => {
+    targets.current.set(target.key, target);
+    return () => {
+      if (targets.current.get(target.key) === target)
+        targets.current.delete(target.key);
+    };
+  }, []);
+  const isActive = useCallback(
+    (key: string) => session.current?.item.key === key,
+    [],
+  );
+  const scroll = useCallback((control: ScrollControl | null) => {
+    scrollControl.current = control;
+  }, []);
+  const scrollOffset = useCallback(
+    (nextOffset: number) => {
+      const control = scrollControl.current;
+      if (!control) return;
+      const delta = nextOffset - control.offset;
+      control.offset = nextOffset;
+      if (session.current) {
+        for (const target of session.current.targets) target.rect.y -= delta;
+        updateTarget();
+      }
+    },
+    [updateTarget],
+  );
+  useEffect(() => {
+    if (!sourceKey) return;
+    const timer = setInterval(() => {
+      const current = session.current;
+      const control = scrollControl.current;
+      if (!current?.ready || !control) return;
+      const step = dragScrollStep(current.point, control.rect);
+      const next = Math.max(0, Math.min(control.max, control.offset + step));
+      if (next !== control.offset)
+        control.node.scrollTo({ y: next, animated: false });
+    }, 33);
+    return () => clearInterval(timer);
+  }, [sourceKey]);
+  useEffect(
+    () => () => {
+      session.current = null;
+    },
+    [],
+  );
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponderCapture: () => false,
+        onMoveShouldSetPanResponderCapture: () => Boolean(session.current),
+        onPanResponderGrant: (event, gesture) => {
+          if (gesture.numberActiveTouches > 1) cancel();
+          else move({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
+        },
+        onPanResponderMove: (_event, gesture) => {
+          if (gesture.numberActiveTouches > 1) cancel();
+          else move({ x: gesture.moveX, y: gesture.moveY });
+        },
+        onPanResponderRelease: () => finish(true),
+        onPanResponderTerminate: cancel,
+        onPanResponderTerminationRequest: () => false,
+        onShouldBlockNativeResponder: () => Boolean(session.current),
+      }),
+    [cancel, finish, move],
+  );
+  const context = useMemo(
+    () => ({
+      sourceKey,
+      targetKey,
+      isActive,
+      start,
+      cancel,
+      register,
+      scroll,
+      scrollOffset,
+    }),
+    [
+      sourceKey,
+      targetKey,
+      isActive,
+      start,
+      cancel,
+      register,
+      scroll,
+      scrollOffset,
+    ],
+  );
+  return (
+    <DragContext.Provider value={context}>
+      <View
+        ref={root}
+        style={styles.root}
+        {...responder.panHandlers}
+        onTouchStart={(event) => {
+          if (event.nativeEvent.touches?.length > 1) cancel();
+        }}
+        onTouchEnd={() => finish(true)}
+        onTouchCancel={cancel}
+      >
+        {children}
+        {preview && (
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            testID="mobile-drag-preview"
+            style={[
+              styles.preview,
+              {
+                left: preview.x,
+                top: preview.y,
+                width: preview.width,
+                backgroundColor: colors.card,
+                borderColor: colors.primary,
+                transform: offset.getTranslateTransform(),
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={2}
+              style={{ color: colors.foreground, fontWeight: "700" }}
+            >
+              {preview.label}
+            </Text>
+            <Text style={{ color: colors.primary, fontSize: 11 }}>移動中</Text>
+          </Animated.View>
+        )}
+      </View>
+    </DragContext.Provider>
+  );
+}
+
+export function DragHandle({
+  item,
+  enabled,
+  onPress,
+  style,
+  ...props
+}: PressableProps & { item: DragItem; enabled: boolean }) {
+  const drag = useContext(DragContext);
+  const node = useRef<View>(null);
+  const longPressed = useRef(false);
+  const isDragging = drag?.sourceKey === item.key;
+  const isActive = drag?.isActive;
+  const cancel = drag?.cancel;
+  useEffect(
+    () => () => {
+      if (isActive?.(item.key)) cancel?.();
+    },
+    [item.key, isActive, cancel],
+  );
+  useEffect(() => {
+    if (!enabled && isDragging) drag?.cancel();
+  }, [enabled, isDragging, drag?.cancel]);
+  return (
+    <Pressable
+      {...props}
+      ref={node}
+      style={(state) => [
+        typeof style === "function" ? style(state) : style,
+        isDragging && styles.dragging,
+      ]}
+      delayLongPress={LONG_PRESS_MS}
+      onPressIn={() => {
+        longPressed.current = false;
+      }}
+      onLongPress={
+        enabled && drag
+          ? (event) => {
+              if (!node.current) return;
+              if (
+                !Number.isFinite(event.nativeEvent.pageX) ||
+                !Number.isFinite(event.nativeEvent.pageY)
+              )
+                return;
+              longPressed.current = true;
+              drag.start(
+                item,
+                { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
+                node.current,
+              );
+            }
+          : undefined
+      }
+      onPress={(event) => {
+        if (!longPressed.current) onPress?.(event);
+      }}
+      accessibilityHint={
+        enabled
+          ? "長押ししてドラッグすると移動できます"
+          : props.accessibilityHint
+      }
+    />
+  );
+}
+
+export function DragTargetView({
+  target,
+  enabled,
+  onDrop,
+  children,
+  ...props
+}: ViewProps & {
+  target: Omit<DragTarget, "rect">;
+  enabled: boolean;
+  onDrop: TargetRegistration["onDrop"];
+}) {
+  const drag = useContext(DragContext);
+  const colors = useAppColors();
+  const node = useRef<View>(null);
+  const latest = useRef({ enabled, onDrop });
+  latest.current = { enabled, onDrop };
+  const register = drag?.register;
+  const { key, kind, scope, id } = target;
+  useEffect(() => {
+    if (!node.current || !register) return;
+    return register({
+      key,
+      kind,
+      scope,
+      id,
+      node: node.current,
+      enabled: () => latest.current.enabled,
+      onDrop: (...args) => latest.current.onDrop(...args),
+    });
+  }, [register, key, kind, scope, id]);
+  return (
+    <View {...props} ref={node} collapsable={false}>
+      {children}
+      {drag?.targetKey === target.key && (
+        <View
+          pointerEvents="none"
+          testID="mobile-drag-target"
+          style={[
+            StyleSheet.absoluteFill,
+            { borderColor: colors.primary, borderWidth: 2, borderRadius: 18 },
+          ]}
+        />
+      )}
+    </View>
+  );
+}
+
+export function DragScrollView(props: ScrollViewProps) {
+  const drag = useContext(DragContext);
+  const node = useRef<ScrollView>(null);
+  const control = useRef<ScrollControl | null>(null);
+  const contentHeight = useRef(0);
+  const offset = useRef(0);
+  const scroll = drag?.scroll;
+  const update = useCallback(() => {
+    if (!node.current) return;
+    const currentNode = node.current;
+    const nativeNode = currentNode.getNativeScrollRef();
+    if (!nativeNode) return;
+    void measureDragRect(nativeNode).then((rect) => {
+      if (node.current !== currentNode) return;
+      control.current = {
+        node: currentNode,
+        rect,
+        offset: offset.current,
+        max: Math.max(0, contentHeight.current - rect.height),
+      };
+      scroll?.(control.current);
+    });
+  }, [scroll]);
+  useEffect(() => () => scroll?.(null), [scroll]);
+  return (
+    <ScrollView
+      {...props}
+      testID={props.testID ?? "mobile-drag-scroll"}
+      ref={node}
+      scrollEnabled={!drag?.sourceKey && props.scrollEnabled !== false}
+      removeClippedSubviews={false}
+      scrollEventThrottle={16}
+      onLayout={(event) => {
+        update();
+        props.onLayout?.(event);
+      }}
+      onContentSizeChange={(width, height) => {
+        contentHeight.current = height;
+        update();
+        props.onContentSizeChange?.(width, height);
+      }}
+      onScroll={(event) => {
+        offset.current = event.nativeEvent.contentOffset.y;
+        drag?.scrollOffset(offset.current);
+        props.onScroll?.(event);
+      }}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  dragging: { opacity: 0.35 },
+  preview: {
+    position: "absolute",
+    zIndex: 1000,
+    elevation: 40,
+    borderWidth: 2,
+    borderRadius: 16,
+    padding: 14,
+    gap: 5,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+  },
+});

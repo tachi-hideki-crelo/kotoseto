@@ -16,21 +16,27 @@ import {
   View,
 } from "react-native";
 import { api, errorMessage } from "../lib/api";
+import type { DragItem } from "../lib/mobile-drag";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 import { Avatar } from "./Avatar";
+import { DragHandle } from "./MobileDrag";
 
 export function TaskItem({
   task,
   projectColor,
   card = false,
   onOpen,
+  dragItem,
+  interactionDisabled = false,
 }: {
   task: Task;
   projectColor: string;
   card?: boolean;
   onOpen?: () => void;
+  dragItem?: DragItem;
+  interactionDisabled?: boolean;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
@@ -47,7 +53,7 @@ export function TaskItem({
     (item) => item.id === task.projectId,
   );
   async function toggle() {
-    if (!workspace.editable || busy) return;
+    if (!workspace.editable || busy || interactionDisabled) return;
     const status: Status = latest.status === "done" ? "todo" : "done";
     const input = { id: task.id, version: latest.version, status };
     setBusy(true);
@@ -80,11 +86,11 @@ export function TaskItem({
         accessibilityRole="checkbox"
         accessibilityState={{
           checked: latest.status === "done",
-          disabled: !workspace.editable || busy,
+          disabled: !workspace.editable || busy || interactionDisabled,
         }}
         accessibilityLabel={`${task.title}を${latest.status === "done" ? "未着手に戻す" : "完了にする"}`}
         style={styles.checkTarget}
-        disabled={!workspace.editable || busy}
+        disabled={!workspace.editable || busy || interactionDisabled}
         onPress={() => void toggle()}
       >
         <View
@@ -103,7 +109,23 @@ export function TaskItem({
           )}
         </View>
       </Pressable>
-      <Pressable
+      <DragHandle
+        item={
+          dragItem ?? {
+            key: task.id,
+            kind: "task",
+            id: task.id,
+            scope: "",
+            label: task.title,
+          }
+        }
+        enabled={
+          Boolean(dragItem) &&
+          workspace.editable &&
+          !busy &&
+          !interactionDisabled
+        }
+        disabled={interactionDisabled}
         accessibilityRole="button"
         accessibilityLabel={`${task.title}の詳細を開く`}
         style={styles.content}
@@ -156,7 +178,7 @@ export function TaskItem({
           size={28}
         />
         <Text style={styles.chevron}>›</Text>
-      </Pressable>
+      </DragHandle>
     </View>
   );
 }

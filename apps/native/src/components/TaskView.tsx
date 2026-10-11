@@ -3,6 +3,7 @@ import {
   isTaskVisible,
   type Snapshot,
   STATUS_LABELS,
+  type Status,
   statusesForBoard,
   type Task,
   tokyoDate,
@@ -10,7 +11,13 @@ import {
 } from "@taskroom/shared";
 import { type ReactNode, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  type DragItem,
+  dropPlacement,
+  type LayoutMove,
+} from "../lib/mobile-drag";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { DragHandle, DragTargetView } from "./MobileDrag";
 import { MonthCalendar } from "./MonthCalendar";
 import { TimelineView } from "./TimelineView";
 
@@ -22,6 +29,8 @@ export function TaskView({
   editable,
   onConfigure,
   onMove,
+  onReorder,
+  onStatusMove,
   renderTask,
   onDay,
 }: {
@@ -32,7 +41,9 @@ export function TaskView({
   editable: boolean;
   onConfigure: () => void;
   onMove: (offset: -1 | 1) => void;
-  renderTask: (task: Task, card: boolean) => ReactNode;
+  onReorder: (move: LayoutMove) => void;
+  onStatusMove: (task: Task, status: Status) => void;
+  renderTask: (task: Task, card: boolean, dragItem?: DragItem) => ReactNode;
   onDay: (date: string, view: ViewConfig) => void;
 }) {
   const { styles } = useThemedStyles(createStyles);
@@ -76,16 +87,47 @@ export function TaskView({
     timeline: "タイムライン",
   }[view.type];
   return (
-    <View style={styles.panel}>
+    <DragTargetView
+      style={styles.panel}
+      testID={`mobile-view:${view.id}`}
+      target={{
+        key: `view:${view.id}`,
+        kind: "view",
+        scope: "page",
+        id: view.id,
+      }}
+      enabled={editable}
+      onDrop={(item, point, target) =>
+        onReorder({
+          kind: "view",
+          id: item.id,
+          targetId: view.id,
+          placement: dropPlacement("view", target.rect, point),
+        })
+      }
+    >
       <View style={styles.header}>
-        <View style={styles.heading}>
+        <DragHandle
+          style={styles.heading}
+          item={{
+            key: `view:${view.id}`,
+            kind: "view",
+            scope: "page",
+            id: view.id,
+            label: view.title,
+          }}
+          enabled={editable}
+          accessibilityRole="button"
+          accessibilityLabel={`${view.title}を移動`}
+        >
           <Text style={styles.title}>{view.title}</Text>
           <Text style={styles.sub}>
             {typeLabel} · {tasks.length}件
           </Text>
-        </View>
+        </DragHandle>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`${view.title}を上へ移動`}
           disabled={!editable || index === 0}
           onPress={() => onMove(-1)}
         >
@@ -100,6 +142,7 @@ export function TaskView({
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`${view.title}を下へ移動`}
           disabled={!editable || index === count - 1}
           onPress={() => onMove(1)}
         >
@@ -132,15 +175,41 @@ export function TaskView({
             const columnTasks = tasks.filter((task) => task.status === status);
             const column = columnTasks.slice(0, limit);
             return (
-              <View key={status} style={styles.column}>
+              <DragTargetView
+                key={status}
+                style={styles.column}
+                testID={`board-column:${view.id}:${status}`}
+                target={{
+                  key: `board:${view.id}:${status}`,
+                  kind: "task",
+                  scope: view.id,
+                  id: status,
+                }}
+                enabled={editable}
+                onDrop={(item) => {
+                  const task = tasks.find(
+                    (candidate) => candidate.id === item.id,
+                  );
+                  if (task && task.status !== status)
+                    onStatusMove(task, status);
+                }}
+              >
                 <Text style={styles.columnTitle}>
                   {STATUS_LABELS[status]} · {columnTasks.length}
                 </Text>
                 {!column.length && <Text style={styles.empty}>タスクなし</Text>}
                 {column.map((task) => (
-                  <View key={task.id}>{renderTask(task, true)}</View>
+                  <View key={task.id}>
+                    {renderTask(task, true, {
+                      key: `board:${view.id}:${task.id}`,
+                      kind: "task",
+                      scope: view.id,
+                      id: task.id,
+                      label: task.title,
+                    })}
+                  </View>
                 ))}
-              </View>
+              </DragTargetView>
             );
           })}
         </View>
@@ -179,7 +248,7 @@ export function TaskView({
             <Text style={styles.action}>さらに表示（残り{remaining}件）</Text>
           </Pressable>
         )}
-    </View>
+    </DragTargetView>
   );
 }
 
@@ -212,7 +281,7 @@ const createStyles = (colors: AppColors) =>
       gap: 10,
       marginBottom: 12,
     },
-    heading: { flex: 1 },
+    heading: { flex: 1, minHeight: 44, justifyContent: "center" },
     title: { color: colors.foreground, fontSize: 15, fontWeight: "700" },
     sub: { color: colors.mutedForeground, fontSize: 11, marginTop: 3 },
     action: { color: colors.primary, fontSize: 12, fontWeight: "700" },

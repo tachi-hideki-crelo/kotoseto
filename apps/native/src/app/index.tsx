@@ -7,8 +7,10 @@ import {
   type Layout,
   type Message,
   type Notification,
+  type Status,
   type SummaryCard,
   summarizeTasks,
+  type Task,
   tokyoDate,
   type ViewConfig,
   viewForScope,
@@ -16,7 +18,7 @@ import {
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -33,6 +35,12 @@ import { AttachmentField } from "../components/AttachmentField";
 import { Avatar } from "../components/Avatar";
 import { BottomNavigation } from "../components/BottomNavigation";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
+import {
+  DragHandle,
+  DragScrollView,
+  DragTargetView,
+  MobileDragProvider,
+} from "../components/MobileDrag";
 import { ModalSheet } from "../components/ModalSheet";
 import { MonthCalendar } from "../components/MonthCalendar";
 import { Notes } from "../components/Notes";
@@ -50,6 +58,11 @@ import { authClient } from "../lib/auth";
 import { mergeChatMessages, useChatRead } from "../lib/chat-read";
 import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
 import { hasMention, mentionToken } from "../lib/mentions";
+import {
+  applyLayoutMove,
+  dropPlacement,
+  type LayoutMove,
+} from "../lib/mobile-drag";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { disablePush, enablePush, isPushEnabled } from "../lib/push";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -66,7 +79,11 @@ const emptyChatDraft: ChatDraft = { body: "", mentions: [], files: [] };
 
 export default function HomeRoute() {
   const { userId } = useWorkspace();
-  return <HomeScreen key={userId ?? "anonymous"} />;
+  return (
+    <MobileDragProvider key={userId ?? "anonymous"}>
+      <HomeScreen />
+    </MobileDragProvider>
+  );
 }
 
 function HomeScreen() {
@@ -79,7 +96,41 @@ function HomeScreen() {
     widget?: string;
     month?: string;
   }>();
-  const snapshot = workspace.data;
+  const serverSnapshot = workspace.data;
+  const [layoutPreview, setLayoutPreview] = useState<{
+    layout: Layout;
+    version: number;
+  } | null>(null);
+  const [taskPreviews, setTaskPreviews] = useState<
+    Record<string, Pick<Task, "status" | "version" | "completedAt">>
+  >({});
+  const [movingTasks, setMovingTasks] = useState<Set<string>>(() => new Set());
+  const taskWrites = useRef(new Set<string>());
+  const pendingTaskMoves = useRef<Record<string, PendingOperation>>({});
+  const snapshot = useMemo(
+    () =>
+      serverSnapshot
+        ? {
+            ...serverSnapshot,
+            layoutVersion: Math.max(
+              serverSnapshot.layoutVersion,
+              layoutPreview?.version ?? 0,
+            ),
+            layout:
+              layoutPreview &&
+              layoutPreview.version > serverSnapshot.layoutVersion
+                ? layoutPreview.layout
+                : serverSnapshot.layout,
+            tasks: serverSnapshot.tasks.map((task) => {
+              const preview = taskPreviews[task.id];
+              return preview && preview.version > task.version
+                ? { ...task, ...preview }
+                : task;
+            }),
+          }
+        : null,
+    [serverSnapshot, layoutPreview, taskPreviews],
+  );
   const [busy, setBusy] = useState(false);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [summaryCard, setSummaryCard] = useState<SummaryCard | null>(null);
@@ -130,10 +181,8 @@ function HomeScreen() {
   } | null>(null);
   const [chatSearching, setChatSearching] = useState(false);
   const [layoutBusy, setLayoutBusy] = useState(false);
-  const [pendingMove, setPendingMove] = useState<{
-    id: string;
-    offset: -1 | 1;
-  } | null>(null);
+  const [pendingMove, setPendingMove] = useState<LayoutMove | null>(null);
+  const layoutWriting = useRef(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
@@ -451,12 +500,12 @@ function HomeScreen() {
     setMode("chat");
   }
 
-  async function saveLayout(
-    layout: Layout,
-    move: { id: string; offset: -1 | 1 },
-  ) {
-    if (!snapshot?.workspace || !workspace.editable || layoutBusy) return;
+  async function saveLayout(layout: Layout, move: LayoutMove) {
+    if (!snapshot?.workspace || !workspace.editable || layoutWriting.current)
+      return;
+    layoutWriting.current = true;
     setLayoutBusy(true);
+    setLayoutPreview({ layout, version: snapshot.layoutVersion + 1 });
     try {
       const input = {
         workspaceId: snapshot.workspace.id,
@@ -468,15 +517,17 @@ function HomeScreen() {
         input,
         Crypto.randomUUID,
       );
-      await api.layout.save({
+      const result = await api.layout.save({
         ...input,
         platform: "mobile",
         operationId: pendingLayout.current.id,
       });
+      setLayoutPreview({ layout, version: result.version });
       pendingLayout.current = null;
       setPendingMove(null);
       await workspace.refresh(true);
     } catch (cause) {
+      setLayoutPreview(null);
       if (
         cause &&
         typeof cause === "object" &&
@@ -493,33 +544,33 @@ function HomeScreen() {
       }
       await workspace.refresh(true);
     } finally {
+      layoutWriting.current = false;
       setLayoutBusy(false);
     }
   }
 
   function moveView(index: number, offset: -1 | 1) {
     if (!snapshot || !workspace.editable || layoutBusy) return;
-    const next = [...snapshot.layout.views];
-    const [item] = next.splice(index, 1);
-    if (!item) return;
-    next.splice(index + offset, 0, item);
-    void saveLayout(
-      { ...snapshot.layout, views: next },
-      { id: item.id, offset },
-    );
+    const item = snapshot.layout.views[index];
+    const target = snapshot.layout.views[index + offset];
+    if (!item || !target) return;
+    reorderLayout({
+      kind: "view",
+      id: item.id,
+      targetId: target.id,
+      placement: offset < 0 ? "before" : "after",
+    });
+  }
+
+  function reorderLayout(move: LayoutMove) {
+    if (!snapshot || !workspace.editable || layoutWriting.current) return;
+    const next = applyLayoutMove(snapshot.layout, move);
+    if (next) void saveLayout(next, move);
   }
 
   function retryMove() {
     if (!snapshot || !pendingMove) return;
-    const index = snapshot.layout.views.findIndex(
-      (item) => item.id === pendingMove.id,
-    );
-    const nextIndex = index + pendingMove.offset;
-    if (
-      index < 0 ||
-      nextIndex < 0 ||
-      nextIndex >= snapshot.layout.views.length
-    ) {
+    if (!applyLayoutMove(snapshot.layout, pendingMove)) {
       setPendingMove(null);
       Alert.alert(
         "並び替えできません",
@@ -527,7 +578,54 @@ function HomeScreen() {
       );
       return;
     }
-    moveView(index, pendingMove.offset);
+    reorderLayout(pendingMove);
+  }
+
+  async function moveBoardTask(task: Task, status: Status) {
+    if (
+      !workspace.editable ||
+      taskWrites.current.has(task.id) ||
+      task.status === status
+    )
+      return;
+    const input = { id: task.id, version: task.version, status };
+    taskWrites.current.add(task.id);
+    setMovingTasks(new Set(taskWrites.current));
+    const preview = {
+      status,
+      version: task.version + 1,
+      completedAt: status === "done" ? new Date().toISOString() : null,
+    };
+    setTaskPreviews((state) => ({ ...state, [task.id]: preview }));
+    try {
+      const operation = operationFor(
+        pendingTaskMoves.current[task.id] ?? null,
+        input,
+        Crypto.randomUUID,
+      );
+      pendingTaskMoves.current[task.id] = operation;
+      const result = await api.tasks.setStatus({
+        ...input,
+        operationId: operation.id,
+      });
+      delete pendingTaskMoves.current[task.id];
+      setTaskPreviews((state) => ({
+        ...state,
+        [task.id]: { ...preview, version: result.version },
+      }));
+      await workspace.refresh(true);
+    } catch (cause) {
+      setTaskPreviews((state) => {
+        const next = { ...state };
+        delete next[task.id];
+        return next;
+      });
+      Alert.alert("タスクを移動できませんでした", errorMessage(cause));
+      await workspace.refresh(true);
+    } finally {
+      taskWrites.current.delete(task.id);
+      setMovingTasks(new Set(taskWrites.current));
+    }
   }
 
   async function loadOlderMessages() {
@@ -852,7 +950,7 @@ function HomeScreen() {
           )}
         />
       ) : (
-        <ScrollView
+        <DragScrollView
           style={styles.content}
           contentContainerStyle={{ paddingBottom: 20 }}
         >
@@ -875,33 +973,60 @@ function HomeScreen() {
               </View>
               <View style={styles.overview}>
                 {snapshot.layout.summaryCards.map((card) => (
-                  <Pressable
+                  <DragTargetView
                     key={card}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${SUMMARY_LABELS[card]}の詳細を見る`}
-                    onPress={() => setSummaryCard(card)}
-                    style={[
-                      styles.overviewCard,
-                      {
-                        backgroundColor: {
-                          all: colors.sky,
-                          today: colors.peach,
-                          completed: colors.mint,
-                          progress: colors.lemon,
-                          upcoming: colors.secondary,
-                          overdue: colors.peach,
-                        }[card],
-                      },
-                    ]}
+                    style={styles.overviewSlot}
+                    target={{
+                      key: `summary:${card}`,
+                      kind: "summary",
+                      scope: "overview",
+                      id: card,
+                    }}
+                    enabled={workspace.editable && !layoutBusy}
+                    onDrop={(item, point, target) =>
+                      reorderLayout({
+                        kind: "summary",
+                        id: item.id,
+                        targetId: card,
+                        placement: dropPlacement("summary", target.rect, point),
+                      })
+                    }
                   >
-                    <Text style={styles.overviewLabel}>
-                      {SUMMARY_LABELS[card]}
-                    </Text>
-                    <Text style={styles.overviewValue}>
-                      {summary[card]}
-                      {card === "progress" ? "%" : ""}
-                    </Text>
-                  </Pressable>
+                    <DragHandle
+                      item={{
+                        key: `summary:${card}`,
+                        kind: "summary",
+                        scope: "overview",
+                        id: card,
+                        label: SUMMARY_LABELS[card],
+                      }}
+                      enabled={workspace.editable && !layoutBusy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${SUMMARY_LABELS[card]}の詳細を見る`}
+                      onPress={() => setSummaryCard(card)}
+                      style={[
+                        styles.overviewCard,
+                        {
+                          backgroundColor: {
+                            all: colors.sky,
+                            today: colors.peach,
+                            completed: colors.mint,
+                            progress: colors.lemon,
+                            upcoming: colors.secondary,
+                            overdue: colors.peach,
+                          }[card],
+                        },
+                      ]}
+                    >
+                      <Text style={styles.overviewLabel}>
+                        {SUMMARY_LABELS[card]}
+                      </Text>
+                      <Text style={styles.overviewValue}>
+                        {summary[card]}
+                        {card === "progress" ? "%" : ""}
+                      </Text>
+                    </DragHandle>
+                  </DragTargetView>
                 ))}
               </View>
             </>
@@ -975,11 +1100,17 @@ function HomeScreen() {
                     })
                   }
                   onMove={(offset) => moveView(index, offset)}
+                  onReorder={reorderLayout}
+                  onStatusMove={(task, status) =>
+                    void moveBoardTask(task, status)
+                  }
                   onDay={(date, view) => setCalendarDay({ date, view })}
-                  renderTask={(task, card) => (
+                  renderTask={(task, card, dragItem) => (
                     <TaskRow
                       task={task}
                       card={card}
+                      dragItem={dragItem}
+                      interactionDisabled={movingTasks.has(task.id)}
                       projectColor={
                         snapshot.projects.find(
                           (project) => project.id === task.projectId,
@@ -1127,7 +1258,10 @@ function HomeScreen() {
                   value={chatSearchText}
                   onChangeText={(value) =>
                     visibleProject &&
-                    setChatSearchDraft({ projectId: visibleProject.id, value })
+                    setChatSearchDraft({
+                      projectId: visibleProject.id,
+                      value,
+                    })
                   }
                   placeholder="本文を検索（2文字以上）"
                   maxLength={100}
@@ -1268,7 +1402,7 @@ function HomeScreen() {
               ))}
             </>
           )}
-        </ScrollView>
+        </DragScrollView>
       )}
       {mode === "chat" && visibleProject && (
         <View style={styles.composer}>
@@ -1506,7 +1640,8 @@ const createStyles = (colors: AppColors) =>
       gap: 10,
       marginBottom: 12,
     },
-    overviewCard: { width: "48%", borderRadius: 18, padding: 16, gap: 5 },
+    overviewSlot: { width: "48%" },
+    overviewCard: { borderRadius: 18, padding: 16, gap: 5 },
     overviewLabel: { color: colors.foreground, fontSize: 11 },
     overviewValue: {
       color: colors.foreground,
