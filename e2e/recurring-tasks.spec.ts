@@ -57,6 +57,60 @@ test.afterEach(async () => {
   await saveLayout(original);
 });
 
+test("registration immediately shows every task whose automatic addition date has arrived", async ({
+  page,
+}) => {
+  const title = `2日ごとの確認 ${crypto.randomUUID().slice(0, 8)}`;
+  const today = tokyoDate();
+  const day = (offset: number) =>
+    new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86400000)
+      .toISOString()
+      .slice(0, 10);
+  const dueDate = day(2);
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .click();
+  await page.getByLabel("タスク名", { exact: true }).fill(title);
+  await page.getByLabel("定期タスクにする", { exact: true }).check();
+  await page.getByLabel("繰り返しの単位", { exact: true }).selectOption("day");
+  await page.getByLabel("繰り返し間隔の数", { exact: true }).fill("2");
+  await page.getByLabel("期限の日付", { exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "期限の日付を選択", exact: true })
+    .getByRole("button", {
+      name: `${Number(dueDate.slice(0, 4))}年${Number(dueDate.slice(5, 7))}月${Number(dueDate.slice(8, 10))}日`,
+      exact: true,
+    })
+    .click();
+  await page.getByLabel("期限の何日前に追加", { exact: true }).fill("7");
+  await page.getByRole("button", { name: "タスクを作成", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.locator(".task-row").filter({ hasText: title }),
+  ).toHaveCount(3);
+  // Both platforms receive the already-created occurrences from the shared API.
+  for (const platform of ["web", "mobile"] as const) {
+    const snapshot = await client().snapshot({ platform });
+    expect(
+      snapshot.tasks
+        .filter((task) => task.projectId === projectId && task.title === title)
+        .map((task) => task.dueDate)
+        .sort(),
+    ).toEqual([day(2), day(4), day(6)]);
+  }
+  const series = (await client().recurringTasks.list({ projectId })).tasks[0];
+  expect(series).toMatchObject({ nextOccurrence: 3, nextAddDate: day(1) });
+  await page.reload();
+  await expect(
+    page.locator(".task-row").filter({ hasText: title }),
+  ).toHaveCount(3);
+  await page.screenshot({
+    path: "output/recurring-catchup/2026-10-12/daily-catchup.png",
+    fullPage: true,
+  });
+});
+
 test("monthly tasks create immediately, show the next addition and persist pause/resume", async ({
   page,
 }) => {

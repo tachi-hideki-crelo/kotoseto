@@ -10,11 +10,10 @@ import {
   layoutSchema,
   type Message,
   type Notification,
-  nextRecurrenceIndex,
   type Person,
   type Project,
   type RecurrenceRule,
-  recurrenceDates,
+  recurrenceRegistrationPlan,
   reminderTime,
   type Snapshot,
   type Status,
@@ -730,6 +729,47 @@ function assignment(
     ),
   ];
 }
+function recurringRegistrationStatements(
+  ctx: Context,
+  recurringId: string,
+  plan: NonNullable<ReturnType<typeof recurrenceRegistrationPlan>>,
+  now: string,
+): D1PreparedStatement[] {
+  if (!plan.due.length) return [];
+  const occurrences = JSON.stringify(
+    plan.due.map((dates) => ({
+      ...dates,
+      id: `repeat-${recurringId}-${dates.occurrence}`,
+      notificationId: crypto.randomUUID(),
+      remindAt: reminderTime(dates),
+    })),
+  );
+  // Bind the date rows as JSON so even a daily rule with a 365-day lead uses
+  // only two statements, rather than exceeding D1 query/parameter limits.
+  return [
+    sql(
+      ctx,
+      `INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at,recurring_task_id,recurring_occurrence)
+       SELECT json_extract(o.value,'$.id'),r.project_id,json_extract(r.template_json,'$.title'),json_extract(r.template_json,'$.description'),'todo',json_extract(r.template_json,'$.priority'),json_extract(r.template_json,'$.assigneeId'),json_extract(o.value,'$.startDate'),json_extract(o.value,'$.startAt'),json_extract(o.value,'$.dueDate'),json_extract(o.value,'$.dueAt'),json_extract(o.value,'$.remindAt'),1,NULL,?,?,NULL,r.id,json_extract(o.value,'$.occurrence')
+       FROM recurring_tasks r JOIN json_each(?) o WHERE r.id=?`,
+      now,
+      now,
+      occurrences,
+      recurringId,
+    ),
+    sql(
+      ctx,
+      `INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at)
+       SELECT json_extract(o.value,'$.notificationId'),t.assignee_id,t.project_id,'assignment',t.id,t.title,'recurring:'||t.recurring_task_id||':'||t.recurring_occurrence,?
+       FROM json_each(?) o JOIN tasks t ON t.id=json_extract(o.value,'$.id')
+       WHERE t.recurring_task_id=? AND t.assignee_id IS NOT NULL AND t.assignee_id!=?`,
+      now,
+      occurrences,
+      recurringId,
+      ctx.user.id,
+    ),
+  ];
+}
 export async function createTask(
   ctx: Context,
   input: TaskFields & {
@@ -807,14 +847,14 @@ export async function createTask(
   await validateAttachments(ctx, input.projectId, attachmentIds);
   const now = new Date().toISOString();
   const recurrenceId = input.recurrence ? crypto.randomUUID() : null;
-  const nextOccurrence = input.recurrence
-    ? nextRecurrenceIndex(input, input.recurrence, tokyoDate(), 1)
+  const recurrencePlan = input.recurrence
+    ? recurrenceRegistrationPlan(
+        input,
+        input.recurrence,
+        tokyoDate(new Date(now)),
+      )
     : null;
-  const nextDates =
-    input.recurrence && nextOccurrence !== null
-      ? recurrenceDates(input, input.recurrence, nextOccurrence)
-      : null;
-  if (input.recurrence && !nextDates)
+  if (input.recurrence && !recurrencePlan)
     throw new ORPCError("BAD_REQUEST", {
       message: "次回の期限を計算できません。期限と繰り返しを確認してください",
     });
@@ -866,14 +906,11 @@ export async function createTask(
       guard,
       { id: task.id, reused: false },
       [
-        ...(recurrenceId &&
-        input.recurrence &&
-        nextDates &&
-        nextOccurrence !== null
+        ...(recurrenceId && input.recurrence && recurrencePlan
           ? [
               sql(
                 ctx,
-                "INSERT INTO recurring_tasks(id,project_id,creator_id,template_json,unit,interval,advance_days,active,next_occurrence,next_add_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,?,?,1,?,?)",
+                "INSERT INTO recurring_tasks(id,project_id,creator_id,template_json,unit,interval,advance_days,active,next_occurrence,next_add_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)",
                 recurrenceId,
                 input.projectId,
                 ctx.user.id,
@@ -887,8 +924,9 @@ export async function createTask(
                 input.recurrence.unit,
                 input.recurrence.interval,
                 input.recurrence.advanceDays,
-                nextOccurrence,
-                nextDates.addDate,
+                recurrencePlan.nextDates ? 1 : 0,
+                recurrencePlan.nextOccurrence,
+                recurrencePlan.nextDates?.addDate ?? null,
                 now,
                 now,
               ),
@@ -916,6 +954,14 @@ export async function createTask(
           recurrenceId,
           recurrenceId ? 0 : null,
         ),
+        ...(recurrenceId && recurrencePlan
+          ? recurringRegistrationStatements(
+              ctx,
+              recurrenceId,
+              recurrencePlan,
+              now,
+            )
+          : []),
         ...attachmentStatements(ctx, "task", task.id, attachmentIds),
         ...assignment(ctx, task, input.operationId),
         ...(input.sourceNoteId

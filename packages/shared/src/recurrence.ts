@@ -155,6 +155,27 @@ export function nextRecurrenceIndex(
   if (candidate.deadlineDay < today) index++;
   return recurrenceDates(anchor, rule, index) ? index : null;
 }
+
+// Registration creates all unexpired occurrences whose addition date has
+// arrived, together with the initial task. The 365-day lead limit and minimum
+// one-day interval bound this window to at most 366 additional occurrences.
+export function recurrenceRegistrationPlan(
+  anchor: Dates,
+  rule: RecurrenceRule,
+  today: string,
+) {
+  let nextOccurrence = nextRecurrenceIndex(anchor, rule, today);
+  if (nextOccurrence === null) return null;
+  let nextDates = recurrenceDates(anchor, rule, nextOccurrence);
+  if (!nextDates) return null;
+  const due: (NonNullable<typeof nextDates> & { occurrence: number })[] = [];
+  while (nextDates && nextDates.addDate <= today) {
+    due.push({ ...nextDates, occurrence: nextOccurrence });
+    nextOccurrence++;
+    nextDates = recurrenceDates(anchor, rule, nextOccurrence);
+  }
+  return { due, nextOccurrence, nextDates };
+}
 export function recurrenceLabel(rule: RecurrenceRule): string {
   return rule.unit === "year"
     ? "1年ごと"

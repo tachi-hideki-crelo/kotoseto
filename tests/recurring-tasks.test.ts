@@ -56,6 +56,10 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 const atDay = (date: string) => new Date(`${date}T00:00:00+09:00`);
+const dayFromToday = (days: number) =>
+  new Date(Date.parse(`${today}T00:00:00Z`) + days * 86400000)
+    .toISOString()
+    .slice(0, 10);
 async function create(extra: Partial<typeof fields> = {}) {
   const result = await owner.tasks.create({
     ...fields,
@@ -119,6 +123,61 @@ afterAll(async () => {
 });
 
 describe("recurring task creation and access", () => {
+  it("creates every already-due addition immediately and retries without duplicating them", async () => {
+    const input = {
+      ...fields,
+      dueDate: dayFromToday(2),
+      recurrence: { unit: "day" as const, interval: 2, advanceDays: 7 },
+      operationId: op(),
+    };
+    const [first, retry] = await Promise.all([
+      owner.tasks.create(input),
+      owner.tasks.create(input),
+    ]);
+    expect(retry.id).toBe(first.id);
+    const initial = (await owner.tasks.get({ id: first.id })).task;
+    const tasks = await db
+      .prepare(
+        "SELECT id,due_date,status,recurring_occurrence FROM tasks WHERE recurring_task_id=? ORDER BY recurring_occurrence",
+      )
+      .bind(initial.recurringTaskId)
+      .all();
+    expect(tasks.results).toEqual([
+      {
+        id: first.id,
+        due_date: dayFromToday(2),
+        status: "todo",
+        recurring_occurrence: 0,
+      },
+      {
+        id: `repeat-${initial.recurringTaskId}-1`,
+        due_date: dayFromToday(4),
+        status: "todo",
+        recurring_occurrence: 1,
+      },
+      {
+        id: `repeat-${initial.recurringTaskId}-2`,
+        due_date: dayFromToday(6),
+        status: "todo",
+        recurring_occurrence: 2,
+      },
+    ]);
+    const series = (await owner.recurringTasks.list({})).tasks[0];
+    expect(series).toMatchObject({
+      nextOccurrence: 3,
+      nextAddDate: dayFromToday(1),
+      version: 1,
+    });
+    expect(await generateRecurringTasks(env, atDay(today))).toBe(0);
+    expect(await generateRecurringTasks(env, atDay(dayFromToday(1)))).toBe(1);
+    expect(
+      (await owner.tasks.get({ id: `repeat-${series.id}-3` })).task.dueDate,
+    ).toBe(dayFromToday(8));
+    expect(await owner.tasks.create(input)).toEqual(first);
+    expect((await owner.recurringTasks.list({})).tasks[0].nextOccurrence).toBe(
+      4,
+    );
+  });
   it("creates the first task immediately and retries atomically without duplicates", async () => {
     const input = { ...fields, operationId: op() };
     const [first, retry] = await Promise.all([
@@ -145,6 +204,157 @@ describe("recurring task creation and access", () => {
     expect(records[0].nextAddDate).toBe(
       recurrenceDates(fields, rule, 1)?.addDate,
     );
+  });
+  it.each([
+    { unit: "week", advanceDays: 21, dueDate: dayFromToday(7), additional: 2 },
+    { unit: "month", advanceDays: 70, dueDate: today, additional: 2 },
+    {
+      unit: "year",
+      advanceDays: 365,
+      dueDate: dayFromToday(-1),
+      additional: 1,
+    },
+  ] as const)(
+    "persists eligible $unit tasks and their notifications in the registration transaction",
+    async ({ unit, advanceDays, dueDate, additional }) => {
+      const recurrence = { unit, interval: 1, advanceDays };
+      const { series } = await create({ dueDate, recurrence });
+      const tasks = (
+        await db
+          .prepare(
+            "SELECT due_date,recurring_occurrence FROM tasks WHERE recurring_task_id=? ORDER BY recurring_occurrence",
+          )
+          .bind(series.id)
+          .all()
+      ).results;
+      expect(tasks).toEqual(
+        Array.from({ length: additional + 1 }, (_, occurrence) => ({
+          due_date: recurrenceDates({ dueDate }, recurrence, occurrence)
+            ?.dueDate,
+          recurring_occurrence: occurrence,
+        })),
+      );
+      expect(series.nextOccurrence).toBe(additional + 1);
+      expect(series.nextAddDate).toBe(
+        recurrenceDates({ dueDate }, recurrence, additional + 1)?.addDate,
+      );
+      const notifications = (
+        await db
+          .prepare(
+            "SELECT task_id,user_id,event_key FROM notifications WHERE event_key LIKE ? ORDER BY event_key",
+          )
+          .bind(`recurring:${series.id}:%`)
+          .all()
+      ).results;
+      expect(notifications).toEqual(
+        Array.from({ length: additional }, (_, index) => ({
+          task_id: `repeat-${series.id}-${index + 1}`,
+          user_id: "demo-member",
+          event_key: `recurring:${series.id}:${index + 1}`,
+        })),
+      );
+      expect(await generateRecurringTasks(env, atDay(today))).toBe(0);
+    },
+  );
+  it("creates the maximum lead window without per-occurrence SQL statements and preserves timed task periods", async () => {
+    const dueAt = `${dayFromToday(-1)}T15:30:00.000Z`;
+    const startAt = new Date(Date.parse(dueAt) - 25 * 3600000).toISOString();
+    const created = await owner.tasks.create({
+      ...fields,
+      dueDate: null,
+      dueAt,
+      startAt,
+      status: "done",
+      recurrence: { unit: "day", interval: 1, advanceDays: 365 },
+      operationId: op(),
+    });
+    const initial = (await owner.tasks.get({ id: created.id })).task;
+    const series = (await owner.recurringTasks.list({})).tasks[0];
+    expect(initial.status).toBe("done");
+    // The anchor is today in Japan, so tomorrow through 365 days ahead are added.
+    const tasks = (
+      await db
+        .prepare(
+          "SELECT status,completed_at,due_at,start_at,source_message_id,recurring_occurrence FROM tasks WHERE recurring_task_id=? ORDER BY recurring_occurrence",
+        )
+        .bind(series.id)
+        .all<{
+          status: string;
+          completed_at: string | null;
+          due_at: string;
+          start_at: string;
+          source_message_id: string | null;
+          recurring_occurrence: number;
+        }>()
+    ).results;
+    expect(tasks).toHaveLength(366);
+    for (const task of tasks.slice(1)) {
+      expect(task).toMatchObject({
+        status: "todo",
+        completed_at: null,
+        source_message_id: null,
+      });
+      expect(Date.parse(task.due_at) - Date.parse(task.start_at)).toBe(
+        25 * 3600000,
+      );
+    }
+    expect(series).toMatchObject({
+      nextOccurrence: 366,
+      nextAddDate: dayFromToday(1),
+    });
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM notifications WHERE event_key LIKE ?",
+          )
+          .bind(`recurring:${series.id}:%`)
+          .first()
+      )?.count,
+    ).toBe(365);
+    expect(await generateRecurringTasks(env, atDay(today))).toBe(0);
+  });
+  it("rolls back the initial task, additions, schedule and operation if one addition notification fails", async () => {
+    const input = {
+      ...fields,
+      dueDate: dayFromToday(2),
+      recurrence: { unit: "day" as const, interval: 2, advanceDays: 7 },
+      operationId: op(),
+    };
+    await db
+      .prepare(
+        "CREATE TRIGGER reject_recurring_notification BEFORE INSERT ON notifications WHEN NEW.event_key LIKE 'recurring:%' BEGIN SELECT RAISE(ABORT,'recurring test failure'); END",
+      )
+      .run();
+    await expect(owner.tasks.create(input)).rejects.toMatchObject({
+      code: "INTERNAL_SERVER_ERROR",
+    });
+    expect((await owner.recurringTasks.list({})).tasks).toEqual([]);
+    expect(
+      (
+        await db
+          .prepare("SELECT id FROM tasks WHERE recurring_task_id IS NOT NULL")
+          .all()
+      ).results,
+    ).toEqual([]);
+    expect(
+      await db
+        .prepare("SELECT id FROM operations WHERE id=?")
+        .bind(input.operationId)
+        .first(),
+    ).toBeNull();
+    await db.prepare("DROP TRIGGER reject_recurring_notification").run();
+    const created = await owner.tasks.create(input);
+    const task = (await owner.tasks.get({ id: created.id })).task;
+    expect(
+      (
+        await db
+          .prepare("SELECT id FROM tasks WHERE recurring_task_id=?")
+          .bind(task.recurringTaskId)
+          .all()
+      ).results,
+    ).toHaveLength(3);
+    expect(await owner.tasks.create(input)).toEqual(created);
   });
   it("requires a valid deadline and validates intervals on the server", async () => {
     for (const invalid of [

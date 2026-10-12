@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   nextRecurrenceIndex,
   recurrenceDates,
+  recurrenceRegistrationPlan,
   recurrenceRuleSchema,
   taskCreationSchema,
   taskFieldsSchema,
@@ -133,5 +134,150 @@ describe("recurrence calendar rules", () => {
       recurrenceDates({ dueDate: "2026-01-01", startAt: "bad" }, monthly, 1),
     ).toBeNull();
     expect(recurrenceDates({ dueDate: "2026-11-01" }, monthly, -1)).toBeNull();
+  });
+});
+
+describe("recurrence registration additions", () => {
+  it.each([
+    {
+      unit: "day",
+      interval: 2,
+      dueDate: "2026-10-14",
+      advanceDays: 7,
+      dates: ["2026-10-16", "2026-10-18"],
+      next: "2026-10-20",
+    },
+    {
+      unit: "week",
+      interval: 1,
+      dueDate: "2026-10-19",
+      advanceDays: 21,
+      dates: ["2026-10-26", "2026-11-02"],
+      next: "2026-11-09",
+    },
+    {
+      unit: "month",
+      interval: 1,
+      dueDate: "2026-10-12",
+      advanceDays: 70,
+      dates: ["2026-11-12", "2026-12-12"],
+      next: "2027-01-12",
+    },
+    {
+      unit: "year",
+      interval: 1,
+      dueDate: "2026-10-12",
+      advanceDays: 365,
+      dates: ["2027-10-12"],
+      next: "2028-10-12",
+    },
+  ] as const)(
+    "includes all eligible $unit occurrences, including an addition due today",
+    ({ dueDate, unit, interval, advanceDays, dates, next }) => {
+      const plan = recurrenceRegistrationPlan(
+        { dueDate },
+        { unit, interval, advanceDays },
+        "2026-10-12",
+      );
+      expect(plan?.due.map((item) => item.deadlineDay)).toEqual(dates);
+      expect(plan?.due.map((item) => item.occurrence)).toEqual(
+        dates.map((_, index) => index + 1),
+      );
+      expect(plan?.nextOccurrence).toBe(dates.length + 1);
+      expect(plan?.nextDates?.dueDate).toBe(next);
+      expect((plan?.nextDates?.addDate ?? "") > "2026-10-12").toBe(true);
+    },
+  );
+  it("waits when an addition date is still in the future, including a leap-year interval", () => {
+    expect(
+      recurrenceRegistrationPlan(
+        { dueDate: "2026-10-14" },
+        { unit: "day", interval: 2, advanceDays: 3 },
+        "2026-10-12",
+      )?.due,
+    ).toEqual([]);
+    expect(
+      recurrenceRegistrationPlan(
+        { dueDate: "2027-10-12" },
+        { unit: "year", interval: 1, advanceDays: 365 },
+        "2027-10-12",
+      )?.due,
+    ).toEqual([]);
+  });
+  it("keeps month-end anchors and shifted start dates during immediate additions", () => {
+    const plan = recurrenceRegistrationPlan(
+      { dueDate: "2026-01-31", startDate: "2026-01-29" },
+      { ...monthly, advanceDays: 70 },
+      "2026-01-31",
+    );
+    expect(plan?.due).toMatchObject([
+      { dueDate: "2026-02-28", startDate: "2026-02-26" },
+      { dueDate: "2026-03-31", startDate: "2026-03-29" },
+    ]);
+    expect(plan?.nextDates?.dueDate).toBe("2026-04-30");
+  });
+  it("uses the Japanese deadline day and preserves its time and period", () => {
+    const plan = recurrenceRegistrationPlan(
+      { dueAt: "2026-10-13T15:30:00Z", startAt: "2026-10-12T15:30:00Z" },
+      { unit: "day", interval: 2, advanceDays: 7 },
+      "2026-10-12",
+    );
+    expect(plan?.due).toMatchObject([
+      {
+        dueAt: "2026-10-15T15:30:00.000Z",
+        startAt: "2026-10-14T15:30:00.000Z",
+        addDate: "2026-10-09",
+      },
+      {
+        dueAt: "2026-10-17T15:30:00.000Z",
+        startAt: "2026-10-16T15:30:00.000Z",
+        addDate: "2026-10-11",
+      },
+    ]);
+  });
+  it("skips expired repeat deadlines and bounds the maximum registration window", () => {
+    const plan = recurrenceRegistrationPlan(
+      { dueDate: "2026-10-11" },
+      { unit: "day", interval: 1, advanceDays: 365 },
+      "2026-10-12",
+    );
+    expect(plan?.due).toHaveLength(366);
+    expect(plan?.due[0]).toMatchObject({
+      occurrence: 1,
+      deadlineDay: "2026-10-12",
+    });
+    expect(plan?.due.at(-1)).toMatchObject({
+      occurrence: 366,
+      deadlineDay: "2027-10-12",
+    });
+    expect(plan?.nextDates?.addDate).toBe("2026-10-13");
+    const expired = recurrenceRegistrationPlan(
+      { dueDate: "2026-10-01" },
+      { unit: "day", interval: 1, advanceDays: 7 },
+      "2026-10-12",
+    );
+    expect(expired?.due[0]).toMatchObject({
+      occurrence: 11,
+      deadlineDay: "2026-10-12",
+    });
+  });
+  it("finishes safely at the supported calendar boundary", () => {
+    const plan = recurrenceRegistrationPlan(
+      { dueDate: "9999-12-29" },
+      { unit: "day", interval: 1, advanceDays: 365 },
+      "9999-12-30",
+    );
+    expect(plan?.due.map((item) => item.dueDate)).toEqual([
+      "9999-12-30",
+      "9999-12-31",
+    ]);
+    expect(plan?.nextOccurrence).toBe(3);
+    expect(plan?.nextDates).toBeNull();
+    expect(
+      recurrenceRegistrationPlan({ dueDate: "bad" }, monthly, "2026-10-12"),
+    ).toBeNull();
+    expect(
+      recurrenceRegistrationPlan({ dueDate: "2026-10-12" }, monthly, "bad"),
+    ).toBeNull();
   });
 });
