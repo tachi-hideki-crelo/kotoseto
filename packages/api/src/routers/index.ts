@@ -37,11 +37,17 @@ import {
   acceptInvitation,
   createInvitation,
   createProject,
+  deleteProject,
+  leaveProject,
   removeMember,
   saveLayout,
   updateProject,
 } from "../projects";
-import { listRecurringTasks, setRecurringActive } from "../recurring";
+import {
+  deleteRecurringTask,
+  listRecurringTasks,
+  setRecurringActive,
+} from "../recurring";
 import {
   activeAttachmentLinkSql,
   attachmentCutoff,
@@ -163,6 +169,18 @@ export const appRouter = {
       ),
     ),
   recurringTasks: {
+    delete: p
+      .input(
+        operationSchema.extend({
+          id: idSchema,
+          version: z.number().int().positive(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("recurring.delete", context, () =>
+          deleteRecurringTask(context, input),
+        ),
+      ),
     list: p
       .input(
         z.object({
@@ -326,6 +344,20 @@ export const appRouter = {
       ),
   },
   projects: {
+    delete: p
+      .input(operationSchema.extend({ id: idSchema }))
+      .handler(({ context, input }) =>
+        runService("project.delete", context, () =>
+          deleteProject(context, input),
+        ),
+      ),
+    leave: p
+      .input(operationSchema.extend({ projectId: idSchema }))
+      .handler(({ context, input }) =>
+        runService("project.leave", context, () =>
+          leaveProject(context, input),
+        ),
+      ),
     create: p
       .input(
         projectFields.extend({ workspaceId: idSchema, operationId: z.uuid() }),

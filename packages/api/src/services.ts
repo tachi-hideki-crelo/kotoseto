@@ -107,6 +107,25 @@ export function projectGuard(ctx: Context, projectId: string, admin = false) {
     values: [projectId, ctx.user.id] as unknown[],
   };
 }
+// Before host_id existed, only project creation granted admin; invitations
+// always granted member. Never infer a host from an ambiguous legacy record.
+export const projectHostSql =
+  "COALESCE(p.host_id,(SELECT CASE WHEN COUNT(*)=1 THEN MAX(host.user_id) END FROM project_members host WHERE host.project_id=p.id AND host.role='admin'))";
+export function projectHostGuard(ctx: Context, projectId: string) {
+  return {
+    query: `EXISTS(SELECT 1 FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.id=? AND m.user_id=? AND ${projectHostSql}=?)`,
+    values: [projectId, ctx.user.id, ctx.user.id] as unknown[],
+  };
+}
+export async function projectHost(ctx: Context, projectId: string) {
+  const guard = projectHostGuard(ctx, projectId);
+  if (
+    !(await sql(ctx, `SELECT 1 WHERE ${guard.query}`, ...guard.values).first())
+  )
+    throw new ORPCError("FORBIDDEN", {
+      message: "この操作はプロジェクトのホストだけが実行できます",
+    });
+}
 export function writeGuard(
   ctx: Context,
   projectId: string,
@@ -142,6 +161,34 @@ export function notify(ctx: Context, scope: string) {
       }),
   );
 }
+export async function replayOperation<T>(
+  ctx: Context,
+  kind: string,
+  input: { operationId: string },
+  fingerprint?: string,
+): Promise<T | null> {
+  const previous = await sql(
+    ctx,
+    "SELECT user_id AS userId,kind,fingerprint,result FROM operations WHERE id=?",
+    input.operationId,
+  ).first<{
+    userId: string;
+    kind: string;
+    fingerprint: string;
+    result: string;
+  }>();
+  if (!previous) return null;
+  if (
+    previous.userId !== ctx.user.id ||
+    previous.kind !== kind ||
+    previous.fingerprint !==
+      (fingerprint ?? (await digest(JSON.stringify(input))))
+  )
+    throw new ORPCError("CONFLICT", {
+      message: "操作IDが別の更新に使用されています",
+    });
+  return JSON.parse(previous.result) as T;
+}
 export async function atomic<T>(
   ctx: Context,
   kind: string,
@@ -152,28 +199,7 @@ export async function atomic<T>(
   checkAffectedAfterFirst = false,
 ): Promise<T> {
   const fingerprint = await digest(JSON.stringify(input));
-  const replay = async () => {
-    const previous = await sql(
-      ctx,
-      "SELECT user_id AS userId, kind, fingerprint, result FROM operations WHERE id=?",
-      input.operationId,
-    ).first<{
-      userId: string;
-      kind: string;
-      fingerprint: string;
-      result: string;
-    }>();
-    if (!previous) return null;
-    if (
-      previous.userId !== ctx.user.id ||
-      previous.kind !== kind ||
-      previous.fingerprint !== fingerprint
-    )
-      throw new ORPCError("CONFLICT", {
-        message: "操作IDが別の更新に使用されています",
-      });
-    return JSON.parse(previous.result) as T;
-  };
+  const replay = () => replayOperation<T>(ctx, kind, input, fingerprint);
   const prior = await replay();
   if (prior !== null) return prior;
   const work = [...statements];
@@ -264,7 +290,7 @@ export async function snapshot(
   await bootstrapOwner(ctx);
   const projects = await rows<Project>(
     ctx,
-    "SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,m.role FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? ORDER BY p.created_at",
+    `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? ORDER BY p.created_at`,
     ctx.user.id,
   );
   const workspace = await sql(

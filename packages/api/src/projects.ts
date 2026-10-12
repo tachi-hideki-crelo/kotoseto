@@ -6,7 +6,19 @@ import {
   type Project,
 } from "@taskroom/shared";
 import type { Context } from "./context";
-import { atomic, digest, member, notify, projectGuard, sql } from "./services";
+import {
+  atomic,
+  digest,
+  member,
+  notify,
+  projectGuard,
+  projectHost,
+  projectHostGuard,
+  projectHostSql,
+  replayOperation,
+  rows,
+  sql,
+} from "./services";
 
 export async function createProject(
   ctx: Context,
@@ -42,9 +54,10 @@ export async function createProject(
     [
       sql(
         ctx,
-        "INSERT INTO projects(id,workspace_id,name,description,color,emoji,created_at) VALUES(?,?,?,?,?,?,?)",
+        "INSERT INTO projects(id,workspace_id,host_id,name,description,color,emoji,created_at) VALUES(?,?,?,?,?,?,?,?)",
         id,
         input.workspaceId,
+        ctx.user.id,
         input.name,
         input.description,
         input.color,
@@ -216,47 +229,174 @@ export async function removeMember(
   ctx: Context,
   input: { projectId: string; userId: string; operationId: string },
 ) {
-  await member(ctx, input.projectId, true);
+  const prior = await replayOperation<{ removed: boolean }>(
+    ctx,
+    "member.remove",
+    input,
+  );
+  if (prior) return prior;
+  await projectHost(ctx, input.projectId);
   if (ctx.user.id === input.userId)
     throw new ORPCError("BAD_REQUEST", {
-      message: "管理者自身は削除できません",
+      message: "ホスト自身を追放することはできません",
     });
+  if (
+    !(await sql(
+      ctx,
+      "SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
+      input.projectId,
+      input.userId,
+    ).first())
+  )
+    throw new ORPCError("NOT_FOUND", {
+      message: "このメンバーはすでにプロジェクトから離れています",
+    });
+  const guard = projectHostGuard(ctx, input.projectId);
+  guard.query +=
+    " AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)";
+  guard.values.push(input.projectId, input.userId);
   const result = await atomic(
     ctx,
     "member.remove",
     input,
-    projectGuard(ctx, input.projectId, true),
+    guard,
     { removed: true },
-    [
-      sql(
-        ctx,
-        "DELETE FROM project_members WHERE project_id=? AND user_id=?",
-        input.projectId,
-        input.userId,
-      ),
-      sql(
-        ctx,
-        "UPDATE tasks SET assignee_id=NULL,version=version+1,updated_at=? WHERE project_id=? AND assignee_id=?",
-        new Date().toISOString(),
-        input.projectId,
-        input.userId,
-      ),
-      sql(
-        ctx,
-        "DELETE FROM notifications WHERE project_id=? AND user_id=?",
-        input.projectId,
-        input.userId,
-      ),
-      sql(
-        ctx,
-        "UPDATE invitations SET revoked=1 WHERE project_id=? AND lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
-        input.projectId,
-        input.userId,
-      ),
-    ],
+    departureStatements(ctx, input.projectId, input.userId),
+    true,
   );
   notify(ctx, input.projectId);
   notify(ctx, `user:${input.userId}`);
+  return result;
+}
+function departureStatements(ctx: Context, projectId: string, userId: string) {
+  const now = new Date().toISOString();
+  return [
+    sql(
+      ctx,
+      "DELETE FROM project_members WHERE project_id=? AND user_id=?",
+      projectId,
+      userId,
+    ),
+    sql(
+      ctx,
+      "UPDATE tasks SET assignee_id=NULL,version=version+1,updated_at=? WHERE project_id=? AND assignee_id=?",
+      now,
+      projectId,
+      userId,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM notifications WHERE project_id=? AND user_id=?",
+      projectId,
+      userId,
+    ),
+    sql(
+      ctx,
+      "UPDATE invitations SET revoked=1 WHERE project_id=? AND lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
+      projectId,
+      userId,
+    ),
+    sql(
+      ctx,
+      "UPDATE recurring_tasks SET active=0,version=version+1,updated_at=? WHERE project_id=? AND creator_id=? AND active=1",
+      now,
+      projectId,
+      userId,
+    ),
+  ];
+}
+export async function leaveProject(
+  ctx: Context,
+  input: { projectId: string; operationId: string },
+) {
+  const prior = await replayOperation<{ left: boolean }>(
+    ctx,
+    "project.leave",
+    input,
+  );
+  if (prior) return prior;
+  await member(ctx, input.projectId);
+  const project = await sql(
+    ctx,
+    `SELECT ${projectHostSql} AS hostId FROM projects p WHERE p.id=?`,
+    input.projectId,
+  ).first<{ hostId: string | null }>();
+  if (!project?.hostId || project.hostId === ctx.user.id)
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "ホストは退出できません。プロジェクトを終了する場合は削除してください",
+    });
+  const guard = projectGuard(ctx, input.projectId);
+  guard.query += ` AND EXISTS(SELECT 1 FROM projects p WHERE p.id=? AND ${projectHostSql}!=?)`;
+  guard.values.push(input.projectId, ctx.user.id);
+  const result = await atomic(
+    ctx,
+    "project.leave",
+    input,
+    guard,
+    { left: true },
+    departureStatements(ctx, input.projectId, ctx.user.id),
+    true,
+  );
+  notify(ctx, input.projectId);
+  notify(ctx, `user:${ctx.user.id}`);
+  return result;
+}
+export async function deleteProject(
+  ctx: Context,
+  input: { id: string; operationId: string },
+) {
+  const prior = await replayOperation<{ id: string; deleted: boolean }>(
+    ctx,
+    "project.delete",
+    input,
+  );
+  if (prior) return prior;
+  await projectHost(ctx, input.id);
+  const recipients = await rows<{ userId: string }>(
+    ctx,
+    "SELECT user_id AS userId FROM project_members WHERE project_id=?",
+    input.id,
+  );
+  const now = new Date().toISOString();
+  const result = await atomic(
+    ctx,
+    "project.delete",
+    input,
+    projectHostGuard(ctx, input.id),
+    { id: input.id, deleted: true },
+    [
+      sql(
+        ctx,
+        "INSERT INTO file_deletions(object_key,created_at) SELECT object_key,? FROM attachments WHERE project_id=? ON CONFLICT(object_key) DO NOTHING",
+        now,
+        input.id,
+      ),
+      sql(
+        ctx,
+        "DELETE FROM attachment_links WHERE attachment_id IN (SELECT id FROM attachments WHERE project_id=?) OR (target_type='task' AND target_id IN (SELECT id FROM tasks WHERE project_id=?)) OR (target_type='message' AND target_id IN (SELECT id FROM messages WHERE project_id=?))",
+        input.id,
+        input.id,
+        input.id,
+      ),
+      sql(ctx, "DELETE FROM notifications WHERE project_id=?", input.id),
+      sql(
+        ctx,
+        "UPDATE widget_slots SET project_id=NULL,updated_at=? WHERE project_id=?",
+        now,
+        input.id,
+      ),
+      sql(ctx, "DELETE FROM tasks WHERE project_id=?", input.id),
+      sql(ctx, "DELETE FROM messages WHERE project_id=?", input.id),
+      sql(ctx, "DELETE FROM recurring_tasks WHERE project_id=?", input.id),
+      sql(ctx, "DELETE FROM attachments WHERE project_id=?", input.id),
+      sql(ctx, "DELETE FROM invitations WHERE project_id=?", input.id),
+      sql(ctx, "DELETE FROM project_members WHERE project_id=?", input.id),
+      sql(ctx, "DELETE FROM projects WHERE id=?", input.id),
+    ],
+  );
+  notify(ctx, input.id);
+  for (const recipient of recipients) notify(ctx, `user:${recipient.userId}`);
   return result;
 }
 export async function saveLayout(

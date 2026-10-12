@@ -323,12 +323,20 @@ export * from "./profile";
 export interface Project {
   id: string;
   workspaceId: string;
+  hostId?: string | null;
   name: string;
   description: string;
   color: string;
   emoji?: (typeof PROJECT_EMOJIS)[number] | null;
   role: "admin" | "member";
   createdAt: string;
+}
+export function isProjectHost(project: Project, userId: string): boolean {
+  // Older offline snapshots lack this field. Editing still requires online
+  // authorization, and new server snapshots always provide the host identity.
+  return project.hostId === undefined
+    ? project.role === "admin"
+    : project.hostId === userId;
 }
 export interface Task extends Omit<TaskFields, "attachmentIds"> {
   id: string;

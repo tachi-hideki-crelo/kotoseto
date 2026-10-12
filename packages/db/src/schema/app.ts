@@ -82,6 +82,7 @@ export const projects = sqliteTable("projects", {
   workspaceId: text("workspace_id")
     .notNull()
     .references(() => workspaces.id),
+  hostId: text("host_id").references(() => user.id),
   name: text().notNull(),
   description: text().notNull().default(""),
   color: text().notNull(),
@@ -272,6 +273,15 @@ export const attachments = sqliteTable(
     createdAt: text("created_at").notNull(),
   },
   (t) => [index("attachment_project_idx").on(t.projectId)],
+);
+// Survives project/attachment removal so failed R2 deletions can be retried.
+export const fileDeletions = sqliteTable(
+  "file_deletions",
+  {
+    objectKey: text("object_key").primaryKey().notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("file_deletion_created_idx").on(t.createdAt, t.objectKey)],
 );
 export const attachmentLinks = sqliteTable(
   "attachment_links",

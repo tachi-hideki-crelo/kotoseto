@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.17\",\"versionCode\":18,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/kz4EjWFo5OTVqCYSJyjl-dWfBvKnySMW9WCvAlFXXVc.apk\",\"sha256\":\"d09a9c87172673b1c6b2ae18545234769e8fc98216c2c0d7c6095e4445b74be0\",\"notes\":\"定期タスクに対応しました。日・週・月・1年ごとの繰り返しと、期限の何日前に追加するかを設定できます。初回はすぐに作成し、設定から自動追加を停止・再開できます。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.18\",\"versionCode\":19,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/bGobHG7KGCF0dMKOvn7yzgxQDHFaXM1jcXF4MbCC0DU.apk\",\"sha256\":\"dfeaaf39c47774abc92c7ffcd843a25430b52908d510535b9520d015c0437910\",\"notes\":\"定期タスクの設定を削除できるようになりました。作成済みタスクは残ります。プロジェクトの作成者はプロジェクトの削除とメンバーの追放、参加メンバーは退出ができます。\"}"
   },
   "d1_databases": [
     {

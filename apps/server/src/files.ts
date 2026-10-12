@@ -108,7 +108,7 @@ export async function upload(
   const key = `projects/${projectId}/${id}`;
   const reserved = await sql(
     ctx,
-    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)",
+    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?)",
     id,
     projectId,
     ctx.user.id,
@@ -122,6 +122,7 @@ export async function upload(
     5 * 1024 * 1024 * 1024,
     projectId,
     ctx.user.id,
+    key,
   ).run();
   if (!reserved.meta.changes)
     throw new ORPCError("FORBIDDEN", {
@@ -131,14 +132,58 @@ export async function upload(
     await ctx.env.FILES.put(key, bytes, {
       httpMetadata: { contentType: mime },
     });
-    await sql(ctx, "UPDATE attachments SET ready=1 WHERE id=?", id).run();
+    const completed = await sql(
+      ctx,
+      "UPDATE attachments SET ready=1 WHERE id=? AND ready=0 AND EXISTS(SELECT 1 FROM project_members WHERE project_id=attachments.project_id AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=attachments.object_key)",
+      id,
+      ctx.user.id,
+    ).run();
+    if (!completed.meta.changes)
+      throw new ORPCError("FORBIDDEN", {
+        message: "プロジェクトが削除されたか、アクセス権が変更されました",
+      });
     return { id, name, size: bytes.length, mime };
   } catch (error) {
+    // A DB write may commit even if its response is lost. Never remove an
+    // upload that has become a live attachment in that case.
+    let state: { ready: number; accessible: number } | null | undefined;
     try {
-      await ctx.env.FILES.delete(key);
-      await sql(ctx, "DELETE FROM attachments WHERE id=?", id).run();
+      state = await sql(
+        ctx,
+        "SELECT ready,EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=attachments.project_id AND m.user_id=?) AS accessible FROM attachments WHERE id=?",
+        ctx.user.id,
+        id,
+      ).first<{ ready: number; accessible: number }>();
     } catch {
-      // Retain the object key so daily cleanup can retry a partial R2 failure.
+      // Unknown state is cleaned through the guarded queue after DB recovery.
+    }
+    if (state?.ready === 1) {
+      if (state.accessible) return { id, name, size: bytes.length, mime };
+      throw error;
+    }
+    try {
+      if (state === undefined) throw new Error("UploadStateUnknown");
+      await ctx.env.FILES.delete(key);
+      await sql(
+        ctx,
+        "DELETE FROM attachments WHERE id=? AND ready!=1",
+        id,
+      ).run();
+    } catch {
+      // Project deletion may already have removed the metadata. Retain the
+      // object key separately so a late upload can still be cleaned up.
+      try {
+        await sql(
+          ctx,
+          "INSERT INTO file_deletions(object_key,created_at) VALUES(?,?) ON CONFLICT(object_key) DO NOTHING",
+          key,
+          new Date().toISOString(),
+        ).run();
+      } catch {
+        console.error(
+          JSON.stringify({ event: "orphan_queue_failed", attachmentId: id }),
+        );
+      }
       console.error(
         JSON.stringify({ event: "orphan_cleanup_failed", attachmentId: id }),
       );

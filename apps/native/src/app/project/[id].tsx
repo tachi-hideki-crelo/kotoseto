@@ -1,4 +1,9 @@
-import { PROJECT_COLORS, PROJECT_EMOJIS, type Project } from "@taskroom/shared";
+import {
+  isProjectHost,
+  PROJECT_COLORS,
+  PROJECT_EMOJIS,
+  type Project,
+} from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +18,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../components/Avatar";
+import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { ModalSheet } from "../../components/ModalSheet";
 import { api, errorMessage } from "../../lib/api";
 import { operationFor, type PendingOperation } from "../../lib/operation";
@@ -24,9 +30,15 @@ export default function ProjectRoute() {
   const workspace = useWorkspace();
   const project = workspace.data?.projects.find((project) => project.id === id);
   const { styles } = useThemedStyles(createStyles);
+  const lastSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (project?.id) lastSeen.current = id;
+    else if (id !== "new" && lastSeen.current === id && workspace.editable)
+      router.replace({ pathname: "/", params: { mode: "page" } });
+  }, [id, project?.id, workspace.editable]);
   if (
     (id === "new" && !workspace.data?.workspace) ||
-    (id !== "new" && project?.role !== "admin")
+    (id !== "new" && !project)
   )
     return (
       <SafeAreaView style={styles.page}>
@@ -50,6 +62,13 @@ function ProjectEditor({ project }: { project?: Project }) {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [action, setAction] = useState<{
+    kind: "delete" | "leave" | "remove";
+    userId?: string;
+    name?: string;
+  } | null>(null);
+  const actionOperation = useRef<PendingOperation | null>(null);
   const pending = useRef<PendingOperation | null>(null);
   const lock = useRef(false),
     savedId = useRef<string | null>(null);
@@ -61,12 +80,14 @@ function ProjectEditor({ project }: { project?: Project }) {
     };
   }, []);
   const disabled = !workspace.editable || busy;
+  const canManage = !project || isProjectHost(project, workspace.userId ?? "");
+  const editDisabled = disabled || !canManage;
   function chooseEmoji(value: Project["emoji"]) {
     setEmoji(value);
     setEmojiOpen(false);
   }
   async function save() {
-    if (disabled || lock.current || !workspace.data?.workspace) return;
+    if (editDisabled || lock.current || !workspace.data?.workspace) return;
     const input = {
       name: name.trim(),
       description,
@@ -124,6 +145,51 @@ function ProjectEditor({ project }: { project?: Project }) {
       if (mounted.current) setBusy(false);
     }
   }
+  async function runAction() {
+    if (!project || !action || disabled || lock.current) return;
+    if (action.kind !== "leave" && !canManage) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    const fields = {
+      kind: action.kind,
+      projectId: project.id,
+      userId: action.userId,
+    };
+    actionOperation.current = operationFor(
+      actionOperation.current,
+      fields,
+      Crypto.randomUUID,
+    );
+    const operationId = actionOperation.current.id;
+    try {
+      if (action.kind === "delete")
+        await api.projects.delete({ id: project.id, operationId });
+      else if (action.kind === "leave")
+        await api.projects.leave({ projectId: project.id, operationId });
+      else if (action.userId)
+        await api.projects.removeMember({
+          projectId: project.id,
+          userId: action.userId,
+          operationId,
+        });
+      else return;
+      actionOperation.current = null;
+      if (mounted.current) {
+        setAction(null);
+        if (action.kind === "remove") setNotice("メンバーを追放しました。");
+        else router.replace({ pathname: "/", params: { mode: "page" } });
+      }
+      const refreshed = await workspace.refresh(true);
+      if (!refreshed && mounted.current)
+        setError("操作は完了しました。画面の再読み込みを再試行してください。");
+    } catch (cause) {
+      if (mounted.current) setError(errorMessage(cause));
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.header}>
@@ -147,13 +213,13 @@ function ProjectEditor({ project }: { project?: Project }) {
             value={name}
             onChangeText={setName}
             maxLength={60}
-            editable={!disabled && !savedId.current}
+            editable={!editDisabled && !savedId.current}
           />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="プロジェクトの絵文字を選択"
             accessibilityState={{ expanded: emojiOpen }}
-            disabled={disabled || Boolean(savedId.current)}
+            disabled={editDisabled || Boolean(savedId.current)}
             onPress={() => setEmojiOpen(true)}
             style={styles.emoji}
           >
@@ -168,7 +234,7 @@ function ProjectEditor({ project }: { project?: Project }) {
           onChangeText={setDescription}
           maxLength={500}
           multiline
-          editable={!disabled && !savedId.current}
+          editable={!editDisabled && !savedId.current}
         />
         <Text style={styles.label}>プロジェクトカラー</Text>
         <View style={styles.options}>
@@ -178,7 +244,7 @@ function ProjectEditor({ project }: { project?: Project }) {
               accessibilityRole="button"
               accessibilityLabel={`カラー ${item}`}
               accessibilityState={{ selected: color === item }}
-              disabled={disabled || Boolean(savedId.current)}
+              disabled={editDisabled || Boolean(savedId.current)}
               onPress={() => setColor(item)}
               style={[styles.emoji, { backgroundColor: item }]}
             >
@@ -193,33 +259,99 @@ function ProjectEditor({ project }: { project?: Project }) {
             {error}
           </Text>
         )}
-        <Pressable
-          accessibilityRole="button"
-          disabled={disabled}
-          onPress={() => void save()}
-          style={[styles.save, disabled && { opacity: 0.5 }]}
-        >
-          {busy ? (
-            <ActivityIndicator color={colors.primaryForeground} />
-          ) : (
-            <Text style={styles.saveText}>
-              {savedId.current
-                ? "画面を再読み込み"
-                : project
-                  ? "設定を保存"
-                  : "プロジェクトを作成"}
-            </Text>
-          )}
-        </Pressable>
+        {!canManage && (
+          <Text style={styles.hint}>
+            設定の編集・削除・メンバーの追放はホストが行えます。参加メンバーは下から退出できます。
+          </Text>
+        )}
+        {notice && (
+          <Text accessibilityRole="alert" style={styles.hint}>
+            {notice}
+          </Text>
+        )}
+        {canManage && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={() => void save()}
+            style={[styles.save, disabled && { opacity: 0.5 }]}
+          >
+            {busy ? (
+              <ActivityIndicator color={colors.primaryForeground} />
+            ) : (
+              <Text style={styles.saveText}>
+                {savedId.current
+                  ? "画面を再読み込み"
+                  : project
+                    ? "設定を保存"
+                    : "プロジェクトを作成"}
+              </Text>
+            )}
+          </Pressable>
+        )}
         {project && <Text style={styles.label}>プロジェクトのメンバー</Text>}
         {workspace.data?.people
           .filter((person) => person.projectId === project?.id)
           .map((person) => (
             <View key={person.id} style={styles.member}>
               <Avatar person={person} size={32} />
-              <Text style={styles.label}>{person.name}</Text>
+              <View style={styles.memberName}>
+                <Text style={styles.label}>{person.name}</Text>
+                <Text style={styles.hint}>
+                  {person.id === project?.hostId ||
+                  (project?.hostId === undefined && person.role === "admin")
+                    ? "ホスト"
+                    : "メンバー"}
+                </Text>
+              </View>
+              {project &&
+                canManage &&
+                person.id !== workspace.userId &&
+                person.id !== project.hostId && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${person.name}をプロジェクトから追放`}
+                    disabled={disabled}
+                    style={styles.outlineButton}
+                    onPress={() => {
+                      setError(null);
+                      setAction({
+                        kind: "remove",
+                        userId: person.id,
+                        name: person.name,
+                      });
+                    }}
+                  >
+                    <Text style={styles.error}>追放</Text>
+                  </Pressable>
+                )}
             </View>
           ))}
+        {project && (
+          <View style={styles.lifecycle}>
+            <Text style={styles.label}>
+              {canManage ? "プロジェクトの削除" : "プロジェクトから退出"}
+            </Text>
+            <Text style={styles.hint}>
+              {canManage
+                ? "タスク・チャット・添付・定期タスク設定を、チーム全員の共有データから削除します。個人メモは残ります。"
+                : "退出すると、このプロジェクトのタスクやチャットを見られなくなります。担当タスクは未割り当てになります。"}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={disabled}
+              style={[styles.outlineButton, disabled && { opacity: 0.5 }]}
+              onPress={() => {
+                setError(null);
+                setAction({ kind: canManage ? "delete" : "leave" });
+              }}
+            >
+              <Text style={canManage ? styles.error : styles.link}>
+                {canManage ? "プロジェクトを削除" : "プロジェクトから退出"}
+              </Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
       <ModalSheet
         title="プロジェクトの絵文字"
@@ -231,7 +363,7 @@ function ProjectEditor({ project }: { project?: Project }) {
             accessibilityRole="button"
             accessibilityLabel="絵文字なし"
             accessibilityState={{ selected: !emoji }}
-            disabled={disabled}
+            disabled={editDisabled}
             onPress={() => chooseEmoji(null)}
             style={[styles.emoji, !emoji && styles.selected]}
           >
@@ -243,7 +375,7 @@ function ProjectEditor({ project }: { project?: Project }) {
               accessibilityRole="button"
               accessibilityLabel={`絵文字 ${item}`}
               accessibilityState={{ selected: emoji === item }}
-              disabled={disabled}
+              disabled={editDisabled}
               onPress={() => chooseEmoji(item)}
               style={[styles.emoji, emoji === item && styles.selected]}
             >
@@ -252,6 +384,39 @@ function ProjectEditor({ project }: { project?: Project }) {
           ))}
         </ScrollView>
       </ModalSheet>
+      <ConfirmActionSheet
+        title={
+          action?.kind === "delete"
+            ? "プロジェクトを削除"
+            : action?.kind === "leave"
+              ? "プロジェクトから退出"
+              : "メンバーを追放"
+        }
+        visible={!!action}
+        confirmText={
+          action?.kind === "delete"
+            ? "プロジェクトを削除する"
+            : action?.kind === "leave"
+              ? "退出する"
+              : "追放する"
+        }
+        busy={busy}
+        disabled={!workspace.editable}
+        error={error}
+        onClose={() => setAction(null)}
+        onConfirm={() => void runAction()}
+      >
+        <Text style={styles.label}>
+          {action?.kind === "remove"
+            ? `「${action.name}」を「${project?.name}」から追放しますか？`
+            : `「${project?.name}」${action?.kind === "delete" ? "を削除しますか？" : "から退出しますか？"}`}
+        </Text>
+        <Text style={styles.hint}>
+          {action?.kind === "delete"
+            ? "タスク・チャット・添付・定期タスク設定が共有データから削除されます。個人メモは残ります。この操作は取り消せません。"
+            : "このプロジェクトへのアクセスを失います。担当タスクは未割り当てになり、このメンバーが作成した定期タスクの自動追加を停止します。再参加にはホストからの新しい招待が必要です。"}
+        </Text>
+      </ConfirmActionSheet>
     </SafeAreaView>
   );
 }
@@ -315,5 +480,20 @@ const createStyles = (colors: AppColors) =>
       alignItems: "center",
       gap: 12,
       paddingVertical: 10,
+    },
+    memberName: { flex: 1, gap: 4 },
+    hint: { color: colors.mutedForeground, lineHeight: 22, fontSize: 13 },
+    outlineButton: {
+      padding: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      alignItems: "center",
+    },
+    lifecycle: {
+      borderTopWidth: 1,
+      borderColor: colors.border,
+      paddingTop: 20,
+      gap: 14,
     },
   });

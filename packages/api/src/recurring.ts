@@ -8,7 +8,15 @@ import {
   tokyoDate,
 } from "@taskroom/shared";
 import type { Context } from "./context";
-import { atomic, member, notify, projectGuard, rows, sql } from "./services";
+import {
+  atomic,
+  member,
+  notify,
+  projectGuard,
+  replayOperation,
+  rows,
+  sql,
+} from "./services";
 
 export const recurringColumns =
   "r.id,r.project_id AS projectId,r.creator_id AS creatorId,r.template_json AS templateJson,r.unit,r.interval,r.advance_days AS advanceDays,r.active,r.next_occurrence AS nextOccurrence,r.next_add_date AS nextAddDate,r.version,r.created_at AS createdAt,r.updated_at AS updatedAt,EXISTS(SELECT 1 FROM project_members creator WHERE creator.project_id=r.project_id AND creator.user_id=r.creator_id) AS canRun";
@@ -121,6 +129,47 @@ export async function setRecurringActive(
         index ?? row.nextOccurrence,
         input.active ? (dates?.addDate ?? null) : row.nextAddDate,
         new Date().toISOString(),
+        input.id,
+        input.version,
+      ),
+    ],
+    true,
+  );
+  notify(ctx, row.projectId);
+  return result;
+}
+export async function deleteRecurringTask(
+  ctx: Context,
+  input: { id: string; version: number; operationId: string },
+) {
+  const prior = await replayOperation<{ projectId: string; deleted: boolean }>(
+    ctx,
+    "recurring.delete",
+    input,
+  );
+  if (prior) return prior;
+  const row = await sql(
+    ctx,
+    "SELECT r.project_id AS projectId FROM recurring_tasks r JOIN project_members m ON m.project_id=r.project_id AND m.user_id=? WHERE r.id=?",
+    ctx.user.id,
+    input.id,
+  ).first<{ projectId: string }>();
+  if (!row)
+    throw new ORPCError("NOT_FOUND", { message: "定期タスクが見つかりません" });
+  const guard = projectGuard(ctx, row.projectId);
+  guard.query +=
+    " AND EXISTS(SELECT 1 FROM recurring_tasks WHERE id=? AND version=?)";
+  guard.values.push(input.id, input.version);
+  const result = await atomic(
+    ctx,
+    "recurring.delete",
+    input,
+    guard,
+    { projectId: row.projectId, deleted: true },
+    [
+      sql(
+        ctx,
+        "DELETE FROM recurring_tasks WHERE id=? AND version=?",
         input.id,
         input.version,
       ),

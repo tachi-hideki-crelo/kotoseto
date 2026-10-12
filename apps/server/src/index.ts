@@ -16,6 +16,7 @@ import { idSchema } from "@taskroom/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError, z } from "zod";
+import { cleanupDeletedFiles } from "./file-deletions";
 import { download, upload } from "./files";
 import { dailyMaintenance, reminders, weeklyBackup } from "./jobs";
 import { downloadAvatar, uploadAvatar } from "./profile-avatars";
@@ -231,7 +232,13 @@ export default {
       controller.scheduledTime < recoveryStart + 60000;
     const job =
       controller.cron === "*/5 * * * *"
-        ? generateRecurringTasks(env, new Date(controller.scheduledTime))
+        ? Promise.allSettled([
+            generateRecurringTasks(env, new Date(controller.scheduledTime)),
+            cleanupDeletedFiles(env),
+          ]).then((results) => {
+            if (results.some((result) => result.status === "rejected"))
+              throw new Error("RecurringOrFileCleanupFailed");
+          })
         : controller.cron === "0 18 * * *"
           ? dailyMaintenance(env)
           : controller.cron === "0 19 * * SAT"

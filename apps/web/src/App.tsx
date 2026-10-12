@@ -189,8 +189,13 @@ export default function App() {
       setSelectedProject(null);
       setTab("tasks");
       setSummaryCard(null);
+      if (projectDialog === selectedProject) setProjectDialog(null);
+      const url = new URL(location.href);
+      url.searchParams.delete("project");
+      url.searchParams.delete("tab");
+      history.replaceState({}, "", url);
     }
-  }, [snapshot, selectedProject]);
+  }, [snapshot, selectedProject, projectDialog]);
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
@@ -824,7 +829,7 @@ export default function App() {
                     <span className="avatar">+{people.length - 4}</span>
                   )}
                 </div>
-                {project?.role === "admin" && (
+                {project && (
                   <Button
                     variant="outline"
                     onClick={() => setProjectDialog(project.id)}

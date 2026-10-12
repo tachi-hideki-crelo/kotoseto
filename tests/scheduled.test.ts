@@ -10,12 +10,16 @@ vi.mock("../apps/server/src/jobs", () => ({
 vi.mock("../apps/server/src/recurring", () => ({
   generateRecurringTasks: vi.fn(async () => 0),
 }));
+vi.mock("../apps/server/src/file-deletions", () => ({
+  cleanupDeletedFiles: vi.fn(async () => 0),
+}));
 vi.mock("../apps/server/src/push", () => ({
   dispatchPush: vi.fn(async () => {}),
 }));
 // Cron routing runs in Node here; Durable Object behavior is tested in Miniflare.
 vi.mock("../apps/server/src/sync", () => ({ SyncRoom: class {} }));
 
+import { cleanupDeletedFiles } from "../apps/server/src/file-deletions";
 import worker from "../apps/server/src/index";
 import {
   dailyMaintenance,
@@ -181,8 +185,37 @@ it("runs recurring task generation separately without consuming the reminder/pus
     env,
     new Date(time),
   );
+  expect(cleanupDeletedFiles).toHaveBeenCalledExactlyOnceWith(env);
   expect(reminders).not.toHaveBeenCalled();
   expect(dispatchPush).not.toHaveBeenCalled();
   expect(dailyMaintenance).not.toHaveBeenCalled();
   expect(weeklyBackup).not.toHaveBeenCalled();
 });
+
+it.each(["recurring", "files"])(
+  "keeps the other job running when %s fails and redacts its error",
+  async (job) => {
+    const logs = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("private-storage-key-or-token");
+    if (job === "recurring")
+      vi.mocked(generateRecurringTasks).mockRejectedValueOnce(failure);
+    else vi.mocked(cleanupDeletedFiles).mockRejectedValueOnce(failure);
+    try {
+      await expect(run("*/5 * * * *")).rejects.toThrow(
+        "RecurringOrFileCleanupFailed",
+      );
+      expect(generateRecurringTasks).toHaveBeenCalledOnce();
+      expect(cleanupDeletedFiles).toHaveBeenCalledOnce();
+      expect(logs).toHaveBeenCalledWith(
+        JSON.stringify({
+          event: "scheduled_job_failed",
+          job: "*/5 * * * *",
+          type: "RecurringOrFileCleanupFailed",
+        }),
+      );
+      expect(JSON.stringify(logs.mock.calls)).not.toContain(failure.message);
+    } finally {
+      logs.mockRestore();
+    }
+  },
+);

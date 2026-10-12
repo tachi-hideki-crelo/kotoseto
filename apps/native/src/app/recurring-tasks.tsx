@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ConfirmActionSheet } from "../components/ConfirmActionSheet";
 import { api, errorMessage } from "../lib/api";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -88,6 +89,7 @@ function RecurringList({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<RecurringTask | null>(null);
   const [revision, setRevision] = useState(0);
   const request = useRef<AbortController | null>(null);
   const lock = useRef(false);
@@ -202,100 +204,168 @@ function RecurringList({ projectId }: { projectId: string }) {
     return (
       <Text style={styles.hint}>オンラインで設定を確認・変更できます。</Text>
     );
+  async function remove(task: RecurringTask) {
+    if (!workspace.editable || lock.current || loading) return;
+    lock.current = true;
+    setBusy(task.id);
+    setError(null);
+    const input = { id: task.id, version: task.version, kind: "delete" };
+    pending.current = operationFor(pending.current, input, Crypto.randomUUID);
+    try {
+      await api.recurringTasks.delete({
+        id: task.id,
+        version: task.version,
+        operationId: pending.current.id,
+      });
+      if (!mounted.current) return;
+      pending.current = null;
+      setDeleting(null);
+      setNotice("定期タスクの設定を削除しました。作成済みのタスクは残ります。");
+      setRevision((current) => current + 1);
+      const refreshed = await workspace.refresh(true);
+      if (!refreshed && mounted.current)
+        setNotice(
+          "設定は削除しました。タスクの再読み込みはホームから再試行してください。",
+        );
+    } catch (cause) {
+      if (mounted.current) setError(errorMessage(cause));
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(null);
+    }
+  }
   return (
-    <View style={styles.list}>
-      {notice && (
-        <Text accessibilityRole="alert" style={styles.hint}>
-          {notice}
-        </Text>
-      )}
-      {error && (
-        <View style={styles.list}>
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
+    <>
+      <View style={styles.list}>
+        {notice && (
+          <Text accessibilityRole="alert" style={styles.hint}>
+            {notice}
           </Text>
+        )}
+        {error && (
+          <View style={styles.list}>
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading || !!busy}
+              style={styles.button}
+              onPress={() => setRevision((current) => current + 1)}
+            >
+              <Text style={styles.link}>再読み込み</Text>
+            </Pressable>
+          </View>
+        )}
+        {loading && <ActivityIndicator color={colors.primary} />}
+        {!loading && !error && !tasks.length && (
+          <Text style={styles.hint}>
+            定期タスクはまだありません。タスク追加時に「定期タスクにする」を選択してください。
+          </Text>
+        )}
+        {!error &&
+          tasks.map((task) => {
+            const project = workspace.data?.projects.find(
+              (p) => p.id === task.projectId,
+            );
+            const next = recurrenceDates(
+              task.template,
+              task.rule,
+              task.nextOccurrence,
+            );
+            return (
+              <View
+                key={task.id}
+                style={[
+                  styles.card,
+                  { borderLeftColor: project?.color ?? colors.border },
+                ]}
+              >
+                <Text style={styles.hint}>
+                  {project?.emoji} {project?.name}
+                </Text>
+                <Text style={styles.cardTitle}>{task.template.title}</Text>
+                <Text style={styles.text}>
+                  {recurrenceLabel(task.rule)} · 期限の{task.rule.advanceDays}
+                  日前に追加
+                </Text>
+                <Text style={styles.hint}>
+                  {task.active && task.canRun ? "自動追加中" : "停止中"}
+                  {task.active && !task.canRun
+                    ? "（作成者がプロジェクトから離れたため）"
+                    : ""}
+                </Text>
+                {task.active && task.canRun && next && (
+                  <Text style={styles.hint}>
+                    次回の期限：{next.deadlineDay}
+                    {"\n"}追加日：{task.nextAddDate}
+                  </Text>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!!busy || loading}
+                  style={[
+                    styles.button,
+                    (!!busy || loading) && styles.disabled,
+                  ]}
+                  onPress={() => void toggle(task)}
+                >
+                  <Text style={styles.link}>
+                    {busy === task.id
+                      ? "保存中…"
+                      : task.active && task.canRun
+                        ? "停止する"
+                        : "再開する"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!!busy || loading}
+                  style={[
+                    styles.button,
+                    (!!busy || loading) && styles.disabled,
+                  ]}
+                  onPress={() => {
+                    setError(null);
+                    setDeleting(task);
+                  }}
+                >
+                  <Text style={styles.error}>設定を削除</Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        {!error && cursor && (
           <Pressable
             accessibilityRole="button"
             disabled={loading || !!busy}
             style={styles.button}
-            onPress={() => setRevision((current) => current + 1)}
+            onPress={() => void more()}
           >
-            <Text style={styles.link}>再読み込み</Text>
+            <Text style={styles.link}>さらに表示</Text>
           </Pressable>
-        </View>
-      )}
-      {loading && <ActivityIndicator color={colors.primary} />}
-      {!loading && !error && !tasks.length && (
-        <Text style={styles.hint}>
-          定期タスクはまだありません。タスク追加時に「定期タスクにする」を選択してください。
+        )}
+      </View>
+      <ConfirmActionSheet
+        title="定期タスクの設定を削除"
+        visible={!!deleting}
+        confirmText="設定を削除する"
+        busy={!!busy}
+        disabled={!workspace.editable || loading}
+        error={error}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) void remove(deleting);
+        }}
+      >
+        <Text style={styles.text}>
+          「{deleting?.template.title}」の繰り返し設定を削除しますか？
         </Text>
-      )}
-      {!error &&
-        tasks.map((task) => {
-          const project = workspace.data?.projects.find(
-            (p) => p.id === task.projectId,
-          );
-          const next = recurrenceDates(
-            task.template,
-            task.rule,
-            task.nextOccurrence,
-          );
-          return (
-            <View
-              key={task.id}
-              style={[
-                styles.card,
-                { borderLeftColor: project?.color ?? colors.border },
-              ]}
-            >
-              <Text style={styles.hint}>
-                {project?.emoji} {project?.name}
-              </Text>
-              <Text style={styles.cardTitle}>{task.template.title}</Text>
-              <Text style={styles.text}>
-                {recurrenceLabel(task.rule)} · 期限の{task.rule.advanceDays}
-                日前に追加
-              </Text>
-              <Text style={styles.hint}>
-                {task.active && task.canRun ? "自動追加中" : "停止中"}
-                {task.active && !task.canRun
-                  ? "（作成者がプロジェクトから離れたため）"
-                  : ""}
-              </Text>
-              {task.active && task.canRun && next && (
-                <Text style={styles.hint}>
-                  次回の期限：{next.deadlineDay}
-                  {"\n"}追加日：{task.nextAddDate}
-                </Text>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                disabled={!!busy || loading}
-                style={[styles.button, (!!busy || loading) && styles.disabled]}
-                onPress={() => void toggle(task)}
-              >
-                <Text style={styles.link}>
-                  {busy === task.id
-                    ? "保存中…"
-                    : task.active && task.canRun
-                      ? "停止する"
-                      : "再開する"}
-                </Text>
-              </Pressable>
-            </View>
-          );
-        })}
-      {!error && cursor && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={loading || !!busy}
-          style={styles.button}
-          onPress={() => void more()}
-        >
-          <Text style={styles.link}>さらに表示</Text>
-        </Pressable>
-      )}
-    </View>
+        <Text style={styles.hint}>
+          今後の自動追加を終了します。作成済みのタスクは残ります。設定の削除は取り消せません。
+        </Text>
+      </ConfirmActionSheet>
+    </>
   );
 }
 

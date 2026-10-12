@@ -71,6 +71,7 @@ beforeAll(async () => {
       "0007_project_emoji",
       "0008_task_start",
       "0011_recurring_tasks",
+      "0012_project_lifecycle",
     ]) {
       const migration = await readFile(
         `packages/db/migrations/${name}.sql`,

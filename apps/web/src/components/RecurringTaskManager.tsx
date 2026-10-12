@@ -8,6 +8,7 @@ import {
 import { useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
+import { ConfirmAction } from "./ConfirmAction";
 import { Button, Field, Modal, ProjectBadge } from "./common";
 
 export default function RecurringTaskManager({
@@ -25,6 +26,7 @@ export default function RecurringTaskManager({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<RecurringTask | null>(null);
   const pending = useRef(false);
   const operation = useOperation();
   const listing = useInfiniteQuery({
@@ -83,121 +85,173 @@ export default function RecurringTaskManager({
       ]),
     ).values(),
   );
+  async function remove(task: RecurringTask) {
+    if (disabled || pending.current) return;
+    pending.current = true;
+    setBusy(task.id);
+    setError(null);
+    const input = { kind: "delete", id: task.id, version: task.version };
+    try {
+      await api.recurringTasks.delete({
+        id: task.id,
+        version: task.version,
+        operationId: operation(input),
+      });
+      setDeleting(null);
+      setNotice("定期タスクの設定を削除しました。作成済みのタスクは残ります。");
+      await Promise.all([listing.refetch({ throwOnError: true }), onRefresh()]);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      void listing.refetch();
+    } finally {
+      pending.current = false;
+      setBusy(null);
+    }
+  }
   return (
-    <Modal title="定期タスクの管理" onClose={onClose} closeOnBackdrop>
-      <div className="modal-body stack-form">
-        <p className="form-hint">
-          初回はすぐに作成し、2回目以降は期限の指定日数前に自動追加します。停止しても、作成済みのタスクは残ります。再開すると、期限が過ぎた回は飛ばして次の回から追加します。
-        </p>
-        <Field label="プロジェクト">
-          <select
-            value={projectId}
-            disabled={!!busy}
-            onChange={(event) => setProjectId(event.target.value)}
-          >
-            <option value="">すべてのプロジェクト</option>
-            {snapshot.projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.emoji} {project.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {notice && (
-          <p role="status" className="form-success">
-            {notice}
+    <>
+      <Modal title="定期タスクの管理" onClose={onClose} closeOnBackdrop>
+        <div className="modal-body stack-form">
+          <p className="form-hint">
+            初回はすぐに作成し、2回目以降は期限の指定日数前に自動追加します。停止しても、作成済みのタスクは残ります。再開すると、期限が過ぎた回は飛ばして次の回から追加します。
           </p>
-        )}
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        {disabled ? (
-          <p className="form-hint">オンラインで設定を確認・変更できます。</p>
-        ) : (
-          <>
-            {listing.isPending && <p role="status">読み込み中…</p>}
-            {listing.isError && (
-              <div role="alert" className="form-error">
-                {errorMessage(listing.error)}
+          <Field label="プロジェクト">
+            <select
+              value={projectId}
+              disabled={!!busy}
+              onChange={(event) => setProjectId(event.target.value)}
+            >
+              <option value="">すべてのプロジェクト</option>
+              {snapshot.projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.emoji} {project.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {notice && (
+            <p role="status" className="form-success">
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          )}
+          {disabled ? (
+            <p className="form-hint">オンラインで設定を確認・変更できます。</p>
+          ) : (
+            <>
+              {listing.isPending && <p role="status">読み込み中…</p>}
+              {listing.isError && (
+                <div role="alert" className="form-error">
+                  {errorMessage(listing.error)}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void listing.refetch()}
+                    disabled={listing.isFetching}
+                  >
+                    再読み込み
+                  </Button>
+                </div>
+              )}
+              {!listing.isPending && !listing.isError && !tasks.length && (
+                <p className="form-hint">
+                  定期タスクはまだありません。タスク追加時に「定期タスクにする」を選択してください。
+                </p>
+              )}
+              <div className="recurring-list">
+                {!listing.isError &&
+                  tasks.map((task) => {
+                    const next = recurrenceDates(
+                      task.template,
+                      task.rule,
+                      task.nextOccurrence,
+                    );
+                    return (
+                      <article className="recurring-item" key={task.id}>
+                        <ProjectBadge
+                          project={snapshot.projects.find(
+                            (p) => p.id === task.projectId,
+                          )}
+                        />
+                        <div className="recurring-heading">
+                          <h3>{task.template.title}</h3>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={!!busy || listing.isFetching}
+                            onClick={() => void toggle(task)}
+                          >
+                            {busy === task.id
+                              ? "保存中…"
+                              : task.active && task.canRun
+                                ? "停止する"
+                                : "再開する"}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={!!busy || listing.isFetching}
+                            onClick={() => {
+                              setError(null);
+                              setDeleting(task);
+                            }}
+                          >
+                            設定を削除
+                          </Button>
+                        </div>
+                        <p>
+                          {recurrenceLabel(task.rule)} · 期限の
+                          {task.rule.advanceDays}日前に追加
+                        </p>
+                        <p>
+                          {task.active && task.canRun ? "自動追加中" : "停止中"}
+                          {task.active && !task.canRun
+                            ? "（作成者がプロジェクトから離れたため）"
+                            : ""}
+                        </p>
+                        {task.active && task.canRun && next && (
+                          <p>
+                            次回の期限：{next.deadlineDay} ／ 追加日：
+                            {task.nextAddDate}
+                          </p>
+                        )}
+                      </article>
+                    );
+                  })}
+              </div>
+              {listing.hasNextPage && (
                 <Button
                   variant="outline"
-                  size="sm"
-                  onClick={() => void listing.refetch()}
-                  disabled={listing.isFetching}
+                  disabled={listing.isFetching || !!busy}
+                  onClick={() => void listing.fetchNextPage()}
                 >
-                  再読み込み
+                  {listing.isFetchingNextPage ? "読み込み中…" : "さらに表示"}
                 </Button>
-              </div>
-            )}
-            {!listing.isPending && !listing.isError && !tasks.length && (
-              <p className="form-hint">
-                定期タスクはまだありません。タスク追加時に「定期タスクにする」を選択してください。
-              </p>
-            )}
-            <div className="recurring-list">
-              {!listing.isError &&
-                tasks.map((task) => {
-                  const next = recurrenceDates(
-                    task.template,
-                    task.rule,
-                    task.nextOccurrence,
-                  );
-                  return (
-                    <article className="recurring-item" key={task.id}>
-                      <ProjectBadge
-                        project={snapshot.projects.find(
-                          (p) => p.id === task.projectId,
-                        )}
-                      />
-                      <div className="recurring-heading">
-                        <h3>{task.template.title}</h3>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={!!busy || listing.isFetching}
-                          onClick={() => void toggle(task)}
-                        >
-                          {busy === task.id
-                            ? "保存中…"
-                            : task.active && task.canRun
-                              ? "停止する"
-                              : "再開する"}
-                        </Button>
-                      </div>
-                      <p>
-                        {recurrenceLabel(task.rule)} · 期限の
-                        {task.rule.advanceDays}日前に追加
-                      </p>
-                      <p>
-                        {task.active && task.canRun ? "自動追加中" : "停止中"}
-                        {task.active && !task.canRun
-                          ? "（作成者がプロジェクトから離れたため）"
-                          : ""}
-                      </p>
-                      {task.active && task.canRun && next && (
-                        <p>
-                          次回の期限：{next.deadlineDay} ／ 追加日：
-                          {task.nextAddDate}
-                        </p>
-                      )}
-                    </article>
-                  );
-                })}
-            </div>
-            {listing.hasNextPage && (
-              <Button
-                variant="outline"
-                disabled={listing.isFetching || !!busy}
-                onClick={() => void listing.fetchNextPage()}
-              >
-                {listing.isFetchingNextPage ? "読み込み中…" : "さらに表示"}
-              </Button>
-            )}
-          </>
-        )}
-      </div>
-    </Modal>
+              )}
+            </>
+          )}
+        </div>
+      </Modal>
+      {deleting && (
+        <ConfirmAction
+          title="定期タスクの設定を削除"
+          confirmText="設定を削除する"
+          busy={!!busy}
+          disabled={disabled}
+          error={error}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => void remove(deleting)}
+        >
+          <p>「{deleting.template.title}」の繰り返し設定を削除しますか？</p>
+          <p className="form-hint">
+            今後の自動追加を終了します。作成済みのタスクは残ります。設定の削除は取り消せません。
+          </p>
+        </ConfirmAction>
+      )}
+    </>
   );
 }

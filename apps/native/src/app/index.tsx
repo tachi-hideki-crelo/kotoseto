@@ -189,6 +189,19 @@ function HomeScreen() {
   const pendingMessages = useRef<Record<string, PendingOperation>>({});
   const pendingLayout = useRef<PendingOperation | null>(null);
   const project = snapshot?.projects.find((p) => p.id === selectedProject);
+  useEffect(() => {
+    if (
+      snapshot &&
+      selectedProject &&
+      !snapshot.projects.some((p) => p.id === selectedProject)
+    ) {
+      setSelectedProject(null);
+      setSummaryCard(null);
+      setCalendarDay(null);
+      setSelectedDay(null);
+      setWidgetConfig(null);
+    }
+  }, [snapshot, selectedProject]);
   const visibleProject =
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
   const chatSearchText =
@@ -904,7 +917,7 @@ function HomeScreen() {
           router.push({ pathname: "/project/[id]", params: { id: "new" } })
         }
       />
-      {project?.role === "admin" && (
+      {project && (
         <Pressable
           accessibilityRole="button"
           onPress={() =>
