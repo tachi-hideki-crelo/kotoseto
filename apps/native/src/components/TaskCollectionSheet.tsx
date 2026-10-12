@@ -1,5 +1,6 @@
 import {
   COMPLETED_TASK_RETENTION_DESCRIPTION,
+  isTaskVisible,
   type SummaryCard,
   type Task,
   type ViewConfig,
@@ -69,6 +70,8 @@ export function TaskCollectionSheet({
     .map((project) => project.id)
     .sort()
     .join(",");
+  const completedTaskVisibility =
+    workspace.data?.layout.completedTaskVisibility;
   const fetchPage = useCallback(
     async (after?: Cursor) => {
       if (!workspace.online || workspace.authInvalid || !workspace.userId)
@@ -90,6 +93,7 @@ export function TaskCollectionSheet({
               mine: false,
               projectId,
               cursor: after,
+              completedTaskVisibility,
             });
         if (sequence !== generation.current) return;
         setTasks((current) =>
@@ -117,6 +121,7 @@ export function TaskCollectionSheet({
       workspace.online,
       workspace.authInvalid,
       workspace.userId,
+      completedTaskVisibility,
     ],
   );
   const serverTime = workspace.data?.serverTime;
@@ -154,10 +159,13 @@ export function TaskCollectionSheet({
         )}
         {!workspace.authInvalid &&
           tasks
-            .filter((task) =>
-              workspace.data?.projects.some(
-                (project) => project.id === task.projectId,
-              ),
+            .filter(
+              (task) =>
+                (Boolean(card) ||
+                  isTaskVisible(task, completedTaskVisibility)) &&
+                workspace.data?.projects.some(
+                  (project) => project.id === task.projectId,
+                ),
             )
             .map((task) => (
               <TaskItem

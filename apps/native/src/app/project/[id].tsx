@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../components/Avatar";
+import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { ModalSheet } from "../../components/ModalSheet";
 import { api, errorMessage } from "../../lib/api";
@@ -254,6 +255,12 @@ function ProjectEditor({ project }: { project?: Project }) {
             </Pressable>
           ))}
         </View>
+        {project && (
+          <CompletionNotificationSetting
+            target={{ projectId: project.id }}
+            disabled={disabled}
+          />
+        )}
         {error && (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}

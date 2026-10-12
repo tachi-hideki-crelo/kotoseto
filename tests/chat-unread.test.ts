@@ -73,6 +73,7 @@ beforeAll(async () => {
     "0008_task_start",
     "0011_recurring_tasks",
     "0012_project_lifecycle",
+    "0013_completion_notifications",
   ]);
   await seed(db);
 });

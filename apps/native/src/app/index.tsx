@@ -1561,6 +1561,7 @@ function HomeScreen() {
                     assignment: "担当タスク",
                     mention: "メンション",
                     due: "期限",
+                    completion: "タスクの完了",
                   }[item.kind]
                 }{" "}
                 · {new Date(item.createdAt).toLocaleString("ja-JP")}

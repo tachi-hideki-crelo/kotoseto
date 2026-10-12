@@ -1444,7 +1444,9 @@ export default function App() {
                         ? "担当タスク"
                         : n.kind === "due"
                           ? "期限のお知らせ"
-                          : "メンション"}
+                          : n.kind === "completion"
+                            ? "タスクの完了"
+                            : "メンション"}
                     </small>
                     <strong>{n.title}</strong>
                     <time>

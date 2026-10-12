@@ -211,6 +211,49 @@ export const personalNotes = sqliteTable(
     check("note_version", sql`${t.version}>0`),
   ],
 );
+export const projectCompletionPreferences = sqliteTable(
+  "project_completion_preferences",
+  {
+    userId: text("user_id").notNull(),
+    projectId: text("project_id").notNull(),
+    enabled: integer().notNull().default(0),
+    version: integer().notNull().default(1),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.projectId] }),
+    foreignKey({
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projectMembers.projectId, projectMembers.userId],
+    }).onDelete("cascade"),
+    check("project_completion_enabled", sql`${t.enabled} IN (0,1)`),
+    check("project_completion_version", sql`${t.version}>0`),
+  ],
+);
+export const taskCompletionPreferences = sqliteTable(
+  "task_completion_preferences",
+  {
+    userId: text("user_id").notNull(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull(),
+    enabled: integer().notNull(),
+    version: integer().notNull().default(1),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.taskId] }),
+    index("task_completion_task_idx").on(t.taskId),
+    index("task_completion_member_idx").on(t.projectId, t.userId),
+    foreignKey({
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projectMembers.projectId, projectMembers.userId],
+    }).onDelete("cascade"),
+    check("task_completion_enabled", sql`${t.enabled} IN (0,1)`),
+    check("task_completion_version", sql`${t.version}>0`),
+  ],
+);
 export const messages = sqliteTable(
   "messages",
   {
@@ -336,7 +379,9 @@ export const notifications = sqliteTable(
     projectId: text("project_id")
       .notNull()
       .references(() => projects.id),
-    kind: text({ enum: ["assignment", "mention", "due"] }).notNull(),
+    kind: text({
+      enum: ["assignment", "mention", "due", "completion"],
+    }).notNull(),
     taskId: text("task_id"),
     messageId: text("message_id"),
     title: text().notNull(),

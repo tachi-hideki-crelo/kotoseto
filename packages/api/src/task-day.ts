@@ -1,10 +1,12 @@
 import {
+  type CompletedTaskVisibility,
   TASK_SUMMARY_PAGE_SIZE,
   type Task,
   tokyoDate,
   type ViewConfig,
   viewSelections,
 } from "@taskroom/shared";
+import { completedVisibilitySql } from "./completed-visibility";
 import type { Context } from "./context";
 import { member, sql, taskColumns } from "./services";
 
@@ -17,6 +19,7 @@ export async function tasksForDay(
     view?: ViewConfig;
     query?: string;
     at?: string;
+    completedTaskVisibility?: CompletedTaskVisibility;
     cursor?: { updatedAt: string; id: string };
   },
 ) {
@@ -26,6 +29,15 @@ export async function tasksForDay(
     "coalesce(start_date,date(start_at,'+9 hours'),due_date,date(due_at,'+9 hours'))<=? AND coalesce(due_date,date(due_at,'+9 hours'),start_date,date(start_at,'+9 hours'))>=?",
   ];
   const values: unknown[] = [ctx.user.id, input.date, input.date];
+  const now = input.at ? new Date(input.at) : new Date();
+  const visibility = completedVisibilitySql(
+    input.completedTaskVisibility ?? "keep",
+  );
+  if (visibility) {
+    conditions.push(visibility);
+    if (input.completedTaskVisibility !== "immediate")
+      values.push(now.toISOString());
+  }
   const match = (column: string, selected: string[]) => {
     if (selected.length) {
       conditions.push(`${column} IN (${selected.map(() => "?").join(",")})`);
@@ -61,7 +73,6 @@ export async function tasksForDay(
       conditions.push(`(${assignees.join(" OR ")})`);
     }
     if (selected.periods.length) {
-      const now = input.at ? new Date(input.at) : new Date();
       const today = tokyoDate(now);
       const week = tokyoDate(new Date(now.getTime() + 6 * 86400000));
       const periods: string[] = [];

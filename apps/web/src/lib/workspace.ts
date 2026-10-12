@@ -52,6 +52,7 @@ export function useWorkspace() {
       client.invalidateQueries({ queryKey: ["calendar-day"] }),
       client.invalidateQueries({ queryKey: ["task-detail"] }),
       client.invalidateQueries({ queryKey: ["chat-recent"] }),
+      client.invalidateQueries({ queryKey: ["completion-preference"] }),
     ]);
   }, [client]);
   useEffect(() => {

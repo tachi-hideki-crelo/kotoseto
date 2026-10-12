@@ -10,6 +10,7 @@ import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
+import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import { ConfirmAction } from "./ConfirmAction";
 import { Avatar, Button, Field, Modal } from "./common";
 export default function ProjectDialog({
@@ -264,6 +265,14 @@ export default function ProjectDialog({
               </Button>
             )}
           </form>
+          {project && (
+            <CompletionNotificationSetting
+              snapshot={snapshot}
+              target={{ projectId: project.id }}
+              disabled={disabled || busy}
+              onSaved={onSaved}
+            />
+          )}
           {project && (
             <section className="member-settings">
               <h3>プロジェクトのメンバー</h3>

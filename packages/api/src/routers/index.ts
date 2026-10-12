@@ -1,5 +1,6 @@
 import { ORPCError, type RouterClient } from "@orpc/server";
 import {
+  completedTaskVisibilitySchema,
   dateOnlySchema,
   idSchema,
   layoutPlatformSchema,
@@ -16,6 +17,10 @@ import {
   viewSchema,
 } from "@taskroom/shared";
 import { z } from "zod";
+import {
+  readCompletionPreference,
+  saveCompletionPreference,
+} from "../completion-notifications";
 import { protectedProcedure as p, runService } from "../index";
 import {
   pushRegistrationSchema,
@@ -223,6 +228,7 @@ export const appRouter = {
           view: viewSchema.optional(),
           query: z.string().trim().max(200).optional(),
           at: z.iso.datetime({ offset: true }).optional(),
+          completedTaskVisibility: completedTaskVisibilitySchema.optional(),
           cursor: z
             .object({
               updatedAt: z.iso.datetime({ offset: true }),
@@ -585,6 +591,46 @@ export const appRouter = {
       ),
   },
   notifications: {
+    completionProject: p
+      .input(z.object({ projectId: idSchema }))
+      .handler(({ context, input }) =>
+        runService("notification.completionProject.read", context, () =>
+          readCompletionPreference(context, input),
+        ),
+      ),
+    completionTask: p
+      .input(z.object({ taskId: idSchema }))
+      .handler(({ context, input }) =>
+        runService("notification.completionTask.read", context, () =>
+          readCompletionPreference(context, input),
+        ),
+      ),
+    saveCompletionProject: p
+      .input(
+        operationSchema.extend({
+          projectId: idSchema,
+          enabled: z.boolean(),
+          version: z.number().int().nonnegative(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("notification.completionProject.save", context, () =>
+          saveCompletionPreference(context, input),
+        ),
+      ),
+    saveCompletionTask: p
+      .input(
+        operationSchema.extend({
+          taskId: idSchema,
+          enabled: z.boolean(),
+          version: z.number().int().nonnegative(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("notification.completionTask.save", context, () =>
+          saveCompletionPreference(context, input),
+        ),
+      ),
     get: p.input(z.object({ id: idSchema })).handler(({ context, input }) =>
       runService("notification.get", context, async () => {
         const notification = await sql(

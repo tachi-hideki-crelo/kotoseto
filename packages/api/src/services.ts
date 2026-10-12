@@ -30,6 +30,7 @@ import {
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
 import { and, desc, inArray, ne } from "drizzle-orm";
+import { completionNotice } from "./completion-notifications";
 import type { Context } from "./context";
 import {
   profilePersonColumns,
@@ -292,7 +293,7 @@ export async function snapshot(
   await bootstrapOwner(ctx);
   const projects = await rows<Project>(
     ctx,
-    `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? ORDER BY p.created_at`,
+    `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,
     ctx.user.id,
   );
   const workspace = await sql(
@@ -326,7 +327,12 @@ export async function snapshot(
     user: ctx.user,
     profile: await readProfile(ctx),
     workspace,
-    projects,
+    projects: projects.map((project) => ({
+      ...project,
+      completionNotificationsEnabled: Boolean(
+        project.completionNotificationsEnabled,
+      ),
+    })),
     people: [],
     tasks: [],
     messages: [],
@@ -817,6 +823,7 @@ export async function createTask(
     sourceNoteId?: string;
     sourceNoteVersion?: number;
     recurrence?: RecurrenceRule | null;
+    completionNotificationsEnabled?: boolean;
   },
 ) {
   if (input.recurrence && !taskCreationSchema.safeParse(input).success)
@@ -992,6 +999,19 @@ export async function createTask(
           recurrenceId,
           recurrenceId ? 0 : null,
         ),
+        ...(input.completionNotificationsEnabled === undefined
+          ? []
+          : [
+              sql(
+                ctx,
+                "INSERT INTO task_completion_preferences(user_id,task_id,project_id,enabled,version,updated_at) VALUES(?,?,?,?,1,?)",
+                ctx.user.id,
+                task.id,
+                task.projectId,
+                input.completionNotificationsEnabled ? 1 : 0,
+                now,
+              ),
+            ]),
         ...(recurrenceId && recurrencePlan
           ? recurringRegistrationStatements(
               ctx,
@@ -1147,6 +1167,9 @@ export async function updateTask(
       ...(previous.assigneeId !== input.assigneeId
         ? assignment(ctx, updated, input.operationId)
         : []),
+      ...(previous.status !== "done" && input.status === "done"
+        ? [completionNotice(ctx, updated, input.operationId, updated.updatedAt)]
+        : []),
     ],
     true,
   );
@@ -1176,6 +1199,9 @@ export async function setTaskStatus(
         input.id,
         input.version,
       ),
+      ...(task.status !== "done" && input.status === "done"
+        ? [completionNotice(ctx, task, input.operationId, now)]
+        : []),
     ],
     true,
   );

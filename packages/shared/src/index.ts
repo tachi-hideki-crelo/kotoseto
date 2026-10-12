@@ -130,7 +130,10 @@ export const taskFieldsSchema = z
   }, "期限は開始以降の日付・日時を指定してください");
 export type TaskFields = z.infer<typeof taskFieldsSchema>;
 export const taskCreationSchema = taskFieldsSchema
-  .safeExtend({ recurrence: recurrenceRuleSchema.nullable().optional() })
+  .safeExtend({
+    recurrence: recurrenceRuleSchema.nullable().optional(),
+    completionNotificationsEnabled: z.boolean().optional(),
+  })
   .refine(
     (fields) =>
       !fields.recurrence ||
@@ -381,6 +384,7 @@ export interface Project {
   emoji?: (typeof PROJECT_EMOJIS)[number] | null;
   role: "admin" | "member";
   createdAt: string;
+  completionNotificationsEnabled?: boolean;
 }
 export function isProjectHost(project: Project, userId: string): boolean {
   // Older offline snapshots lack this field. Editing still requires online
@@ -425,7 +429,7 @@ export interface Attachment {
 export interface Notification {
   id: string;
   projectId: string;
-  kind: "assignment" | "mention" | "due";
+  kind: "assignment" | "mention" | "due" | "completion";
   taskId: string | null;
   messageId: string | null;
   title: string;

@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
+import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import {
   AttachmentList,
   Button,
@@ -116,6 +117,8 @@ export default function TaskDialog({
   );
   const [version, setVersion] = useState(task?.version ?? 0);
   const [recurrence, setRecurrence] = useState<RecurrenceRule | null>(null);
+  const [completionNotificationOverride, setCompletionNotificationOverride] =
+    useState<boolean | undefined>();
   const [files, setFiles] = useState<Uploaded[]>(
     source
       ? (sourceAttachments ??
@@ -180,6 +183,9 @@ export default function TaskDialog({
       dueAt: dueAt,
       attachmentIds: files.map((f) => f.id),
       recurrence: task ? undefined : recurrence,
+      completionNotificationsEnabled: task
+        ? undefined
+        : completionNotificationOverride,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -385,6 +391,7 @@ export default function TaskDialog({
                 setProject(e.target.value);
                 setAssignee("");
                 setFiles([]);
+                setCompletionNotificationOverride(undefined);
               }}
               disabled={!!task || !!source || files.length > 0 || disabled}
             >
@@ -535,6 +542,36 @@ export default function TaskDialog({
             </div>
           </Field>
         </div>
+        {task ? (
+          <CompletionNotificationSetting
+            snapshot={snapshot}
+            target={{ taskId: task.id }}
+            disabled={disabled || busy}
+            onSaved={onSaved}
+          />
+        ) : (
+          <section className="completion-notification-setting">
+            <label className="completion-notification-label">
+              <input
+                type="checkbox"
+                checked={
+                  completionNotificationOverride ??
+                  snapshot.projects.find((item) => item.id === project)
+                    ?.completionNotificationsEnabled ??
+                  false
+                }
+                disabled={disabled || busy}
+                onChange={(event) =>
+                  setCompletionNotificationOverride(event.target.checked)
+                }
+              />
+              <strong>タスクの完了を通知する</strong>
+            </label>
+            <p className="form-hint">
+              自分用の設定です。他のメンバーが完了したときに通知します。初期値はプロジェクトの通知設定を使います。
+            </p>
+          </section>
+        )}
         {!task && (
           <RecurrenceFields
             value={recurrence}

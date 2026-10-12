@@ -24,6 +24,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AttachmentField } from "../../components/AttachmentField";
+import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { DateField } from "../../components/DateField";
 import { RecurrenceFields } from "../../components/RecurrenceFields";
 import { api, errorMessage } from "../../lib/api";
@@ -64,6 +65,8 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const workspace = useWorkspace();
   const snapshot = workspace.data;
   const editing = params.id !== "new";
+  const [completionNotificationOverride, setCompletionNotificationOverride] =
+    useState<boolean | undefined>();
   const cachedTask = snapshot?.tasks.find((item) => item.id === params.id);
   const [fetchedTask, setFetchedTask] = useState<{
     task: Task;
@@ -357,6 +360,9 @@ function TaskEditor({ params }: { params: RouteParams }) {
       ...deadline,
       attachmentIds: files.map((file) => file.id),
       recurrence: editing ? undefined : recurrence,
+      completionNotificationsEnabled: editing
+        ? undefined
+        : completionNotificationOverride,
     });
     if (!fields.success) {
       setError(fields.error.issues[0]?.message ?? "入力を確認してください");
@@ -625,6 +631,47 @@ function TaskEditor({ params }: { params: RouteParams }) {
           <Text style={styles.note}>
             定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は設定の「定期タスクの管理」から停止・再開できます。
           </Text>
+        )}
+        {task ? (
+          <CompletionNotificationSetting
+            target={{ taskId: task.id }}
+            disabled={busy}
+          />
+        ) : (
+          <View>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityLabel="タスクの完了を通知する"
+              accessibilityState={{
+                checked:
+                  completionNotificationOverride ??
+                  project.completionNotificationsEnabled ??
+                  false,
+              }}
+              disabled={!workspace.editable || busy}
+              onPress={() =>
+                setCompletionNotificationOverride(
+                  !(
+                    completionNotificationOverride ??
+                    project.completionNotificationsEnabled ??
+                    false
+                  ),
+                )
+              }
+            >
+              <Text style={styles.label}>
+                {(completionNotificationOverride ??
+                project.completionNotificationsEnabled ??
+                false)
+                  ? "☑"
+                  : "☐"}{" "}
+                タスクの完了を通知する
+              </Text>
+            </Pressable>
+            <Text style={styles.note}>
+              自分用の設定です。他のメンバーが完了したときに通知します。初期値はプロジェクトの通知設定を使います。
+            </Text>
+          </View>
         )}
         <Text style={styles.label}>担当者</Text>
         <View style={styles.options}>
