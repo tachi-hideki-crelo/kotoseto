@@ -10,8 +10,11 @@ import {
   layoutSchema,
   type Message,
   type Notification,
+  nextRecurrenceIndex,
   type Person,
   type Project,
+  type RecurrenceRule,
+  recurrenceDates,
   reminderTime,
   type Snapshot,
   type Status,
@@ -21,6 +24,7 @@ import {
   type TaskFields,
   type TaskSummaries,
   type TaskSummary,
+  taskCreationSchema,
   taskFieldsSchema,
   tokyoDate,
   UNUSED_ATTACHMENT_RETENTION_MS,
@@ -34,7 +38,7 @@ import {
 } from "./profile";
 
 export const taskColumns =
-  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt";
+  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt, recurring_task_id AS recurringTaskId, recurring_occurrence AS recurringOccurrence";
 export const activeAttachmentLinkSql = `(
   (l.target_type='message' AND EXISTS(SELECT 1 FROM messages m WHERE m.id=l.target_id AND m.created_at>?))
   OR (l.target_type='task' AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=l.target_id AND (t.status!='done' OR COALESCE(t.completed_at,t.updated_at)>?)))
@@ -734,8 +738,13 @@ export async function createTask(
     sourceMessageId?: string;
     sourceNoteId?: string;
     sourceNoteVersion?: number;
+    recurrence?: RecurrenceRule | null;
   },
 ) {
+  if (input.recurrence && !taskCreationSchema.safeParse(input).success)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "定期タスクの期限と繰り返し設定を確認してください",
+    });
   if (input.sourceNoteId) {
     const note = await sql(
       ctx,
@@ -797,6 +806,18 @@ export async function createTask(
   }
   await validateAttachments(ctx, input.projectId, attachmentIds);
   const now = new Date().toISOString();
+  const recurrenceId = input.recurrence ? crypto.randomUUID() : null;
+  const nextOccurrence = input.recurrence
+    ? nextRecurrenceIndex(input, input.recurrence, tokyoDate(), 1)
+    : null;
+  const nextDates =
+    input.recurrence && nextOccurrence !== null
+      ? recurrenceDates(input, input.recurrence, nextOccurrence)
+      : null;
+  if (input.recurrence && !nextDates)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "次回の期限を計算できません。期限と繰り返しを確認してください",
+    });
   const task: Task = {
     ...input,
     startDate: input.startDate ?? null,
@@ -807,6 +828,8 @@ export async function createTask(
     createdAt: now,
     updatedAt: now,
     completedAt: input.status === "done" ? now : null,
+    recurringTaskId: recurrenceId,
+    recurringOccurrence: recurrenceId ? 0 : null,
   };
   const guard = writeGuard(
     ctx,
@@ -819,6 +842,22 @@ export async function createTask(
       " AND EXISTS(SELECT 1 FROM personal_notes WHERE id=? AND user_id=? AND version=? AND task_id IS NULL)";
     guard.values.push(input.sourceNoteId, ctx.user.id, input.sourceNoteVersion);
   }
+  if (recurrenceId) {
+    guard.query +=
+      " AND (SELECT COUNT(*) FROM recurring_tasks WHERE project_id=?)<100";
+    guard.values.push(input.projectId);
+    const count = await sql(
+      ctx,
+      "SELECT COUNT(*) AS count FROM recurring_tasks WHERE project_id=? AND NOT EXISTS(SELECT 1 FROM operations WHERE id=? AND user_id=?)",
+      input.projectId,
+      input.operationId,
+      ctx.user.id,
+    ).first<{ count: number }>();
+    if ((count?.count ?? 0) >= 100)
+      throw new ORPCError("BAD_REQUEST", {
+        message: "定期タスクは1プロジェクトにつき100件までです",
+      });
+  }
   try {
     const result = await atomic(
       ctx,
@@ -827,9 +866,37 @@ export async function createTask(
       guard,
       { id: task.id, reused: false },
       [
+        ...(recurrenceId &&
+        input.recurrence &&
+        nextDates &&
+        nextOccurrence !== null
+          ? [
+              sql(
+                ctx,
+                "INSERT INTO recurring_tasks(id,project_id,creator_id,template_json,unit,interval,advance_days,active,next_occurrence,next_add_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,?,?,1,?,?)",
+                recurrenceId,
+                input.projectId,
+                ctx.user.id,
+                JSON.stringify(
+                  taskFieldsSchema.parse({
+                    ...input,
+                    status: "todo",
+                    attachmentIds: [],
+                  }),
+                ),
+                input.recurrence.unit,
+                input.recurrence.interval,
+                input.recurrence.advanceDays,
+                nextOccurrence,
+                nextDates.addDate,
+                now,
+                now,
+              ),
+            ]
+          : []),
         sql(
           ctx,
-          "INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
+          "INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at,recurring_task_id,recurring_occurrence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)",
           task.id,
           task.projectId,
           task.title,
@@ -846,6 +913,8 @@ export async function createTask(
           now,
           now,
           task.completedAt,
+          recurrenceId,
+          recurrenceId ? 0 : null,
         ),
         ...attachmentStatements(ctx, "task", task.id, attachmentIds),
         ...assignment(ctx, task, input.operationId),

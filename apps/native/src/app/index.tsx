@@ -1600,6 +1600,18 @@ function HomeScreen() {
           </Pressable>
         )}
         {showSettings && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setShowSettings(false);
+              router.push("/recurring-tasks");
+            }}
+            style={styles.notificationTrigger}
+          >
+            <Text style={styles.link}>定期タスクの管理 ›</Text>
+          </Pressable>
+        )}
+        {showSettings && (
           <ProfileSettings
             key={snapshot.user.id}
             snapshot={snapshot}

@@ -3,11 +3,12 @@ import {
   type Message,
   type Note,
   PRIORITY_LABELS,
+  type RecurrenceRule,
   type Snapshot,
   STATUS_LABELS,
   type Status,
   type Task,
-  taskFieldsSchema,
+  taskCreationSchema,
   validDateOnly,
 } from "@taskroom/shared";
 import {
@@ -30,6 +31,7 @@ import {
   UploadField,
 } from "./common";
 import { DateField } from "./DateField";
+import { RecurrenceFields } from "./RecurrenceFields";
 
 function dateTimeInput(value: string | null | undefined) {
   return value
@@ -113,6 +115,7 @@ export default function TaskDialog({
       : "",
   );
   const [version, setVersion] = useState(task?.version ?? 0);
+  const [recurrence, setRecurrence] = useState<RecurrenceRule | null>(null);
   const [files, setFiles] = useState<Uploaded[]>(
     source
       ? (sourceAttachments ??
@@ -165,7 +168,7 @@ export default function TaskDialog({
       setError("開始の有効な日時を指定してください");
       return;
     }
-    const parsed = taskFieldsSchema.safeParse({
+    const parsed = taskCreationSchema.safeParse({
       title,
       description,
       status,
@@ -176,6 +179,7 @@ export default function TaskDialog({
       dueDate: dueMode === "date" ? date || null : null,
       dueAt: dueAt,
       attachmentIds: files.map((f) => f.id),
+      recurrence: task ? undefined : recurrence,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -210,7 +214,9 @@ export default function TaskDialog({
         toast.success(
           result.reused
             ? "すでにタスクに変換されています"
-            : "タスクを追加しました",
+            : recurrence
+              ? "初回のタスクと繰り返し設定を保存しました"
+              : "タスクを追加しました",
         );
         await onSaved(result.id);
       }
@@ -529,6 +535,28 @@ export default function TaskDialog({
             </div>
           </Field>
         </div>
+        {!task && (
+          <RecurrenceFields
+            value={recurrence}
+            onChange={(value) => {
+              setRecurrence(value);
+              if (value && dueMode === "none") setDueMode("date");
+            }}
+            anchor={{
+              dueDate: dueMode === "date" ? date : null,
+              dueAt:
+                dueMode === "time" && time
+                  ? new Date(`${time}+09:00`).toJSON()
+                  : null,
+            }}
+            disabled={disabled || busy}
+          />
+        )}
+        {task?.recurringTaskId && (
+          <p className="form-hint">
+            定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は、設定の「定期タスクの管理」から停止・再開できます。
+          </p>
+        )}
         <Field label="説明">
           <textarea
             className="description-input"

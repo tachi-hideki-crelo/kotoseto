@@ -71,6 +71,7 @@ beforeAll(async () => {
     "0006_user_profiles",
     "0007_project_emoji",
     "0008_task_start",
+    "0011_recurring_tasks",
   ]);
   await seed(db);
 });

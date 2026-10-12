@@ -20,6 +20,7 @@ import { download, upload } from "./files";
 import { dailyMaintenance, reminders, weeklyBackup } from "./jobs";
 import { downloadAvatar, uploadAvatar } from "./profile-avatars";
 import { dispatchPush } from "./push";
+import { generateRecurringTasks } from "./recurring";
 import { contextFor, isLocal, rateLimit, validOrigin } from "./security";
 
 export { SyncRoom } from "./sync";
@@ -229,22 +230,24 @@ export default {
       controller.scheduledTime >= recoveryStart &&
       controller.scheduledTime < recoveryStart + 60000;
     const job =
-      controller.cron === "0 18 * * *"
-        ? dailyMaintenance(env)
-        : controller.cron === "0 19 * * SAT"
-          ? weeklyBackup(env)
-          : Promise.allSettled([
-              reminders(env),
-              dispatchPush(env),
-              ...(recoverBackup ? [weeklyBackup(env)] : []),
-            ]).then((results) => {
-              if (results.some((result) => result.status === "rejected"))
-                throw new Error(
-                  recoverBackup
-                    ? "BackupRecoveryOrReminderFailed"
-                    : "ReminderOrPushFailed",
-                );
-            });
+      controller.cron === "*/5 * * * *"
+        ? generateRecurringTasks(env, new Date(controller.scheduledTime))
+        : controller.cron === "0 18 * * *"
+          ? dailyMaintenance(env)
+          : controller.cron === "0 19 * * SAT"
+            ? weeklyBackup(env)
+            : Promise.allSettled([
+                reminders(env),
+                dispatchPush(env),
+                ...(recoverBackup ? [weeklyBackup(env)] : []),
+              ]).then((results) => {
+                if (results.some((result) => result.status === "rejected"))
+                  throw new Error(
+                    recoverBackup
+                      ? "BackupRecoveryOrReminderFailed"
+                      : "ReminderOrPushFailed",
+                  );
+              });
     context.waitUntil(
       job.catch((error: unknown) => {
         console.error(

@@ -104,6 +104,42 @@ export const projectMembers = sqliteTable(
     index("member_user_idx").on(t.userId),
   ],
 );
+export const recurringTasks = sqliteTable(
+  "recurring_tasks",
+  {
+    id: text().primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    template: text("template_json").notNull(),
+    unit: text({ enum: ["day", "week", "month", "year"] }).notNull(),
+    interval: integer().notNull(),
+    advanceDays: integer("advance_days").notNull(),
+    active: integer().notNull().default(1),
+    nextOccurrence: integer("next_occurrence").notNull(),
+    nextAddDate: text("next_add_date"),
+    version: integer().notNull().default(1),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("recurring_project_idx").on(t.projectId, t.createdAt),
+    index("recurring_due_idx").on(t.active, t.nextAddDate),
+    check("recurring_template_json", sql`json_valid(${t.template})`),
+    check("recurring_unit", sql`${t.unit} IN ('day','week','month','year')`),
+    check(
+      "recurring_interval",
+      sql`${t.interval} BETWEEN 1 AND 999 AND (${t.unit}!='year' OR ${t.interval}=1)`,
+    ),
+    check("recurring_advance", sql`${t.advanceDays} BETWEEN 0 AND 365`),
+    check("recurring_active", sql`${t.active} IN (0,1)`),
+    check("recurring_cursor", sql`${t.nextOccurrence}>0`),
+    check("recurring_version", sql`${t.version}>0`),
+  ],
+);
 export const tasks = sqliteTable(
   "tasks",
   {
@@ -128,6 +164,11 @@ export const tasks = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
     completedAt: text("completed_at"),
+    recurringTaskId: text("recurring_task_id").references(
+      () => recurringTasks.id,
+      { onDelete: "set null" },
+    ),
+    recurringOccurrence: integer("recurring_occurrence"),
   },
   (t) => [
     index("task_project_idx").on(t.projectId),
@@ -140,6 +181,10 @@ export const tasks = sqliteTable(
     ),
     index("task_retention_idx").on(t.status, sql.raw(taskExpirySql), t.id),
     uniqueIndex("task_source_unique").on(t.sourceMessageId),
+    uniqueIndex("task_recurring_occurrence_unique").on(
+      t.recurringTaskId,
+      t.recurringOccurrence,
+    ),
   ],
 );
 export const personalNotes = sqliteTable(

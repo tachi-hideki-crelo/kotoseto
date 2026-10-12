@@ -4200,3 +4200,72 @@ dialog::backdrop {
 .task-external-draggable .timeline-bar {
   cursor: grab;
 }
+
+.recurrence-fields {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--secondary);
+}
+.recurrence-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.recurrence-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+}
+.recurrence-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.recurrence-interval {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recurrence-interval input {
+  width: 90px;
+  min-width: 0;
+}
+.recurrence-interval select {
+  min-width: 0;
+  flex: 1;
+}
+.recurring-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.recurring-item {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+.recurring-item-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.recurring-item h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.recurring-item p {
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+@media (max-width: 600px) {
+  .recurrence-grid {
+    grid-template-columns: 1fr;
+  }
+}

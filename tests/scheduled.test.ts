@@ -7,6 +7,9 @@ vi.mock("../apps/server/src/jobs", () => ({
   weeklyBackup: vi.fn(async () => {}),
   reminders: vi.fn(async () => 0),
 }));
+vi.mock("../apps/server/src/recurring", () => ({
+  generateRecurringTasks: vi.fn(async () => 0),
+}));
 vi.mock("../apps/server/src/push", () => ({
   dispatchPush: vi.fn(async () => {}),
 }));
@@ -20,6 +23,7 @@ import {
   weeklyBackup,
 } from "../apps/server/src/jobs";
 import { dispatchPush } from "../apps/server/src/push";
+import { generateRecurringTasks } from "../apps/server/src/recurring";
 
 const env = {} as Env;
 async function run(
@@ -54,6 +58,7 @@ describe("production Cron routing", () => {
       "0 18 * * *",
       // Cloudflare numbers weekdays from Sunday=1, so use the day name.
       "0 19 * * SAT",
+      "*/5 * * * *",
     ]);
 
     await run(daily);
@@ -167,4 +172,17 @@ describe("production Cron routing", () => {
       logs.mockRestore();
     }
   });
+});
+
+it("runs recurring task generation separately without consuming the reminder/push invocation budget", async () => {
+  const time = Date.parse("2026-10-31T15:00:00.000Z");
+  await run("*/5 * * * *", undefined, time);
+  expect(generateRecurringTasks).toHaveBeenCalledExactlyOnceWith(
+    env,
+    new Date(time),
+  );
+  expect(reminders).not.toHaveBeenCalled();
+  expect(dispatchPush).not.toHaveBeenCalled();
+  expect(dailyMaintenance).not.toHaveBeenCalled();
+  expect(weeklyBackup).not.toHaveBeenCalled();
 });

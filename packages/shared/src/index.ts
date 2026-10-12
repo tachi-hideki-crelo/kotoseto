@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  type RecurrenceRule,
+  recurrenceDates,
+  recurrenceRuleSchema,
+} from "./recurrence";
 
 export {
   calendarDateGrid,
@@ -7,6 +12,7 @@ export {
 } from "./calendar-date";
 export { calendarTaskRange, shiftTaskPeriod } from "./calendar-period";
 export * from "./notes";
+export * from "./recurrence";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";
 
 export const statusSchema = z.enum(["todo", "in_progress", "done"]);
@@ -123,6 +129,29 @@ export const taskFieldsSchema = z
     return !start || !end || Date.parse(start) <= Date.parse(end);
   }, "期限は開始以降の日付・日時を指定してください");
 export type TaskFields = z.infer<typeof taskFieldsSchema>;
+export const taskCreationSchema = taskFieldsSchema
+  .safeExtend({ recurrence: recurrenceRuleSchema.nullable().optional() })
+  .refine(
+    (fields) =>
+      !fields.recurrence ||
+      Boolean(recurrenceDates(fields, fields.recurrence, 1)),
+    "定期タスクには有効な期限と次回の期限を指定してください",
+  );
+export type TaskCreationFields = z.infer<typeof taskCreationSchema>;
+export interface RecurringTask {
+  id: string;
+  projectId: string;
+  creatorId: string;
+  template: TaskFields;
+  rule: RecurrenceRule;
+  active: boolean;
+  canRun: boolean;
+  nextOccurrence: number;
+  nextAddDate: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
 const periodSchema = z.enum(["today", "week", "overdue"]);
 const assigneeSelectionSchema = z.union([
   z.enum(["me", "unassigned"]),
@@ -309,6 +338,8 @@ export interface Task extends Omit<TaskFields, "attachmentIds"> {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  recurringTaskId?: string | null;
+  recurringOccurrence?: number | null;
 }
 export interface Message {
   id: string;

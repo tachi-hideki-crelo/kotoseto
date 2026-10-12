@@ -4,10 +4,11 @@ import {
   PRIORITY_LABELS,
   type Priority,
   prioritySchema,
+  type RecurrenceRule,
   STATUS_LABELS,
   type Status,
   type Task,
-  taskFieldsSchema,
+  taskCreationSchema,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
@@ -24,6 +25,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AttachmentField } from "../../components/AttachmentField";
 import { DateField } from "../../components/DateField";
+import { RecurrenceFields } from "../../components/RecurrenceFields";
 import { api, errorMessage } from "../../lib/api";
 import type { UploadedFile } from "../../lib/attachments";
 import { validCalendarDate } from "../../lib/calendar-route";
@@ -145,6 +147,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
     }),
   );
   const [baseVersion, setBaseVersion] = useState(task?.version ?? 0);
+  const [recurrence, setRecurrence] = useState<RecurrenceRule | null>(null);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -343,7 +346,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       setError("開始は有効な日付と日本時間の HH:mm で入力してください");
       return;
     }
-    const fields = taskFieldsSchema.safeParse({
+    const fields = taskCreationSchema.safeParse({
       title,
       description,
       status,
@@ -353,6 +356,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       startAt: start.dueAt,
       ...deadline,
       attachmentIds: files.map((file) => file.id),
+      recurrence: editing ? undefined : recurrence,
     });
     if (!fields.success) {
       setError(fields.error.issues[0]?.message ?? "入力を確認してください");
@@ -604,6 +608,24 @@ function TaskEditor({ params }: { params: RouteParams }) {
         <Text style={styles.note}>
           時刻を空欄にすると日付のみの期限になります。
         </Text>
+        {!editing && (
+          <RecurrenceFields
+            value={recurrence}
+            onChange={setRecurrence}
+            anchor={
+              deadlineFields(task, dueDate, dueTime) ?? {
+                dueDate: null,
+                dueAt: null,
+              }
+            }
+            disabled={!workspace.editable || busy}
+          />
+        )}
+        {task?.recurringTaskId && (
+          <Text style={styles.note}>
+            定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は設定の「定期タスクの管理」から停止・再開できます。
+          </Text>
+        )}
         <Text style={styles.label}>担当者</Text>
         <View style={styles.options}>
           <Pressable

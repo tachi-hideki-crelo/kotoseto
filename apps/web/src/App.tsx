@@ -62,6 +62,7 @@ import {
 import Notes from "./components/Notes";
 import ProfileSettings from "./components/ProfileSettings";
 import ProjectDialog from "./components/ProjectDialog";
+import RecurringTaskManager from "./components/RecurringTaskManager";
 import SourceDialog from "./components/SourceDialog";
 import TaskDialog from "./components/TaskDialog";
 import TaskOverview from "./components/TaskOverview";
@@ -139,7 +140,8 @@ export default function App() {
     [viewDialog, setViewDialog] = useState<ViewConfig | null>(null),
     [addMenu, setAddMenu] = useState(false),
     [notificationsOpen, setNotificationsOpen] = useState(false),
-    [settingsOpen, setSettingsOpen] = useState(false);
+    [settingsOpen, setSettingsOpen] = useState(false),
+    [recurringOpen, setRecurringOpen] = useState(false);
   const [busy, setBusy] = useState(false),
     [config, setConfig] = useState<{
       local: boolean;
@@ -1470,6 +1472,15 @@ export default function App() {
               disabled={disabled}
               onRefresh={refresh}
             />
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSettingsOpen(false);
+                setRecurringOpen(true);
+              }}
+            >
+              定期タスクの管理
+            </Button>
             <Field label="表示テーマ">
               <select
                 value={snapshot.layout.theme}
@@ -1527,6 +1538,15 @@ export default function App() {
             </Button>
           </div>
         </Modal>
+      )}
+      {recurringOpen && (
+        <RecurringTaskManager
+          key={snapshot.user.id}
+          snapshot={snapshot}
+          disabled={disabled}
+          onClose={() => setRecurringOpen(false)}
+          onRefresh={refresh}
+        />
       )}
       {invitation && (
         <Modal

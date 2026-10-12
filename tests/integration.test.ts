@@ -148,6 +148,13 @@ beforeAll(async () => {
     await readFile("packages/db/migrations/0008_task_start.sql", "utf8")
   ).split("--> statement-breakpoint"))
     await db.prepare(statement.trim()).run();
+  for (const statement of (
+    await readFile("packages/db/migrations/0011_recurring_tasks.sql", "utf8")
+  )
+    .split("--> statement-breakpoint")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
 });
 
 describe("chat history search", () => {

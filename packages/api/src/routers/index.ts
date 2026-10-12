@@ -11,6 +11,7 @@ import {
   projectEmojiSchema,
   SUMMARY_CARD_IDS,
   statusSchema,
+  taskCreationSchema,
   taskFieldsSchema,
   viewSchema,
 } from "@taskroom/shared";
@@ -40,6 +41,7 @@ import {
   saveLayout,
   updateProject,
 } from "../projects";
+import { listRecurringTasks, setRecurringActive } from "../recurring";
 import {
   activeAttachmentLinkSql,
   attachmentCutoff,
@@ -118,7 +120,7 @@ export const appRouter = {
       ),
     convert: p
       .input(
-        taskFieldsSchema.safeExtend({
+        taskCreationSchema.safeExtend({
           noteId: idSchema,
           noteVersion: z.number().int().positive(),
           projectId: idSchema,
@@ -160,6 +162,33 @@ export const appRouter = {
         snapshot(context, input?.completedHistory, input?.platform),
       ),
     ),
+  recurringTasks: {
+    list: p
+      .input(
+        z.object({
+          projectId: idSchema.optional(),
+          cursor: idSchema.optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("recurring.list", context, () =>
+          listRecurringTasks(context, input),
+        ),
+      ),
+    setActive: p
+      .input(
+        operationSchema.extend({
+          id: idSchema,
+          version: z.number().int().positive(),
+          active: z.boolean(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("recurring.active", context, () =>
+          setRecurringActive(context, input),
+        ),
+      ),
+  },
   tasks: {
     forDay: p
       .input(
@@ -265,7 +294,7 @@ export const appRouter = {
     ),
     create: p
       .input(
-        taskFieldsSchema.safeExtend({
+        taskCreationSchema.safeExtend({
           projectId: idSchema,
           operationId: z.uuid(),
           sourceMessageId: idSchema.optional(),

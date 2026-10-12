@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.16\",\"versionCode\":17,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/rP57s-r8YaHbQFZoXCcLapf73QVHCEoufIFS8luxp0Y.apk\",\"sha256\":\"0a84f1fd032bb18d3e383e38f68f2c1f58c76da2bd97a13dac291ce1c136fb7a\",\"notes\":\"アプリ内更新のエラーを修正しました。以前の版で更新できない場合は、修正版APKをブラウザからダウンロードして上書き更新してください。タスク概要・ビュー・ボードの長押し移動にも対応しています。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.17\",\"versionCode\":18,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/kz4EjWFo5OTVqCYSJyjl-dWfBvKnySMW9WCvAlFXXVc.apk\",\"sha256\":\"d09a9c87172673b1c6b2ae18545234769e8fc98216c2c0d7c6095e4445b74be0\",\"notes\":\"定期タスクに対応しました。日・週・月・1年ごとの繰り返しと、期限の何日前に追加するかを設定できます。初回はすぐに作成し、設定から自動追加を停止・再開できます。\"}"
   },
   "d1_databases": [
     {
@@ -53,7 +53,7 @@
     }
   ],
   "triggers": {
-    "crons": ["* * * * *", "0 18 * * *", "0 19 * * SAT"]
+    "crons": ["* * * * *", "0 18 * * *", "0 19 * * SAT", "*/5 * * * *"]
   },
   "observability": {
     "enabled": true
