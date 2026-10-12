@@ -8,6 +8,7 @@ import {
   COMPLETED_HISTORY_PAGE_SIZE,
   DEFAULT_LAYOUT,
   layoutSchema,
+  legacySummaryCards,
   type Message,
   type Notification,
   type Person,
@@ -286,6 +287,7 @@ export async function snapshot(
   ctx: Context,
   completedHistory = false,
   platform: "web" | "mobile" = "web",
+  summaryCardsVersion?: 2,
 ): Promise<Snapshot> {
   await bootstrapOwner(ctx);
   const projects = await rows<Project>(
@@ -310,6 +312,8 @@ export async function snapshot(
     ? layoutSchema.parse(JSON.parse(layoutRecord.data))
     : structuredClone(DEFAULT_LAYOUT);
   const allowed = new Set(projects.map((p) => p.id));
+  if (summaryCardsVersion !== 2)
+    layout.summaryCards = legacySummaryCards(layout.summaryCards);
   layout.views = layout.views.map((view) => ({
     ...view,
     projectId:
@@ -426,6 +430,8 @@ function emptyTaskSummary(): TaskSummary {
     upcoming: 0,
     overdue: 0,
     completed: 0,
+    todo: 0,
+    in_progress: 0,
     progress: 0,
   };
 }
@@ -491,6 +497,8 @@ function summaryConditions(now: Date) {
     all: { text: "1=1", values: [] },
     progress: { text: "1=1", values: [] },
     completed: { text: "status='done'", values: [] },
+    todo: { text: "status='todo'", values: [] },
+    in_progress: { text: "status='in_progress'", values: [] },
     today: {
       text: `status!='done' AND ${dueDate}=?`,
       values: [today],
@@ -517,6 +525,8 @@ export async function readTaskSummaries(
     ctx,
     `SELECT project_id AS projectId, assignee_id=? AS own, COUNT(*) AS 'all',
       SUM(${conditions.completed.text}) AS completed,
+      SUM(${conditions.todo.text}) AS todo,
+      SUM(${conditions.in_progress.text}) AS in_progress,
       SUM(${conditions.today.text}) AS today,
       SUM(${conditions.upcoming.text}) AS upcoming,
       SUM(${conditions.overdue.text}) AS overdue
@@ -543,6 +553,8 @@ export async function readTaskSummaries(
       "upcoming",
       "overdue",
       "completed",
+      "todo",
+      "in_progress",
     ] as const)
       target[key] += part[key] ?? 0;
     target.progress = target.all

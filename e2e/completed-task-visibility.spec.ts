@@ -287,7 +287,8 @@ test("the personal choice persists on every view and device while other members 
   await expect(taskRow(page, pendingTitle)).toHaveCount(1);
   await expect(page.locator(".overview-all strong")).toHaveText("2");
   await expect(page.locator(".overview-completed strong")).toHaveText("1");
-  await expect(page.locator(".overview-progress strong")).toHaveText("50%");
+  await expect(page.locator(".overview-todo strong")).toHaveText("1");
+  await expect(page.locator(".overview-in_progress strong")).toHaveText("0");
   await page.reload();
   await expect(taskRow(page, completedTitle)).toHaveCount(0);
   const anotherContext = await browser.newContext();

@@ -346,6 +346,7 @@ test("offline task details remain accessible and disabled completion is not inte
   const id = await create();
   const source = await login(page, "list");
   const row = source.locator(".task-row").filter({ hasText: title });
+  await expect(row).toBeVisible();
   await context.setOffline(true);
   await expect(page.locator(".offline-banner")).toBeVisible();
   await click(page, row.locator(".due"));

@@ -262,10 +262,12 @@ function HomeScreen() {
           snapshot.user.id,
         )
     : [];
-  const summary =
-    (project
+  const summary = {
+    ...summarizeTasks(tasks),
+    ...(project
       ? snapshot?.taskSummaries?.projects[project.id]?.all
-      : snapshot?.taskSummaries?.all) ?? summarizeTasks(tasks);
+      : snapshot?.taskSummaries?.all),
+  };
 
   useEffect(() => {
     if (!workspace.userId) {
@@ -533,6 +535,7 @@ function HomeScreen() {
       const result = await api.layout.save({
         ...input,
         platform: "mobile",
+        summaryCardsVersion: 2,
         operationId: pendingLayout.current.id,
       });
       setLayoutPreview({ layout, version: result.version });
@@ -1025,6 +1028,8 @@ function HomeScreen() {
                             today: colors.peach,
                             completed: colors.mint,
                             progress: colors.lemon,
+                            todo: colors.secondary,
+                            in_progress: colors.lemon,
                             upcoming: colors.secondary,
                             overdue: colors.peach,
                           }[card],
@@ -1034,10 +1039,7 @@ function HomeScreen() {
                       <Text style={styles.overviewLabel}>
                         {SUMMARY_LABELS[card]}
                       </Text>
-                      <Text style={styles.overviewValue}>
-                        {summary[card]}
-                        {card === "progress" ? "%" : ""}
-                      </Text>
+                      <Text style={styles.overviewValue}>{summary[card]}</Text>
                     </DragHandle>
                   </DragTargetView>
                 ))}

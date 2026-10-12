@@ -19,7 +19,7 @@ async function order(page: Page) {
     .evaluateAll((items) =>
       items.map((item) =>
         [...item.classList].find((name) =>
-          /^overview-(all|today|upcoming|overdue|completed|progress)$/.test(
+          /^overview-(all|today|upcoming|overdue|completed|todo|in_progress)$/.test(
             name,
           ),
         ),

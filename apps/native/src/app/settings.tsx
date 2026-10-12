@@ -11,7 +11,10 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { SUMMARY_LABELS } from "../components/TaskCollectionSheet";
+import {
+  SUMMARY_DESCRIPTIONS,
+  SUMMARY_LABELS,
+} from "../components/TaskCollectionSheet";
 import { api, errorMessage } from "../lib/api";
 import {
   moveSummaryCard,
@@ -115,6 +118,7 @@ function DisplaySettings({
     const fields = {
       workspaceId: snapshot.workspace.id,
       platform: "mobile" as const,
+      summaryCardsVersion: 2 as const,
       version,
       layout: layout.data,
     };
@@ -154,6 +158,7 @@ function DisplaySettings({
       const fresh = await api.snapshot({
         platform: "mobile",
         completedHistory: true,
+        summaryCardsVersion: 2,
       });
       if (!mounted.current) return;
       if (fresh.user.id !== workspace.userId)
@@ -266,6 +271,7 @@ function DisplaySettings({
                 <Text style={styles.text}>
                   {selected ? "☑" : "□"} {SUMMARY_LABELS[card]}
                 </Text>
+                <Text style={styles.hint}>{SUMMARY_DESCRIPTIONS[card]}</Text>
               </Pressable>
               {selected && (
                 <>

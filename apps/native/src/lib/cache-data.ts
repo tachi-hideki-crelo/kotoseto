@@ -1,4 +1,4 @@
-import { CACHE_TTL, type Snapshot } from "@taskroom/shared";
+import { CACHE_TTL, layoutSchema, type Snapshot } from "@taskroom/shared";
 
 interface CacheRecord {
   layoutPlatform: "mobile";
@@ -41,7 +41,10 @@ export function parseTaskCache(
       !Array.isArray(record.snapshot.tasks)
     )
       return null;
-    return record.snapshot;
+    return {
+      ...record.snapshot,
+      layout: layoutSchema.parse(record.snapshot.layout),
+    };
   } catch {
     return null;
   }

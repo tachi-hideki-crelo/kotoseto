@@ -8,7 +8,10 @@ import {
   isTaskVisible,
   layoutSaveSchema,
   layoutSchema,
+  legacySummaryCards,
   matchesFileSignature,
+  mergeLegacySummaryCards,
+  normalizeSummaryCards,
   reminderTime,
   safeFileName,
   summarizeTasks,
@@ -281,7 +284,67 @@ it("keeps Unicode filenames well-formed when trimming", () => {
 });
 
 describe("personal summary cards", () => {
-  it("keeps the four existing cards for old layouts and allows every card to be hidden", () => {
+  it("migrates progress in place, keeps hidden cards hidden and deduplicates status cards", () => {
+    expect(normalizeSummaryCards(["overdue", "progress", "all"])).toEqual([
+      "overdue",
+      "todo",
+      "in_progress",
+      "all",
+    ]);
+    expect(normalizeSummaryCards(["in_progress", "progress", "todo"])).toEqual([
+      "in_progress",
+      "todo",
+    ]);
+    expect(normalizeSummaryCards(["today"])).toEqual(["today"]);
+    expect(normalizeSummaryCards([])).toEqual([]);
+    expect(legacySummaryCards(["todo", "today", "in_progress", "all"])).toEqual(
+      ["progress", "today", "all"],
+    );
+    expect(
+      mergeLegacySummaryCards(
+        ["progress", "today", "all"],
+        ["todo", "today", "in_progress", "all"],
+      ),
+    ).toEqual(["todo", "today", "in_progress", "all"]);
+    expect(
+      mergeLegacySummaryCards(["today", "progress"], ["todo", "all"]),
+    ).toEqual(["today", "todo"]);
+    expect(mergeLegacySummaryCards(["today"], ["todo", "all"])).toEqual([
+      "today",
+    ]);
+    expect(mergeLegacySummaryCards(["progress"], [])).toEqual([
+      "todo",
+      "in_progress",
+    ]);
+  });
+  it("counts undated statuses separately and updates counts when status changes", () => {
+    const tasks = [
+      task("todo", null),
+      task("working", null, "in_progress"),
+      task("done", null, "done"),
+    ];
+    expect(summarizeTasks(tasks)).toMatchObject({
+      all: 3,
+      todo: 1,
+      in_progress: 1,
+      completed: 1,
+    });
+    tasks[0].status = "in_progress";
+    expect(summarizeTasks(tasks)).toMatchObject({
+      all: 3,
+      todo: 0,
+      in_progress: 2,
+      completed: 1,
+    });
+    tasks[1].status = "done";
+    expect(summarizeTasks(tasks)).toMatchObject({
+      all: 3,
+      todo: 0,
+      in_progress: 1,
+      completed: 2,
+    });
+  });
+  it("replaces the retired card in old layouts and allows every card to be hidden", () => {
     const legacy = { theme: "light", views: DEFAULT_LAYOUT.views };
     expect(layoutSchema.parse(legacy).summaryCards).toEqual(
       DEFAULT_SUMMARY_CARDS,
@@ -328,6 +391,8 @@ describe("personal summary cards", () => {
       upcoming: 3,
       overdue: 1,
       completed: 3,
+      todo: 6,
+      in_progress: 1,
       progress: 30,
     });
     expect(summarizeTasks([], now)).toEqual({
@@ -336,6 +401,8 @@ describe("personal summary cards", () => {
       upcoming: 0,
       overdue: 0,
       completed: 0,
+      todo: 0,
+      in_progress: 0,
       progress: 0,
     });
   });
@@ -364,6 +431,8 @@ describe("personal summary cards", () => {
       upcoming: 2,
       overdue: 1,
       completed: 1,
+      todo: 6,
+      in_progress: 0,
       progress: 14,
     });
     expect(

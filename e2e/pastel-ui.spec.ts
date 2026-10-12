@@ -177,8 +177,16 @@ test("project navigation, overview and all configuration dialogs stay accessible
     page.getByRole("region", { name: "タスクの概要" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("progressbar", { name: "チームの進捗" }),
-  ).toHaveAttribute("aria-valuenow", /^(100|[0-9]{1,2})$/);
+    page.getByRole("button", { name: "未着手の詳細を見る", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "進行中の詳細を見る", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "チームの進捗の詳細を見る", exact: true }),
+  ).toHaveCount(0);
+  for (const card of ["todo", "in_progress"])
+    await expect(page.locator(`.overview-${card} strong`)).toHaveText(/^\d+$/);
   await page.screenshot({
     path: `${screenshots}/desktop-light.png`,
     fullPage: true,

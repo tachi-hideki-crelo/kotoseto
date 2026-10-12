@@ -620,9 +620,11 @@ h1 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .overview-strip[data-card-count="3"],
-.overview-strip[data-card-count="5"],
 .overview-strip[data-card-count="6"] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.overview-strip[data-card-count="5"] {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .overview-item {
   position: relative;
@@ -2752,23 +2754,23 @@ dialog::backdrop {
 .overview-overdue {
   background: color-mix(in srgb, var(--destructive) 9%, var(--card));
 }
-.overview-progress {
-  background: var(--pastel-lemon);
+.overview-todo {
+  background: var(--secondary);
 }
-.overview-progress .stat-icon {
-  grid-row: span 3;
+.overview-in_progress {
+  background: var(--pastel-lemon);
 }
 .stat-icon > :where(svg) {
   width: 22px;
   height: 22px;
 }
-.stat-progress {
+.stat-todo {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+.stat-in_progress {
   background: color-mix(in srgb, var(--warning) 12%, transparent);
   color: var(--warning);
-}
-.overview-progress .progress-track {
-  grid-column: 2;
-  margin-top: 3px;
 }
 .content-tabs > button > svg {
   width: 18px;
@@ -3334,8 +3336,7 @@ dialog::backdrop {
   .overview-item > .stat-icon {
     display: none;
   }
-  .overview-item > strong,
-  .overview-progress .progress-track {
+  .overview-item > strong {
     grid-column: 1;
   }
 }

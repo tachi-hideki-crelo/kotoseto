@@ -1,4 +1,4 @@
-import { CACHE_TTL, type Snapshot } from "@taskroom/shared";
+import { CACHE_TTL, layoutSchema, type Snapshot } from "@taskroom/shared";
 import { del, get, keys, set } from "idb-keyval";
 
 const activeKey = "taskroom-active-user";
@@ -65,7 +65,10 @@ export function loadCache(): Promise<Snapshot | null> {
       await erase();
       return null;
     }
-    return record.snapshot;
+    return {
+      ...record.snapshot,
+      layout: layoutSchema.parse(record.snapshot.layout),
+    };
   });
 }
 export function clearCache() {

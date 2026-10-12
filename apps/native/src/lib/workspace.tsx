@@ -93,6 +93,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           const next = await api.snapshot({
             platform: "mobile",
             completedHistory: true,
+            summaryCardsVersion: 2,
           });
           if (currentGeneration !== generation.current) return false;
           if (next.user.id !== userId) {

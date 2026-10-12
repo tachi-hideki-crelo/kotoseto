@@ -9,7 +9,7 @@ import {
   operationSchema,
   profileSaveSchema,
   projectEmojiSchema,
-  SUMMARY_CARD_IDS,
+  SUMMARY_CARD_COMPAT_IDS,
   statusSchema,
   taskCreationSchema,
   taskFieldsSchema,
@@ -160,12 +160,18 @@ export const appRouter = {
         .object({
           completedHistory: z.boolean().optional(),
           platform: layoutPlatformSchema.optional(),
+          summaryCardsVersion: z.literal(2).optional(),
         })
         .optional(),
     )
     .handler(({ context, input }) =>
       runService("snapshot", context, () =>
-        snapshot(context, input?.completedHistory, input?.platform),
+        snapshot(
+          context,
+          input?.completedHistory,
+          input?.platform,
+          input?.summaryCardsVersion,
+        ),
       ),
     ),
   recurringTasks: {
@@ -244,7 +250,7 @@ export const appRouter = {
         z.object({
           projectId: idSchema.optional(),
           mine: z.boolean().default(false),
-          card: z.enum(SUMMARY_CARD_IDS),
+          card: z.enum(SUMMARY_CARD_COMPAT_IDS),
           at: z.iso.datetime({ offset: true }).optional(),
           cursor: z
             .object({
@@ -570,6 +576,7 @@ export const appRouter = {
           workspaceId: idSchema,
           layout: layoutSaveSchema,
           platform: layoutPlatformSchema.optional(),
+          summaryCardsVersion: z.literal(2).optional(),
           version: z.number().int().nonnegative(),
         }),
       )

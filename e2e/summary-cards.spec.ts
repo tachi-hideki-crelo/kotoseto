@@ -15,8 +15,10 @@ const labels: Record<SummaryCard, string> = {
   overdue: "期限切れ",
   completed: "完了したタスク",
   progress: "チームの進捗",
+  todo: "未着手",
+  in_progress: "進行中",
 };
-const screenshots = "output/summary-cards/2026-10-10";
+const screenshots = "output/summary-status/2026-10-12/web-cards";
 
 async function login(page: Page, user = "demo-owner", project = "project-web") {
   await page.context().addCookies([
@@ -90,7 +92,9 @@ test("summary card choices persist across reloads and devices and stay personal"
   browser,
 }) => {
   await login(page);
-  await expect(page.locator(".overview-item")).toHaveCount(4);
+  await expect(page.locator(".overview-item")).toHaveCount(
+    DEFAULT_SUMMARY_CARDS.length,
+  );
   const selected: SummaryCard[] = ["upcoming", "overdue", "completed"];
   await saveChoice(page, selected);
   await page.reload();
@@ -105,7 +109,9 @@ test("summary card choices persist across reloads and devices and stay personal"
     for (const id of selected)
       await expect(anotherDevice.locator(`.overview-${id}`)).toBeVisible();
     await login(member, "demo-member");
-    await expect(member.locator(".overview-item")).toHaveCount(4);
+    await expect(member.locator(".overview-item")).toHaveCount(
+      DEFAULT_SUMMARY_CARDS.length,
+    );
     await expect(member.locator(".overview-upcoming")).toHaveCount(0);
     await expect(member.locator(".overview-overdue")).toHaveCount(0);
     await saveChoice(page, DEFAULT_SUMMARY_CARDS);
@@ -140,7 +146,12 @@ test("summary counts respect the selected project, due dates and passing time", 
   };
   const fixtures = [
     { title: "本日期限", dueDate: "2026-10-10", assigneeId: "demo-owner" },
-    { title: "明日期限", dueDate: "2026-10-11", assigneeId: "demo-owner" },
+    {
+      title: "明日期限",
+      dueDate: "2026-10-11",
+      assigneeId: "demo-owner",
+      status: "in_progress" as const,
+    },
     { title: "2日後期限", dueDate: "2026-10-12" },
     { title: "3日後期限", dueDate: "2026-10-13" },
     { title: "4日後期限", dueDate: "2026-10-14", assigneeId: "demo-owner" },
@@ -160,7 +171,7 @@ test("summary counts respect the selected project, due dates and passing time", 
       dueDate: "2026-10-13",
       status: "done" as const,
     },
-    { title: "期限なし" },
+    { title: "期限なし", status: "in_progress" as const },
     {
       title: "本日の時刻付き期限を超過",
       dueAt: "2026-10-10T04:00:00Z",
@@ -183,13 +194,14 @@ test("summary counts respect the selected project, due dates and passing time", 
     upcoming: 3,
     overdue: 2,
     completed: 2,
-    progress: "18%",
+    todo: 7,
+    in_progress: 2,
   }))
     await expect(page.locator(`.overview-${id} > strong`)).toHaveText(
       String(count),
     );
   await page.screenshot({
-    path: `${screenshots}/all-six-desktop.png`,
+    path: `${screenshots}/all-seven-desktop.png`,
     fullPage: true,
     animations: "disabled",
   });
@@ -203,7 +215,7 @@ test("summary counts respect the selected project, due dates and passing time", 
   await saveChoice(page, DEFAULT_SUMMARY_CARDS);
 });
 
-test("all six cards and their settings fit phones and failed saves keep the choice", async ({
+test("all seven cards and their settings fit phones and failed saves keep the choice", async ({
   page,
 }) => {
   await login(page);
@@ -213,7 +225,15 @@ test("all six cards and their settings fit phones and failed saves keep the choi
     await noOverflow(page);
     const dialog = await choose(page, SUMMARY_CARD_IDS);
     await noOverflow(page);
-    await expect(dialog.getByRole("checkbox")).toHaveCount(6);
+    await expect(dialog.getByRole("checkbox")).toHaveCount(
+      SUMMARY_CARD_IDS.length,
+    );
+    await expect(
+      dialog.getByRole("checkbox", { name: "チームの進捗", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByText("完了したタスクの保存期間は1年間です", { exact: false }),
+    ).toHaveCount(2);
     if (width === 360)
       await page.screenshot({
         path: `${screenshots}/settings-mobile.png`,
@@ -225,7 +245,7 @@ test("all six cards and their settings fit phones and failed saves keep the choi
       .click();
   }
   await page.screenshot({
-    path: `${screenshots}/all-six-mobile.png`,
+    path: `${screenshots}/all-seven-mobile.png`,
     fullPage: true,
     animations: "disabled",
   });
@@ -240,14 +260,14 @@ test("all six cards and their settings fit phones and failed saves keep the choi
     .getByRole("button", { name: "閉じる", exact: true })
     .click();
   await page.screenshot({
-    path: `${screenshots}/all-six-dark.png`,
+    path: `${screenshots}/all-seven-dark.png`,
     fullPage: true,
     animations: "disabled",
   });
   await page.setViewportSize({ width: 360, height: 1000 });
   await noOverflow(page);
   await page.screenshot({
-    path: `${screenshots}/all-six-mobile-dark.png`,
+    path: `${screenshots}/all-seven-mobile-dark.png`,
     fullPage: true,
     animations: "disabled",
   });
@@ -264,7 +284,9 @@ test("all six cards and their settings fit phones and failed saves keep the choi
     "選択は保持されています",
   );
   await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
-  await expect(page.locator(".overview-item")).toHaveCount(6);
+  await expect(page.locator(".overview-item")).toHaveCount(
+    SUMMARY_CARD_IDS.length,
+  );
   await page.unroute("**/api/rpc/layout/save");
   await dialog.getByRole("button", { name: "保存する", exact: true }).click();
   await expect(dialog).toHaveCount(0);

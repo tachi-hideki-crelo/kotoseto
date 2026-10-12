@@ -23,7 +23,10 @@ export function useWorkspace() {
     queryFn: async () => {
       const generation = cacheGeneration();
       try {
-        const data = await api.snapshot({ completedHistory: true });
+        const data = await api.snapshot({
+          completedHistory: true,
+          summaryCardsVersion: 2,
+        });
         if (generation !== cacheGeneration()) return null;
         await saveCache(data, generation).catch(warnCache);
         return generation === cacheGeneration() ? data : null;

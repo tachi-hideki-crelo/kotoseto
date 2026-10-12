@@ -261,6 +261,7 @@ function ViewEditor({
       await api.layout.save({
         ...value,
         platform: "mobile",
+        summaryCardsVersion: 2,
         layout: parsed.data,
         operationId: pending.current.id,
       });
@@ -324,6 +325,7 @@ function ViewEditor({
       await api.layout.save({
         ...input,
         platform: "mobile",
+        summaryCardsVersion: 2,
         operationId: pendingDelete.current.id,
       });
       pendingDelete.current = null;

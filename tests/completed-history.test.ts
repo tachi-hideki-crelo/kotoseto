@@ -121,6 +121,132 @@ function insertTask(
 }
 
 describe("completed history and totals", () => {
+  it("counts and pages status cards beyond the snapshot limit while enforcing project/mine/access scopes", async () => {
+    const projectId = await project();
+    const foreignProjectId = await project();
+    const prefix = op();
+    try {
+      await db.batch([
+        ...Array.from({ length: 2007 }, (_, index) =>
+          insertTask(
+            db,
+            `${prefix}-todo-${String(index).padStart(4, "0")}`,
+            null,
+            "todo",
+            projectId,
+          ),
+        ),
+        ...Array.from({ length: 53 }, (_, index) =>
+          insertTask(
+            db,
+            `${prefix}-working-${String(index).padStart(4, "0")}`,
+            null,
+            "in_progress",
+            projectId,
+          ),
+        ),
+        insertTask(
+          db,
+          `${prefix}-done`,
+          new Date().toISOString(),
+          "done",
+          projectId,
+        ),
+        insertTask(
+          db,
+          `${prefix}-foreign`,
+          null,
+          "in_progress",
+          foreignProjectId,
+        ),
+      ]);
+      await db
+        .prepare("UPDATE tasks SET assignee_id=NULL WHERE id=?")
+        .bind(`${prefix}-working-0000`)
+        .run();
+      const data = await client().snapshot({
+        completedHistory: true,
+        summaryCardsVersion: 2,
+      });
+      expect(
+        data.tasks.filter((task) => task.projectId === projectId).length,
+      ).toBeLessThan(2061);
+      expect(data.taskSummaries?.projects[projectId]).toMatchObject({
+        all: { all: 2061, todo: 2007, in_progress: 53, completed: 1 },
+        mine: { all: 2060, todo: 2007, in_progress: 52, completed: 1 },
+      });
+      for (const card of ["todo", "in_progress"] as const) {
+        const ids: string[] = [];
+        let cursor: { updatedAt: string; id: string } | undefined;
+        do {
+          const page = await client().tasks.summaryDetails({
+            projectId,
+            card,
+            cursor,
+          });
+          expect(page.total).toBe(card === "todo" ? 2007 : 53);
+          expect(page.tasks.length).toBeLessThanOrEqual(50);
+          expect(
+            page.tasks.every(
+              (task) => task.status === card && task.projectId === projectId,
+            ),
+          ).toBe(true);
+          ids.push(...page.tasks.map((task) => task.id));
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+        expect(new Set(ids).size).toBe(card === "todo" ? 2007 : 53);
+        const own = await client().tasks.summaryDetails({
+          projectId,
+          mine: true,
+          card,
+        });
+        expect(own.total).toBe(card === "todo" ? 2007 : 52);
+        expect(
+          own.tasks.every((task) => task.assigneeId === "demo-owner"),
+        ).toBe(true);
+        await expect(
+          client("demo-member").tasks.summaryDetails({ projectId, card }),
+        ).rejects.toMatchObject({ status: 403 });
+        const member = await client("demo-member").tasks.summaryDetails({
+          card,
+        });
+        expect(
+          member.tasks.some(
+            (task) =>
+              task.projectId === projectId ||
+              task.projectId === foreignProjectId,
+          ),
+        ).toBe(false);
+      }
+      const working = await client().tasks.get({
+        id: `${prefix}-working-0001`,
+      });
+      await client().tasks.setStatus({
+        id: working.task.id,
+        version: working.task.version,
+        status: "done",
+        operationId: op(),
+      });
+      expect(await client().tasks.summary({ projectId })).toMatchObject({
+        todo: 2007,
+        in_progress: 52,
+        completed: 2,
+      });
+      expect(
+        (
+          await client().tasks.summaryDetails({
+            projectId,
+            card: "in_progress",
+          })
+        ).total,
+      ).toBe(52);
+    } finally {
+      await db
+        .prepare("DELETE FROM tasks WHERE project_id IN (?,?)")
+        .bind(projectId, foreignProjectId)
+        .run();
+    }
+  });
   it("bounds normal completed tasks independently of 2000+ history records and pages ties without duplicates", async () => {
     const projectId = await project();
     const completed = new Date(Date.now() - 86400000).toISOString();
@@ -408,6 +534,12 @@ describe("completed history and totals", () => {
       completed: ["完了"],
       all: tasks.map((task) => task.title),
       progress: tasks.map((task) => task.title),
+      todo: tasks
+        .filter((task) => task.status === "todo")
+        .map((task) => task.title),
+      in_progress: tasks
+        .filter((task) => task.status === "in_progress")
+        .map((task) => task.title),
     };
     for (const card of [
       "all",
@@ -416,6 +548,8 @@ describe("completed history and totals", () => {
       "overdue",
       "completed",
       "progress",
+      "todo",
+      "in_progress",
     ] as const) {
       const detail = await client().tasks.summaryDetails({
         projectId,

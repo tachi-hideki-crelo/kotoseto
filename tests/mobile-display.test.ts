@@ -96,7 +96,10 @@ describe("independent mobile and Web display preferences", () => {
       version: before.layoutVersion,
       operationId: op(),
     });
-    const mobileBefore = await owner.snapshot({ platform: "mobile" });
+    const mobileBefore = await owner.snapshot({
+      platform: "mobile",
+      summaryCardsVersion: 2,
+    });
     expect(mobileBefore.layout).toEqual(DEFAULT_LAYOUT);
     expect(mobileBefore.layoutVersion).toBe(0);
     const mobile: Layout = {
@@ -183,9 +186,10 @@ describe("independent mobile and Web display preferences", () => {
     expect((await owner.snapshot()).layoutVersion).toBe(web.layoutVersion);
   });
   it("isolates users and workspace authorization, including malformed platform input", async () => {
-    expect((await member.snapshot({ platform: "mobile" })).layout).toEqual(
-      DEFAULT_LAYOUT,
-    );
+    expect(
+      (await member.snapshot({ platform: "mobile", summaryCardsVersion: 2 }))
+        .layout,
+    ).toEqual(DEFAULT_LAYOUT);
     await member.layout.save({
       workspaceId: "workspace-main",
       platform: "mobile",
@@ -404,18 +408,37 @@ describe("mobile calendar period bars", () => {
   });
 });
 describe("mobile summary settings and cache boundary", () => {
+  it("normalizes a cached mobile progress card when upgrading without importing PC preferences", () => {
+    const snapshot = {
+      user: { id: "u" },
+      projects: [],
+      tasks: [],
+      layout: {
+        ...DEFAULT_LAYOUT,
+        summaryCards: ["today", "progress", "overdue"],
+      },
+    } as unknown as Snapshot;
+    const raw = serializeTaskCache(snapshot, 1000);
+    expect(parseTaskCache(raw, "u", 2000)?.layout.summaryCards).toEqual([
+      "today",
+      "todo",
+      "in_progress",
+      "overdue",
+    ]);
+  });
   it("preserves selected card order when moving, hiding, re-enabling and hiding all cards", () => {
     let cards = DEFAULT_LAYOUT.summaryCards;
     cards = moveSummaryCard(cards, "completed", -1);
-    expect(cards).toEqual(["all", "completed", "today", "progress"]);
+    expect(cards).toEqual(["all", "completed", "today", "todo", "in_progress"]);
     expect(moveSummaryCard(cards, "all", -1)).toBe(cards);
     cards = toggleSummaryCard(cards, "completed");
     cards = toggleSummaryCard(cards, "overdue");
-    expect(cards).toEqual(["all", "today", "progress", "overdue"]);
+    expect(cards).toEqual(["all", "today", "todo", "in_progress", "overdue"]);
     expect(summarySettingsOrder(cards)).toEqual([
       "all",
       "today",
-      "progress",
+      "todo",
+      "in_progress",
       "overdue",
       "upcoming",
       "completed",

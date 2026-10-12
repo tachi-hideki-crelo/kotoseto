@@ -191,18 +191,67 @@ export const SUMMARY_CARD_IDS = [
   "upcoming",
   "overdue",
   "completed",
+  "todo",
+  "in_progress",
+] as const;
+// Older installed apps still request the former progress card. Keep its wire
+// key readable, but never offer it in the current card picker.
+export const SUMMARY_CARD_COMPAT_IDS = [
+  ...SUMMARY_CARD_IDS,
   "progress",
 ] as const;
-export type SummaryCard = (typeof SUMMARY_CARD_IDS)[number];
+export type SummaryCard = (typeof SUMMARY_CARD_COMPAT_IDS)[number];
 export const DEFAULT_SUMMARY_CARDS: SummaryCard[] = [
   "all",
   "today",
   "completed",
-  "progress",
+  "todo",
+  "in_progress",
 ];
+export const COMPLETED_TASK_RETENTION_DESCRIPTION =
+  "完了したタスクの保存期間は1年間です";
+export function normalizeSummaryCards(cards: readonly SummaryCard[]) {
+  return [
+    ...new Set(
+      cards.flatMap((card): SummaryCard[] =>
+        card === "progress" ? ["todo", "in_progress"] : [card],
+      ),
+    ),
+  ];
+}
+export function legacySummaryCards(cards: readonly SummaryCard[]) {
+  return [
+    ...new Set(
+      cards.map((card) =>
+        card === "todo" || card === "in_progress" ? "progress" : card,
+      ),
+    ),
+  ];
+}
+export function mergeLegacySummaryCards(
+  cards: readonly SummaryCard[],
+  previous: readonly SummaryCard[],
+) {
+  // Saving a theme/view from an old app must not erase the new card choices or
+  // collapse status cards that the user has arranged in different positions.
+  if (JSON.stringify(cards) === JSON.stringify(legacySummaryCards(previous)))
+    return [...previous];
+  const statuses = previous.filter(
+    (card) => card === "todo" || card === "in_progress",
+  );
+  return normalizeSummaryCards(
+    cards.flatMap((card) =>
+      card === "progress"
+        ? statuses.length
+          ? statuses
+          : (["todo", "in_progress"] as SummaryCard[])
+        : [card],
+    ),
+  );
+}
 export const summaryCardsSchema = z
-  .array(z.enum(SUMMARY_CARD_IDS))
-  .max(SUMMARY_CARD_IDS.length)
+  .array(z.enum(SUMMARY_CARD_COMPAT_IDS))
+  .max(SUMMARY_CARD_COMPAT_IDS.length)
   .refine(
     (cards) => new Set(cards).size === cards.length,
     "カードが重複しています",
@@ -230,11 +279,13 @@ export const layoutSaveSchema = z
     (v) => new Set(v.views.map((view) => view.id)).size === v.views.length,
     "ビューIDが重複しています",
   );
-// Old stored layouts retain their original display. Omitted personal preferences
-// are preserved by the server when older clients save views/theme.
+// Replace the retired card in place while keeping personal order/visibility.
+// Omitted personal preferences are preserved when older clients save views/theme.
 export const layoutSchema = layoutSaveSchema.transform((layout) => ({
   ...layout,
-  summaryCards: layout.summaryCards ?? [...DEFAULT_SUMMARY_CARDS],
+  summaryCards: normalizeSummaryCards(
+    layout.summaryCards ?? DEFAULT_SUMMARY_CARDS,
+  ),
   completedTaskVisibility: layout.completedTaskVisibility ?? "keep",
 }));
 export type ViewConfig = z.infer<typeof viewSchema>;
@@ -504,6 +555,8 @@ export function summarizeTasks(
     upcoming: 0,
     overdue: 0,
     completed: 0,
+    todo: 0,
+    in_progress: 0,
     progress: 0,
   };
   for (const task of tasks) {
@@ -511,6 +564,7 @@ export function summarizeTasks(
       result.completed++;
       continue;
     }
+    result[task.status]++;
     const due = deadline(task);
     if (!due) continue;
     if (due === today) result.today++;

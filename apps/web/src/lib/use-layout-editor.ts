@@ -47,6 +47,7 @@ export function useLayoutEditor(
           const saved = await api.layout.save({
             workspaceId: current.workspace.id,
             layout,
+            summaryCardsVersion: 2,
             version,
             operationId: crypto.randomUUID(),
           });

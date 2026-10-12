@@ -15,6 +15,7 @@ import { operationFor } from "../apps/native/src/lib/operation";
 import { taskSource } from "../apps/native/src/lib/task-source";
 import {
   CACHE_TTL,
+  DEFAULT_LAYOUT,
   MAX_FILE_SIZE,
   type Message,
   type Snapshot,
@@ -46,7 +47,7 @@ const snapshot = {
   messages: [{ id: "message-1", body: "private conversation" }],
   attachments: [{ id: "attachment-1", name: "private.pdf" }],
   notifications: [{ id: "notification-1", title: "private notice" }],
-  layout: { theme: "system", views: [] },
+  layout: DEFAULT_LAYOUT,
   layoutVersion: 1,
   serverTime: "2026-09-27T00:00:00Z",
 } as unknown as Snapshot;

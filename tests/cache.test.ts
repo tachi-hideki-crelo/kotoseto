@@ -67,6 +67,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it("normalizes a previous UI's cached progress card without changing custom visibility/order", async () => {
+  const old = snapshot();
+  old.layout = { ...old.layout, summaryCards: ["overdue", "progress", "all"] };
+  await saveCache(old);
+  expect((await loadCache())?.layout.summaryCards).toEqual([
+    "overdue",
+    "todo",
+    "in_progress",
+    "all",
+  ]);
+  old.layout.summaryCards = ["today"];
+  await saveCache(old);
+  expect((await loadCache())?.layout.summaryCards).toEqual(["today"]);
+});
+
 it("expires offline records at 24 hours and removes the previous user's records", async () => {
   await saveCache(snapshot());
   expect((await loadCache())?.people[0].email).toBe("");

@@ -1,4 +1,9 @@
-import type { SummaryCard, Task, ViewConfig } from "@taskroom/shared";
+import {
+  COMPLETED_TASK_RETENTION_DESCRIPTION,
+  type SummaryCard,
+  type Task,
+  type ViewConfig,
+} from "@taskroom/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -20,6 +25,18 @@ export const SUMMARY_LABELS: Record<SummaryCard, string> = {
   overdue: "期限切れ",
   completed: "完了したタスク",
   progress: "チームの進捗",
+  todo: "未着手",
+  in_progress: "進行中",
+};
+export const SUMMARY_DESCRIPTIONS: Record<SummaryCard, string> = {
+  all: `完了したものを含むタスクの総数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
+  completed: `完了したタスクの数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
+  today: "今日が期限の未完了タスク",
+  upcoming: "明日〜3日後が期限の未完了タスク。今日が期限のものは含みません。",
+  overdue: "期限が過ぎている未完了タスク",
+  todo: "ステータスが未着手のタスク",
+  in_progress: "ステータスが進行中のタスク",
+  progress: "タスク全体に対する完了したタスクの割合",
 };
 type Cursor = { updatedAt: string; id: string };
 export function TaskCollectionSheet({
@@ -113,6 +130,7 @@ export function TaskCollectionSheet({
   return (
     <ModalSheet visible title={title} onClose={onClose}>
       <ScrollView contentContainerStyle={styles.body}>
+        {card && <Text style={styles.note}>{SUMMARY_DESCRIPTIONS[card]}</Text>}
         {total !== null && <Text style={styles.note}>{total}件</Text>}
         {onAdd && (
           <Pressable

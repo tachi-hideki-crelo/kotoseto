@@ -19,6 +19,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import {
+  COMPLETED_TASK_RETENTION_DESCRIPTION,
   DEFAULT_SUMMARY_CARDS,
   SUMMARY_CARD_IDS,
   type SummaryCard,
@@ -28,11 +29,12 @@ import {
 } from "@taskroom/shared";
 import {
   CalendarClock,
-  CheckCheck,
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  CircleDashed,
   List,
+  LoaderCircle,
   Settings2,
   Sun,
 } from "lucide-react";
@@ -43,7 +45,7 @@ import { Button, Modal } from "./common";
 export const SUMMARY_CARDS = {
   all: {
     label: "すべてのタスク",
-    description: "完了したものを含むタスクの総数",
+    description: `完了したものを含むタスクの総数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
     icon: List,
   },
   today: {
@@ -64,13 +66,23 @@ export const SUMMARY_CARDS = {
   },
   completed: {
     label: "完了したタスク",
-    description: "完了したタスクの数",
+    description: `完了したタスクの数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
     icon: CircleCheck,
   },
   progress: {
     label: "チームの進捗",
     description: "タスク全体に対する完了したタスクの割合",
-    icon: CheckCheck,
+    icon: CircleCheck,
+  },
+  todo: {
+    label: "未着手",
+    description: "ステータスが未着手のタスク",
+    icon: CircleDashed,
+  },
+  in_progress: {
+    label: "進行中",
+    description: "ステータスが進行中のタスク",
+    icon: LoaderCircle,
   },
 } satisfies Record<
   SummaryCard,
@@ -127,7 +139,7 @@ export default function TaskOverview({
       document.removeEventListener("visibilitychange", update);
     };
   }, []);
-  const summary = serverSummary ?? summarizeTasks(tasks, now);
+  const summary = { ...summarizeTasks(tasks, now), ...serverSummary };
   return (
     <>
       <div className="overview-controls">
@@ -307,30 +319,11 @@ function SummaryCardContent({
   return (
     <>
       <span className={`stat-icon stat-${id}`}>
-        <Icon size={id === "progress" ? 22 : 17} />
+        <Icon size={17} />
       </span>
       <span className="overview-label">{label}</span>
       <ChevronRight size={16} className="overview-chevron" aria-hidden="true" />
-      <strong>
-        {summary[id]}
-        {id === "progress" ? "%" : ""}
-      </strong>
-      {id === "progress" && (
-        <div
-          className="progress-track"
-          role="progressbar"
-          aria-label={label}
-          aria-valuenow={summary.progress}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <span
-            style={{
-              width: `${summary.all ? (summary.completed / summary.all) * 100 : 0}%`,
-            }}
-          />
-        </div>
-      )}
+      <strong>{summary[id]}</strong>
     </>
   );
 }

@@ -150,6 +150,11 @@ beforeAll(async () => {
     await db.prepare(statement.trim()).run();
   for (const statement of (
     (await readFile(
+      "packages/db/migrations/0010_mobile_page_layouts.sql",
+      "utf8",
+    )) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile(
       "packages/db/migrations/0011_recurring_tasks.sql",
       "utf8",
     )) +
@@ -516,6 +521,98 @@ describe("atomic writes, optimistic versions and idempotency", () => {
 });
 
 describe("personal summary card persistence", () => {
+  it("serves compatible old-client layouts and preserves new status choices on their saves for both platforms", async () => {
+    for (const platform of ["web", "mobile"] as const) {
+      const before = await owner.snapshot({ platform, summaryCardsVersion: 2 });
+      try {
+        const cards: SummaryCard[] = ["in_progress", "today", "todo", "all"];
+        const saved = await owner.layout.save({
+          workspaceId: "workspace-main",
+          platform,
+          summaryCardsVersion: 2,
+          layout: { ...before.layout, summaryCards: cards },
+          version: before.layoutVersion,
+          operationId: op(),
+        });
+        const legacy = await owner.snapshot({ platform });
+        expect(legacy.layout.summaryCards).toEqual([
+          "progress",
+          "today",
+          "all",
+        ]);
+        expect(
+          (await owner.snapshot({ platform, summaryCardsVersion: 2 })).layout
+            .summaryCards,
+        ).toEqual(cards);
+        const replay = {
+          workspaceId: "workspace-main",
+          platform,
+          layout: { ...legacy.layout, theme: "dark" as const },
+          version: saved.version,
+          operationId: op(),
+        };
+        const result = await owner.layout.save(replay);
+        expect(await owner.layout.save(replay)).toEqual(result);
+        const modern = await owner.snapshot({
+          platform,
+          summaryCardsVersion: 2,
+        });
+        expect(modern.layout.summaryCards).toEqual(cards);
+        expect(modern.layout.theme).toBe("dark");
+        await owner.layout.save({
+          workspaceId: "workspace-main",
+          platform,
+          summaryCardsVersion: 2,
+          layout: { ...modern.layout, summaryCards: ["today", "todo"] },
+          version: modern.layoutVersion,
+          operationId: op(),
+        });
+        const subset = await owner.snapshot({ platform });
+        await owner.layout.save({
+          workspaceId: "workspace-main",
+          platform,
+          layout: { ...subset.layout, summaryCards: ["progress", "overdue"] },
+          version: subset.layoutVersion,
+          operationId: op(),
+        });
+        expect(
+          (await owner.snapshot({ platform, summaryCardsVersion: 2 })).layout
+            .summaryCards,
+        ).toEqual(["todo", "overdue"]);
+      } finally {
+        const current = await owner.snapshot({
+          platform,
+          summaryCardsVersion: 2,
+        });
+        await owner.layout.save({
+          workspaceId: "workspace-main",
+          platform,
+          summaryCardsVersion: 2,
+          layout: before.layout,
+          version: current.layoutVersion,
+          operationId: op(),
+        });
+      }
+    }
+  });
+  it("validates the card protocol version and does not mutate saved preferences on invalid requests", async () => {
+    const before = await owner.snapshot({ summaryCardsVersion: 2 });
+    await expect(
+      owner.snapshot({ summaryCardsVersion: 3 as 2 }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      owner.layout.save({
+        workspaceId: "workspace-main",
+        summaryCardsVersion: 3 as 2,
+        layout: before.layout,
+        version: before.layoutVersion,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const after = await owner.snapshot({ summaryCardsVersion: 2 });
+    expect(after.layout).toEqual(before.layout);
+    expect(after.layoutVersion).toBe(before.layoutVersion);
+  });
   it("saves the choice only for its owner, replays safely and rejects stale or other workspace writes", async () => {
     const before = await owner.snapshot();
     const memberBefore = await member.snapshot();
@@ -565,7 +662,7 @@ describe("personal summary card persistence", () => {
       )
       .bind("demo-member", "workspace-main", JSON.stringify(legacy))
       .run();
-    const loaded = await member.snapshot();
+    const loaded = await member.snapshot({ summaryCardsVersion: 2 });
     expect(loaded.layout.summaryCards).toEqual(DEFAULT_SUMMARY_CARDS);
     expect(loaded.layout.views).toEqual(before.layout.views);
     expect(loaded.layout.theme).toBe(before.layout.theme);

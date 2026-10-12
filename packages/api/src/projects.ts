@@ -3,6 +3,8 @@ import {
   DEFAULT_LAYOUT,
   type LayoutSave,
   layoutSchema,
+  mergeLegacySummaryCards,
+  normalizeSummaryCards,
   type Project,
 } from "@taskroom/shared";
 import type { Context } from "./context";
@@ -405,6 +407,7 @@ export async function saveLayout(
     workspaceId: string;
     layout: LayoutSave;
     platform?: "web" | "mobile";
+    summaryCardsVersion?: 2;
     version: number;
     operationId: string;
   },
@@ -413,6 +416,7 @@ export async function saveLayout(
     input.platform === "mobile" ? "mobile_page_layouts" : "page_layouts";
   let layout = input.layout;
   if (
+    input.summaryCardsVersion !== 2 ||
     layout.summaryCards === undefined ||
     layout.completedTaskVisibility === undefined ||
     layout.views.some(
@@ -465,11 +469,25 @@ export async function saveLayout(
               : undefined),
         };
       }),
-      summaryCards: layout.summaryCards ?? previous.summaryCards,
+      summaryCards:
+        layout.summaryCards === undefined
+          ? previous.summaryCards
+          : input.summaryCardsVersion === 2
+            ? normalizeSummaryCards(layout.summaryCards)
+            : mergeLegacySummaryCards(
+                layout.summaryCards,
+                previous.summaryCards,
+              ),
       completedTaskVisibility:
         layout.completedTaskVisibility ?? previous.completedTaskVisibility,
     };
   }
+  layout = {
+    ...layout,
+    summaryCards: normalizeSummaryCards(
+      layout.summaryCards ?? DEFAULT_LAYOUT.summaryCards,
+    ),
+  };
   const result = await atomic(
     ctx,
     "layout.save",

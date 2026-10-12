@@ -17,8 +17,10 @@ const labels: Record<SummaryCard, string> = {
   overdue: "期限切れ",
   completed: "完了したタスク",
   progress: "チームの進捗",
+  todo: "未着手",
+  in_progress: "進行中",
 };
-const screenshots = "output/summary-details/2026-10-10";
+const screenshots = "output/summary-status/2026-10-12/web-details";
 const fields: TaskFields = {
   title: "",
   description: "一覧から個別のタスク詳細も確認できます。",
@@ -45,17 +47,18 @@ let originalLayout: Layout;
 let created: { id: string; version: number }[];
 async function saveLayout(layout: Layout) {
   const api = client();
-  const snapshot = await api.snapshot();
+  const snapshot = await api.snapshot({ summaryCardsVersion: 2 });
   await api.layout.save({
     workspaceId: "workspace-main",
     version: snapshot.layoutVersion,
     layout,
+    summaryCardsVersion: 2,
     operationId: crypto.randomUUID(),
   });
 }
 test.beforeEach(async () => {
   created = [];
-  originalLayout = (await client().snapshot()).layout;
+  originalLayout = (await client().snapshot({ summaryCardsVersion: 2 })).layout;
   await saveLayout({
     ...DEFAULT_LAYOUT,
     summaryCards: [...SUMMARY_CARD_IDS],
@@ -108,7 +111,9 @@ async function login(page: Page, projectId: string) {
     },
   ]);
   await page.goto(`/?project=${projectId}`);
-  await expect(page.locator(".overview-item")).toHaveCount(6);
+  await expect(page.locator(".overview-item")).toHaveCount(
+    SUMMARY_CARD_IDS.length,
+  );
 }
 async function open(page: Page, card: SummaryCard, keyboard = false) {
   const button = page.getByRole("button", {
@@ -133,6 +138,42 @@ async function noOverflow(page: Page) {
       .evaluate((element) => element.scrollWidth <= element.clientWidth),
   ).toBe(true);
 }
+
+test("status cards include undated tasks and completing them updates the detail and overview counts", async ({
+  page,
+}) => {
+  const id = await project();
+  const todo = await create(id, { title: "期限なしの未着手" });
+  const working = await create(id, {
+    title: "期限なしの進行中",
+    status: "in_progress",
+  });
+  await login(page, id);
+  await expect(
+    page.getByRole("button", { name: "チームの進捗の詳細を見る", exact: true }),
+  ).toHaveCount(0);
+  for (const [card, title, taskId] of [
+    ["todo", "期限なしの未着手", todo],
+    ["in_progress", "期限なしの進行中", working],
+  ] as const) {
+    await expect(page.locator(`.overview-${card} > strong`)).toHaveText("1");
+    const dialog = await open(page, card);
+    await expect(dialog.locator(".summary-detail-total")).toHaveText("1件");
+    await dialog
+      .getByRole("button", { name: `${title}を完了にする`, exact: true })
+      .click();
+    await expect(dialog.locator(".summary-detail-total")).toHaveText("0件");
+    await expect(dialog.locator(".summary-detail-task")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(`.overview-${card} > strong`)).toHaveText("0");
+    const saved = await client().tasks.get({ id: taskId });
+    expect(saved.task.status).toBe("done");
+    const createdTask = created.find((task) => task.id === taskId);
+    if (createdTask) createdTask.version = saved.task.version;
+  }
+  await expect(page.locator(".overview-completed > strong")).toHaveText("2");
+  await expect(page.locator(".overview-all > strong")).toHaveText("2");
+});
 
 test("closes summary details and task editors on backdrop clicks while preserving inside clicks", async ({
   page,
@@ -258,7 +299,7 @@ test("refreshes open deadline details as time passes and the Japan date changes"
   ).toHaveText("明日の確認");
 });
 
-test("opens each summary category, shows progress and opens task details on desktop and phones", async ({
+test("opens each summary category, shows status lists and retention copy on desktop and phones", async ({
   page,
 }) => {
   await page.clock.install({ time: new Date("2026-10-10T05:00:00Z") });
@@ -299,6 +340,12 @@ test("opens each summary category, shows progress and opens task details on desk
     overdue: [fixtures[4].title, fixtures[5].title],
     completed: [fixtures[6].title, fixtures[7].title],
     progress: fixtures.map((task) => task.title),
+    todo: fixtures
+      .filter((task) => !task.status || task.status === "todo")
+      .map((task) => task.title),
+    in_progress: fixtures
+      .filter((task) => task.status === "in_progress")
+      .map((task) => task.title),
   };
   for (const card of SUMMARY_CARD_IDS) {
     const dialog = await open(page, card, card === "all");
@@ -315,21 +362,15 @@ test("opens each summary category, shows progress and opens task details on desk
           .allTextContents()
       ).sort(),
     ).toEqual([...expected[card]].sort());
-    if (card === "progress") {
-      await expect(
-        dialog.getByRole("progressbar", { name: "進捗率" }),
-      ).toHaveAttribute("aria-valuenow", "25");
-      await expect(dialog.locator(".summary-status-counts > div")).toHaveText([
-        "未着手5件",
-        "進行中1件",
-        "完了2件",
-      ]);
+    if (card === "all" || card === "completed")
+      await expect(dialog.locator(".summary-detail-heading")).toContainText(
+        "完了したタスクの保存期間は1年間です",
+      );
+    if (card === "todo" || card === "in_progress")
       await page.screenshot({
-        path: `${screenshots}/progress-desktop.png`,
-        fullPage: false,
+        path: `${screenshots}/${card}-desktop.png`,
         animations: "disabled",
       });
-    }
     await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
   }
   const completed = await open(page, "completed");
@@ -356,12 +397,12 @@ test("opens each summary category, shows progress and opens task details on desk
   ).toBeVisible();
   for (const width of [768, 390, 360]) {
     await page.setViewportSize({ width, height: 900 });
-    const dialog = await open(page, "progress");
+    const dialog = await open(page, "all");
     await noOverflow(page);
     await expect(dialog.locator(".summary-detail-task")).toHaveCount(8);
     if (width === 390)
       await page.screenshot({
-        path: `${screenshots}/progress-mobile.png`,
+        path: `${screenshots}/all-mobile.png`,
         fullPage: false,
         animations: "disabled",
       });
@@ -464,11 +505,14 @@ test("handles empty results, initial failures and offline detail access", async 
     dialog.getByText("該当するタスクはありません。", { exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  const progress = await open(page, "progress");
-  await expect(
-    progress.getByRole("progressbar", { name: "進捗率" }),
-  ).toHaveAttribute("aria-valuenow", "0");
-  await page.keyboard.press("Escape");
+  for (const card of ["todo", "in_progress"] as const) {
+    const status = await open(page, card);
+    await expect(status.locator(".summary-detail-total")).toHaveText("0件");
+    await expect(
+      status.getByText("該当するタスクはありません。", { exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
   await page.context().setOffline(true);
   try {
     const offline = await open(page, "all");
