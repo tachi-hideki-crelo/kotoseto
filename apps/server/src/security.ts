@@ -38,6 +38,12 @@ export async function getIdentity(
     headers: request.headers,
   });
   if (!session?.user.emailVerified) return null;
+  const confirmed = await env.DB.prepare(
+    "SELECT 1 FROM session WHERE id=? AND user_id=? AND email_confirmed=1 AND expires_at>?",
+  )
+    .bind(session.session.id, session.user.id, Date.now())
+    .first();
+  if (!confirmed) return null;
   const person = await env.DB.prepare(
     `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=?`,
   )

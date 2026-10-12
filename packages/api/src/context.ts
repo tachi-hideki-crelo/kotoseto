@@ -13,6 +13,9 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   OWNER_EMAIL?: string;
+  RESEND_API_KEY?: string;
+  AUTH_MAIL_FROM?: string;
+  AUTH_EMAIL_ENABLED?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   D1_DATABASE_ID?: string;
   BACKUP_API_TOKEN?: string;

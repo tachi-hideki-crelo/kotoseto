@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from "vitest";
+import { AuthFlow, AuthRequestError } from "../packages/shared/src/auth-flow";
+
+function setup() {
+  let required = true;
+  const authenticated = vi.fn(async () => {}),
+    cancel = vi.fn(async () => {}),
+    google = vi.fn(async () => {});
+  const request = vi.fn(async (path: string) => {
+    if (path === "/confirmation/verify") {
+      required = false;
+      return { confirmed: true };
+    }
+    if (path.startsWith("/confirmation/"))
+      return {
+        required,
+        email: "te***@example.test",
+        delivered: path.endsWith("/send"),
+        retryAfter: path.endsWith("/send") ? 60 : 0,
+      };
+    return {};
+  });
+  const flow = new AuthFlow({
+    request,
+    authenticated,
+    cancel,
+    google,
+    resetRedirect: "https://example.test/reset-password",
+  });
+  return { flow, request, authenticated, cancel, google };
+}
+describe("shared Web and native authentication flow", () => {
+  it("keeps the server's resend cooldown even when email delivery fails", async () => {
+    const { flow, request, authenticated } = setup();
+    await flow.load();
+    request.mockRejectedValueOnce(
+      new AuthRequestError(503, "確認メールを送信できませんでした。"),
+    );
+    request.mockResolvedValueOnce({
+      required: true,
+      email: "te***@example.test",
+      delivered: false,
+      retryAfter: 60,
+    });
+    await flow.resend();
+    expect(flow.state.confirmation?.retryAfter).toBe(60);
+    expect(flow.state.error).toBe("確認メールを送信できませんでした。");
+    expect(authenticated).not.toHaveBeenCalled();
+  });
+  it.each(["login", "register"] as const)(
+    "stops at confirmation after %s until a code is verified",
+    async (mode) => {
+      const { flow, request, authenticated } = setup();
+      flow.mode(mode);
+      await flow.credentials(
+        "test@example.test",
+        "test-password-123",
+        "テスト",
+      );
+      expect(request.mock.calls.map(([path]) => path)).toEqual([
+        mode === "login" ? "/sign-in/email" : "/sign-up/email",
+        "/confirmation/status",
+        "/confirmation/send",
+      ]);
+      expect(flow.state.mode).toBe("confirm");
+      expect(flow.state.confirmation?.retryAfter).toBe(60);
+      expect(authenticated).not.toHaveBeenCalled();
+      await flow.verify("123456");
+      expect(authenticated).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("applies confirmation to Google, and reloads an existing pending session without signing in again", async () => {
+    const { flow, google, authenticated } = setup();
+    await flow.google();
+    expect(google).toHaveBeenCalledTimes(1);
+    expect(authenticated).not.toHaveBeenCalled();
+    expect(flow.state.mode).toBe("confirm");
+    const pending = setup();
+    await pending.flow.load();
+    expect(pending.flow.state.mode).toBe("confirm");
+    expect(pending.google).not.toHaveBeenCalled();
+  });
+  it("serializes credential submissions without retaining credentials in form state", async () => {
+    const { flow, request } = setup();
+    let release = () => {};
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    request.mockImplementationOnce(async () => {
+      await blocked;
+      return {};
+    });
+    const first = flow.credentials(
+      "test@example.test",
+      "test-password-123",
+      "Test",
+    );
+    await flow.credentials("test@example.test", "test-password-123", "Test");
+    expect(request).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+    expect(JSON.stringify(flow.state)).not.toContain("test-password-123");
+    expect(JSON.stringify(flow.state)).not.toContain("test@example.test");
+  });
+  it("keeps a failed confirmation retryable and never reports authenticated", async () => {
+    const { flow, request, authenticated } = setup();
+    await flow.load();
+    request.mockRejectedValueOnce(
+      new AuthRequestError(400, "コードが違います。"),
+    );
+    await flow.verify("123456");
+    expect(flow.state.error).toBe("コードが違います。");
+    expect(flow.state.busy).toBe(false);
+    expect(authenticated).not.toHaveBeenCalled();
+    await flow.verify("123456");
+    expect(authenticated).toHaveBeenCalledTimes(1);
+  });
+  it("does not expose raw provider/DB errors or enter confirmation on a failed login", async () => {
+    const { flow, request, authenticated } = setup();
+    request.mockRejectedValueOnce(
+      new AuthRequestError(500, "secret-token=private"),
+    );
+    await flow.credentials("test@example.test", "password-123", "Test");
+    expect(flow.state.mode).toBe("login");
+    expect(flow.state.error).not.toContain("private");
+    expect(authenticated).not.toHaveBeenCalled();
+  });
+  it("lets a user cancel a provisional session before switching methods", async () => {
+    const { flow, cancel } = setup();
+    await flow.load();
+    flow.mode("register");
+    expect(flow.state.mode).toBe("confirm");
+    await flow.cancel();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(flow.state.mode).toBe("login");
+    expect(flow.state.confirmation).toBeNull();
+  });
+});

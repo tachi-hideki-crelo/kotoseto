@@ -1,4 +1,14 @@
 import { z } from "zod";
+
+export {
+  AuthFlow,
+  AuthRequestError,
+  type AuthState,
+  authConfigSchema,
+  authErrorMessage,
+  confirmationSchema,
+} from "./auth-flow";
+
 import {
   type RecurrenceRule,
   recurrenceDates,

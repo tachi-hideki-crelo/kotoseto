@@ -1,0 +1,126 @@
+import { APIError } from "better-auth/api";
+import { z } from "zod";
+
+export interface EmailConfig {
+  DB: D1Database;
+  BETTER_AUTH_SECRET: string;
+  RESEND_API_KEY?: string;
+  AUTH_MAIL_FROM?: string;
+  AUTH_EMAIL_ENABLED?: string;
+}
+export function confirmationEnabled(
+  env: Pick<EmailConfig, "AUTH_EMAIL_ENABLED">,
+) {
+  return (
+    env.AUTH_EMAIL_ENABLED !== undefined && env.AUTH_EMAIL_ENABLED !== "false"
+  );
+}
+export function emailReady(
+  env: Pick<
+    EmailConfig,
+    "RESEND_API_KEY" | "AUTH_MAIL_FROM" | "AUTH_EMAIL_ENABLED"
+  >,
+) {
+  return Boolean(
+    env.AUTH_EMAIL_ENABLED === "true" &&
+      env.RESEND_API_KEY &&
+      z.email().safeParse(env.AUTH_MAIL_FROM).success,
+  );
+}
+export async function codeDigest(secret: string, value: string) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, encoder.encode(value));
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+// Count reservations, including uncertain delivery, to stay below Resend Free's
+// daily quota. Recipient keys contain a keyed hash rather than an address.
+async function reserveMail(env: EmailConfig, email: string, now: number) {
+  const recipient = await codeDigest(
+    env.BETTER_AUTH_SECRET,
+    `mail:${email.toLowerCase()}`,
+  );
+  for (const [prefix, window, max] of [
+    [`mail:recipient:${recipient}:minute`, 60_000, 1],
+    [`mail:recipient:${recipient}:hour`, 3_600_000, 5],
+    ["mail:service:day", 86_400_000, 90],
+  ] as const) {
+    const row = await env.DB.prepare(
+      "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+    )
+      .bind(`${prefix}:${Math.floor(now / window)}`, now + window * 2)
+      .first<{ count: number }>();
+    if (!row || row.count > max)
+      throw new APIError("TOO_MANY_REQUESTS", {
+        message:
+          "確認メールの送信回数が上限に達しました。時間をおいて再試行してください。",
+      });
+  }
+}
+type AuthMail = { email: string; id: string } & (
+  | { purpose: "confirmation"; code: string }
+  | { purpose: "reset"; url: string }
+);
+export async function sendAuthEmail(env: EmailConfig, data: AuthMail) {
+  if (!emailReady(env))
+    throw new APIError("SERVICE_UNAVAILABLE", {
+      message: "確認メールの送信設定が準備中です。",
+    });
+  z.email().parse(data.email);
+  await reserveMail(env, data.email, Date.now());
+  const text =
+    data.purpose === "confirmation"
+      ? `コトセトの確認コードは ${data.code} です。\n\n登録・ログイン画面で入力してください。有効期限は5分です。\n心当たりがない場合は、このメールを破棄してください。`
+      : `コトセトのパスワードを変更するには、次のリンクを開いてください。\n\n${data.url}\n\n有効期限は15分です。心当たりがない場合は、このメールを破棄してください。`;
+  let response: Response;
+  try {
+    response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8_000),
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": data.id,
+      },
+      body: JSON.stringify({
+        from: `コトセト <${env.AUTH_MAIL_FROM}>`,
+        to: [data.email],
+        subject:
+          data.purpose === "confirmation"
+            ? "コトセトの確認コード"
+            : "コトセトのパスワード再設定",
+        text,
+      }),
+    });
+  } catch {
+    console.error(
+      JSON.stringify({ event: "auth_email_failed", category: "transport" }),
+    );
+    throw new APIError("SERVICE_UNAVAILABLE", {
+      message:
+        "確認メールを送信できませんでした。時間をおいて再試行してください。",
+    });
+  }
+  if (!response.ok) {
+    console.error(
+      JSON.stringify({
+        event: "auth_email_failed",
+        category: "provider",
+        status: response.status,
+      }),
+    );
+    throw new APIError("SERVICE_UNAVAILABLE", {
+      message:
+        "確認メールを送信できませんでした。時間をおいて再試行してください。",
+    });
+  }
+}

@@ -1,4 +1,5 @@
 import { expoClient } from "@better-auth/expo/client";
+import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import * as SecureStore from "expo-secure-store";
 
@@ -16,6 +17,7 @@ if (
 export const authClient = createAuthClient({
   baseURL: `${API_ORIGIN}/api/auth`,
   plugins: [
+    inferAdditionalFields({ session: { emailConfirmed: { type: "boolean" } } }),
     expoClient({
       scheme: "kotoseto",
       storagePrefix: "kotoseto",

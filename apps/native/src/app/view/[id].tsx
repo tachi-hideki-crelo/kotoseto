@@ -9,8 +9,12 @@ import {
   viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
-import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import {
+  type ErrorBoundaryProps,
+  router,
+  useLocalSearchParams,
+} from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -24,9 +28,28 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../../lib/api";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
+import { ViewSave } from "../../lib/view-save";
 import { useWorkspace } from "../../lib/workspace";
 
 type ChoiceValue = string | number | null;
+
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  const { styles } = useThemedStyles(createStyles);
+  useEffect(() => {
+    console.error(JSON.stringify({ event: "view_editor_render_failed" }));
+  }, []);
+  return (
+    <SafeAreaView style={styles.center}>
+      <Text style={styles.error}>設定画面を表示できませんでした。</Text>
+      <Pressable accessibilityRole="button" onPress={() => void retry()}>
+        <Text style={styles.link}>もう一度読み込む</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" onPress={() => router.replace("/")}>
+        <Text style={styles.link}>ホームに戻る</Text>
+      </Pressable>
+    </SafeAreaView>
+  );
+}
 function MultiChoice<T extends string>({
   label,
   values,
@@ -191,18 +214,29 @@ function ViewEditor({
   const workspace = useWorkspace();
   const snapshot = workspace.data;
   const [draft, setDraft] = useState<ViewConfig>(
-    initial ?? {
-      ...DEFAULT_LAYOUT.views[0],
-      id: Crypto.randomUUID(),
-      title: "新しいビュー",
-      width: 1,
-      projectId: scope.projectId ?? null,
-    },
+    () =>
+      initial ?? {
+        ...DEFAULT_LAYOUT.views[0],
+        id: Crypto.randomUUID(),
+        title: "新しいビュー",
+        width: 1,
+        projectId: scope.projectId ?? null,
+      },
   );
   const [baseVersion, setBaseVersion] = useState(snapshot?.layoutVersion ?? 0);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [awaitingRefresh, setAwaitingRefresh] = useState(false);
+  const [saveController] = useState(() => new ViewSave());
+  const navigated = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const pending = useRef<PendingOperation | null>(null);
   const pendingDelete = useRef<PendingOperation | null>(null);
 
@@ -235,17 +269,29 @@ function ViewEditor({
   }
 
   async function save() {
-    if (!snapshot?.workspace || !workspace.editable || busy || conflict) return;
+    if (
+      !snapshot?.workspace ||
+      (saveController.saved
+        ? !workspace.online || workspace.authInvalid
+        : !workspace.editable) ||
+      saveController.busy ||
+      busy ||
+      navigated.current ||
+      conflict
+    )
+      return;
     const value = {
       workspaceId: snapshot.workspace.id,
       version: baseVersion,
       layout: {
         ...snapshot.layout,
-        views:
-          id === "new"
+        views: saveController.saved
+          ? snapshot.layout.views
+          : id === "new" &&
+              !snapshot.layout.views.some((view) => view.id === draft.id)
             ? [...snapshot.layout.views, draft]
             : snapshot.layout.views.map((view) =>
-                view.id === id ? draft : view,
+                view.id === (id === "new" ? draft.id : id) ? draft : view,
               ),
       },
     };
@@ -257,18 +303,47 @@ function ViewEditor({
     setBusy(true);
     setError(null);
     try {
-      pending.current = operationFor(pending.current, value, Crypto.randomUUID);
-      await api.layout.save({
-        ...value,
-        platform: "mobile",
-        summaryCardsVersion: 2,
-        layout: parsed.data,
-        operationId: pending.current.id,
+      const refreshed = await saveController.run({
+        write: async () => {
+          pending.current = operationFor(
+            pending.current,
+            value,
+            Crypto.randomUUID,
+          );
+          const result = await api.layout.save({
+            ...value,
+            platform: "mobile",
+            summaryCardsVersion: 2,
+            layout: parsed.data,
+            operationId: pending.current.id,
+          });
+          pending.current = null;
+          if (mounted.current) {
+            setBaseVersion(result.version);
+            setAwaitingRefresh(true);
+          }
+        },
+        refresh: () => workspace.refresh(true),
+        settled: () => {
+          if (mounted.current) setBusy(false);
+        },
+        leave: () => {
+          if (!mounted.current || navigated.current) return;
+          navigated.current = true;
+          if (router.canGoBack()) router.back();
+          else
+            router.replace({
+              pathname: "/",
+              params: { project: scope.projectId ?? undefined },
+            });
+        },
       });
-      pending.current = null;
-      await workspace.refresh(true);
-      router.back();
+      if (refreshed === false && mounted.current)
+        setError(
+          "設定は保存しましたが、最新の表示を読み込めませんでした。もう一度読み込んでください。",
+        );
     } catch (cause) {
+      if (!mounted.current) return;
       if (
         cause &&
         typeof cause === "object" &&
@@ -281,8 +356,6 @@ function ViewEditor({
         );
         await workspace.refresh(true);
       } else setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -384,7 +457,9 @@ function ViewEditor({
           value={draft.title}
           onChangeText={(value) => change("title", value)}
           maxLength={80}
-          editable={workspace.editable && !busy && !conflict}
+          editable={
+            workspace.editable && !busy && !conflict && !awaitingRefresh
+          }
         />
         <Choice
           label="表示形式"
@@ -397,7 +472,7 @@ function ViewEditor({
             { value: "timeline", label: "タイムライン" },
           ]}
           onChange={(value) => change("type", value)}
-          disabled={!workspace.editable || busy || conflict}
+          disabled={!workspace.editable || busy || conflict || awaitingRefresh}
         />
         <MultiChoice
           label="プロジェクト"
@@ -410,7 +485,11 @@ function ViewEditor({
           ]}
           onChange={(value) => change("projectIds", value)}
           disabled={
-            !workspace.editable || busy || conflict || Boolean(scope.projectId)
+            !workspace.editable ||
+            busy ||
+            conflict ||
+            awaitingRefresh ||
+            Boolean(scope.projectId)
           }
         />
         <MultiChoice
@@ -423,7 +502,7 @@ function ViewEditor({
             })),
           ]}
           onChange={(value) => change("statuses", value)}
-          disabled={!workspace.editable || busy || conflict}
+          disabled={!workspace.editable || busy || conflict || awaitingRefresh}
         />
         <MultiChoice
           label="担当者"
@@ -442,7 +521,11 @@ function ViewEditor({
           ]}
           onChange={(value) => change("assignees", value)}
           disabled={
-            !workspace.editable || busy || conflict || scope.mine === true
+            !workspace.editable ||
+            busy ||
+            conflict ||
+            awaitingRefresh ||
+            scope.mine === true
           }
         />
         <MultiChoice
@@ -455,7 +538,7 @@ function ViewEditor({
             })),
           ]}
           onChange={(value) => change("priorities", value)}
-          disabled={!workspace.editable || busy || conflict}
+          disabled={!workspace.editable || busy || conflict || awaitingRefresh}
         />
         <MultiChoice
           label="期限の範囲"
@@ -466,7 +549,7 @@ function ViewEditor({
             { value: "overdue", label: "期限超過" },
           ]}
           onChange={(value) => change("periods", value)}
-          disabled={!workspace.editable || busy || conflict}
+          disabled={!workspace.editable || busy || conflict || awaitingRefresh}
         />
         <Choice
           label="並び順"
@@ -477,7 +560,7 @@ function ViewEditor({
             { value: "updated", label: "更新が新しい順" },
           ]}
           onChange={(value) => change("sort", value)}
-          disabled={!workspace.editable || busy || conflict}
+          disabled={!workspace.editable || busy || conflict || awaitingRefresh}
         />
         <Text style={styles.note}>
           ビューの並びと設定はスマホ専用です。PCの設定には反映されません。スマホでは縦に並びます。
@@ -485,14 +568,31 @@ function ViewEditor({
         {error && <Text style={styles.error}>{error}</Text>}
         <Pressable
           accessibilityRole="button"
-          disabled={!workspace.editable || busy || conflict}
+          disabled={
+            (awaitingRefresh
+              ? !workspace.online || workspace.authInvalid
+              : !workspace.editable) ||
+            busy ||
+            conflict
+          }
           onPress={() => void save()}
           style={[
             styles.save,
-            (!workspace.editable || busy || conflict) && styles.disabled,
+            ((awaitingRefresh
+              ? !workspace.online || workspace.authInvalid
+              : !workspace.editable) ||
+              busy ||
+              conflict) &&
+              styles.disabled,
           ]}
         >
-          <Text style={styles.saveText}>{busy ? "保存中…" : "設定を保存"}</Text>
+          <Text style={styles.saveText}>
+            {busy
+              ? "保存中…"
+              : awaitingRefresh
+                ? "最新の表示を読み込む"
+                : "設定を保存"}
+          </Text>
         </Pressable>
         {id !== "new" && snapshot.layout.views.length > 1 && (
           <Pressable

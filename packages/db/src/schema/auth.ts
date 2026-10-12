@@ -1,5 +1,11 @@
 import { defineRelationsPart, sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  index,
+  integer,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
@@ -32,11 +38,41 @@ export const session = sqliteTable(
       .notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    emailConfirmed: integer("email_confirmed", { mode: "boolean" })
+      .default(true)
+      .notNull(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
   },
   (table) => [index("session_userId_idx").on(table.userId)],
+);
+
+export const loginConfirmationChallenge = sqliteTable(
+  "login_confirmation_challenges",
+  {
+    sessionId: text("session_id")
+      .primaryKey()
+      .references(() => session.id, { onDelete: "cascade" }),
+    nonce: text("nonce").notNull(),
+    codeHash: text("code_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    delivered: integer("delivered", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    sentAt: integer("sent_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    check(
+      "login_confirmation_attempts_check",
+      sql`${table.attempts} BETWEEN 0 AND 5`,
+    ),
+    check(
+      "login_confirmation_delivered_check",
+      sql`${table.delivered} IN (0, 1)`,
+    ),
+  ],
 );
 
 export const account = sqliteTable(

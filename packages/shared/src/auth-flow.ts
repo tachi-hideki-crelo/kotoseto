@@ -1,0 +1,228 @@
+import { z } from "zod";
+
+export const authConfigSchema = z.object({
+  local: z.boolean(),
+  googleReady: z.boolean(),
+  emailReady: z.boolean(),
+});
+export const confirmationSchema = z.object({
+  required: z.boolean(),
+  email: z.string(),
+  delivered: z.boolean(),
+  retryAfter: z.number().int().min(0).max(60),
+});
+export type AuthMode =
+  | "login"
+  | "register"
+  | "confirm"
+  | "reset"
+  | "newPassword";
+export type Confirmation = z.infer<typeof confirmationSchema>;
+export class AuthRequestError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export function authErrorMessage(cause: unknown) {
+  const message = cause instanceof Error ? cause.message : "";
+  // Never render arbitrary provider errors, tokens, or SQL details.
+  if (
+    /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(message) &&
+    message.length <= 180
+  )
+    return message;
+  if (cause instanceof AuthRequestError) {
+    if (cause.status === 429)
+      return "試行回数が上限に達しました。時間をおいて再試行してください。";
+    if (cause.status === 401)
+      return "メールアドレス・パスワードを確認し、ログインをやり直してください。";
+    if (cause.status === 403)
+      return "招待されたメールアドレスで登録・ログインしてください。";
+    if (cause.status === 400 || cause.status === 422)
+      return "入力内容を確認してください。登録済みの場合はログインしてください。";
+  }
+  return "接続できませんでした。時間をおいて再試行してください。";
+}
+export interface AuthState {
+  mode: AuthMode;
+  busy: boolean;
+  error: string | null;
+  notice: string | null;
+  confirmation: Confirmation | null;
+}
+export interface AuthTransport {
+  begin?: () => Promise<void>;
+  request(path: string, body?: Record<string, unknown>): Promise<unknown>;
+  google(): Promise<void>;
+  authenticated(): Promise<void>;
+  cancel(): Promise<void>;
+  resetRedirect: string;
+}
+// One shared flow for Web and native. A synchronous lock prevents repeated
+// submits from producing multiple sessions, emails, or screen transitions.
+export class AuthFlow {
+  state: AuthState;
+  private listeners = new Set<() => void>();
+  private locked = false;
+  constructor(
+    private transport: AuthTransport,
+    resetToken?: string | null,
+  ) {
+    this.state = {
+      mode: resetToken ? "newPassword" : "login",
+      busy: false,
+      error: null,
+      notice: null,
+      confirmation: null,
+    };
+  }
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  snapshot = () => this.state;
+  private change(value: Partial<AuthState>) {
+    this.state = { ...this.state, ...value };
+    for (const listener of this.listeners) listener();
+  }
+  mode(mode: "login" | "register" | "reset") {
+    if (!this.locked && this.state.mode !== "confirm")
+      this.change({ mode, error: null, notice: null });
+  }
+  private async run(action: () => Promise<void>) {
+    if (this.locked) return;
+    this.locked = true;
+    this.change({ busy: true, error: null, notice: null });
+    try {
+      await action();
+    } catch (cause) {
+      this.change({ error: authErrorMessage(cause) });
+    } finally {
+      this.locked = false;
+      this.change({ busy: false });
+    }
+  }
+  private async check(send = true) {
+    const status = confirmationSchema.parse(
+      await this.transport.request("/confirmation/status"),
+    );
+    if (!status.required) {
+      await this.transport.authenticated();
+      return;
+    }
+    this.change({ mode: "confirm", confirmation: status });
+    if (send && !status.delivered && !status.retryAfter) await this.sendCode();
+  }
+  load = () =>
+    this.run(async () => {
+      if (this.state.mode === "newPassword") return;
+      try {
+        await this.check();
+      } catch (cause) {
+        if (!(cause instanceof AuthRequestError && cause.status === 401))
+          throw cause;
+      }
+    });
+  credentials(email: string, password: string, name: string) {
+    return this.run(async () => {
+      const registering = this.state.mode === "register";
+      if (!z.email().safeParse(email.trim()).success)
+        throw new Error("メールアドレスを確認してください。");
+      if (
+        registering &&
+        (password.length < 10 ||
+          password.length > 128 ||
+          !name.trim() ||
+          name.trim().length > 120)
+      )
+        throw new Error("名前と10〜128文字のパスワードを入力してください。");
+      await this.transport.begin?.();
+      await this.transport.request(
+        registering ? "/sign-up/email" : "/sign-in/email",
+        {
+          email: email.trim(),
+          password,
+          ...(registering ? { name: name.trim() } : {}),
+        },
+      );
+      await this.check();
+    });
+  }
+  google = () =>
+    this.run(async () => {
+      await this.transport.begin?.();
+      await this.transport.google();
+      await this.check();
+    });
+  private async sendCode() {
+    let status: Confirmation;
+    try {
+      status = confirmationSchema.parse(
+        await this.transport.request("/confirmation/send", {}),
+      );
+    } catch (cause) {
+      const [result] = await Promise.allSettled([
+        this.transport.request("/confirmation/status"),
+      ]);
+      if (result.status === "fulfilled") {
+        const parsed = confirmationSchema.safeParse(result.value);
+        if (parsed.success) this.change({ confirmation: parsed.data });
+      }
+      throw cause;
+    }
+    this.change({
+      confirmation: status,
+      notice: status.delivered ? "確認メールを送信しました。" : null,
+    });
+    if (!status.required) await this.transport.authenticated();
+  }
+  resend = () => this.run(() => this.sendCode());
+  verify(code: string) {
+    return this.run(async () => {
+      if (!/^\d{6}$/.test(code))
+        throw new Error("6桁の確認コードを入力してください。");
+      z.object({ confirmed: z.literal(true) }).parse(
+        await this.transport.request("/confirmation/verify", { code }),
+      );
+      await this.transport.authenticated();
+    });
+  }
+  cancel = () =>
+    this.run(async () => {
+      await this.transport.cancel();
+      this.change({ mode: "login", confirmation: null });
+    });
+  reset(email: string) {
+    return this.run(async () => {
+      if (!z.email().safeParse(email.trim()).success)
+        throw new Error("メールアドレスを確認してください。");
+      await this.transport.request("/request-password-reset", {
+        email: email.trim(),
+        redirectTo: this.transport.resetRedirect,
+      });
+      this.change({
+        notice:
+          "登録済みの場合、パスワード再設定メールを送信しました。メールのリンクを開いてください。",
+      });
+    });
+  }
+  newPassword(token: string, password: string) {
+    return this.run(async () => {
+      if (password.length < 10 || password.length > 128)
+        throw new Error("10〜128文字のパスワードを入力してください。");
+      await this.transport.request("/reset-password", {
+        token,
+        newPassword: password,
+      });
+      this.change({
+        mode: "login",
+        notice: "パスワードを変更しました。ログインしてください。",
+      });
+    });
+  }
+}

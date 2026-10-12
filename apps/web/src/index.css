@@ -2677,6 +2677,69 @@ dialog::backdrop {
   color: #5377b4;
   margin-right: 10px;
 }
+.auth-panel {
+  width: 100%;
+  display: grid;
+  gap: 16px;
+}
+.auth-panel form {
+  display: grid;
+  gap: 10px;
+}
+.auth-panel h2 {
+  font-size: 20px;
+}
+.auth-panel label {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+}
+.auth-panel input {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  padding: 12px;
+  color: var(--foreground);
+  background: var(--background);
+}
+.auth-panel input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.auth-panel .auth-code {
+  letter-spacing: 8px;
+  font-size: 22px;
+}
+.auth-mode {
+  display: flex;
+  gap: 8px;
+}
+.auth-mode button {
+  flex: 1;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--muted);
+  color: var(--foreground);
+}
+.auth-mode button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.auth-link {
+  color: var(--primary);
+  font-size: 13px;
+  min-height: 40px;
+}
+.auth-link:disabled {
+  opacity: 0.5;
+}
+.login-card .auth-error {
+  color: var(--destructive);
+}
+.login-card .auth-notice {
+  color: var(--foreground);
+}
 .google-button > svg {
   margin-left: auto;
 }

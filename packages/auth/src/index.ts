@@ -2,8 +2,14 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { expo } from "@better-auth/expo";
 import type { Database } from "@taskroom/db";
 import * as schema from "@taskroom/db/schema/auth";
-import { APIError } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
+import { z } from "zod";
+import { confirmationEnabled, emailReady, sendAuthEmail } from "./email";
 
 export interface AuthConfig {
   DB: D1Database;
@@ -13,15 +19,72 @@ export interface AuthConfig {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   OWNER_EMAIL?: string;
+  RESEND_API_KEY?: string;
+  AUTH_MAIL_FROM?: string;
+  AUTH_EMAIL_ENABLED?: string;
 }
 export function createAuth(env: AuthConfig, database: Database) {
+  const ready = emailReady(env);
   return betterAuth({
     database: drizzleAdapter(database, { provider: "sqlite", schema }),
     baseURL: env.APP_ORIGIN,
     basePath: "/api/auth",
     secret: env.BETTER_AUTH_SECRET,
+    logger: {
+      level: "warn",
+      log: (level, message, ...args) => {
+        const error = args.find((value: unknown) => value instanceof Error);
+        const types = [
+          "Error",
+          "TypeError",
+          "APIError",
+          "SyntaxError",
+          "DrizzleQueryError",
+        ];
+        const entry = JSON.stringify({
+          event: "auth_library_event",
+          level,
+          operation: /session/i.test(message)
+            ? "session"
+            : /password/i.test(message)
+              ? "password"
+              : /user/i.test(message)
+                ? "user"
+                : "authentication",
+          type:
+            error && types.includes(error.name) ? error.name : "UnknownError",
+        });
+        if (level === "error") console.error(entry);
+        else console.warn(entry);
+      },
+    },
     trustedOrigins: [env.APP_ORIGIN, "kotoseto://"],
     plugins: [expo()],
+    emailAndPassword: {
+      enabled: ready,
+      minPasswordLength: 10,
+      maxPasswordLength: 128,
+      // The session confirmation gate verifies both registration and each
+      // login, including Google. Unconfirmed sessions cannot access app data.
+      requireEmailVerification: false,
+      autoSignIn: true,
+      resetPasswordTokenExpiresIn: 15 * 60,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url, token }) => {
+        if (new URL(url).origin !== env.APP_ORIGIN)
+          throw new APIError("BAD_REQUEST", {
+            message: "再設定先を確認できませんでした。",
+          });
+        const link = new URL("/reset-password", env.APP_ORIGIN);
+        link.hash = new URLSearchParams({ token }).toString();
+        await sendAuthEmail(env, {
+          email: user.email,
+          purpose: "reset",
+          url: link.href,
+          id: crypto.randomUUID(),
+        });
+      },
+    },
     socialProviders:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
         ? {
@@ -37,11 +100,20 @@ export function createAuth(env: AuthConfig, database: Database) {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
       cookieCache: { enabled: false },
+      additionalFields: {
+        emailConfirmed: {
+          type: "boolean",
+          defaultValue: true,
+          input: false,
+          returned: true,
+        },
+      },
     },
     account: { encryptOAuthTokens: true },
     rateLimit: { enabled: true, storage: "database", window: 60, max: 60 },
     advanced: {
       disableOriginCheck: false,
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
       useSecureCookies: env.APP_ENV === "production",
       defaultCookieAttributes: {
         httpOnly: true,
@@ -49,7 +121,78 @@ export function createAuth(env: AuthConfig, database: Database) {
         secure: env.APP_ENV === "production",
       },
     },
+    disabledPaths: ["/send-verification-email", "/verify-email"],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (
+          (ctx.path === "/sign-up/email" || ctx.path === "/update-user") &&
+          ctx.body?.image !== undefined &&
+          ctx.body.image !== null
+        ) {
+          const image = z
+            .url()
+            .max(2048)
+            .refine((value) => {
+              const url = new URL(value);
+              return (
+                url.protocol === "https:" && !url.username && !url.password
+              );
+            })
+            .safeParse(ctx.body.image);
+          if (!image.success)
+            throw new APIError("BAD_REQUEST", {
+              message: "アイコンのURLを確認してください。",
+            });
+        }
+        if (ctx.path.startsWith("/reset-password/"))
+          throw new APIError("NOT_FOUND", {
+            message: "ページが見つかりません。",
+          });
+        if (ctx.path === "/sign-up/email") {
+          const body = z
+            .object({
+              name: z.string().trim().min(1).max(120),
+              email: z.email().max(254),
+            })
+            .safeParse(ctx.body);
+          if (!body.success)
+            throw new APIError("BAD_REQUEST", {
+              message: "名前とメールアドレスを確認してください。",
+            });
+          ctx.body.name = body.data.name;
+        }
+        const publicPaths = [
+          "/get-session",
+          "/sign-out",
+          "/sign-in/social",
+          "/sign-in/email",
+          "/sign-up/email",
+          "/request-password-reset",
+          "/reset-password",
+        ];
+        if (publicPaths.includes(ctx.path) || ctx.path.startsWith("/callback/"))
+          return;
+        const current = await getSessionFromCtx(ctx);
+        if (!current) return;
+        const confirmed = await env.DB.prepare(
+          "SELECT 1 FROM session WHERE id=? AND user_id=? AND email_confirmed=1 AND expires_at>?",
+        )
+          .bind(current.session.id, current.user.id, Date.now())
+          .first();
+        if (!confirmed)
+          throw new APIError("FORBIDDEN", {
+            message: "確認コードを入力してログインしてください。",
+          });
+      }),
+    },
     databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => ({
+            data: { ...session, emailConfirmed: !confirmationEnabled(env) },
+          }),
+        },
+      },
       user: {
         create: {
           before: async (user) => {
@@ -65,7 +208,7 @@ export function createAuth(env: AuthConfig, database: Database) {
               .first();
             if (!invite)
               throw new APIError("FORBIDDEN", {
-                message: "招待されたGoogleアカウントでログインしてください",
+                message: "招待されたメールアドレスで登録・ログインしてください",
               });
             return { data: user };
           },

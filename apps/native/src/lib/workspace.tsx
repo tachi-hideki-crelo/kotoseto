@@ -16,6 +16,7 @@ import { api, errorMessage, isUnauthorized } from "./api";
 import { authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
 import { disablePush, syncPush } from "./push";
+import { confirmedSessionUserId } from "./session-confirmation";
 import {
   clearUserWidgets,
   publishUserWidgets,
@@ -34,6 +35,7 @@ interface WorkspaceState {
   error: string | null;
   refresh: (afterWrite?: boolean) => Promise<boolean>;
   logout: () => Promise<void>;
+  confirmSession: () => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
@@ -41,7 +43,8 @@ const WorkspaceContext = createContext<WorkspaceState | null>(null);
 export function WorkspaceProvider({ children }: PropsWithChildren) {
   const notificationResponse = Notifications.useLastNotificationResponse();
   const session = authClient.useSession();
-  const userId = session.data?.user.id ?? null;
+  const authUserId = session.data?.user.id ?? null;
+  const userId = confirmedSessionUserId(session.data);
   const network = Network.useNetworkState();
   const online =
     network.isConnected !== false && network.isInternetReachable !== false;
@@ -296,8 +299,8 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     setReachable(false);
     const cleanup = await Promise.allSettled([
       clearUserWidgets(),
-      userId ? clearTaskCache(userId) : Promise.resolve(),
-      userId ? disablePush(true) : Promise.resolve(),
+      authUserId ? clearTaskCache(authUserId) : Promise.resolve(),
+      authUserId ? disablePush(true) : Promise.resolve(),
     ]);
     const result = await authClient.signOut();
     if (result.error)
@@ -306,21 +309,38 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       throw new Error(
         "ログアウトしましたが、端末内のデータを削除できませんでした。アプリデータを削除してください。",
       );
-  }, [userId]);
+  }, [authUserId]);
+
+  const confirmSession = useCallback(async () => {
+    const result = await authClient.getSession({
+      query: { disableCookieCache: true },
+    });
+    if (result.error || !confirmedSessionUserId(result.data))
+      throw new Error(
+        "ログイン状態を確認できませんでした。もう一度確認してください。",
+      );
+    await session.refetch();
+    if (userId && !(await refresh(true)))
+      throw new Error(
+        "ログインは確認できましたが、タスクを読み込めませんでした。もう一度確認してください。",
+      );
+  }, [session.refetch, refresh, userId]);
+  const visibleData = data?.user.id === userId ? data : null;
 
   return (
     <WorkspaceContext.Provider
       value={{
-        data,
+        data: visibleData,
         userId,
         sessionPending: session.isPending,
         loading,
         online,
-        editable: online && reachable && !authInvalid && Boolean(data),
+        editable: online && reachable && !authInvalid && Boolean(visibleData),
         authInvalid,
         error,
         refresh,
         logout,
+        confirmSession,
       }}
     >
       {children}

@@ -1,0 +1,309 @@
+import { AuthFlow, AuthRequestError } from "@taskroom/shared";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { clearCache } from "../lib/cache";
+import { Button } from "./common";
+
+async function request(path: string, body?: Record<string, unknown>) {
+  const response = await fetch(`/api/auth${path}`, {
+    method: body ? "POST" : "GET",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const value: unknown = await response.json();
+  if (!response.ok)
+    throw new AuthRequestError(
+      response.status,
+      value &&
+        typeof value === "object" &&
+        "message" in value &&
+        typeof value.message === "string"
+        ? value.message
+        : "",
+    );
+  return value;
+}
+export function AuthPanel({
+  googleReady,
+  emailReady,
+  refresh,
+  resetToken,
+}: {
+  googleReady: boolean;
+  emailReady: boolean;
+  refresh: () => Promise<unknown>;
+  resetToken?: string | null;
+}) {
+  const callback = useRef(refresh);
+  callback.current = refresh;
+  const [token] = useState(resetToken ?? null);
+  const [flow] = useState(
+    () =>
+      new AuthFlow(
+        {
+          request,
+          begin: () => clearCache(),
+          google: async () => {
+            const value = await request("/sign-in/social", {
+              provider: "google",
+              callbackURL: `${location.origin}/`,
+            });
+            const target =
+              value &&
+              typeof value === "object" &&
+              "url" in value &&
+              typeof value.url === "string"
+                ? new URL(value.url)
+                : null;
+            if (
+              target?.protocol !== "https:" ||
+              target.hostname !== "accounts.google.com"
+            )
+              throw new Error("認証先を確認できませんでした。");
+            location.assign(target.href);
+            await new Promise<void>(() => {});
+          },
+          authenticated: async () => {
+            if (location.pathname === "/reset-password")
+              history.replaceState(null, "", "/");
+            await callback.current();
+          },
+          cancel: async () => {
+            await request("/sign-out", {});
+            await clearCache();
+          },
+          resetRedirect: `${location.origin}/reset-password`,
+        },
+        token,
+      ),
+  );
+  const state = useSyncExternalStore(flow.subscribe, flow.snapshot);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (token) history.replaceState(null, "", "/reset-password");
+    void flow.load();
+  }, [flow, token]);
+  useEffect(() => {
+    if (state.mode === "confirm" || state.notice) setPassword("");
+  }, [state.mode, state.notice]);
+  useEffect(() => {
+    const deadline = Date.now() + (state.confirmation?.retryAfter ?? 0) * 1000;
+    const tick = () =>
+      setWait(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [state.confirmation]);
+  const confirming = state.mode === "confirm";
+  return (
+    <div className="auth-panel">
+      {confirming ? (
+        <>
+          <h2>メールを確認してください</h2>
+          <p>
+            {state.confirmation?.email}{" "}
+            に届いた6桁のコードを入力してください。有効期限は5分です。
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void flow.verify(code);
+            }}
+          >
+            <label htmlFor="auth-code">確認コード</label>
+            <input
+              id="auth-code"
+              className="auth-code"
+              value={code}
+              onChange={(e) =>
+                setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              disabled={state.busy}
+            />
+            <Button
+              type="submit"
+              className="primary-button"
+              disabled={state.busy || code.length !== 6}
+            >
+              確認してログイン
+            </Button>
+          </form>
+          <Button
+            variant="outline"
+            disabled={state.busy || wait > 0}
+            onClick={() => {
+              setCode("");
+              void flow.resend();
+            }}
+          >
+            {wait ? `${wait}秒後に再送できます` : "確認メールを再送"}
+          </Button>
+          <button
+            type="button"
+            className="auth-link"
+            disabled={state.busy}
+            onClick={() => void flow.cancel()}
+          >
+            ログインをやり直す
+          </button>
+        </>
+      ) : (
+        <>
+          {state.mode === "login" || state.mode === "register" ? (
+            <>
+              {
+                <Button
+                  className="google-button"
+                  disabled={state.busy || !googleReady}
+                  onClick={() => void flow.google()}
+                >
+                  <span className="google-g">G</span>Googleでログイン
+                </Button>
+              }
+              {emailReady && (
+                <div className="auth-mode">
+                  <button
+                    type="button"
+                    disabled={state.busy}
+                    aria-pressed={state.mode === "login"}
+                    onClick={() => flow.mode("login")}
+                  >
+                    ログイン
+                  </button>
+                  <button
+                    type="button"
+                    disabled={state.busy}
+                    aria-pressed={state.mode === "register"}
+                    onClick={() => flow.mode("register")}
+                  >
+                    新規登録
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <h2>
+              {state.mode === "reset"
+                ? "パスワードを再設定"
+                : "新しいパスワード"}
+            </h2>
+          )}
+          {emailReady && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (state.mode === "reset") void flow.reset(email);
+                else if (state.mode === "newPassword" && token)
+                  void flow.newPassword(token, password);
+                else void flow.credentials(email, password, name);
+              }}
+            >
+              {state.mode === "register" && (
+                <>
+                  <label htmlFor="auth-name">名前</label>
+                  <input
+                    id="auth-name"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    maxLength={120}
+                    required
+                    disabled={state.busy}
+                  />
+                </>
+              )}
+              {state.mode !== "newPassword" && (
+                <>
+                  <label htmlFor="auth-email">メールアドレス</label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    maxLength={254}
+                    required
+                    disabled={state.busy}
+                  />
+                </>
+              )}
+              {state.mode !== "reset" && (
+                <>
+                  <label htmlFor="auth-password">
+                    パスワード
+                    {state.mode === "register" || state.mode === "newPassword"
+                      ? "（10文字以上）"
+                      : ""}
+                  </label>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    autoComplete={
+                      state.mode === "login"
+                        ? "current-password"
+                        : "new-password"
+                    }
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    minLength={state.mode === "login" ? undefined : 10}
+                    maxLength={128}
+                    required
+                    disabled={state.busy}
+                  />
+                </>
+              )}
+              <Button
+                type="submit"
+                className="primary-button"
+                disabled={state.busy}
+              >
+                {state.busy
+                  ? "確認中…"
+                  : state.mode === "register"
+                    ? "登録して確認メールを送信"
+                    : state.mode === "reset"
+                      ? "再設定メールを送信"
+                      : state.mode === "newPassword"
+                        ? "パスワードを変更"
+                        : "メールアドレスでログイン"}
+              </Button>
+            </form>
+          )}
+          {emailReady && (
+            <button
+              type="button"
+              className="auth-link"
+              disabled={state.busy}
+              onClick={() =>
+                flow.mode(state.mode === "login" ? "reset" : "login")
+              }
+            >
+              {state.mode === "login"
+                ? "パスワードを忘れた方"
+                : "ログインに戻る"}
+            </button>
+          )}
+        </>
+      )}
+      {state.notice && (
+        <p className="auth-notice" role="status">
+          {state.notice}
+        </p>
+      )}
+      {state.error && (
+        <p className="auth-error" role="alert">
+          {state.error}
+        </p>
+      )}
+      <small>招待されたメールアドレスで登録・ログインしてください。</small>
+    </div>
+  );
+}

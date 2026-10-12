@@ -18,7 +18,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.20\",\"versionCode\":21,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/2F24BMPxid1pTeuegxmF6HPtBSAKMY05Gcipi0MSTOI.apk\",\"sha256\":\"76bec2b24872a30e02074d63382fd496ea1de86e888e6ae141a608bf356906e5\",\"notes\":\"カレンダーの日別一覧に完了タスクの非表示設定を反映しました。プロジェクト・タスクごとに、自分用の完了通知を設定できます。自分で完了したタスクは自分に通知しません。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.21\",\"versionCode\":22,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/DX31yGrNt8Q4TX0YNqf5BZbiLETQ4hv5Qiht08ygyTY.apk\",\"sha256\":\"0f5288669f5253999b2e78f321d71d70f280cad8e9c9f5b6d85ef4405f60599a\",\"notes\":\"ビュー設定の保存処理と保存後の画面遷移を安定化しました。メール登録・ログイン確認コードの画面を追加しました（メール送信機能は送信元の接続後に利用できます）。\"}"
   },
   "d1_databases": [
     {

@@ -40,7 +40,7 @@ export class SyncRoom extends DurableObject<Env> {
           (this.env.APP_ENV === "development" &&
             connection.sessionId === "local") ||
           (await this.env.DB.prepare(
-            "SELECT 1 FROM session WHERE id=? AND user_id=? AND expires_at>?",
+            "SELECT 1 FROM session WHERE id=? AND user_id=? AND expires_at>? AND email_confirmed=1",
           )
             .bind(connection.sessionId, connection.userId, Date.now())
             .first());

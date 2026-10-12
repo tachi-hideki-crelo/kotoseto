@@ -1,4 +1,5 @@
 import type { Env } from "@taskroom/api/context";
+import { CONFIRMATION_WINDOW } from "@taskroom/auth/login-confirmation";
 import { taskCompletionSql, taskExpirySql } from "@taskroom/db/task-retention";
 import {
   ATTACHMENT_RETENTION_MS,
@@ -205,6 +206,12 @@ export function maintenanceErrorCode(error: unknown) {
 }
 export async function cleanupMobile(env: Env, now = new Date()) {
   await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM session WHERE expires_at<=? OR (email_confirmed=0 AND created_at<=?)",
+    ).bind(now.getTime(), now.getTime() - CONFIRMATION_WINDOW),
+    env.DB.prepare(
+      "DELETE FROM login_confirmation_challenges WHERE expires_at<=?",
+    ).bind(now.getTime()),
     env.DB.prepare(
       "DELETE FROM push_devices WHERE session_id!='local' AND NOT EXISTS(SELECT 1 FROM session s WHERE s.id=push_devices.session_id AND s.user_id=push_devices.user_id AND s.expires_at>?)",
     ).bind(now.getTime()),

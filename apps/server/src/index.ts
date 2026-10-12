@@ -11,8 +11,15 @@ import {
   widgetDayInput,
 } from "@taskroom/api/widget-calendar";
 import { createAuth } from "@taskroom/auth";
+import { emailReady } from "@taskroom/auth/email";
+import {
+  confirmationStatus,
+  sendLoginConfirmation,
+  verifyLoginConfirmation,
+} from "@taskroom/auth/login-confirmation";
 import { createDb } from "@taskroom/db";
 import { idSchema } from "@taskroom/shared";
+import { APIError } from "better-auth/api";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError, z } from "zod";
@@ -68,6 +75,7 @@ app.get("/api/config", (c) =>
   c.json({
     local: isLocal(c.req.raw, c.env),
     googleReady: !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
+    emailReady: emailReady(c.env),
   }),
 );
 app.post("/api/dev/session", async (c) => {
@@ -113,13 +121,36 @@ app.get("/api/native/widgets/:slot/day", async (c) => {
   });
   return c.json(await readWidgetDay(context, input));
 });
+app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
+  if (c.req.method === "GET") await rateLimit(c.req.raw, c.env);
+  if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
+    return c.json({ message: "ログインの接続設定が必要です" }, 503);
+  const auth = createAuth(c.env, createDb(c.env));
+  const session = await auth.api.getSession({ headers: c.req.raw.headers });
+  if (!session)
+    return c.json({ message: "ログインをやり直してください。" }, 401);
+  const identity = {
+    sessionId: session.session.id,
+    userId: session.user.id,
+    email: session.user.email,
+  };
+  const action = c.req.param("action");
+  if (action === "status" && c.req.method === "GET")
+    return c.json(await confirmationStatus(c.env, identity));
+  if (action === "send" && c.req.method === "POST")
+    return c.json(await sendLoginConfirmation(c.env, identity));
+  if (action === "verify" && c.req.method === "POST") {
+    const { code } = z
+      .object({ code: z.string().regex(/^\d{6}$/) })
+      .strict()
+      .parse(await c.req.json());
+    return c.json(await verifyLoginConfirmation(c.env, identity, code));
+  }
+  return c.json({ message: "Not found" }, 404);
+});
 app.on(["GET", "POST"], "/api/auth/*", (c) => {
-  if (
-    !c.env.BETTER_AUTH_SECRET ||
-    !c.env.GOOGLE_CLIENT_ID ||
-    !c.env.GOOGLE_CLIENT_SECRET
-  )
-    return c.json({ message: "Googleログインの接続設定が必要です" }, 503);
+  if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
+    return c.json({ message: "ログインの接続設定が必要です" }, 503);
   return createAuth(c.env, createDb(c.env)).handler(c.req.raw);
 });
 const rpc = new RPCHandler(appRouter, {
@@ -199,6 +230,11 @@ app.get("*", (c) =>
     : c.text("Kotoseto API. Open http://127.0.0.1:5173"),
 );
 app.onError((error, c) => {
+  if (error instanceof APIError)
+    return Response.json(
+      { message: error.body?.message ?? "認証を完了できませんでした。" },
+      { status: error.statusCode, headers: { "Cache-Control": "no-store" } },
+    );
   if (error instanceof ZodError || error instanceof SyntaxError)
     return c.json({ message: "入力形式を確認してください" }, 400);
   if (error instanceof ORPCError)

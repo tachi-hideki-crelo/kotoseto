@@ -22,7 +22,14 @@ const indexRoute = createRoute({
   path: "/",
   component: App,
 });
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+const resetPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/reset-password",
+  component: App,
+});
+const router = createRouter({
+  routeTree: rootRoute.addChildren([indexRoute, resetPasswordRoute]),
+});
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;

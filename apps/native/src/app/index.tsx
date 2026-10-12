@@ -32,6 +32,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AttachmentField } from "../components/AttachmentField";
+import { AuthPanel } from "../components/AuthPanel";
 import { Avatar } from "../components/Avatar";
 import { BottomNavigation } from "../components/BottomNavigation";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
@@ -54,7 +55,6 @@ import { TaskItem as TaskRow } from "../components/TaskItem";
 import { TaskView } from "../components/TaskView";
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
-import { authClient } from "../lib/auth";
 import { mergeChatMessages, useChatRead } from "../lib/chat-read";
 import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
 import { hasMention, mentionToken } from "../lib/mentions";
@@ -183,7 +183,6 @@ function HomeScreen() {
   const [layoutBusy, setLayoutBusy] = useState(false);
   const [pendingMove, setPendingMove] = useState<LayoutMove | null>(null);
   const layoutWriting = useRef(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const pendingMessages = useRef<Record<string, PendingOperation>>({});
@@ -698,24 +697,6 @@ function HomeScreen() {
     }
   }
 
-  async function signIn() {
-    setBusy(true);
-    setLoginError(null);
-    try {
-      const result = await authClient.signIn.social({
-        provider: "google",
-        callbackURL: "/",
-      });
-      if (result.error)
-        throw new Error(result.error.message ?? "ログインできませんでした");
-      await workspace.refresh();
-    } catch (cause) {
-      setLoginError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function logout() {
     try {
       await workspace.logout();
@@ -780,38 +761,7 @@ function HomeScreen() {
       </SafeAreaView>
     );
 
-  if (!workspace.userId || workspace.authInvalid)
-    return (
-      <SafeAreaView style={styles.center}>
-        <View style={styles.brandIcon}>
-          <Text style={styles.brandGlyph}>▦✓</Text>
-        </View>
-        <Text style={styles.brand}>コトセト</Text>
-        <Text style={styles.loginHeadline}>
-          チームの仕事を、ひとつの場所に。
-        </Text>
-        <Text style={styles.muted}>
-          招待されたGoogleアカウントでログインしてください。
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy || !workspace.online}
-          onPress={() => void signIn()}
-          style={[
-            styles.primaryButton,
-            (busy || !workspace.online) && styles.disabled,
-          ]}
-        >
-          <Text style={styles.primaryText}>
-            {busy ? "接続中…" : "Googleでログイン"}
-          </Text>
-        </Pressable>
-        {loginError && <Text style={styles.error}>{loginError}</Text>}
-        {!workspace.online && (
-          <Text style={styles.muted}>接続を確認してください。</Text>
-        )}
-      </SafeAreaView>
-    );
+  if (!workspace.userId || workspace.authInvalid) return <AuthPanel />;
 
   if (!snapshot)
     return (

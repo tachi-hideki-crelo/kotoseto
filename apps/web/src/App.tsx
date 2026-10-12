@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Attachment,
+  authConfigSchema,
   type CompletedTaskVisibility,
   DEFAULT_LAYOUT,
   filterTasks,
@@ -46,7 +47,7 @@ import {
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
+import { AuthPanel } from "./components/AuthPanel";
 import CalendarDayDialog from "./components/CalendarDayDialog";
 import Chat from "./components/Chat";
 import ChatProjects from "./components/ChatProjects";
@@ -77,6 +78,11 @@ import { useLayoutEditor } from "./lib/use-layout-editor";
 import { useWorkspace } from "./lib/workspace";
 
 export default function App() {
+  const [passwordResetToken, setPasswordResetToken] = useState(() =>
+    location.pathname === "/reset-password"
+      ? new URLSearchParams(location.hash.slice(1)).get("token")
+      : null,
+  );
   const [newStatus, setNewStatus] = useState<Status>("todo");
   const [summaryCard, setSummaryCard] = useState<SummaryCard | null>(null);
   const [calendarDay, setCalendarDay] = useState<{
@@ -146,6 +152,7 @@ export default function App() {
     [config, setConfig] = useState<{
       local: boolean;
       googleReady: boolean;
+      emailReady: boolean;
     } | null>(null);
   const [invitation, setInvitation] = useState(() => {
     const token = location.hash.startsWith("#invite=")
@@ -168,13 +175,7 @@ export default function App() {
   useEffect(() => {
     void fetch("/api/config")
       .then((r) => r.json())
-      .then((data) =>
-        setConfig(
-          z
-            .object({ local: z.boolean(), googleReady: z.boolean() })
-            .parse(data),
-        ),
-      )
+      .then((data) => setConfig(authConfigSchema.parse(data)))
       .catch(() => setConfig(null));
   }, []);
   useEffect(() => {
@@ -421,32 +422,6 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function login() {
-    setBusy(true);
-    try {
-      const response = await fetch("/api/auth/sign-in/social", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider: "google",
-          callbackURL: `${location.origin}/`,
-        }),
-      });
-      const json = z
-        .object({ url: z.string().optional(), message: z.string().optional() })
-        .parse(await response.json());
-      if (!response.ok)
-        throw new Error(json.message ?? "ログインできませんでした");
-      if (!json.url) throw new Error("認証先を取得できませんでした");
-      const url = new URL(json.url);
-      if (url.protocol !== "https:" || url.hostname !== "accounts.google.com")
-        throw new Error("認証先を確認できませんでした");
-      location.href = url.href;
-    } catch (err) {
-      toast.error(errorMessage(err));
-      setBusy(false);
-    }
-  }
   async function preview() {
     await fetch("/api/dev/session", {
       method: "POST",
@@ -455,10 +430,12 @@ export default function App() {
     });
     location.reload();
   }
-  if (!snapshot) {
+  const resettingPassword = Boolean(passwordResetToken);
+  if (!snapshot || resettingPassword) {
     if (
-      (workspace.isPending && workspace.online && !workspace.error) ||
-      !workspace.cacheLoaded
+      !resettingPassword &&
+      ((workspace.isPending && workspace.online && !workspace.error) ||
+        !workspace.cacheLoaded)
     )
       return (
         <div className="loading-screen">
@@ -469,7 +446,9 @@ export default function App() {
       );
     const auth =
       workspace.online &&
-      (unauthorized(workspace.error) || workspace.data === null);
+      (resettingPassword ||
+        unauthorized(workspace.error) ||
+        workspace.data === null);
     return (
       <div className="login-screen">
         <div className="login-card">
@@ -485,27 +464,27 @@ export default function App() {
           </h1>
           <p>
             {auth
-              ? "タスク、スケジュール、会話。\nいつものGoogleアカウントではじめましょう。"
+              ? "タスク、スケジュール、会話。\nいつものアカウントではじめましょう。"
               : workspace.online
                 ? "サーバーに接続できませんでした。少し待ってから再試行してください。"
                 : "この端末に有効なタスクの保存データがありません。インターネットに接続してください。"}
           </p>
           {auth ? (
             <>
-              <Button
-                className="google-button"
-                onClick={() => void login()}
-                disabled={busy || !config?.googleReady}
-              >
-                <span className="google-g">G</span>Googleでログイン
-                <ArrowRight size={16} />
-              </Button>
+              <AuthPanel
+                googleReady={Boolean(config?.googleReady)}
+                emailReady={Boolean(config?.emailReady)}
+                resetToken={passwordResetToken}
+                refresh={async () => {
+                  setPasswordResetToken(null);
+                  await refresh();
+                }}
+              />
               {config?.local && (
                 <Button variant="outline" onClick={() => void preview()}>
                   ローカルプレビューを開く
                 </Button>
               )}
-              <small>招待されたGoogleアカウントでログインしてください。</small>
             </>
           ) : (
             <Button className="primary-button" onClick={() => void refresh()}>

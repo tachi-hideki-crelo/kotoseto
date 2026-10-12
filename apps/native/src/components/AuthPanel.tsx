@@ -1,0 +1,403 @@
+import { AuthFlow, AuthRequestError, authConfigSchema } from "@taskroom/shared";
+import { fetch } from "expo/fetch";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { API_ORIGIN, authClient } from "../lib/auth";
+import { type AppColors, useThemedStyles } from "../lib/theme";
+import { useWorkspace } from "../lib/workspace";
+
+async function request(path: string, body?: Record<string, unknown>) {
+  const result = await authClient.$fetch<unknown>(path, {
+    method: body ? "POST" : "GET",
+    body,
+  });
+  if (result.error)
+    throw new AuthRequestError(result.error.status, result.error.message ?? "");
+  return result.data;
+}
+export function AuthPanel() {
+  const { styles } = useThemedStyles(createStyles);
+  const workspace = useWorkspace();
+  const current = useRef(workspace);
+  current.current = workspace;
+  const [config, setConfig] = useState<ReturnType<
+    typeof authConfigSchema.parse
+  > | null>(null);
+  const [flow] = useState(
+    () =>
+      new AuthFlow({
+        request,
+        google: async () => {
+          const result = await authClient.signIn.social({
+            provider: "google",
+            callbackURL: "/",
+          });
+          if (result.error)
+            throw new AuthRequestError(
+              result.error.status,
+              result.error.message ?? "",
+            );
+        },
+        authenticated: async () => {
+          await current.current.confirmSession();
+        },
+        cancel: async () => {
+          await current.current.logout();
+        },
+        resetRedirect: `${API_ORIGIN}/reset-password`,
+      }),
+  );
+  const state = useSyncExternalStore(flow.subscribe, flow.snapshot);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void fetch(`${API_ORIGIN}/api/config`)
+      .then((response) => response.json())
+      .then((value) => {
+        if (active) setConfig(authConfigSchema.parse(value));
+      })
+      .catch(() => {
+        if (active) setConfig(null);
+      });
+    void flow.load();
+    return () => {
+      active = false;
+    };
+  }, [flow]);
+  useEffect(() => {
+    if (state.mode === "confirm" || state.notice) setPassword("");
+  }, [state.mode, state.notice]);
+  useEffect(() => {
+    const deadline = Date.now() + (state.confirmation?.retryAfter ?? 0) * 1000;
+    const tick = () =>
+      setWait(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [state.confirmation]);
+  const confirming = state.mode === "confirm";
+  const disabled = state.busy || !workspace.online;
+  function submit() {
+    if (confirming) void flow.verify(code);
+    else if (state.mode === "reset") void flow.reset(email);
+    else void flow.credentials(email, password, name);
+  }
+  return (
+    <SafeAreaView style={styles.page}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+        >
+          <View style={styles.card}>
+            <Image
+              source={require("../../assets/icon.png")}
+              style={styles.icon}
+              accessibilityLabel="コトセト"
+            />
+            <Text style={styles.brand}>コトセト</Text>
+            <Text style={styles.heading}>
+              {confirming
+                ? "メールを確認してください"
+                : state.mode === "reset"
+                  ? "パスワードを再設定"
+                  : "チームの仕事を、ひとつの場所に。"}
+            </Text>
+            {confirming ? (
+              <>
+                <Text style={styles.note}>
+                  {state.confirmation?.email}{" "}
+                  に届いた6桁のコードを入力してください。有効期限は5分です。
+                </Text>
+                <Text style={styles.label}>確認コード</Text>
+                <TextInput
+                  accessibilityLabel="確認コード"
+                  style={[styles.input, styles.code]}
+                  value={code}
+                  onChangeText={(value) =>
+                    setCode(value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  keyboardType="number-pad"
+                  textContentType="oneTimeCode"
+                  autoComplete="sms-otp"
+                  maxLength={6}
+                  editable={!disabled}
+                />
+              </>
+            ) : (
+              <>
+                {(state.mode === "login" || state.mode === "register") && (
+                  <>
+                    {config?.googleReady && (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={disabled}
+                        onPress={() => void flow.google()}
+                        style={[styles.google, disabled && styles.disabled]}
+                      >
+                        <Text style={styles.text}>G　Googleでログイン</Text>
+                      </Pressable>
+                    )}
+                    {config?.emailReady && (
+                      <View style={styles.modes}>
+                        {(["login", "register"] as const).map((mode) => (
+                          <Pressable
+                            key={mode}
+                            accessibilityRole="button"
+                            accessibilityState={{
+                              selected: state.mode === mode,
+                            }}
+                            disabled={disabled}
+                            onPress={() => flow.mode(mode)}
+                            style={[
+                              styles.mode,
+                              state.mode === mode && styles.selected,
+                            ]}
+                          >
+                            <Text style={styles.text}>
+                              {mode === "login" ? "ログイン" : "新規登録"}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    )}
+                  </>
+                )}
+                {config?.emailReady && (
+                  <>
+                    {state.mode === "register" && (
+                      <>
+                        <Text style={styles.label}>名前</Text>
+                        <TextInput
+                          accessibilityLabel="名前"
+                          style={styles.input}
+                          value={name}
+                          onChangeText={setName}
+                          maxLength={120}
+                          autoComplete="name"
+                          editable={!disabled}
+                        />
+                      </>
+                    )}
+                    <Text style={styles.label}>メールアドレス</Text>
+                    <TextInput
+                      accessibilityLabel="メールアドレス"
+                      style={styles.input}
+                      value={email}
+                      onChangeText={setEmail}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="email"
+                      maxLength={254}
+                      editable={!disabled}
+                    />
+                    {state.mode !== "reset" && (
+                      <>
+                        <Text style={styles.label}>
+                          パスワード
+                          {state.mode === "register" ? "（10文字以上）" : ""}
+                        </Text>
+                        <TextInput
+                          accessibilityLabel="パスワード"
+                          style={styles.input}
+                          value={password}
+                          onChangeText={setPassword}
+                          secureTextEntry
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete={
+                            state.mode === "register"
+                              ? "new-password"
+                              : "current-password"
+                          }
+                          maxLength={128}
+                          editable={!disabled}
+                        />
+                      </>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {(confirming || config?.emailReady) && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled || (confirming && code.length !== 6)}
+                onPress={submit}
+                style={[
+                  styles.primary,
+                  (disabled || (confirming && code.length !== 6)) &&
+                    styles.disabled,
+                ]}
+              >
+                <Text style={styles.primaryText}>
+                  {state.busy
+                    ? "確認中…"
+                    : confirming
+                      ? "確認してログイン"
+                      : state.mode === "register"
+                        ? "登録して確認メールを送信"
+                        : state.mode === "reset"
+                          ? "再設定メールを送信"
+                          : "メールアドレスでログイン"}
+                </Text>
+              </Pressable>
+            )}
+            {confirming && (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled || wait > 0}
+                  onPress={() => {
+                    setCode("");
+                    void flow.resend();
+                  }}
+                  style={styles.link}
+                >
+                  <Text
+                    style={[
+                      styles.linkText,
+                      (disabled || wait > 0) && styles.disabled,
+                    ]}
+                  >
+                    {wait ? `${wait}秒後に再送できます` : "確認メールを再送"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  onPress={() => void flow.cancel()}
+                  style={styles.link}
+                >
+                  <Text style={styles.linkText}>ログインをやり直す</Text>
+                </Pressable>
+              </>
+            )}
+            {!confirming && config?.emailReady && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={() =>
+                  flow.mode(state.mode === "login" ? "reset" : "login")
+                }
+                style={styles.link}
+              >
+                <Text style={styles.linkText}>
+                  {state.mode === "login"
+                    ? "パスワードを忘れた方"
+                    : "ログインに戻る"}
+                </Text>
+              </Pressable>
+            )}
+            {state.notice && (
+              <Text accessibilityRole="text" style={styles.note}>
+                {state.notice}
+              </Text>
+            )}
+            {state.error && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {state.error}
+              </Text>
+            )}
+            {!workspace.online && (
+              <Text style={styles.error}>
+                インターネットに接続してください。
+              </Text>
+            )}
+            {!config && workspace.online && (
+              <Text style={styles.note}>
+                接続設定を読み込めませんでした。画面を開き直してください。
+              </Text>
+            )}
+            <Text style={styles.note}>
+              招待されたメールアドレスで登録・ログインしてください。
+            </Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    page: { flex: 1, backgroundColor: colors.background },
+    content: { flexGrow: 1, justifyContent: "center", padding: 24 },
+    card: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 24,
+      padding: 24,
+      gap: 16,
+    },
+    icon: { width: 48, height: 48, borderRadius: 12 },
+    brand: { color: colors.foreground, fontSize: 26, fontWeight: "800" },
+    heading: {
+      color: colors.foreground,
+      fontSize: 22,
+      fontWeight: "700",
+      lineHeight: 34,
+    },
+    note: { color: colors.mutedForeground, fontSize: 13, lineHeight: 22 },
+    label: { color: colors.foreground, fontWeight: "600", fontSize: 13 },
+    input: {
+      borderColor: colors.input,
+      borderWidth: 1,
+      backgroundColor: colors.background,
+      color: colors.foreground,
+      borderRadius: 12,
+      padding: 13,
+      fontSize: 16,
+      minHeight: 48,
+    },
+    code: { letterSpacing: 8, fontSize: 22 },
+    google: {
+      borderColor: colors.input,
+      borderWidth: 1,
+      padding: 15,
+      borderRadius: 12,
+      alignItems: "center",
+    },
+    text: { color: colors.foreground, fontWeight: "600" },
+    modes: { flexDirection: "row", gap: 8 },
+    mode: {
+      flex: 1,
+      padding: 12,
+      borderRadius: 12,
+      alignItems: "center",
+      backgroundColor: colors.muted,
+    },
+    selected: { backgroundColor: colors.accent },
+    primary: {
+      padding: 15,
+      minHeight: 48,
+      borderRadius: 12,
+      alignItems: "center",
+      backgroundColor: colors.primary,
+    },
+    primaryText: { color: colors.primaryForeground, fontWeight: "700" },
+    link: { paddingVertical: 8, minHeight: 40, alignItems: "center" },
+    linkText: { color: colors.primary, fontSize: 13 },
+    error: { color: colors.destructive, fontSize: 13, lineHeight: 22 },
+    disabled: { opacity: 0.5 },
+  });
