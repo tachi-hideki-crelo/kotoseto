@@ -10,7 +10,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import * as Crypto from "expo-crypto";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Image,
   Pressable,
@@ -31,11 +31,13 @@ export function ProfileSettings({
   editable,
   onRefresh,
   onLogout,
+  links,
 }: {
   snapshot: Snapshot;
   editable: boolean;
   onRefresh: () => Promise<boolean>;
   onLogout: () => Promise<void>;
+  links?: ReactNode;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const initial = snapshot.profile ?? {
@@ -193,6 +195,18 @@ export function ProfileSettings({
       if (mounted.current) setBusy(false);
     }
   }
+  async function logout() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onLogout();
+    } catch (cause) {
+      if (mounted.current) setError(errorMessage(cause));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
   return (
     <ScrollView
       contentContainerStyle={styles.content}
@@ -216,7 +230,7 @@ export function ProfileSettings({
         </View>
       </View>
       <Text style={styles.hint}>
-        初期設定はGoogleアカウントの名前とアイコンです。ここでの変更はPC・スマホの両方に反映されます。
+        名前とアイコンの変更はPC・スマホの両方に反映されます。
       </Text>
       <Text style={styles.label}>表示する名前</Text>
       <TextInput
@@ -231,17 +245,6 @@ export function ProfileSettings({
         style={styles.input}
         autoComplete="nickname"
       />
-      <Pressable
-        accessibilityRole="button"
-        disabled={!editable || busy}
-        onPress={() => {
-          setName(initial.googleName);
-          setStatus(null);
-        }}
-        style={styles.button}
-      >
-        <Text style={styles.link}>Googleの名前に戻す</Text>
-      </Pressable>
       <View style={styles.actions}>
         <Pressable
           accessibilityRole="button"
@@ -250,18 +253,6 @@ export function ProfileSettings({
           style={styles.button}
         >
           <Text style={styles.link}>アイコンを変更</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={!editable || busy}
-          onPress={() => {
-            setAvatarId(null);
-            setPreview(null);
-            setStatus(null);
-          }}
-          style={styles.button}
-        >
-          <Text style={styles.link}>Googleのアイコンに戻す</Text>
         </Pressable>
       </View>
       <Text style={styles.hint}>JPEG・PNG・WebP、2MBまで。</Text>
@@ -295,10 +286,11 @@ export function ProfileSettings({
           {busy ? "保存中…" : "プロフィールを保存"}
         </Text>
       </Pressable>
+      {links}
       <Pressable
         accessibilityRole="button"
         disabled={busy}
-        onPress={() => void onLogout()}
+        onPress={() => void logout()}
         style={styles.button}
       >
         <Text style={styles.link}>ログアウト</Text>

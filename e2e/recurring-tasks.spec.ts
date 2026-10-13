@@ -148,9 +148,7 @@ test("monthly tasks create immediately, show the next addition and persist pause
   ).toHaveCount(1);
   const record = (await client().recurringTasks.list({ projectId })).tasks[0];
   expect(record.rule).toEqual({ unit: "month", interval: 1, advanceDays: 1 });
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
   await page
     .getByRole("button", { name: "定期タスクの管理", exact: true })
     .click();
@@ -166,9 +164,7 @@ test("monthly tasks create immediately, show the next addition and persist pause
   await item.getByRole("button", { name: "停止する", exact: true }).click();
   await expect(item).toContainText("停止中");
   await page.reload();
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
   await page
     .getByRole("button", { name: "定期タスクの管理", exact: true })
     .click();

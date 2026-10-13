@@ -1,14 +1,17 @@
+import type { Person } from "@taskroom/shared";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { HomeMode } from "../lib/home-link";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { Avatar } from "./Avatar";
+import { MenuIcon } from "./MenuIcon";
 
-type Section = "page" | "chat" | "notes" | "history";
+type Section = "page" | "chat" | "notes" | "profile";
 const sections = [
   { mode: "page", label: "ホーム" },
   { mode: "chat", label: "チャット" },
   { mode: "notes", label: "メモ" },
-  { mode: "history", label: "過去のタスク" },
+  { mode: "profile", label: "マイページ" },
 ] as const;
 
 function SectionIcon({ section, color }: { section: Section; color: string }) {
@@ -42,11 +45,7 @@ function SectionIcon({ section, color }: { section: Section; color: string }) {
           ))}
         </>
       ) : (
-        <>
-          <View style={[iconStyles.archiveLid, line]} />
-          <View style={[iconStyles.archive, line]} />
-          <View style={[iconStyles.archiveLine, { backgroundColor: color }]} />
-        </>
+        <MenuIcon kind="profile" color={color} />
       )}
     </View>
   );
@@ -59,17 +58,23 @@ export function BottomNavigation({
   canAdd,
   onSelect,
   onAdd,
+  person,
 }: {
-  mode: HomeMode;
+  mode: HomeMode | "profile";
   unread: number;
   disabled: boolean;
   canAdd: boolean;
   onSelect: (section: Section) => void;
   onAdd: () => void;
+  person?: Pick<Person, "id" | "name" | "image">;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const selected =
-    mode === "chat" || mode === "notes" || mode === "history" ? mode : "page";
+    mode === "profile" || mode === "history"
+      ? "profile"
+      : mode === "chat" || mode === "notes"
+        ? mode
+        : "page";
   const addButton = (
     <Pressable
       key="add"
@@ -119,7 +124,11 @@ export function BottomNavigation({
               ]}
             >
               <View style={[styles.icon, active && styles.activeIcon]}>
-                <SectionIcon section={section.mode} color={color} />
+                {section.mode === "profile" && person ? (
+                  <Avatar person={person} size={26} />
+                ) : (
+                  <SectionIcon section={section.mode} color={color} />
+                )}
                 {section.mode === "chat" && unread > 0 && (
                   <Text
                     accessible={false}
@@ -130,15 +139,7 @@ export function BottomNavigation({
                   </Text>
                 )}
               </View>
-              <Text
-                style={[
-                  styles.label,
-                  section.mode === "history" && styles.historyLabel,
-                  { color },
-                ]}
-              >
-                {section.label}
-              </Text>
+              <Text style={[styles.label, { color }]}>{section.label}</Text>
             </Pressable>
           );
           return index === 2 ? [addButton, button] : [button];
@@ -223,33 +224,6 @@ const iconStyles = StyleSheet.create({
     height: 2,
     borderRadius: 1,
   },
-  archiveLid: {
-    position: "absolute",
-    top: 3,
-    width: 24,
-    height: 6,
-    borderWidth: 2,
-    borderRadius: 2,
-  },
-  archive: {
-    position: "absolute",
-    top: 9,
-    left: 2,
-    width: 20,
-    height: 13,
-    borderWidth: 2,
-    borderTopWidth: 0,
-    borderBottomLeftRadius: 3,
-    borderBottomRightRadius: 3,
-  },
-  archiveLine: {
-    position: "absolute",
-    top: 13,
-    left: 9,
-    width: 6,
-    height: 2,
-    borderRadius: 1,
-  },
 });
 
 function createStyles(colors: AppColors) {
@@ -280,7 +254,6 @@ function createStyles(colors: AppColors) {
     },
     activeIcon: { backgroundColor: colors.secondary },
     label: { fontSize: 11, fontWeight: "600", textAlign: "center" },
-    historyLabel: { fontSize: 10 },
     addCircle: {
       alignItems: "center",
       justifyContent: "center",

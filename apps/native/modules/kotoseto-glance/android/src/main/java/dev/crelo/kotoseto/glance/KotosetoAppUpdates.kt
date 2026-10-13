@@ -48,7 +48,7 @@ internal suspend fun installAppUpdate(context: Context, json: String): String {
   }
   val value = JSONObject(json)
   val url = value.getString("downloadUrl"); val hash = value.getString("sha256"); val targetCode = value.getLong("versionCode")
-  require(url.matches(Regex("https://expo\\.dev/artifacts/eas/[A-Za-z0-9_-]+\\.apk")) && hash.matches(Regex("[a-f0-9]{64}"))) { "アプリの更新情報を確認できませんでした" }
+  require(isValidAppUpdateArtifact(url, value.getString("version"), hash)) { "アプリの更新情報を確認できませんでした" }
   require(value.getString("packageName") == context.packageName && context.packageName == "dev.crelo.kotoseto") { "このアプリの更新ファイルではありません" }
   require(targetCode > versionCode(installed(context))) { "このアプリは最新です" }
   val file = withContext(Dispatchers.IO) {

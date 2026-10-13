@@ -45,8 +45,8 @@ import {
 import { ModalSheet } from "../components/ModalSheet";
 import { MonthCalendar } from "../components/MonthCalendar";
 import { Notes } from "../components/Notes";
-import { ProfileSettings } from "../components/ProfileSettings";
 import { ProjectSelector } from "../components/ProjectSelector";
+import { MenuIcon } from "../components/SettingsMenu";
 import {
   SUMMARY_LABELS,
   TaskCollectionSheet,
@@ -64,7 +64,6 @@ import {
   type LayoutMove,
 } from "../lib/mobile-drag";
 import { operationFor, type PendingOperation } from "../lib/operation";
-import { disablePush, enablePush, isPushEnabled } from "../lib/push";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
@@ -151,7 +150,6 @@ function HomeScreen() {
   const [chatDrafts, setChatDrafts] = useState<Record<string, ChatDraft>>({});
   const [uploading, setUploading] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -183,8 +181,6 @@ function HomeScreen() {
   const [layoutBusy, setLayoutBusy] = useState(false);
   const [pendingMove, setPendingMove] = useState<LayoutMove | null>(null);
   const layoutWriting = useRef(false);
-  const [pushEnabled, setPushEnabled] = useState(false);
-  const [pushBusy, setPushBusy] = useState(false);
   const pendingMessages = useRef<Record<string, PendingOperation>>({});
   const pendingLayout = useRef<PendingOperation | null>(null);
   const project = snapshot?.projects.find((p) => p.id === selectedProject);
@@ -219,7 +215,6 @@ function HomeScreen() {
       workspace.online &&
       !workspace.authInvalid &&
       !showNotifications &&
-      !showSettings &&
       !activeChatSearch,
     () => workspace.refresh(),
   );
@@ -267,24 +262,6 @@ function HomeScreen() {
       ? snapshot?.taskSummaries?.projects[project.id]?.all
       : snapshot?.taskSummaries?.all),
   };
-
-  useEffect(() => {
-    if (!workspace.userId) {
-      setPushEnabled(false);
-      return;
-    }
-    let current = true;
-    void isPushEnabled(workspace.userId)
-      .then((enabled) => {
-        if (current) setPushEnabled(enabled);
-      })
-      .catch(() => {
-        if (current) setPushEnabled(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [workspace.userId]);
 
   useEffect(() => {
     if (!snapshot || !workspace.userId || workspace.authInvalid) return;
@@ -431,20 +408,6 @@ function HomeScreen() {
     workspace.online,
     snapshot?.serverTime,
   ]);
-
-  async function togglePush() {
-    if (!workspace.editable || pushBusy || !workspace.userId) return;
-    setPushBusy(true);
-    try {
-      if (pushEnabled) await disablePush();
-      else await enablePush(workspace.userId);
-      setPushEnabled(!pushEnabled);
-    } catch (cause) {
-      Alert.alert("プッシュ通知", errorMessage(cause));
-    } finally {
-      setPushBusy(false);
-    }
-  }
 
   function updateChatDraft(projectId: string, patch: Partial<ChatDraft>) {
     setChatDrafts((current) => ({
@@ -804,13 +767,12 @@ function HomeScreen() {
           <Text style={styles.muted}>{snapshot.user.name} さん</Text>
         </View>
         <Pressable
-          onPress={() => setShowSettings(true)}
+          onPress={() => router.push("/settings")}
           accessibilityRole="button"
-          accessibilityLabel="設定とアカウント"
+          accessibilityLabel="設定を開く"
           style={styles.accountButton}
         >
-          <Avatar person={snapshot.user} />
-          <Text style={styles.link}>設定</Text>
+          <MenuIcon kind="settings" color={colors.foreground} />
         </Pressable>
       </View>
       <Pressable
@@ -822,23 +784,6 @@ function HomeScreen() {
           通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
         </Text>
       </Pressable>
-      <View style={styles.sync}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={pushBusy || !workspace.editable}
-          onPress={() => void togglePush()}
-        >
-          <Text style={styles.link}>
-            プッシュ通知: {pushEnabled ? "オン" : "オフ"}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push("/widgets")}
-        >
-          <Text style={styles.link}>ウィジェット設定 ›</Text>
-        </Pressable>
-      </View>
       <View style={[styles.sync, !workspace.editable && styles.offline]}>
         <Text style={styles.syncText}>
           {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}
@@ -932,7 +877,12 @@ function HomeScreen() {
                 <Text style={styles.sectionTitle}>タスクの概要</Text>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => router.push("/settings")}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/display-settings",
+                      params: { section: "summary" },
+                    })
+                  }
                 >
                   <Text style={styles.link}>カードの設定</Text>
                 </Pressable>
@@ -1442,7 +1392,15 @@ function HomeScreen() {
         unread={chatUnread}
         disabled={uploading}
         canAdd={workspace.editable && !busy && snapshot.projects.length > 0}
+        person={snapshot.user}
         onSelect={(section) => {
+          if (section === "profile") {
+            router.navigate({
+              pathname: "/profile",
+              params: { project: project?.id },
+            });
+            return;
+          }
           setMode(section);
           setWidgetConfig(null);
           if (section === "chat") setSelectedProject(null);
@@ -1545,48 +1503,6 @@ function HomeScreen() {
           </Pressable>
         )}
       </ModalSheet>
-      <ModalSheet
-        title="設定とアカウント"
-        visible={showSettings}
-        onClose={() => setShowSettings(false)}
-      >
-        {showSettings && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="表示設定を開く"
-            onPress={() => {
-              setShowSettings(false);
-              router.push("/settings");
-            }}
-            style={styles.notificationTrigger}
-          >
-            <Text style={styles.link}>
-              表示テーマ・完了タスク・概要カード ›
-            </Text>
-          </Pressable>
-        )}
-        {showSettings && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setShowSettings(false);
-              router.push("/recurring-tasks");
-            }}
-            style={styles.notificationTrigger}
-          >
-            <Text style={styles.link}>定期タスクの管理 ›</Text>
-          </Pressable>
-        )}
-        {showSettings && (
-          <ProfileSettings
-            key={snapshot.user.id}
-            snapshot={snapshot}
-            editable={workspace.editable}
-            onRefresh={() => workspace.refresh(true)}
-            onLogout={logout}
-          />
-        )}
-      </ModalSheet>
     </SafeAreaView>
   );
 }
@@ -1686,6 +1602,8 @@ const createStyles = (colors: AppColors) =>
       alignItems: "center",
       gap: 8,
       minHeight: 44,
+      width: 44,
+      justifyContent: "center",
       padding: 4,
     },
     chatPicker: { gap: 12 },

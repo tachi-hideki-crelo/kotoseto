@@ -1,0 +1,204 @@
+import type {
+  CompletedTaskVisibility,
+  Layout,
+  Snapshot,
+} from "@taskroom/shared";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Palette,
+  Repeat2,
+  UserRound,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { errorMessage } from "../lib/api";
+import { Button, Field, Modal } from "./common";
+
+export default function SettingsDialog({
+  snapshot,
+  disabled,
+  onClose,
+  onProfile,
+  onRecurring,
+  onTheme,
+  onCompletedVisibility,
+}: {
+  snapshot: Snapshot;
+  disabled: boolean;
+  onClose: () => void;
+  onProfile: () => void;
+  onRecurring: () => void;
+  onTheme: (theme: Layout["theme"]) => Promise<void>;
+  onCompletedVisibility: (value: CompletedTaskVisibility) => Promise<void>;
+}) {
+  const [section, setSection] = useState<"index" | "theme" | "completed">(
+    "index",
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const locked = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  async function save(action: () => Promise<void>) {
+    if (disabled || locked.current) return;
+    locked.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await action();
+    } catch (cause) {
+      if (mounted.current) setError(errorMessage(cause));
+    } finally {
+      locked.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+  function open(next: "theme" | "completed") {
+    setSection(next);
+    setError(null);
+  }
+  return (
+    <Modal title="設定" closeOnBackdrop onClose={onClose}>
+      <div className="modal-body settings-body">
+        {section === "index" ? (
+          <div className="settings-menu">
+            <h3>アカウント</h3>
+            <SettingsRow
+              icon={UserRound}
+              title="プロフィール"
+              description="名前・アイコンの変更とログアウト"
+              onClick={onProfile}
+            />
+            <h3>表示とタスク</h3>
+            <SettingsRow
+              icon={Palette}
+              title="表示テーマ"
+              description="ライト・ダーク・端末に合わせた表示を選びます"
+              onClick={() => open("theme")}
+            />
+            <SettingsRow
+              icon={CircleCheck}
+              title="完了したタスクの表示"
+              description="完了したタスクを非表示にするタイミングを選びます"
+              onClick={() => open("completed")}
+            />
+            <SettingsRow
+              icon={Repeat2}
+              title="定期タスクの管理"
+              description="繰り返し設定の確認・停止・削除を行います"
+              onClick={onRecurring}
+            />
+          </div>
+        ) : (
+          <div className="stack-form settings-detail">
+            <Button
+              variant="ghost"
+              className="settings-back"
+              disabled={saving}
+              onClick={() => {
+                setSection("index");
+                setError(null);
+              }}
+            >
+              <ChevronLeft size={17} />
+              設定に戻る
+            </Button>
+            {section === "theme" ? (
+              <>
+                <Field label="表示テーマ">
+                  <select
+                    value={snapshot.layout.theme}
+                    disabled={disabled || saving || !snapshot.workspace}
+                    onChange={(e) => {
+                      const theme = e.target.value as Layout["theme"];
+                      void save(() => onTheme(theme));
+                    }}
+                  >
+                    <option value="system">端末の設定に合わせる</option>
+                    <option value="light">ライト</option>
+                    <option value="dark">ダーク</option>
+                  </select>
+                </Field>
+                <p className="form-hint">
+                  表示の設定はPC用に保存されます。スマホとは別に設定できます。
+                </p>
+              </>
+            ) : (
+              <>
+                <Field label="完了したタスクの表示">
+                  <select
+                    value={snapshot.layout.completedTaskVisibility ?? "keep"}
+                    disabled={disabled || saving || !snapshot.workspace}
+                    aria-describedby="completed-task-visibility-hint"
+                    onChange={(e) => {
+                      const value = e.target.value as CompletedTaskVisibility;
+                      void save(() => onCompletedVisibility(value));
+                    }}
+                  >
+                    <option value="keep">そのまま表示する</option>
+                    <option value="immediate">完了したら非表示</option>
+                    <option value="7_days">完了から7日後に非表示</option>
+                    <option value="1_month">完了から1か月後に非表示</option>
+                    <option value="3_months">完了から3か月後に非表示</option>
+                  </select>
+                </Field>
+                <p id="completed-task-visibility-hint" className="form-hint">
+                  自分の一覧・ボード・カレンダー・カードだけに適用されます。非表示のタスクは「過去のタスク」で確認できます。通常の一覧には直近50件の完了タスクを表示します。
+                  <br />
+                  完了日時からの経過で判定します。TOPは履歴内のタスクも含めて集計します。完了から1年を過ぎたタスクは、チーム全員の共有データから自動削除されます。
+                </p>
+              </>
+            )}
+            {error && (
+              <p className="form-error" role="alert">
+                保存できませんでした。{error}
+              </p>
+            )}
+            {saving && (
+              <p className="form-hint" role="status">
+                設定を保存しています…
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+function SettingsRow({
+  icon: Icon,
+  title,
+  description,
+  onClick,
+}: {
+  icon: typeof UserRound;
+  title: string;
+  description: string;
+  onClick: () => void;
+}) {
+  const descriptionId = useId();
+  return (
+    <button
+      type="button"
+      className="settings-menu-row"
+      aria-label={title}
+      aria-describedby={descriptionId}
+      onClick={onClick}
+    >
+      <span className="settings-menu-icon">
+        <Icon size={22} aria-hidden />
+      </span>
+      <span className="settings-menu-copy">
+        <strong>{title}</strong>
+        <small id={descriptionId}>{description}</small>
+      </span>
+      <ChevronRight size={17} aria-hidden className="settings-menu-chevron" />
+    </button>
+  );
+}

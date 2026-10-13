@@ -121,9 +121,7 @@ test("deleting a recurrence only removes its setting, with cancel and safe failu
     operationId: crypto.randomUUID(),
   });
   await login(page, id);
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
   await page
     .getByRole("button", { name: "定期タスクの管理", exact: true })
     .click();

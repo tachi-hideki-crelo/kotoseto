@@ -8,6 +8,10 @@ import {
   type Layout,
   tokyoDate,
 } from "../packages/shared/src/index";
+import {
+  openSettings as openSettingsMenu,
+  settingsSection,
+} from "./settings-helper";
 
 const screenshots = "output/completed-task-visibility/2026-10-10";
 function client(user = "demo-owner"): AppRouterClient {
@@ -92,18 +96,7 @@ async function login(page: Page, projectId: string, user = "demo-owner") {
 }
 
 async function openSettings(page: Page) {
-  const menu = page.getByRole("button", { name: "メニューを開く" });
-  if (
-    (await menu.isVisible()) &&
-    !(await page
-      .locator(".sidebar")
-      .evaluate((element) => element.classList.contains("sidebar-open")))
-  )
-    await menu.click();
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
-  return page.getByRole("dialog", { name: "設定とアカウント", exact: true });
+  return openSettingsMenu(page, "completed");
 }
 
 async function choose(page: Page, policy: CompletedTaskVisibility) {
@@ -130,9 +123,7 @@ test("settings close on backdrop clicks and finish saving after dismissal", asyn
   const { project } = await setup();
   await login(page, project.id);
   const dialog = await openSettings(page);
-  await dialog
-    .getByRole("heading", { name: "設定とアカウント", exact: true })
-    .click();
+  await dialog.getByRole("heading", { name: "設定", exact: true }).click();
   await expect(dialog).toBeVisible();
   const bounds = await dialog.boundingBox();
   if (!bounds) throw new Error("Settings is not visible");
@@ -146,6 +137,7 @@ test("settings close on backdrop clicks and finish saving after dismissal", asyn
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 40);
   await page.mouse.up();
   await expect(dialog).toBeVisible();
+  await settingsSection(dialog, "theme");
   await dialog.getByLabel("表示テーマ", { exact: true }).selectOption("dark");
   await expect(dialog.getByLabel("表示テーマ")).toBeEnabled();
   await expect(page.locator("html")).toHaveClass(/dark/);
@@ -166,6 +158,7 @@ test("settings close on backdrop clicks and finish saving after dismissal", asyn
     await route.continue();
   });
   try {
+    await settingsSection(dialog, "completed");
     const request = page.waitForRequest("**/api/rpc/layout/save");
     await dialog.getByLabel("完了したタスクの表示").selectOption("7_days");
     await request;
@@ -191,7 +184,9 @@ test("settings close on backdrop clicks and finish saving after dismissal", asyn
   }
   await page.reload();
   const restored = await openSettings(page);
+  await settingsSection(restored, "theme");
   await expect(restored.getByLabel("表示テーマ")).toHaveValue("dark");
+  await settingsSection(restored, "completed");
   await expect(restored.getByLabel("完了したタスクの表示")).toHaveValue(
     "7_days",
   );
@@ -420,6 +415,7 @@ test("settings fit mobile and dark themes, preserve saved choices on failure and
     await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
   }
   dialog = await openSettings(page);
+  await settingsSection(dialog, "theme");
   await dialog.getByLabel("表示テーマ", { exact: true }).selectOption("dark");
   await expect(dialog.getByLabel("表示テーマ")).toBeEnabled();
   await expect(page.locator("html")).toHaveClass(/dark/);
@@ -431,6 +427,7 @@ test("settings fit mobile and dark themes, preserve saved choices on failure and
       body: '{"message":"Local test failure"}',
     }),
   );
+  await settingsSection(dialog, "completed");
   await dialog.getByLabel("完了したタスクの表示").selectOption("immediate");
   await expect(dialog.getByRole("alert")).toContainText("保存できませんでした");
   await expect(dialog.getByLabel("完了したタスクの表示")).toHaveValue("keep");
@@ -439,6 +436,7 @@ test("settings fit mobile and dark themes, preserve saved choices on failure and
     "keep",
   );
   await page.unroute("**/api/rpc/layout/save");
+  await settingsSection(dialog, "completed");
   await dialog.getByLabel("完了したタスクの表示").selectOption("immediate");
   await expect(dialog.getByLabel("完了したタスクの表示")).toHaveValue(
     "immediate",

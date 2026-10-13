@@ -12,6 +12,22 @@ import org.junit.Test
 class AppUpdateDownloadPolicyTest {
   private val artifactPath = "/eas-share-artifacts-production/production/24bdfda8-d91e-45ca-b47a-14804d51b7ea/f7d96d73-279d-4513-b842-7770bfbfc7b7.apk"
 
+  @Test fun ownReleaseKeepsAnExactHostPathAndVersionChecksumIdentity() {
+    val hash = "a".repeat(64)
+    val direct = "https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.22/$hash.apk"
+    assertTrue(isValidAppUpdateArtifact(direct, "0.1.22", hash))
+    assertTrue(isTrustedAppUpdateDownload(URL(direct)))
+    assertFalse(isValidAppUpdateArtifact(direct, "0.1.23", hash))
+    assertFalse(isValidAppUpdateArtifact(direct, "0.1.22", "b".repeat(64)))
+    for (url in listOf(
+      direct + "?token=example", direct + "#fragment", direct.replace("https:", "http:"),
+      direct.replace("taskroom.crelo1119.workers.dev", "other.workers.dev"),
+      direct.replace("workers.dev", "workers.dev.evil.test"),
+      direct.replace("/api/native/apk/", "/api/files/"),
+      "https://taskroom.crelo1119.workers.dev/api/profile/avatars/private"
+    )) { assertFalse(url, isTrustedAppUpdateDownload(URL(url))); assertFalse(isValidAppUpdateArtifact(url, "0.1.22", hash)) }
+  }
+
   @Test fun acceptsBothCloudBuildAndUploadedBuildRedirects() {
     for (url in listOf(
       "https://expo.dev/artifacts/eas/example.apk",

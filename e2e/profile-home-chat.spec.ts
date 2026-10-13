@@ -63,10 +63,14 @@ const post = (id: string, body: string) =>
 const unread = async (id: string) =>
   (await client().snapshot()).chatStates?.[id]?.unread;
 const settings = async (page: Page) => {
+  const sidebarOpen = await page.locator(".sidebar.sidebar-open").count();
   await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
+    .getByRole("button", {
+      name: sidebarOpen ? "自分のプロフィールを開く" : "プロフィールを開く",
+      exact: true,
+    })
     .click();
-  return page.getByRole("dialog", { name: "設定とアカウント", exact: true });
+  return page.getByRole("dialog", { name: "プロフィール", exact: true });
 };
 async function restoreProfile() {
   const profile = await client().profile.get();
@@ -219,9 +223,18 @@ test("profile name and icon save independently, sync to another browser and pers
     await expect(
       reopened.getByLabel("表示する名前", { exact: true }),
     ).toHaveValue("コトセトの新しい名前");
+    await expect(
+      reopened.getByRole("button", { name: "Googleの名前に戻す", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      reopened.getByRole("button", {
+        name: "Googleのアイコンに戻す",
+        exact: true,
+      }),
+    ).toHaveCount(0);
     await reopened
-      .getByRole("button", { name: "Googleの名前に戻す", exact: true })
-      .click();
+      .getByLabel("表示する名前", { exact: true })
+      .fill("名前だけ変更");
     await reopened
       .getByRole("button", { name: "プロフィールを保存", exact: true })
       .click();
@@ -229,22 +242,24 @@ test("profile name and icon save independently, sync to another browser and pers
       reopened.getByText("プロフィールを保存しました。", { exact: true }),
     ).toBeVisible();
     expect((await client().profile.get()).avatarId).toBe(saved.avatarId);
-    await reopened
-      .getByLabel("表示する名前", { exact: true })
-      .fill("名前だけ残す");
-    await reopened
-      .getByRole("button", { name: "Googleのアイコンに戻す", exact: true })
-      .click();
+    await reopened.getByLabel("アイコン画像", { exact: true }).setInputFiles({
+      name: "another-avatar.png",
+      mimeType: "image/png",
+      buffer: png,
+    });
+    await expect(
+      reopened.getByRole("button", { name: "プロフィールを保存", exact: true }),
+    ).toBeEnabled();
     await reopened
       .getByRole("button", { name: "プロフィールを保存", exact: true })
       .click();
     await expect(
       reopened.getByText("プロフィールを保存しました。", { exact: true }),
     ).toBeVisible();
-    expect(await client().profile.get()).toMatchObject({
-      name: "名前だけ残す",
-      avatarId: null,
-    });
+    const iconOnly = await client().profile.get();
+    expect(iconOnly.name).toBe("名前だけ変更");
+    expect(iconOnly.avatarId).toBeTruthy();
+    expect(iconOnly.avatarId).not.toBe(saved.avatarId);
   } finally {
     await restoreProfile();
     await peerContext.close();
@@ -304,10 +319,7 @@ test("all app dialogs dismiss outside but inside clicks and drags leave them ope
         .getByRole("button", { name: "タスク一覧の表示設定", exact: true })
         .click(),
     () => page.getByRole("button", { name: "通知", exact: true }).click(),
-    () =>
-      page
-        .getByRole("button", { name: "設定とアカウント", exact: true })
-        .click(),
+    () => page.getByRole("button", { name: "設定", exact: true }).click(),
     () =>
       page
         .getByRole("button", { name: "プロジェクトを追加", exact: true })

@@ -7,6 +7,7 @@ import {
   SUMMARY_CARD_IDS,
   type SummaryCard,
 } from "../packages/shared/src/index";
+import { openSettings } from "./settings-helper";
 
 const labels: Record<SummaryCard, string> = {
   all: "すべてのタスク",
@@ -250,9 +251,7 @@ test("all seven cards and their settings fit phones and failed saves keep the ch
     animations: "disabled",
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await openSettings(page, "theme");
   await page.getByLabel("表示テーマ", { exact: true }).selectOption("dark");
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page
@@ -297,9 +296,7 @@ test("all seven cards and their settings fit phones and failed saves keep the ch
   await noOverflow(page);
   await saveChoice(page, DEFAULT_SUMMARY_CARDS);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await openSettings(page, "theme");
   await page.getByLabel("表示テーマ", { exact: true }).selectOption("light");
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await page

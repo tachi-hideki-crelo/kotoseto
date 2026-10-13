@@ -9,6 +9,7 @@ import {
   type SummaryCard,
   type TaskFields,
 } from "../packages/shared/src/index";
+import { openSettings } from "./settings-helper";
 
 const labels: Record<SummaryCard, string> = {
   all: "すべてのタスク",
@@ -410,9 +411,7 @@ test("opens each summary category, shows status lists and retention copy on desk
     await expect(dialog).toHaveCount(0);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await openSettings(page, "theme");
   await page.getByLabel("表示テーマ", { exact: true }).selectOption("dark");
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.getByRole("button", { name: "閉じる", exact: true }).click();

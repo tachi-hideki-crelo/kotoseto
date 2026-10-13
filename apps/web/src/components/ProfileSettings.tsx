@@ -15,10 +15,12 @@ export default function ProfileSettings({
   snapshot,
   disabled,
   onRefresh,
+  onLogout,
 }: {
   snapshot: Snapshot;
   disabled: boolean;
   onRefresh: () => Promise<unknown>;
+  onLogout: () => Promise<void>;
 }) {
   const initial = snapshot.profile ?? {
     name: null,
@@ -149,7 +151,7 @@ export default function ProfileSettings({
         </div>
       </div>
       <p className="form-hint">
-        初期設定はGoogleアカウントの名前とアイコンです。ここでの変更はPC・スマホの両方に反映されます。
+        名前とアイコンの変更はPC・スマホの両方に反映されます。
       </p>
       <Field label="表示する名前">
         <input
@@ -164,16 +166,6 @@ export default function ProfileSettings({
         />
       </Field>
       <div className="profile-actions">
-        <Button
-          variant="outline"
-          disabled={disabled || busy}
-          onClick={() => {
-            setName(initial.googleName);
-            setSaved(false);
-          }}
-        >
-          Googleの名前に戻す
-        </Button>
         <label className={`button-like ${disabled || busy ? "disabled" : ""}`}>
           アイコンを変更
           <input
@@ -188,17 +180,6 @@ export default function ProfileSettings({
             }}
           />
         </label>
-        <Button
-          variant="outline"
-          disabled={disabled || busy}
-          onClick={() => {
-            setAvatarId(null);
-            setPreview(null);
-            setSaved(false);
-          }}
-        >
-          Googleのアイコンに戻す
-        </Button>
       </div>
       <p className="form-hint">アイコン画像はJPEG・PNG・WebP、2MBまで。</p>
       {error && (
@@ -242,6 +223,13 @@ export default function ProfileSettings({
       )}
       <Button disabled={disabled || busy} onClick={() => void save()}>
         {busy ? "保存中…" : "プロフィールを保存"}
+      </Button>
+      <Button
+        variant="outline"
+        disabled={disabled || busy}
+        onClick={() => void onLogout()}
+      >
+        ログアウト
       </Button>
     </section>
   );

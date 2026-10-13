@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openSettings } from "./settings-helper";
 
 const screenshots = "output/chat-ui/2026-10-10";
 
@@ -23,9 +24,7 @@ async function openChat(page: Page, user = "demo-owner") {
 async function setTheme(page: Page, value: "light" | "dark") {
   if (await page.getByRole("button", { name: "メニューを開く" }).isVisible())
     await page.getByRole("button", { name: "メニューを開く" }).click();
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await openSettings(page, "theme");
   const select = page.getByLabel("表示テーマ", { exact: true });
   await select.selectOption(value);
   await expect(select).toHaveValue(value);

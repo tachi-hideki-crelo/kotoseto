@@ -26,6 +26,7 @@ import { ZodError, z } from "zod";
 import { cleanupDeletedFiles } from "./file-deletions";
 import { download, upload } from "./files";
 import { dailyMaintenance, reminders, weeklyBackup } from "./jobs";
+import { downloadNativeApk } from "./native-apk";
 import { downloadAvatar, uploadAvatar } from "./profile-avatars";
 import { dispatchPush } from "./push";
 import { generateRecurringTasks } from "./recurring";
@@ -44,12 +45,15 @@ app.use("/api/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
+  const publicApkHead =
+    c.req.method === "HEAD" && c.req.path.startsWith("/api/native/apk/");
   if (
-    (c.req.method !== "GET" || c.req.header("Upgrade")) &&
+    ((c.req.method !== "GET" && !publicApkHead) || c.req.header("Upgrade")) &&
     !validOrigin(c.req.raw, c.env)
   )
     return c.json({ message: "許可されていない送信元です" }, 403);
-  if (c.req.method !== "GET") await rateLimit(c.req.raw, c.env);
+  if (c.req.method !== "GET" && !publicApkHead)
+    await rateLimit(c.req.raw, c.env);
   await next();
 });
 // Personal card orders can contain up to 2,000 IDs per view. Keep the larger
@@ -93,8 +97,19 @@ app.post("/api/dev/session", async (c) => {
   );
   return c.json({ success: true });
 });
-app.get("/api/native/release", (c) =>
-  c.json({ release: parseNativeRelease(c.env.ANDROID_RELEASE) }),
+app.get("/api/native/release", (c) => {
+  const release = parseNativeRelease(c.env.ANDROID_RELEASE);
+  // Older APKs validate only Expo URLs. Never offer them an unsupported update.
+  return c.json({
+    release:
+      c.req.query("v") === "2" ||
+      release?.downloadUrl.startsWith("https://expo.dev/")
+        ? release
+        : null,
+  });
+});
+app.on(["GET", "HEAD"], "/api/native/apk/:version/:file", (c) =>
+  downloadNativeApk(c.req.raw, c.env),
 );
 app.get("/api/native/widgets/:slot/calendar", async (c) => {
   const context = await contextFor(c.req.raw, c.env, (p) =>

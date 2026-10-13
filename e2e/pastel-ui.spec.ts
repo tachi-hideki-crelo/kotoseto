@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openSettings } from "./settings-helper";
 
 const screenshots = "output/ui-refresh/2026-10-10";
 
@@ -36,9 +37,7 @@ async function theme(page: Page, value: "light" | "dark") {
   if (await page.getByRole("button", { name: "メニューを開く" }).isVisible()) {
     await page.getByRole("button", { name: "メニューを開く" }).click();
   }
-  await page
-    .getByRole("button", { name: "設定とアカウント", exact: true })
-    .click();
+  await openSettings(page, "theme");
   const select = page.getByLabel("表示テーマ", { exact: true });
   await select.selectOption(value);
   await expect(select).toHaveValue(value);
@@ -333,9 +332,7 @@ for (const width of [360, 390, 768]) {
         fullPage: true,
       });
     await page.getByRole("button", { name: "メニューを開く" }).click();
-    await page
-      .getByRole("button", { name: "設定とアカウント", exact: true })
-      .click();
+    await page.getByRole("button", { name: "設定", exact: true }).click();
     await noOverflow(page);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "ホーム", exact: true }).click();
@@ -391,6 +388,9 @@ test("login card remains readable and fits small screens after logout", async ({
   page,
 }) => {
   await login(page);
+  await page
+    .getByRole("button", { name: "プロフィールを開く", exact: true })
+    .click();
   await page.getByRole("button", { name: "ログアウト", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /Googleでログイン/ }),

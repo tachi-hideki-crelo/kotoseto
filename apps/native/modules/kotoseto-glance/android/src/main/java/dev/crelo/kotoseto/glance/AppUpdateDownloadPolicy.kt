@@ -9,12 +9,21 @@ import java.util.Locale
 internal fun isTrustedAppUpdateDownload(url: URL): Boolean {
   if (url.protocol != "https" || url.userInfo != null || url.port !in listOf(-1, 443)) return false
   return when (url.host.lowercase(Locale.ROOT)) {
+    "taskroom.crelo1119.workers.dev" -> url.query == null && url.ref == null && url.path.matches(
+      Regex("/api/native/apk/\\d+\\.\\d+\\.\\d+/[a-f0-9]{64}\\.apk")
+    )
     "expo.dev", "api.expo.dev", "wf-artifacts.eascdn.net" -> true
     "storage.googleapis.com" -> url.path.matches(
       Regex("/eas-share-artifacts-production/production/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\\.apk")
     )
     else -> false
   }
+}
+
+internal fun isValidAppUpdateArtifact(url: String, version: String, hash: String): Boolean {
+  if (!hash.matches(Regex("[a-f0-9]{64}"))) return false
+  return url.matches(Regex("https://expo\\.dev/artifacts/eas/[A-Za-z0-9_-]+\\.apk")) ||
+    (version.matches(Regex("\\d+\\.\\d+\\.\\d+")) && url == "https://taskroom.crelo1119.workers.dev/api/native/apk/$version/$hash.apk")
 }
 
 // Validate each redirect before opening the next connection. Downloads never

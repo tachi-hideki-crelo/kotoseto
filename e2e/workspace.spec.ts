@@ -231,6 +231,9 @@ test("offline mode is read-only and logout clears user caches", async ({
   await page.getByRole("button", { name: "閉じる", exact: true }).click();
   await context.setOffline(false);
   await expect(page.locator(".offline-banner")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "プロフィールを開く", exact: true })
+    .click();
   await page.getByRole("button", { name: "ログアウト", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /Googleでログイン/ }),

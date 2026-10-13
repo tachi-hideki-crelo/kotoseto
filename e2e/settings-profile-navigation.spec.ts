@@ -1,0 +1,121 @@
+import { expect, type Page, test } from "@playwright/test";
+import { openSettings } from "./settings-helper";
+
+async function login(page: Page) {
+  await page.context().addCookies([
+    {
+      name: "taskroom_dev",
+      value: "demo-owner",
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8788",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.goto("/?project=project-web");
+  await expect(page.locator(".content-tabs")).toBeVisible();
+}
+
+test("header and sidebar open the settings menu; profile is a separate dialog", async ({
+  page,
+}) => {
+  await login(page);
+  await expect(
+    page.getByRole("button", { name: "設定とアカウント", exact: true }),
+  ).toHaveCount(0);
+  let dialog = await openSettings(page);
+  for (const label of [
+    "プロフィール",
+    "表示テーマ",
+    "完了したタスクの表示",
+    "定期タスクの管理",
+  ])
+    await expect(
+      dialog.getByRole("button", { name: label, exact: true }),
+    ).toBeVisible();
+  await expect(dialog.locator(".settings-menu-icon svg")).toHaveCount(4);
+  await expect(
+    dialog.getByText("名前・アイコンの変更とログアウト", { exact: true }),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("表示する名前", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    dialog.getByRole("button", { name: "ログアウト", exact: true }),
+  ).toHaveCount(0);
+  await dialog
+    .getByRole("button", { name: "プロフィール", exact: true })
+    .click();
+  const profile = page.getByRole("dialog", {
+    name: "プロフィール",
+    exact: true,
+  });
+  await expect(
+    profile.getByLabel("表示する名前", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    profile.getByRole("button", { name: "ログアウト", exact: true }),
+  ).toBeVisible();
+  await expect(
+    profile.getByRole("button", { name: /Googleの.*に戻す/ }),
+  ).toHaveCount(0);
+  await profile
+    .getByRole("button", { name: "設定に戻る", exact: true })
+    .click();
+  await expect(profile).toHaveCount(0);
+  dialog = page.getByRole("dialog", { name: "設定", exact: true });
+  await expect(
+    dialog.getByRole("button", { name: "表示テーマ", exact: true }),
+  ).toBeVisible();
+  await page.mouse.click(4, 4);
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(dialog).toBeVisible();
+});
+
+test("both account icons open the signed-in profile without the settings form", async ({
+  page,
+}) => {
+  await login(page);
+  for (const entry of ["自分のプロフィールを開く", "プロフィールを開く"]) {
+    await page.getByRole("button", { name: entry, exact: true }).click();
+    const profile = page.getByRole("dialog", {
+      name: "プロフィール",
+      exact: true,
+    });
+    await expect(
+      profile.getByLabel("表示する名前", { exact: true }),
+    ).toHaveValue("立 秀樹");
+    await expect(
+      profile.getByText("owner@example.test", { exact: true }),
+    ).toBeVisible();
+    await expect(profile.getByLabel("表示テーマ", { exact: true })).toHaveCount(
+      0,
+    );
+    await page.mouse.click(4, 4);
+    await expect(profile).toHaveCount(0);
+  }
+});
+
+test("logging out from the profile ends the local session", async ({
+  page,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "プロフィールを開く", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "プロフィール", exact: true })
+    .getByRole("button", { name: "ログアウト", exact: true })
+    .click();
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect
+    .poll(
+      async () =>
+        (await page.context().cookies()).find(
+          (cookie) => cookie.name === "taskroom_dev",
+        )?.value,
+    )
+    .toBe("logged-out");
+  await expect(page.getByRole("button", { name: /Googleで/ })).toBeVisible();
+});

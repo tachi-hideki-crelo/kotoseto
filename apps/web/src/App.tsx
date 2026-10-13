@@ -2,11 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Attachment,
   authConfigSchema,
-  type CompletedTaskVisibility,
   DEFAULT_LAYOUT,
   filterTasks,
   isTaskVisible,
-  type Layout,
   type Message,
   STATUS_LABELS,
   type Status,
@@ -24,6 +22,7 @@ import {
   Bell,
   CheckCheck,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleCheck,
   FolderClosed,
@@ -31,13 +30,13 @@ import {
   Inbox,
   LayoutDashboard,
   LoaderCircle,
-  LogOut,
   Menu,
   MessageSquare,
   NotebookPen,
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Settings2,
   SlidersHorizontal,
   Users,
@@ -55,7 +54,6 @@ import CompletedTaskHistory from "./components/CompletedTaskHistory";
 import {
   Avatar,
   Button,
-  Field,
   Modal,
   ProjectDot,
   WorkspaceSprout,
@@ -64,6 +62,7 @@ import Notes from "./components/Notes";
 import ProfileSettings from "./components/ProfileSettings";
 import ProjectDialog from "./components/ProjectDialog";
 import RecurringTaskManager from "./components/RecurringTaskManager";
+import SettingsDialog from "./components/SettingsDialog";
 import SourceDialog from "./components/SourceDialog";
 import TaskDialog from "./components/TaskDialog";
 import TaskOverview from "./components/TaskOverview";
@@ -93,8 +92,6 @@ export default function App() {
   const [newProjectId, setNewProjectId] = useState<string | undefined>();
   const [sourcePreviewId, setSourcePreviewId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
-  const [completedTaskVisibilityError, setCompletedTaskVisibilityError] =
-    useState<string | null>(null);
   useEffect(() => {
     const update = () => setNow(new Date());
     const timer = window.setInterval(update, 30000);
@@ -147,6 +144,8 @@ export default function App() {
     [addMenu, setAddMenu] = useState(false),
     [notificationsOpen, setNotificationsOpen] = useState(false),
     [settingsOpen, setSettingsOpen] = useState(false),
+    [profileOpen, setProfileOpen] = useState(false),
+    [profileFromSettings, setProfileFromSettings] = useState(false),
     [recurringOpen, setRecurringOpen] = useState(false);
   const [busy, setBusy] = useState(false),
     [config, setConfig] = useState<{
@@ -389,14 +388,11 @@ export default function App() {
       throw new Error("オンラインで設定を変更してください");
     await layoutEditor.save(layout);
   }
-  async function changeCompletedTaskVisibility(value: CompletedTaskVisibility) {
-    if (!snapshot?.workspace) return;
-    setCompletedTaskVisibilityError(null);
-    try {
-      await saveLayout({ ...snapshot.layout, completedTaskVisibility: value });
-    } catch (err) {
-      setCompletedTaskVisibilityError(errorMessage(err));
-    }
+  function openProfile(fromSettings = false) {
+    setProfileFromSettings(fromSettings);
+    setProfileOpen(true);
+    setSettingsOpen(false);
+    setSidebarOpen(false);
   }
   async function logout() {
     setBusy(true);
@@ -504,13 +500,6 @@ export default function App() {
   );
   const visibleTasks = scopedTasks.filter((task) =>
     isTaskVisible(task, snapshot.layout.completedTaskVisibility, now),
-  );
-  const people = Array.from(
-    new Map(
-      snapshot.people
-        .filter((p) => !selectedProject || p.projectId === selectedProject)
-        .map((p) => [p.id, p]),
-    ).values(),
   );
   // A cached detail can predate board/calendar edits. Wait for a fresh read on
   // each opening; later background reads still preserve the open form's input.
@@ -669,10 +658,15 @@ export default function App() {
             className="settings-link"
             onClick={() => setSettingsOpen(true)}
           >
-            <Settings2 size={16} />
-            設定とアカウント
+            <Settings size={16} />
+            設定
           </button>
-          <div className="profile">
+          <button
+            type="button"
+            className="profile profile-link"
+            aria-label="自分のプロフィールを開く"
+            onClick={() => openProfile()}
+          >
             <Avatar person={snapshot.user} />
             <div>
               <strong>{snapshot.user.name}</strong>
@@ -680,16 +674,8 @@ export default function App() {
                 {snapshot.local ? "ローカルプレビュー" : "チームメンバー"}
               </small>
             </div>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="ログアウト"
-              onClick={() => void logout()}
-              disabled={busy || !workspace.online}
-            >
-              <LogOut size={15} />
-            </button>
-          </div>
+            <ChevronRight size={16} aria-hidden />
+          </button>
         </div>
       </aside>
       <main className="main">
@@ -729,6 +715,15 @@ export default function App() {
           >
             <Bell size={18} />
             {unread > 0 && <i />}
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="設定を開く"
+            title="設定"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings size={19} />
           </button>
         </header>
         <div className="page-content">
@@ -800,14 +795,15 @@ export default function App() {
                 {project?.description && <p>{project.description}</p>}
               </div>
               <div className="heading-actions">
-                <div className="avatar-group">
-                  {people.slice(0, 4).map((p) => (
-                    <Avatar key={p.id} person={p} />
-                  ))}
-                  {people.length > 4 && (
-                    <span className="avatar">+{people.length - 4}</span>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  className="profile-avatar-button"
+                  aria-label="プロフィールを開く"
+                  title="プロフィール"
+                  onClick={() => openProfile()}
+                >
+                  <Avatar person={snapshot.user} />
+                </button>
                 {project && (
                   <Button
                     variant="outline"
@@ -1446,82 +1442,48 @@ export default function App() {
         </Modal>
       )}
       {settingsOpen && (
-        <Modal
-          title="設定とアカウント"
-          closeOnBackdrop
+        <SettingsDialog
+          snapshot={snapshot}
+          disabled={disabled}
           onClose={() => setSettingsOpen(false)}
+          onProfile={() => openProfile(true)}
+          onRecurring={() => {
+            setSettingsOpen(false);
+            setRecurringOpen(true);
+          }}
+          onTheme={(theme) => saveLayout((layout) => ({ ...layout, theme }))}
+          onCompletedVisibility={(completedTaskVisibility) =>
+            saveLayout((layout) => ({ ...layout, completedTaskVisibility }))
+          }
+        />
+      )}
+      {profileOpen && (
+        <Modal
+          title="プロフィール"
+          closeOnBackdrop
+          onClose={() => setProfileOpen(false)}
         >
           <div className="modal-body stack-form">
+            {profileFromSettings && (
+              <Button
+                variant="ghost"
+                className="settings-back"
+                onClick={() => {
+                  setProfileOpen(false);
+                  setSettingsOpen(true);
+                }}
+              >
+                <ChevronLeft size={17} />
+                設定に戻る
+              </Button>
+            )}
             <ProfileSettings
               key={snapshot.user.id}
               snapshot={snapshot}
               disabled={disabled}
               onRefresh={refresh}
+              onLogout={logout}
             />
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSettingsOpen(false);
-                setRecurringOpen(true);
-              }}
-            >
-              定期タスクの管理
-            </Button>
-            <Field label="表示テーマ">
-              <select
-                value={snapshot.layout.theme}
-                onChange={(e) =>
-                  void saveLayout({
-                    ...snapshot.layout,
-                    theme: e.target.value as Layout["theme"],
-                  }).catch(() => undefined)
-                }
-                disabled={disabled || !snapshot.workspace}
-              >
-                <option value="system">端末の設定に合わせる</option>
-                <option value="light">ライト</option>
-                <option value="dark">ダーク</option>
-              </select>
-            </Field>
-            <Field label="完了したタスクの表示">
-              <select
-                value={snapshot.layout.completedTaskVisibility ?? "keep"}
-                onChange={(e) =>
-                  void changeCompletedTaskVisibility(
-                    e.target.value as CompletedTaskVisibility,
-                  )
-                }
-                disabled={disabled || !snapshot.workspace}
-                aria-describedby="completed-task-visibility-hint"
-              >
-                <option value="keep">そのまま表示する</option>
-                <option value="immediate">完了したら非表示</option>
-                <option value="7_days">完了から7日後に非表示</option>
-                <option value="1_month">完了から1か月後に非表示</option>
-                <option value="3_months">完了から3か月後に非表示</option>
-              </select>
-            </Field>
-            <p id="completed-task-visibility-hint" className="form-hint">
-              自分の一覧・ボード・カレンダー・カードだけに適用されます。非表示のタスクは「過去のタスク」で確認できます。通常の一覧には直近50件の完了タスクを表示します。
-              <br />
-              完了日時からの経過で判定します。TOPは履歴内のタスクも含めて集計します。完了から1年を過ぎたタスクは、チーム全員の共有データから自動削除されます。
-            </p>
-            {completedTaskVisibilityError && (
-              <p className="form-error" role="alert">
-                保存できませんでした。{completedTaskVisibilityError}
-              </p>
-            )}
-            <p className="form-hint">
-              表示の設定は、あなたのアカウントに保存されます。期限の表示は日本時間です。
-            </p>
-            <Button
-              variant="outline"
-              onClick={() => void logout()}
-              disabled={busy || !workspace.online}
-            >
-              <LogOut size={15} />
-              ログアウト
-            </Button>
           </div>
         </Modal>
       )}

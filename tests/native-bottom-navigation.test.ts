@@ -18,6 +18,14 @@ const { buttons, safeAreaEdges } = vi.hoisted(() => ({
   safeAreaEdges: [] as string[][],
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "web" },
+  Image: ({
+    source,
+    accessibilityLabel,
+  }: {
+    source: { uri: string };
+    accessibilityLabel: string;
+  }) => createElement("img", { src: source.uri, alt: accessibilityLabel }),
   Pressable: (props: ButtonProps) => {
     buttons.set(props.accessibilityLabel, props);
     return createElement(
@@ -38,6 +46,10 @@ vi.mock("react-native", () => ({
     createElement("span", {}, children),
   StyleSheet: { create: <T>(styles: T) => styles },
   useColorScheme: () => "light",
+}));
+vi.mock("../apps/native/src/lib/auth", () => ({
+  API_ORIGIN: "http://127.0.0.1:8788",
+  authClient: { getCookie: vi.fn() },
 }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({
@@ -87,7 +99,7 @@ describe("native bottom navigation", () => {
         "チャット",
         "タスクを追加",
         "メモ",
-        "過去のタスク",
+        "マイページ",
       ]);
       expect(buttons.get("タスクを追加")?.accessibilityRole).toBe("button");
       // The action has an accessible label, but no visible text below the plus.
@@ -110,7 +122,7 @@ describe("native bottom navigation", () => {
           : mode === "notes"
             ? "メモ"
             : mode === "history"
-              ? "過去のタスク"
+              ? "マイページ"
               : "ホーム";
       const selected = [...buttons.values()].filter(
         (button) => button.accessibilityState.selected,
@@ -125,7 +137,7 @@ describe("native bottom navigation", () => {
     ["ホーム", "page"],
     ["チャット", "chat"],
     ["メモ", "notes"],
-    ["過去のタスク", "history"],
+    ["マイページ", "profile"],
   ] as const)("opens %s without creating a task", (label, mode) => {
     render();
     buttons.get(label)?.onPress();
@@ -155,7 +167,7 @@ describe("native bottom navigation", () => {
     render({ canAdd: false });
     expect(buttons.get("タスクを追加")?.disabled).toBe(true);
     expect(buttons.get("タスクを追加")?.accessibilityState.disabled).toBe(true);
-    for (const label of ["ホーム", "チャット", "メモ", "過去のタスク"])
+    for (const label of ["ホーム", "チャット", "メモ", "マイページ"])
       expect(buttons.get(label)?.disabled).toBe(false);
   });
   it("locks section switching and creation during an attachment upload", () => {
@@ -165,5 +177,22 @@ describe("native bottom navigation", () => {
       expect(button.disabled).toBe(true);
       expect(button.accessibilityState.disabled).toBe(true);
     }
+  });
+  it("keeps my page selected and displays the signed-in account icon", () => {
+    const html = render({
+      mode: "profile",
+      person: {
+        id: "user-own",
+        name: "自分の名前",
+        image: "https://lh3.googleusercontent.com/a/avatar.png",
+      },
+    });
+    expect(buttons.get("マイページ")?.accessibilityState.selected).toBe(true);
+    expect(html).toContain(
+      'src="https://lh3.googleusercontent.com/a/avatar.png"',
+    );
+    expect(html).not.toContain("過去のタスク");
+    buttons.get("マイページ")?.onPress();
+    expect(defaults.onSelect).toHaveBeenCalledExactlyOnceWith("profile");
   });
 });

@@ -8,6 +8,7 @@
       "!**/dist-native",
       "!apps/native/android",
       "!apps/native/ios",
+      "!apps/native/modules/**/android/build",
       "!apps/native/.expo",
       "!**/.wrangler",
       "!**/.turbo",

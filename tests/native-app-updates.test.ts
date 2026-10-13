@@ -52,6 +52,9 @@ it("offers only a newer version and never sends authentication to the public rel
     release,
   });
   expect(fake.fetch.mock.calls[0][1]).toMatchObject({ credentials: "omit" });
+  expect(fake.fetch.mock.calls[0][0]).toBe(
+    "https://taskroom.crelo1119.workers.dev/api/native/release?v=2",
+  );
   expect(fake.fetch.mock.calls[0][1].headers).toBeUndefined();
   fake.fetch.mockResolvedValueOnce(
     Response.json({ release: { ...release, versionCode: 4 } }),
@@ -67,6 +70,31 @@ it("offers only a newer version and never sends authentication to the public rel
     new Response("Unavailable", { status: 503 }),
   );
   await expect(checkAppUpdate()).rejects.toThrow("取得できません");
+});
+
+it("accepts only the dedicated service download with matching version and checksum", () => {
+  const direct = {
+    ...release,
+    downloadUrl: `https://taskroom.crelo1119.workers.dev/api/native/apk/${release.version}/${release.sha256}.apk`,
+  };
+  expect(parseNativeRelease(JSON.stringify(direct))).toEqual(direct);
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  for (const url of [
+    `${direct.downloadUrl}?token=secret`,
+    `${direct.downloadUrl}#extra`,
+    direct.downloadUrl.replace(
+      "taskroom.crelo1119.workers.dev",
+      "other.workers.dev",
+    ),
+    direct.downloadUrl.replace("0.1.4", "0.1.5"),
+    direct.downloadUrl.replace(release.sha256, "b".repeat(64)),
+    direct.downloadUrl.replace("/api/native/apk/", "/api/files/"),
+  ])
+    expect(
+      parseNativeRelease(JSON.stringify({ ...direct, downloadUrl: url })),
+    ).toBeNull();
+  expect(error.mock.calls.flat().join(" ")).not.toContain("secret");
+  error.mockRestore();
 });
 it("passes verified release data to the Android installer and propagates failure", async () => {
   const { installAppUpdate } = await import(

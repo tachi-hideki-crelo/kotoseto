@@ -40,7 +40,7 @@ export async function checkAppUpdate(): Promise<{
 } | null> {
   if (!native) return null;
   const current = await native.installedVersion();
-  const response = await fetch(`${API_ORIGIN}/api/native/release`, {
+  const response = await fetch(`${API_ORIGIN}/api/native/release?v=2`, {
     credentials: "omit",
     signal: AbortSignal.timeout(15000),
   });

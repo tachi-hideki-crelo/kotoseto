@@ -1,360 +1,87 @@
-import { type Layout, layoutSchema } from "@taskroom/shared";
-import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  SUMMARY_DESCRIPTIONS,
-  SUMMARY_LABELS,
-} from "../components/TaskCollectionSheet";
-import { api, errorMessage } from "../lib/api";
-import {
-  moveSummaryCard,
-  summarySettingsOrder,
-  toggleSummaryCard,
-} from "../lib/display-settings";
-import { operationFor, type PendingOperation } from "../lib/operation";
+import { SettingsHeader, SettingsRow } from "../components/SettingsMenu";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 
-const themes = [
-  { value: "system", label: "端末に合わせる" },
-  { value: "light", label: "ライト" },
-  { value: "dark", label: "ダーク" },
-] as const;
-const completedOptions = [
-  { value: "keep", label: "そのまま表示する" },
-  { value: "immediate", label: "完了したら非表示" },
-  { value: "7_days", label: "7日後に非表示" },
-  { value: "1_month", label: "1か月後に非表示" },
-  { value: "3_months", label: "3か月後に非表示" },
-] as const;
-
-export default function DisplaySettingsRoute() {
-  const { data, userId, error, authInvalid } = useWorkspace();
+export default function SettingsRoute() {
   const { styles } = useThemedStyles(createStyles);
-  if (!data)
-    return (
-      <SafeAreaView style={styles.page}>
-        <View style={styles.content}>
+  const { data, error, authInvalid } = useWorkspace();
+  return (
+    <SafeAreaView style={styles.page}>
+      <SettingsHeader title="設定" />
+      <ScrollView contentContainerStyle={styles.content}>
+        {!data ? (
           <Text style={styles.hint}>
             {authInvalid
               ? "ログインし直してください。"
-              : (error ?? "表示設定を読み込んでいます。")}
+              : (error ?? "設定を読み込んでいます。")}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace("/")}
-            style={styles.back}
-          >
-            <Text style={styles.link}>ホームへ戻る</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
-    );
-  return (
-    <DisplaySettings
-      key={userId}
-      initial={data.layout}
-      initialVersion={data.layoutVersion}
-    />
-  );
-}
-function DisplaySettings({
-  initial,
-  initialVersion,
-}: {
-  initial: Layout;
-  initialVersion: number;
-}) {
-  const workspace = useWorkspace(),
-    snapshot = workspace.data;
-  const { colors, styles } = useThemedStyles(createStyles);
-  const [draft, setDraft] = useState(initial);
-  const [version, setVersion] = useState(initialVersion);
-  const [busy, setBusy] = useState(false),
-    [conflict, setConflict] = useState(false);
-  const [error, setError] = useState<string | null>(null),
-    [saved, setSaved] = useState(false);
-  const pending = useRef<PendingOperation | null>(null),
-    lock = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const disabled = !workspace.editable || busy || conflict;
-  function change(patch: Partial<Layout>) {
-    setDraft((current) => ({ ...current, ...patch }));
-    pending.current = null;
-    setError(null);
-    setSaved(false);
-  }
-  async function save() {
-    if (disabled || lock.current || !snapshot?.workspace) return;
-    const layout = layoutSchema.safeParse({
-      ...snapshot.layout,
-      theme: draft.theme,
-      completedTaskVisibility: draft.completedTaskVisibility,
-      summaryCards: draft.summaryCards,
-    });
-    if (!layout.success) {
-      setError("表示設定を確認してください");
-      return;
-    }
-    lock.current = true;
-    setBusy(true);
-    setError(null);
-    const fields = {
-      workspaceId: snapshot.workspace.id,
-      platform: "mobile" as const,
-      summaryCardsVersion: 2 as const,
-      version,
-      layout: layout.data,
-    };
-    pending.current = operationFor(pending.current, fields, Crypto.randomUUID);
-    try {
-      const result = await api.layout.save({
-        ...fields,
-        operationId: pending.current.id,
-      });
-      if (!mounted.current) return;
-      pending.current = null;
-      setVersion(result.version);
-      setSaved(true);
-      const refreshed = await workspace.refresh(true);
-      if (!mounted.current) return;
-      if (refreshed) router.back();
-      else
-        setError("設定は保存しました。画面の再読み込みを再試行してください。");
-    } catch (cause) {
-      if (!mounted.current) return;
-      setError(errorMessage(cause));
-      if (
-        cause &&
-        typeof cause === "object" &&
-        "code" in cause &&
-        cause.code === "CONFLICT"
-      )
-        setConflict(true);
-    } finally {
-      lock.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
-  async function reload() {
-    setBusy(true);
-    try {
-      const fresh = await api.snapshot({
-        platform: "mobile",
-        completedHistory: true,
-        summaryCardsVersion: 2,
-      });
-      if (!mounted.current) return;
-      if (fresh.user.id !== workspace.userId)
-        throw new Error("ログインし直してください");
-      setDraft(fresh.layout);
-      setVersion(fresh.layoutVersion);
-      setConflict(false);
-      setError(null);
-      setSaved(false);
-      pending.current = null;
-      await workspace.refresh(true);
-    } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  }
-  return (
-    <SafeAreaView style={styles.page}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => router.back()}
-          style={styles.back}
-        >
-          <Text style={styles.link}>‹ 戻る</Text>
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.title}>
-          スマホの表示設定
-        </Text>
-      </View>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.hint}>
-          スマホ専用の表示設定です。PCのビューや概要カードには反映されません。
-        </Text>
-        <Text style={styles.heading}>表示テーマ</Text>
-        <View style={styles.options}>
-          {themes.map((item) => (
-            <Pressable
-              key={item.value}
-              accessibilityRole="radio"
-              accessibilityState={{
-                checked: draft.theme === item.value,
-                disabled,
-              }}
-              disabled={disabled}
-              onPress={() => change({ theme: item.value })}
-              style={[
-                styles.option,
-                draft.theme === item.value && styles.selected,
-                disabled && styles.disabled,
-              ]}
-            >
-              <Text style={styles.text}>
-                {draft.theme === item.value ? "✓ " : ""}
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={styles.heading}>完了したタスクの表示</Text>
-        {completedOptions.map((item) => (
-          <Pressable
-            key={item.value}
-            accessibilityRole="radio"
-            accessibilityState={{
-              checked: draft.completedTaskVisibility === item.value,
-              disabled,
-            }}
-            disabled={disabled}
-            onPress={() => change({ completedTaskVisibility: item.value })}
-            style={[
-              styles.option,
-              draft.completedTaskVisibility === item.value && styles.selected,
-              disabled && styles.disabled,
-            ]}
-          >
-            <Text style={styles.text}>
-              {draft.completedTaskVisibility === item.value ? "✓ " : ""}
-              {item.label}
+        ) : (
+          <>
+            <Text accessibilityRole="header" style={styles.heading}>
+              アカウント
             </Text>
-          </Pressable>
-        ))}
-        <Text style={styles.hint}>
-          この画面からの非表示は、タスクの共有データを削除しません。「過去のタスク」で確認できます。
-        </Text>
-        <Text style={styles.heading}>タスクの概要カード</Text>
-        <Text style={styles.hint}>
-          表示するカードにチェックを入れ、↑ ↓
-          で順番を変更できます。カードをタップすると詳細が開きます。
-        </Text>
-        {summarySettingsOrder(draft.summaryCards).map((card) => {
-          const index = draft.summaryCards.indexOf(card),
-            selected = index >= 0;
-          return (
-            <View key={card} style={styles.cardRow}>
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityLabel={SUMMARY_LABELS[card]}
-                accessibilityState={{ checked: selected, disabled }}
-                disabled={disabled}
-                onPress={() =>
-                  change({
-                    summaryCards: toggleSummaryCard(draft.summaryCards, card),
-                  })
-                }
-                style={[styles.check, disabled && styles.disabled]}
-              >
-                <Text style={styles.text}>
-                  {selected ? "☑" : "□"} {SUMMARY_LABELS[card]}
-                </Text>
-                <Text style={styles.hint}>{SUMMARY_DESCRIPTIONS[card]}</Text>
-              </Pressable>
-              {selected && (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${SUMMARY_LABELS[card]}を前へ移動`}
-                    disabled={disabled || index === 0}
-                    onPress={() =>
-                      change({
-                        summaryCards: moveSummaryCard(
-                          draft.summaryCards,
-                          card,
-                          -1,
-                        ),
-                      })
-                    }
-                    style={[
-                      styles.arrow,
-                      (disabled || index === 0) && styles.disabled,
-                    ]}
-                  >
-                    <Text style={styles.link}>↑</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${SUMMARY_LABELS[card]}を後へ移動`}
-                    disabled={
-                      disabled || index === draft.summaryCards.length - 1
-                    }
-                    onPress={() =>
-                      change({
-                        summaryCards: moveSummaryCard(
-                          draft.summaryCards,
-                          card,
-                          1,
-                        ),
-                      })
-                    }
-                    style={[
-                      styles.arrow,
-                      (disabled || index === draft.summaryCards.length - 1) &&
-                        styles.disabled,
-                    ]}
-                  >
-                    <Text style={styles.link}>↓</Text>
-                  </Pressable>
-                </>
-              )}
-            </View>
-          );
-        })}
-        {!draft.summaryCards.length && (
-          <Text style={styles.hint}>概要カードをすべて非表示にします。</Text>
-        )}
-        {error && (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        )}
-        {(conflict || saved) && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy || !workspace.online}
-            onPress={() => void reload()}
-            style={styles.option}
-          >
-            <Text style={styles.link}>最新の設定を読み込む</Text>
-          </Pressable>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          disabled={disabled || saved}
-          onPress={() => void save()}
-          style={[styles.save, (disabled || saved) && styles.disabled]}
-        >
-          {busy ? (
-            <ActivityIndicator color={colors.primaryForeground} />
-          ) : (
-            <Text style={styles.saveText}>
-              {saved ? "保存しました" : "設定を保存"}
+            <SettingsRow
+              icon="profile"
+              title="プロフィール"
+              description="名前・アイコンの変更とログアウト"
+              onPress={() => router.navigate("/profile")}
+            />
+            <Text accessibilityRole="header" style={styles.heading}>
+              表示とタスク
             </Text>
-          )}
-        </Pressable>
+            <SettingsRow
+              icon="theme"
+              title="表示テーマ"
+              description="ライト・ダーク・端末に合わせた表示を選びます"
+              onPress={() =>
+                router.push({
+                  pathname: "/display-settings",
+                  params: { section: "theme" },
+                })
+              }
+            />
+            <SettingsRow
+              icon="completed"
+              title="完了したタスクの表示"
+              description="完了したタスクを非表示にするタイミングを選びます"
+              onPress={() =>
+                router.push({
+                  pathname: "/display-settings",
+                  params: { section: "completed" },
+                })
+              }
+            />
+            <SettingsRow
+              icon="summary"
+              title="タスクの概要カード"
+              description="表示するカードと並び順を変更します"
+              onPress={() =>
+                router.push({
+                  pathname: "/display-settings",
+                  params: { section: "summary" },
+                })
+              }
+            />
+            <SettingsRow
+              icon="recurring"
+              title="定期タスクの管理"
+              description="繰り返し設定の確認・停止・削除を行います"
+              onPress={() => router.push("/recurring-tasks")}
+            />
+            <Text accessibilityRole="header" style={styles.heading}>
+              通知
+            </Text>
+            <SettingsRow
+              icon="notifications"
+              title="プッシュ通知"
+              description="このスマホへのお知らせをオン・オフにします"
+              onPress={() => router.push("/push-settings")}
+            />
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -362,61 +89,13 @@ function DisplaySettings({
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
     page: { flex: 1, backgroundColor: colors.background },
-    header: {
-      flexDirection: "row",
-      alignItems: "center",
-      padding: 16,
-      gap: 12,
-    },
-    back: { padding: 8 },
-    title: { fontSize: 19, fontWeight: "700", color: colors.foreground },
-    content: { padding: 20, gap: 12, paddingBottom: 40 },
+    content: { paddingHorizontal: 20, paddingBottom: 30 },
     heading: {
-      color: colors.foreground,
-      fontSize: 16,
+      color: colors.mutedForeground,
+      fontSize: 13,
       fontWeight: "700",
-      marginTop: 16,
+      marginTop: 20,
+      marginBottom: 8,
     },
-    hint: { color: colors.mutedForeground, fontSize: 13, lineHeight: 20 },
-    options: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    option: {
-      padding: 14,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
-    },
-    selected: { backgroundColor: colors.accent, borderColor: colors.primary },
-    text: { color: colors.foreground, fontSize: 15 },
-    link: { color: colors.primary, fontSize: 16 },
-    cardRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-      paddingHorizontal: 8,
-    },
-    check: { flex: 1, minHeight: 52, justifyContent: "center", padding: 8 },
-    arrow: {
-      width: 44,
-      height: 44,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    disabled: { opacity: 0.45 },
-    error: { color: colors.destructive, lineHeight: 22 },
-    save: {
-      backgroundColor: colors.primary,
-      borderRadius: 14,
-      padding: 16,
-      alignItems: "center",
-      marginTop: 12,
-    },
-    saveText: {
-      color: colors.primaryForeground,
-      fontSize: 16,
-      fontWeight: "700",
-    },
+    hint: { color: colors.mutedForeground, fontSize: 14, lineHeight: 22 },
   });
