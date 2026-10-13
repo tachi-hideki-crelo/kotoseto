@@ -6,6 +6,7 @@
       "!**/node_modules",
       "!**/dist",
       "!**/dist-native",
+      "!output",
       "!apps/native/android",
       "!apps/native/ios",
       "!apps/native/modules/**/android/build",

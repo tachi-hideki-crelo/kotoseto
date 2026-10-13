@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.21\",\"versionCode\":22,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/DX31yGrNt8Q4TX0YNqf5BZbiLETQ4hv5Qiht08ygyTY.apk\",\"sha256\":\"0f5288669f5253999b2e78f321d71d70f280cad8e9c9f5b6d85ef4405f60599a\",\"notes\":\"ビュー設定の保存処理と保存後の画面遷移を安定化しました。メール登録・ログイン確認コードの画面を追加しました（メール送信機能は送信元の接続後に利用できます）。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.22\",\"versionCode\":23,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.22/f7b01da10bd9ae51ea1c3850de1431c3c08dbf0592b2d63c23b8299b8c583701.apk\",\"sha256\":\"f7b01da10bd9ae51ea1c3850de1431c3c08dbf0592b2d63c23b8299b8c583701\",\"notes\":\"設定とプロフィールを分け、設定をアイコンと説明の一覧にしました。スマホのマイページからプロフィール、ウィジェット設定、過去のタスクを開けます。\"}"
   },
   "d1_databases": [
     {
