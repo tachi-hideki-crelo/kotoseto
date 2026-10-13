@@ -16,6 +16,8 @@
     "APP_ENV": "production",
     "APP_ORIGIN": "https://taskroom.crelo1119.workers.dev",
     "OWNER_EMAIL": "crelo1119@gmail.com",
+    "AUTH_MAIL_FROM": "kotoseto@crelo.dev",
+    "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
     "ANDROID_RELEASE": "{\"version\":\"0.1.21\",\"versionCode\":22,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://expo.dev/artifacts/eas/DX31yGrNt8Q4TX0YNqf5BZbiLETQ4hv5Qiht08ygyTY.apk\",\"sha256\":\"0f5288669f5253999b2e78f321d71d70f280cad8e9c9f5b6d85ef4405f60599a\",\"notes\":\"ビュー設定の保存処理と保存後の画面遷移を安定化しました。メール登録・ログイン確認コードの画面を追加しました（メール送信機能は送信元の接続後に利用できます）。\"}"
