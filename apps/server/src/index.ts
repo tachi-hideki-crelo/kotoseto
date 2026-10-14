@@ -99,10 +99,11 @@ app.post("/api/dev/session", async (c) => {
 });
 app.get("/api/native/release", (c) => {
   const release = parseNativeRelease(c.env.ANDROID_RELEASE);
-  // Older APKs validate only Expo URLs. Never offer them an unsupported update.
+  // v1/v2 APKs have an Expo-only or outdated direct-download validator.
+  // Only offer direct downloads to clients built with the verified v3 policy.
   return c.json({
     release:
-      c.req.query("v") === "2" ||
+      c.req.query("v") === "3" ||
       release?.downloadUrl.startsWith("https://expo.dev/")
         ? release
         : null,

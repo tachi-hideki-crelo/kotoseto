@@ -97,18 +97,21 @@ it("never exposes arbitrary attachment keys, other checksums, old versions or qu
     (await mf.dispatchFetch(release.downloadUrl, { method: "POST" })).status,
   ).not.toBe(200);
 });
-it("offers the direct release only to clients supporting version two", async () => {
+it("does not offer unsupported downloads to v1 or affected v2 clients", async () => {
+  for (const suffix of ["", "?v=2", "?v=unknown"])
+    expect(
+      await (
+        await mf.dispatchFetch(
+          `https://taskroom.crelo1119.workers.dev/api/native/release${suffix}`,
+        )
+      ).json(),
+    ).toEqual({ release: null });
+});
+it("offers the direct release to clients supporting the verified version three policy", async () => {
   expect(
     await (
       await mf.dispatchFetch(
-        "https://taskroom.crelo1119.workers.dev/api/native/release",
-      )
-    ).json(),
-  ).toEqual({ release: null });
-  expect(
-    await (
-      await mf.dispatchFetch(
-        "https://taskroom.crelo1119.workers.dev/api/native/release?v=2",
+        "https://taskroom.crelo1119.workers.dev/api/native/release?v=3",
       )
     ).json(),
   ).toEqual({ release });

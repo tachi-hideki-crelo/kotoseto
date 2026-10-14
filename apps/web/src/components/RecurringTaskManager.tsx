@@ -5,6 +5,7 @@ import {
   recurrenceLabel,
   type Snapshot,
 } from "@taskroom/shared";
+import { ChevronLeft } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
@@ -15,11 +16,13 @@ export default function RecurringTaskManager({
   snapshot,
   disabled,
   onClose,
+  onBack,
   onRefresh,
 }: {
   snapshot: Snapshot;
   disabled: boolean;
   onClose: () => void;
+  onBack: () => void;
   onRefresh: () => Promise<unknown>;
 }) {
   const [projectId, setProjectId] = useState("");
@@ -112,6 +115,15 @@ export default function RecurringTaskManager({
     <>
       <Modal title="定期タスクの管理" onClose={onClose} closeOnBackdrop>
         <div className="modal-body stack-form">
+          <Button
+            variant="ghost"
+            className="settings-back"
+            disabled={!!busy}
+            onClick={onBack}
+          >
+            <ChevronLeft size={17} />
+            設定に戻る
+          </Button>
           <p className="form-hint">
             初回はすぐに作成し、2回目以降は期限の指定日数前に自動追加します。停止しても、作成済みのタスクは残ります。再開すると、期限が過ぎた回は飛ばして次の回から追加します。
           </p>

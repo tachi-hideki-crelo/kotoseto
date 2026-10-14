@@ -1493,6 +1493,10 @@ export default function App() {
           snapshot={snapshot}
           disabled={disabled}
           onClose={() => setRecurringOpen(false)}
+          onBack={() => {
+            setRecurringOpen(false);
+            setSettingsOpen(true);
+          }}
           onRefresh={refresh}
         />
       )}

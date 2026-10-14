@@ -9,7 +9,7 @@ const release = {
   downloadUrl: "https://expo.dev/artifacts/eas/test-only.apk",
   sha256: "a".repeat(64),
   notes: "更新内容",
-};
+} as const;
 const fake = vi.hoisted(() => ({
   installedVersion: vi.fn(async () => ({ version: "0.1.3", versionCode: 4 })),
   installUpdate: vi.fn(async (_json: string) => "installer_opened"),
@@ -21,6 +21,7 @@ vi.mock("../apps/native/src/lib/auth", () => ({
 }));
 
 beforeEach(() => {
+  fake.installedVersion.mockResolvedValue({ version: "0.1.3", versionCode: 4 });
   fake.fetch.mockReset();
   fake.installUpdate.mockClear();
   vi.stubGlobal("fetch", fake.fetch);
@@ -53,7 +54,7 @@ it("offers only a newer version and never sends authentication to the public rel
   });
   expect(fake.fetch.mock.calls[0][1]).toMatchObject({ credentials: "omit" });
   expect(fake.fetch.mock.calls[0][0]).toBe(
-    "https://taskroom.crelo1119.workers.dev/api/native/release?v=2",
+    "https://taskroom.crelo1119.workers.dev/api/native/release?v=3",
   );
   expect(fake.fetch.mock.calls[0][1].headers).toBeUndefined();
   fake.fetch.mockResolvedValueOnce(
@@ -95,6 +96,46 @@ it("accepts only the dedicated service download with matching version and checks
     ).toBeNull();
   expect(error.mock.calls.flat().join(" ")).not.toContain("secret");
   error.mockRestore();
+});
+it("checks direct downloads for both the latest installed APK and a newer available APK", async () => {
+  const { checkAppUpdate, installAppUpdate } = await import(
+    "../apps/native/src/lib/app-updates"
+  );
+  const direct = {
+    ...release,
+    version: "0.1.23",
+    versionCode: 24,
+    downloadUrl: `https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.23/${release.sha256}.apk`,
+  };
+  fake.installedVersion.mockResolvedValue({
+    version: "0.1.23",
+    versionCode: 24,
+  });
+  fake.fetch.mockResolvedValueOnce(Response.json({ release: direct }));
+  await expect(checkAppUpdate()).resolves.toEqual({
+    installed: "0.1.23",
+    release: null,
+  });
+  fake.installedVersion.mockResolvedValue({
+    version: "0.1.22",
+    versionCode: 23,
+  });
+  fake.fetch.mockResolvedValueOnce(Response.json({ release: direct }));
+  await expect(checkAppUpdate()).resolves.toEqual({
+    installed: "0.1.22",
+    release: direct,
+  });
+  await expect(installAppUpdate(direct)).resolves.toBe("installer_opened");
+  expect(JSON.parse(fake.installUpdate.mock.calls[0][0])).toEqual(direct);
+  fake.fetch.mockResolvedValueOnce(Response.json({ release: null }));
+  await expect(checkAppUpdate()).resolves.toEqual({
+    installed: "0.1.22",
+    release: null,
+  });
+  fake.fetch.mockResolvedValueOnce(
+    Response.json({ release: { ...direct, sha256: "b".repeat(64) } }),
+  );
+  await expect(checkAppUpdate()).rejects.toThrow("確認できません");
 });
 it("passes verified release data to the Android installer and propagates failure", async () => {
   const { installAppUpdate } = await import(

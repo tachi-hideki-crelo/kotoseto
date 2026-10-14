@@ -22,12 +22,14 @@ export function AppUpdateNotice() {
   const { colors, styles } = useThemedStyles(createStyles);
   const [release, setRelease] = useState<NativeRelease | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const running = useRef(false);
   const busyRef = useRef(false);
   const check = useCallback(async () => {
     if (Platform.OS !== "android" || running.current || busyRef.current) return;
     running.current = true;
+    setChecking(true);
     try {
       const next = await checkAppUpdate();
       setRelease(next?.release ?? null);
@@ -36,6 +38,7 @@ export function AppUpdateNotice() {
       setError(appUpdateErrorMessage(cause));
     } finally {
       running.current = false;
+      setChecking(false);
     }
   }, []);
   useEffect(() => {
@@ -91,8 +94,13 @@ export function AppUpdateNotice() {
               更新ファイルをダウンロードしています…
             </Text>
           )}
+          {checking && (
+            <Text style={styles.note} accessibilityLiveRegion="polite">
+              更新情報を確認しています…
+            </Text>
+          )}
         </View>
-        {busy ? (
+        {busy || checking ? (
           <ActivityIndicator color={colors.primary} />
         ) : (
           <Pressable

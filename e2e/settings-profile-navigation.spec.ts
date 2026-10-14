@@ -72,6 +72,34 @@ test("header and sidebar open the settings menu; profile is a separate dialog", 
   await expect(dialog).toBeVisible();
 });
 
+test("recurring task management returns to the settings menu", async ({
+  page,
+}) => {
+  await login(page);
+  const settings = await openSettings(page);
+  await settings
+    .getByRole("button", { name: "定期タスクの管理", exact: true })
+    .click();
+  const recurring = page.getByRole("dialog", {
+    name: "定期タスクの管理",
+    exact: true,
+  });
+  await expect(recurring).toBeVisible();
+  await expect(settings).toHaveCount(0);
+  await recurring
+    .getByRole("button", { name: "設定に戻る", exact: true })
+    .click();
+  await expect(recurring).toHaveCount(0);
+  const reopened = page.getByRole("dialog", { name: "設定", exact: true });
+  await expect(reopened).toBeVisible();
+  await reopened
+    .getByRole("button", { name: "表示テーマ", exact: true })
+    .click();
+  await expect(
+    reopened.getByLabel("表示テーマ", { exact: true }),
+  ).toBeVisible();
+});
+
 test("both account icons open the signed-in profile without the settings form", async ({
   page,
 }) => {

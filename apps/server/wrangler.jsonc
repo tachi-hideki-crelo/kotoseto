@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.22\",\"versionCode\":23,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.22/f7b01da10bd9ae51ea1c3850de1431c3c08dbf0592b2d63c23b8299b8c583701.apk\",\"sha256\":\"f7b01da10bd9ae51ea1c3850de1431c3c08dbf0592b2d63c23b8299b8c583701\",\"notes\":\"設定とプロフィールを分け、設定をアイコンと説明の一覧にしました。スマホのマイページからプロフィール、ウィジェット設定、過去のタスクを開けます。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.23\",\"versionCode\":24,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.23/51d2616cc78627b2284234c106a9f7064b734699cd27b5f7fc9933bb9024354d.apk\",\"sha256\":\"51d2616cc78627b2284234c106a9f7064b734699cd27b5f7fc9933bb9024354d\",\"notes\":\"更新情報の確認エラーを修正し、再試行中の表示を追加しました。\"}"
   },
   "d1_databases": [
     {
