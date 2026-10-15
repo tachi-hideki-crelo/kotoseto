@@ -121,10 +121,15 @@ export async function downloadAvatar(ctx: Context, id: string) {
     ctx,
     `SELECT a.mime,a.object_key AS objectKey FROM profile_avatars a
     JOIN user_profiles p ON p.avatar_id=a.id AND p.user_id=a.user_id WHERE a.id=? AND a.ready=1
-    AND (a.user_id=? OR EXISTS(SELECT 1 FROM project_members mine JOIN project_members peer ON peer.project_id=mine.project_id WHERE mine.user_id=? AND peer.user_id=a.user_id))`,
+    AND (a.user_id=? OR EXISTS(SELECT 1 FROM project_members mine JOIN project_members peer ON peer.project_id=mine.project_id WHERE mine.user_id=? AND peer.user_id=a.user_id)
+      OR EXISTS(SELECT 1 FROM friends f WHERE f.user_id=? AND f.contact_user_id=a.user_id)
+      OR EXISTS(SELECT 1 FROM invitations i WHERE i.inviter_id=a.user_id AND lower(i.email)=? AND i.revoked=0 AND i.accepted_by IS NULL AND i.expires_at>?))`,
     id,
     ctx.user.id,
     ctx.user.id,
+    ctx.user.id,
+    ctx.user.email.toLowerCase(),
+    new Date().toISOString(),
   ).first<{ mime: string; objectKey: string }>();
   if (!file) throw new ORPCError("NOT_FOUND");
   const object = await ctx.env.FILES.get(file.objectKey);

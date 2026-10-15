@@ -3,6 +3,7 @@ import {
   type Attachment,
   authConfigSchema,
   DEFAULT_LAYOUT,
+  type FriendCandidate,
   filterTasks,
   isTaskVisible,
   type Message,
@@ -58,6 +59,8 @@ import {
   ProjectDot,
   WorkspaceSprout,
 } from "./components/common";
+import { FriendPrompt } from "./components/FriendPrompt";
+import { FriendsDialog, InvitationNotice } from "./components/FriendsDialog";
 import Notes from "./components/Notes";
 import ProfileSettings from "./components/ProfileSettings";
 import ProjectDialog from "./components/ProjectDialog";
@@ -147,6 +150,19 @@ export default function App() {
     [profileOpen, setProfileOpen] = useState(false),
     [profileFromSettings, setProfileFromSettings] = useState(false),
     [recurringOpen, setRecurringOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false),
+    [friendPrompt, setFriendPrompt] = useState<{
+      userId: string;
+      candidate: FriendCandidate;
+    } | null>(null);
+  const friendsAccount = useRef(snapshot?.user.id);
+  useEffect(() => {
+    if (friendsAccount.current !== snapshot?.user.id) {
+      friendsAccount.current = snapshot?.user.id;
+      setFriendsOpen(false);
+      setFriendPrompt(null);
+    }
+  }, [snapshot?.user.id]);
   const [busy, setBusy] = useState(false),
     [config, setConfig] = useState<{
       local: boolean;
@@ -750,6 +766,13 @@ export default function App() {
             </div>
           )}
           <div className="workspace-overview">
+            {readable && (
+              <InvitationNotice
+                userId={snapshot.user.id}
+                serverTime={snapshot.serverTime}
+                onOpen={() => setFriendsOpen(true)}
+              />
+            )}
             <div className="page-heading">
               <div>
                 <div className="eyebrow">
@@ -1451,6 +1474,10 @@ export default function App() {
             setSettingsOpen(false);
             setRecurringOpen(true);
           }}
+          onFriends={() => {
+            setSettingsOpen(false);
+            setFriendsOpen(true);
+          }}
           onTheme={(theme) => saveLayout((layout) => ({ ...layout, theme }))}
           onCompletedVisibility={(completedTaskVisibility) =>
             saveLayout((layout) => ({ ...layout, completedTaskVisibility }))
@@ -1486,6 +1513,30 @@ export default function App() {
             />
           </div>
         </Modal>
+      )}
+      {friendsOpen && (
+        <FriendsDialog
+          key={snapshot.user.id}
+          snapshot={snapshot}
+          disabled={disabled}
+          onClose={() => setFriendsOpen(false)}
+          onBack={() => {
+            setFriendsOpen(false);
+            setSettingsOpen(true);
+          }}
+          onJoined={async (id) => {
+            await refresh();
+            selectProject(id);
+          }}
+        />
+      )}
+      {friendPrompt?.userId === snapshot.user.id && (
+        <FriendPrompt
+          key={`${snapshot.user.id}:${JSON.stringify(friendPrompt.candidate.source)}`}
+          candidate={friendPrompt.candidate}
+          disabled={disabled}
+          onClose={() => setFriendPrompt(null)}
+        />
       )}
       {recurringOpen && (
         <RecurringTaskManager
@@ -1525,6 +1576,14 @@ export default function App() {
                     operationId: crypto.randomUUID(),
                   })
                   .then(async (result) => {
+                    if (
+                      result.friendCandidate &&
+                      !result.friendCandidate.isFriend
+                    )
+                      setFriendPrompt({
+                        userId: snapshot.user.id,
+                        candidate: result.friendCandidate,
+                      });
                     setInvitation("");
                     sessionStorage.removeItem("taskroom-invite");
                     history.replaceState(

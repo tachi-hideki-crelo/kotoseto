@@ -334,6 +334,7 @@ export async function snapshot(
       ),
     })),
     people: [],
+    friendUserIds: [],
     tasks: [],
     messages: [],
     attachments: [],
@@ -363,6 +364,7 @@ export async function snapshot(
     messages,
     attachments,
     notifications,
+    ownedFriends,
   ] = await Promise.all([
     ctx.db
       .select()
@@ -407,7 +409,13 @@ export async function snapshot(
       ctx.user.id,
       ...ids,
     ),
+    rows<{ userId: string }>(
+      ctx,
+      "SELECT contact_user_id AS userId FROM friends WHERE user_id=? AND contact_user_id IS NOT NULL",
+      ctx.user.id,
+    ),
   ]);
+  const ownedFriendIds = new Set(ownedFriends.map((friend) => friend.userId));
   return {
     ...base,
     tasks: [
@@ -419,6 +427,13 @@ export async function snapshot(
     completedTasksTruncated:
       recentCompleted.length > COMPLETED_HISTORY_PAGE_SIZE,
     people,
+    friendUserIds: [
+      ...new Set(
+        people
+          .filter((person) => ownedFriendIds.has(person.id))
+          .map((person) => person.id),
+      ),
+    ],
     messages: messages
       .slice(0, 200)
       .reverse()

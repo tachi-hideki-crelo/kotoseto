@@ -33,6 +33,12 @@ export default function SettingsRoute() {
               表示とタスク
             </Text>
             <SettingsRow
+              icon="friends"
+              title="ともだちリスト"
+              description="ともだちの管理と、届いたプロジェクト招待の確認"
+              onPress={() => router.push("/friends")}
+            />
+            <SettingsRow
               icon="theme"
               title="表示テーマ"
               description="ライト・ダーク・端末に合わせた表示を選びます"

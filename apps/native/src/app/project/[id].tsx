@@ -21,6 +21,7 @@ import { Avatar } from "../../components/Avatar";
 import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { ModalSheet } from "../../components/ModalSheet";
+import { ProjectInvitation } from "../../components/ProjectInvitation";
 import { api, errorMessage } from "../../lib/api";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
@@ -64,6 +65,8 @@ function ProjectEditor({ project }: { project?: Project }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [friendReloadNeeded, setFriendReloadNeeded] = useState(false);
+  const friendAdded = workspace.data?.friendUserIds ?? [];
   const [action, setAction] = useState<{
     kind: "delete" | "leave" | "remove";
     userId?: string;
@@ -191,6 +194,57 @@ function ProjectEditor({ project }: { project?: Project }) {
       if (mounted.current) setBusy(false);
     }
   }
+  async function addFriend(userId: string) {
+    if (!project || disabled || lock.current || friendReloadNeeded) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    const fields = { projectId: project.id, userId };
+    let saved = false;
+    try {
+      await api.friends.add({
+        ...fields,
+        operationId: Crypto.randomUUID(),
+      });
+      if (!mounted.current) return;
+      saved = true;
+      if (mounted.current) {
+        setFriendReloadNeeded(true);
+        setNotice("ともだちリストに追加しました。");
+      }
+      const refreshed = await workspace.refresh(true);
+      if (!refreshed && mounted.current)
+        setError("追加は完了しました。画面の再読み込みを再試行してください。");
+      else if (mounted.current) setFriendReloadNeeded(false);
+    } catch (cause) {
+      if (mounted.current)
+        setError(
+          `${saved ? "追加は完了しました。" : ""}${errorMessage(cause)}`,
+        );
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function retryMemberFriend() {
+    if (lock.current || busy) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      if (!(await workspace.refresh(true)))
+        throw new Error(
+          "最新の状態を取得できませんでした。再読み込みしてください。",
+        );
+      if (mounted.current) setFriendReloadNeeded(false);
+    } catch (cause) {
+      if (mounted.current)
+        setError(`追加は完了しました。${errorMessage(cause)}`);
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.header}>
@@ -266,6 +320,17 @@ function ProjectEditor({ project }: { project?: Project }) {
             {error}
           </Text>
         )}
+        {friendReloadNeeded && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => void retryMemberFriend()}
+          >
+            <Text style={styles.link}>
+              {busy ? "読み込み中…" : "再読み込み"}
+            </Text>
+          </Pressable>
+        )}
         {!canManage && (
           <Text style={styles.hint}>
             設定の編集・削除・メンバーの追放はホストが行えます。参加メンバーは下から退出できます。
@@ -310,6 +375,25 @@ function ProjectEditor({ project }: { project?: Project }) {
                     ? "ホスト"
                     : "メンバー"}
                 </Text>
+                {person.id !== workspace.userId && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${person.name}をともだちリストに追加`}
+                    disabled={
+                      disabled ||
+                      friendReloadNeeded ||
+                      friendAdded.includes(person.id)
+                    }
+                    style={styles.outlineButton}
+                    onPress={() => void addFriend(person.id)}
+                  >
+                    <Text style={styles.link}>
+                      {friendAdded.includes(person.id)
+                        ? "追加済み"
+                        : "ともだちリストに追加"}
+                    </Text>
+                  </Pressable>
+                )}
               </View>
               {project &&
                 canManage &&
@@ -358,6 +442,13 @@ function ProjectEditor({ project }: { project?: Project }) {
               </Text>
             </Pressable>
           </View>
+        )}
+        {project && canManage && (
+          <ProjectInvitation
+            projectId={project.id}
+            disabled={editDisabled}
+            syncRevision={workspace.data?.serverTime ?? ""}
+          />
         )}
       </ScrollView>
       <ModalSheet

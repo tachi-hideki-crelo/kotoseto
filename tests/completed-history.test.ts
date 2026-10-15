@@ -73,6 +73,8 @@ beforeAll(async () => {
       "0011_recurring_tasks",
       "0012_project_lifecycle",
       "0013_completion_notifications",
+      "0014_login_confirmation",
+      "0015_friends_invitations",
     ]) {
       const migration = await readFile(
         `packages/db/migrations/${name}.sql`,

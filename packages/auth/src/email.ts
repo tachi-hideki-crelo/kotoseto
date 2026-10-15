@@ -43,7 +43,11 @@ export async function codeDigest(secret: string, value: string) {
 }
 // Count reservations, including uncertain delivery, to stay below Resend Free's
 // daily quota. Recipient keys contain a keyed hash rather than an address.
-async function reserveMail(env: EmailConfig, email: string, now: number) {
+export async function reserveMail(
+  env: EmailConfig,
+  email: string,
+  now: number,
+) {
   const recipient = await codeDigest(
     env.BETTER_AUTH_SECRET,
     `mail:${email.toLowerCase()}`,
@@ -80,6 +84,23 @@ export async function sendAuthEmail(env: EmailConfig, data: AuthMail) {
     data.purpose === "confirmation"
       ? `コトセトの確認コードは ${data.code} です。\n\n登録・ログイン画面で入力してください。有効期限は5分です。\n心当たりがない場合は、このメールを破棄してください。`
       : `コトセトのパスワードを変更するには、次のリンクを開いてください。\n\n${data.url}\n\n有効期限は15分です。心当たりがない場合は、このメールを破棄してください。`;
+  await deliverEmail(env, {
+    email: data.email,
+    id: data.id,
+    subject:
+      data.purpose === "confirmation"
+        ? "コトセトの確認コード"
+        : "コトセトのパスワード再設定",
+    text,
+  });
+}
+
+// Only server-created plain text and the fixed provider endpoint are accepted.
+// Callers reserve the shared free-plan quota before delivery.
+export async function deliverEmail(
+  env: EmailConfig,
+  data: { email: string; id: string; subject: string; text: string },
+) {
   let response: Response;
   try {
     response = await fetch("https://api.resend.com/emails", {
@@ -94,11 +115,8 @@ export async function sendAuthEmail(env: EmailConfig, data: AuthMail) {
       body: JSON.stringify({
         from: `コトセト <${env.AUTH_MAIL_FROM}>`,
         to: [data.email],
-        subject:
-          data.purpose === "confirmation"
-            ? "コトセトの確認コード"
-            : "コトセトのパスワード再設定",
-        text,
+        subject: data.subject,
+        text: data.text,
       }),
     });
   } catch {

@@ -36,6 +36,7 @@ import { AuthPanel } from "../components/AuthPanel";
 import { Avatar } from "../components/Avatar";
 import { BottomNavigation } from "../components/BottomNavigation";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
+import { InvitationNotice } from "../components/InvitationNotice";
 import {
   DragHandle,
   DragScrollView,
@@ -797,6 +798,12 @@ function HomeScreen() {
         </Pressable>
       </View>
       {workspace.error && <Text style={styles.error}>{workspace.error}</Text>}
+      <InvitationNotice
+        key={snapshot.user.id}
+        userId={snapshot.user.id}
+        serverTime={snapshot.serverTime}
+        enabled={workspace.editable}
+      />
       <ProjectSelector
         mode={mode}
         projects={snapshot.projects}

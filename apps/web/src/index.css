@@ -1,4 +1,40 @@
 @import "tailwindcss";
+@layer components {
+  .friend-section {
+    display: grid;
+    gap: 12px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
+  }
+  .friend-section h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .friend-section .member-row {
+    flex-wrap: wrap;
+  }
+  .friend-invitation {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+  .friend-invitation > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .friend-section .member-row > div {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .invitation-notice {
+    margin-bottom: 18px;
+  }
+}
 
 @source "../../../packages/ui/src/**/*.{ts,tsx}";
 @custom-variant dark (&:is(.dark *));

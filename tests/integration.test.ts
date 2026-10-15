@@ -172,6 +172,11 @@ beforeAll(async () => {
     (await readFile(
       "packages/db/migrations/0014_login_confirmation.sql",
       "utf8",
+    )) +
+    "--> statement-breakpoint" +
+    (await readFile(
+      "packages/db/migrations/0015_friends_invitations.sql",
+      "utf8",
     ))
   )
     .split("--> statement-breakpoint")

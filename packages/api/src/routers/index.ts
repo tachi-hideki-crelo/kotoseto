@@ -21,6 +21,14 @@ import {
   readCompletionPreference,
   saveCompletionPreference,
 } from "../completion-notifications";
+import {
+  addFriend,
+  getFriend,
+  invitationCandidates,
+  listFriends,
+  receivedInvitations,
+  removeFriend,
+} from "../friends";
 import { protectedProcedure as p, runService } from "../index";
 import {
   pushRegistrationSchema,
@@ -40,11 +48,13 @@ import {
 import { readProfile, saveProfile } from "../profile";
 import {
   acceptInvitation,
+  acceptReceivedInvitation,
   createInvitation,
   createProject,
   deleteProject,
   leaveProject,
   removeMember,
+  resendInvitation,
   saveLayout,
   updateProject,
 } from "../projects";
@@ -82,6 +92,62 @@ const projectFields = z.object({
   emoji: projectEmojiSchema.optional(),
 });
 export const appRouter = {
+  friends: {
+    get: p
+      .input(z.object({ id: idSchema }).strict())
+      .handler(({ context, input }) =>
+        runService("friend.get", context, () => getFriend(context, input)),
+      ),
+    list: p
+      .input(
+        z.object({
+          cursor: z
+            .object({
+              createdAt: z.iso.datetime({ offset: true }),
+              id: idSchema,
+            })
+            .optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("friend.list", context, () => listFriends(context, input)),
+      ),
+    candidates: p
+      .input(
+        z.object({
+          cursor: z
+            .object({
+              createdAt: z.iso.datetime({ offset: true }),
+              id: idSchema,
+            })
+            .optional(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("friend.candidates", context, () =>
+          invitationCandidates(context, input),
+        ),
+      ),
+    add: p
+      .input(
+        z.union([
+          operationSchema.extend({ invitationId: idSchema }).strict(),
+          operationSchema
+            .extend({ projectId: idSchema, userId: idSchema })
+            .strict(),
+        ]),
+      )
+      .handler(({ context, input }) =>
+        runService("friend.add", context, () => addFriend(context, input)),
+      ),
+    remove: p
+      .input(operationSchema.extend({ id: idSchema }).strict())
+      .handler(({ context, input }) =>
+        runService("friend.remove", context, () =>
+          removeFriend(context, input),
+        ),
+      ),
+  },
   notes: {
     list: p
       .input(
@@ -395,12 +461,39 @@ export const appRouter = {
       ),
   },
   invitations: {
+    received: p
+      .input(z.object({}))
+      .handler(({ context }) =>
+        runService("invitation.received", context, () =>
+          receivedInvitations(context),
+        ),
+      ),
+    acceptReceived: p
+      .input(operationSchema.extend({ id: idSchema }).strict())
+      .handler(({ context, input }) =>
+        runService("invitation.accept", context, () =>
+          acceptReceivedInvitation(context, input),
+        ),
+      ),
+    resend: p
+      .input(z.object({ id: idSchema }).strict())
+      .handler(({ context, input }) =>
+        runService("invitation.resend", context, () =>
+          resendInvitation(context, input),
+        ),
+      ),
     create: p
       .input(
-        operationSchema.extend({
-          projectId: idSchema,
-          email: z.email().max(254),
-        }),
+        operationSchema
+          .extend({
+            projectId: idSchema,
+            email: z.email().max(254).optional(),
+            friendId: idSchema.optional(),
+          })
+          .strict()
+          .refine((input) => Boolean(input.email) !== Boolean(input.friendId), {
+            message: "メールアドレスまたはともだちを1人選択してください",
+          }),
       )
       .handler(({ context, input }) =>
         runService("invitation.create", context, () =>

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   isProjectHost,
   PROJECT_COLORS,
@@ -5,14 +6,16 @@ import {
   type Project,
   type Snapshot,
 } from "@taskroom/shared";
-import { Check, Copy, Link2, LoaderCircle, Smile, Trash2 } from "lucide-react";
+import { Check, LoaderCircle, Smile, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { refreshWorkspaceSnapshot } from "../lib/refresh-workspace";
 import { useOperation } from "../lib/workspace";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import { ConfirmAction } from "./ConfirmAction";
 import { Avatar, Button, Field, Modal } from "./common";
+import { ProjectInvitation } from "./ProjectInvitation";
 export default function ProjectDialog({
   snapshot,
   project,
@@ -33,11 +36,10 @@ export default function ProjectDialog({
   const [emojiOpen, setEmojiOpen] = useState(false);
   const emojiPickerId = useId();
   const emojiTrigger = useRef<HTMLButtonElement>(null);
-  const [email, setEmail] = useState(""),
-    [link, setLink] = useState(""),
-    [error, setError] = useState(""),
+  const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const operation = useOperation();
+  const queryClient = useQueryClient();
   const lock = useRef(false);
   const canManage = !project || isProjectHost(project, snapshot.user.id);
   const editDisabled = disabled || busy || !canManage;
@@ -47,6 +49,7 @@ export default function ProjectDialog({
     name?: string;
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [friendReloadNeeded, setFriendReloadNeeded] = useState(false);
   function chooseEmoji(value: Project["emoji"]) {
     setEmoji(value);
     setEmojiOpen(false);
@@ -85,21 +88,54 @@ export default function ProjectDialog({
       setBusy(false);
     }
   }
-  async function invite(e: React.FormEvent) {
-    e.preventDefault();
-    if (!project || editDisabled || lock.current) return;
+  const friendAdded = snapshot.friendUserIds ?? [];
+  async function refreshMemberFriend() {
+    await refreshWorkspaceSnapshot(queryClient, snapshot.user.id);
+    await Promise.all([
+      queryClient.invalidateQueries(
+        { queryKey: ["friends", snapshot.user.id] },
+        { throwOnError: true, cancelRefetch: false },
+      ),
+      queryClient.invalidateQueries(
+        { queryKey: ["friend-candidates", snapshot.user.id] },
+        { throwOnError: true, cancelRefetch: false },
+      ),
+    ]);
+    setFriendReloadNeeded(false);
+  }
+  async function retryMemberFriend() {
+    if (busy || lock.current) return;
     lock.current = true;
     setBusy(true);
     setError("");
     try {
-      const result = await api.invitations.create({
+      await refreshMemberFriend();
+    } catch (cause) {
+      setError(`追加は完了しました。${errorMessage(cause)}`);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  async function addMemberFriend(userId: string) {
+    if (!project || disabled || busy || lock.current || friendReloadNeeded)
+      return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    let saved = false;
+    try {
+      await api.friends.add({
         projectId: project.id,
-        email,
+        userId,
         operationId: crypto.randomUUID(),
       });
-      setLink(result.url);
-    } catch (err) {
-      setError(errorMessage(err));
+      saved = true;
+      setFriendReloadNeeded(true);
+      await refreshMemberFriend();
+      toast.success("ともだちリストに追加しました");
+    } catch (cause) {
+      setError(`${saved ? "追加は完了しました。" : ""}${errorMessage(cause)}`);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -294,6 +330,23 @@ export default function ProjectDialog({
                         ? "ホスト"
                         : "メンバー"}
                     </span>
+                    {p.id !== snapshot.user.id && (
+                      <Button
+                        variant="ghost"
+                        disabled={
+                          disabled ||
+                          busy ||
+                          friendReloadNeeded ||
+                          friendAdded.includes(p.id)
+                        }
+                        aria-label={`${p.name}をともだちリストに追加`}
+                        onClick={() => void addMemberFriend(p.id)}
+                      >
+                        {friendAdded.includes(p.id)
+                          ? "追加済み"
+                          : "ともだちリストに追加"}
+                      </Button>
+                    )}
                     {canManage &&
                       p.id !== snapshot.user.id &&
                       p.id !== project.hostId && (
@@ -317,55 +370,12 @@ export default function ProjectDialog({
                   </div>
                 ))}
               {canManage && (
-                <form onSubmit={invite} className="invite-form">
-                  <Field label="Googleアカウントのメールアドレス">
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        setLink("");
-                      }}
-                      placeholder="member@example.com"
-                      disabled={editDisabled}
-                    />
-                  </Field>
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    disabled={busy || disabled}
-                  >
-                    <Link2 size={14} />
-                    招待リンクを作成
-                  </Button>
-                </form>
-              )}
-              {link && (
-                <div className="invite-result">
-                  <p>
-                    このメールアドレス専用のリンクです。有効期限は7日間です。
-                  </p>
-                  <div>
-                    <input aria-label="招待リンク" value={link} readOnly />
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label="招待リンクをコピー"
-                      onClick={() =>
-                        void navigator.clipboard.writeText(link).then(
-                          () => toast.success("リンクをコピーしました"),
-                          () =>
-                            toast.error(
-                              "コピーできませんでした。リンクを選択してコピーしてください。",
-                            ),
-                        )
-                      }
-                    >
-                      <Copy size={16} />
-                    </button>
-                  </div>
-                </div>
+                <ProjectInvitation
+                  projectId={project.id}
+                  userId={snapshot.user.id}
+                  syncRevision={snapshot.serverTime}
+                  disabled={editDisabled}
+                />
               )}
             </section>
           )}
@@ -395,6 +405,15 @@ export default function ProjectDialog({
             <p className="form-error" role="alert">
               {error}
             </p>
+          )}
+          {friendReloadNeeded && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => void retryMemberFriend()}
+            >
+              {busy ? "読み込み中…" : "再読み込み"}
+            </Button>
           )}
         </div>
       </Modal>

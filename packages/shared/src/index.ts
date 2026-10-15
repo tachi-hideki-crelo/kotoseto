@@ -21,6 +21,7 @@ export {
   validDateOnly,
 } from "./calendar-date";
 export { calendarTaskRange, shiftTaskPeriod } from "./calendar-period";
+export * from "./friends";
 export * from "./notes";
 export * from "./recurrence";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";
@@ -452,6 +453,7 @@ export interface Snapshot {
   workspace: { id: string; name: string } | null;
   projects: Project[];
   people: (Person & { projectId: string; role: string })[];
+  friendUserIds?: string[];
   tasks: Task[];
   messages: Message[];
   attachments: Attachment[];

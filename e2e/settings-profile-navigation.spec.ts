@@ -25,6 +25,7 @@ test("header and sidebar open the settings menu; profile is a separate dialog", 
   let dialog = await openSettings(page);
   for (const label of [
     "プロフィール",
+    "ともだちリスト",
     "表示テーマ",
     "完了したタスクの表示",
     "定期タスクの管理",
@@ -32,7 +33,7 @@ test("header and sidebar open the settings menu; profile is a separate dialog", 
     await expect(
       dialog.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
-  await expect(dialog.locator(".settings-menu-icon svg")).toHaveCount(4);
+  await expect(dialog.locator(".settings-menu-icon svg")).toHaveCount(5);
   await expect(
     dialog.getByText("名前・アイコンの変更とログアウト", { exact: true }),
   ).toBeVisible();

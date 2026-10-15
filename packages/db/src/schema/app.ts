@@ -447,18 +447,66 @@ export const widgetSlots = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.slot] })],
 );
-export const invitations = sqliteTable("invitations", {
-  id: text().primaryKey(),
-  projectId: text("project_id")
-    .notNull()
-    .references(() => projects.id),
-  email: text().notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
-  expiresAt: text("expires_at").notNull(),
-  acceptedBy: text("accepted_by"),
-  revoked: integer().notNull().default(0),
-  createdAt: text("created_at").notNull(),
-});
+export const invitations = sqliteTable(
+  "invitations",
+  {
+    id: text().primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id),
+    email: text().notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: text("expires_at").notNull(),
+    acceptedBy: text("accepted_by"),
+    revoked: integer().notNull().default(0),
+    inviterId: text("inviter_id").references(() => user.id),
+    inviterName: text("inviter_name").notNull().default(""),
+    projectName: text("project_name").notNull().default(""),
+    mailStatus: text("mail_status", {
+      enum: ["legacy", "pending", "sending", "sent", "failed"],
+    })
+      .notNull()
+      .default("legacy"),
+    mailAttemptedAt: text("mail_attempted_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    index("invitation_sender_idx").on(t.inviterId, t.createdAt, t.id),
+    index("invitation_recipient_idx").on(
+      t.email,
+      t.acceptedBy,
+      t.revoked,
+      t.expiresAt,
+    ),
+    check(
+      "invitation_mail_status",
+      sql`${t.mailStatus} IN ('legacy','pending','sending','sent','failed')`,
+    ),
+  ],
+);
+export const friends = sqliteTable(
+  "friends",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    email: text().notNull(),
+    contactUserId: text("contact_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("friend_owner_email_idx").on(t.userId, t.email),
+    index("friend_owner_idx").on(t.userId, t.createdAt, t.id),
+    index("friend_contact_idx").on(t.contactUserId),
+    check(
+      "friend_not_self",
+      sql`${t.contactUserId} IS NULL OR ${t.contactUserId}!=${t.userId}`,
+    ),
+  ],
+);
 export const operations = sqliteTable(
   "operations",
   {

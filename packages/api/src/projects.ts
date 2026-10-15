@@ -8,6 +8,8 @@ import {
   type Project,
 } from "@taskroom/shared";
 import type { Context } from "./context";
+import { invitationFriend } from "./friends";
+import { deliverInvitation } from "./invitation-mail";
 import {
   atomic,
   digest,
@@ -129,9 +131,42 @@ async function invitationToken(ctx: Context, id: string) {
 }
 export async function createInvitation(
   ctx: Context,
-  input: { projectId: string; email: string; operationId: string },
+  input: {
+    projectId: string;
+    email?: string;
+    friendId?: string;
+    operationId: string;
+  },
 ) {
   await member(ctx, input.projectId, true);
+  const friend = input.friendId
+    ? await sql(
+        ctx,
+        "SELECT COALESCE(u.email,f.email) AS email FROM friends f LEFT JOIN user u ON u.id=f.contact_user_id WHERE f.id=? AND f.user_id=?",
+        input.friendId,
+        ctx.user.id,
+      ).first<{ email: string }>()
+    : null;
+  if (input.friendId && !friend)
+    throw new ORPCError("FORBIDDEN", {
+      message: "ともだちを選び直してください",
+    });
+  const email = (friend?.email ?? input.email ?? "").trim().toLowerCase();
+  if (!email || email === ctx.user.email.toLowerCase())
+    throw new ORPCError("BAD_REQUEST", {
+      message: "招待する相手のメールアドレスを入力してください",
+    });
+  const project = await sql(
+    ctx,
+    "SELECT name FROM projects WHERE id=?",
+    input.projectId,
+  ).first<{ name: string }>();
+  const guard = projectGuard(ctx, input.projectId, true);
+  if (input.friendId) {
+    guard.query +=
+      " AND EXISTS(SELECT 1 FROM friends WHERE id=? AND user_id=?)";
+    guard.values.push(input.friendId, ctx.user.id);
+  }
   const id = crypto.randomUUID(),
     token = await invitationToken(ctx, id),
     now = new Date(),
@@ -140,34 +175,72 @@ export async function createInvitation(
     ctx,
     "invitation.create",
     input,
-    projectGuard(ctx, input.projectId, true),
+    guard,
     { id, expiresAt: expires },
     [
       sql(
         ctx,
-        "INSERT INTO invitations(id,project_id,email,token_hash,expires_at,created_at) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO invitations(id,project_id,email,token_hash,expires_at,created_at,inviter_id,inviter_name,project_name,mail_status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
         id,
         input.projectId,
-        input.email.toLowerCase(),
+        email,
         await digest(token),
         expires,
         now.toISOString(),
+        ctx.user.id,
+        ctx.user.name,
+        project?.name ?? "プロジェクト",
       ),
     ],
   );
+  const url = `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, result.id)}`;
+  const delivery = await deliverInvitation(ctx, result.id, url);
+  const { userId: _, ...friendCandidate } = await invitationFriend(
+    ctx,
+    result.id,
+  );
+  const recipient = await sql(
+    ctx,
+    "SELECT id FROM user WHERE lower(email)=?",
+    email,
+  ).first<{ id: string }>();
+  if (recipient) notify(ctx, `user:${recipient.id}`);
   return {
     ...result,
-    url: `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, result.id)}`,
+    url,
+    ...delivery,
+    friendCandidate,
   };
+}
+export async function resendInvitation(ctx: Context, input: { id: string }) {
+  return deliverInvitation(
+    ctx,
+    input.id,
+    `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, input.id)}`,
+  );
+}
+export async function acceptReceivedInvitation(
+  ctx: Context,
+  input: { id: string; operationId: string },
+) {
+  return acceptInvitationRecord(ctx, input);
 }
 export async function acceptInvitation(
   ctx: Context,
   input: { token: string; operationId: string },
 ) {
+  return acceptInvitationRecord(ctx, input);
+}
+async function acceptInvitationRecord(
+  ctx: Context,
+  input:
+    | { token: string; operationId: string }
+    | { id: string; operationId: string },
+) {
   const invite = await sql(
     ctx,
-    "SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE i.token_hash=?",
-    await digest(input.token),
+    `SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE ${"token" in input ? "i.token_hash=?" : "i.id=?"}`,
+    "token" in input ? await digest(input.token) : input.id,
   ).first<{
     id: string;
     projectId: string;
@@ -180,7 +253,7 @@ export async function acceptInvitation(
   if (
     !invite ||
     invite.revoked ||
-    invite.expiresAt < new Date().toISOString() ||
+    invite.expiresAt <= new Date().toISOString() ||
     invite.email.toLowerCase() !== ctx.user.email.toLowerCase()
   )
     throw new ORPCError("FORBIDDEN", {
@@ -189,7 +262,7 @@ export async function acceptInvitation(
     });
   if (invite.acceptedBy) {
     await member(ctx, invite.projectId);
-    return { projectId: invite.projectId };
+    return invitationResult(ctx, invite.id, invite.projectId);
   }
   const result = await atomic(
     ctx,
@@ -197,8 +270,12 @@ export async function acceptInvitation(
     input,
     {
       query:
-        "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?)",
-      values: [invite.id, new Date().toISOString()],
+        "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)",
+      values: [
+        invite.id,
+        new Date().toISOString(),
+        ctx.user.email.toLowerCase(),
+      ],
     },
     { projectId: invite.projectId },
     [
@@ -220,12 +297,41 @@ export async function acceptInvitation(
         invite.projectId,
         ctx.user.id,
       ),
+      sql(
+        ctx,
+        "UPDATE friends SET contact_user_id=? WHERE email=? AND contact_user_id IS NULL AND user_id IN (SELECT inviter_id FROM invitations WHERE id=?)",
+        ctx.user.id,
+        ctx.user.email.toLowerCase(),
+        invite.id,
+      ),
     ],
     true,
   );
   notify(ctx, invite.projectId);
   notify(ctx, `user:${ctx.user.id}`);
-  return result;
+  const sender = await sql(
+    ctx,
+    "SELECT inviter_id AS id FROM invitations WHERE id=?",
+    invite.id,
+  ).first<{ id: string | null }>();
+  if (sender?.id) notify(ctx, `user:${sender.id}`);
+  return invitationResult(ctx, invite.id, result.projectId);
+}
+async function invitationResult(ctx: Context, id: string, projectId: string) {
+  const row = await sql(
+    ctx,
+    "SELECT inviter_id AS inviterId FROM invitations WHERE id=?",
+    id,
+  ).first<{ inviterId: string | null }>();
+  return {
+    projectId,
+    friendCandidate:
+      row?.inviterId && row.inviterId !== ctx.user.id
+        ? await invitationFriend(ctx, id).then(
+            ({ userId: _, ...candidate }) => candidate,
+          )
+        : null,
+  };
 }
 export async function removeMember(
   ctx: Context,

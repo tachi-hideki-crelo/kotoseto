@@ -123,6 +123,12 @@ export default function ProfileRoute() {
                   onPress={() => router.push("/widgets")}
                 />
                 <SettingsRow
+                  icon="friends"
+                  title="ともだちリスト"
+                  description="ともだちの管理と、届いたプロジェクト招待の確認"
+                  onPress={() => router.push("/friends")}
+                />
+                <SettingsRow
                   icon="history"
                   title="過去のタスク"
                   description="過去に完了したタスクを確認します"

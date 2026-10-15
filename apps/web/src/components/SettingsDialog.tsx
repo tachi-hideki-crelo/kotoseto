@@ -10,6 +10,7 @@ import {
   Palette,
   Repeat2,
   UserRound,
+  UsersRound,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
@@ -21,6 +22,7 @@ export default function SettingsDialog({
   onClose,
   onProfile,
   onRecurring,
+  onFriends,
   onTheme,
   onCompletedVisibility,
 }: {
@@ -29,6 +31,7 @@ export default function SettingsDialog({
   onClose: () => void;
   onProfile: () => void;
   onRecurring: () => void;
+  onFriends: () => void;
   onTheme: (theme: Layout["theme"]) => Promise<void>;
   onCompletedVisibility: (value: CompletedTaskVisibility) => Promise<void>;
 }) {
@@ -76,6 +79,12 @@ export default function SettingsDialog({
               onClick={onProfile}
             />
             <h3>表示とタスク</h3>
+            <SettingsRow
+              icon={UsersRound}
+              title="ともだちリスト"
+              description="ともだちの管理と、届いたプロジェクト招待の確認"
+              onClick={onFriends}
+            />
             <SettingsRow
               icon={Palette}
               title="表示テーマ"

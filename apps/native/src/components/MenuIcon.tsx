@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 
 export type MenuIconName =
+  | "friends"
   | "settings"
   | "profile"
   | "theme"
@@ -42,10 +43,23 @@ export function MenuIcon({
           <View style={[icons.gearRing, border]} />
           <View style={[icons.gearCenter, border]} />
         </>
-      ) : kind === "profile" ? (
+      ) : kind === "profile" || kind === "friends" ? (
         <>
           <View style={[icons.head, border]} />
           <View style={[icons.shoulders, border]} />
+          {kind === "friends" && (
+            <Text
+              style={{
+                color,
+                fontSize: 16,
+                position: "absolute",
+                right: -3,
+                bottom: 0,
+              }}
+            >
+              +
+            </Text>
+          )}
         </>
       ) : kind === "theme" ? (
         <View style={[icons.theme, border]}>
