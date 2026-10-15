@@ -48,6 +48,7 @@ type Call = {
 };
 const calendars = new Map<string, Calendar>(),
   calls: Call[] = [];
+const inFlightRequests = new Set<Request>();
 let failNext:
   | "create-lost"
   | "event-lost"
@@ -421,9 +422,17 @@ beforeAll(async () => {
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const req = new Request(input, init);
-      return new URL(req.url).hostname === "127.0.0.1"
-        ? originalFetch(req)
-        : google(req);
+      // A real HTTP operation retains its Request until it settles. Undici's
+      // forwarded abort controller is weakly referenced, so this mock must do
+      // the same or GC can discard the abort listener before the timeout fires.
+      inFlightRequests.add(req);
+      try {
+        return await (new URL(req.url).hostname === "127.0.0.1"
+          ? originalFetch(req)
+          : google(req));
+      } finally {
+        inFlightRequests.delete(req);
+      }
     },
   );
 });
@@ -1110,6 +1119,7 @@ describe("per-user Google calendar integration", () => {
     failNext = "refresh-stall";
     await sync();
     expect(refreshAborted).toBe(true);
+    expect(inFlightRequests.size).toBe(0);
     expect(await connection()).toMatchObject({
       last_error: "unavailable",
       lease_until: 0,
