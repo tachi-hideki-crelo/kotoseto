@@ -146,7 +146,11 @@ export default function App() {
     [viewDialog, setViewDialog] = useState<ViewConfig | null>(null),
     [addMenu, setAddMenu] = useState(false),
     [notificationsOpen, setNotificationsOpen] = useState(false),
-    [settingsOpen, setSettingsOpen] = useState(false),
+    [settingsOpen, setSettingsOpen] = useState(
+      () =>
+        new URLSearchParams(location.search).get("settings") ===
+        "google-calendar",
+    ),
     [profileOpen, setProfileOpen] = useState(false),
     [profileFromSettings, setProfileFromSettings] = useState(false),
     [recurringOpen, setRecurringOpen] = useState(false);

@@ -32,6 +32,7 @@ import {
 import { and, desc, inArray, ne } from "drizzle-orm";
 import { completionNotice } from "./completion-notifications";
 import type { Context } from "./context";
+import { queueCalendarProject } from "./google-calendar";
 import {
   profilePersonColumns,
   profilePersonJoins,
@@ -1053,6 +1054,7 @@ export async function createTask(
       ],
     );
     notify(ctx, input.projectId);
+    queueCalendarProject(ctx, input.projectId);
     return result;
   } catch (error) {
     if (input.sourceNoteId) {
@@ -1189,6 +1191,7 @@ export async function updateTask(
     true,
   );
   notify(ctx, previous.projectId);
+  queueCalendarProject(ctx, previous.projectId);
   return result;
 }
 export async function setTaskStatus(
@@ -1221,6 +1224,7 @@ export async function setTaskStatus(
     true,
   );
   notify(ctx, task.projectId);
+  queueCalendarProject(ctx, task.projectId);
   return result;
 }
 export async function deleteTask(
@@ -1273,6 +1277,7 @@ export async function deleteTask(
     true,
   );
   notify(ctx, task.projectId);
+  queueCalendarProject(ctx, task.projectId);
   return result;
 }
 export async function createMessage(

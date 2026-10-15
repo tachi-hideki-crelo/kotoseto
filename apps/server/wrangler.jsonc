@@ -20,7 +20,8 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.24\",\"versionCode\":25,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.24/9a9eb977940a5691fcb873e9b1bcff88cef3f2d5c602da05e0da3d72a5cff0a7.apk\",\"sha256\":\"9a9eb977940a5691fcb873e9b1bcff88cef3f2d5c602da05e0da3d72a5cff0a7\",\"notes\":\"ともだちリストを追加しました。招待・参加した相手やプロジェクトのメンバーを保存して次の招待で選べます。プロジェクト招待をメールで受け取れます。\"}"
+    "ANDROID_RELEASE": "{\"version\":\"0.1.25\",\"versionCode\":26,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.25/d4c196a628e2a979ea88e866fc49665ae1061ca15901cf9d13b022be7377a096.apk\",\"sha256\":\"d4c196a628e2a979ea88e866fc49665ae1061ca15901cf9d13b022be7377a096\",\"notes\":\"設定に現在のバージョン表示とGoogleカレンダー連携を追加しました。自分が担当する期限付きタスクを専用カレンダーへ自動反映できます。\"}",
+    "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
     {

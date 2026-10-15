@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { Miniflare, Response as RuntimeResponse } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { GOOGLE_CALENDAR_SCOPES } from "../packages/shared/src/google-calendar";
 
 let mf: Miniflare, db: D1Database;
 const origin = "https://taskroom.example.test";
@@ -693,5 +694,60 @@ describe("registration and login email confirmation in Workers", () => {
         .bind(row?.count ?? 0, key)
         .run();
     }
+  });
+  it("requests incremental Calendar consent only after login confirmation and preserves safe web/native callbacks", async () => {
+    const user = await signup();
+    const body = {
+      provider: "google",
+      scopes: [...GOOGLE_CALENDAR_SCOPES],
+      callbackURL: origin + "/?settings=google-calendar",
+      disableRedirect: true,
+      additionalParams: {
+        access_type: "offline",
+        prompt: "consent select_account",
+      },
+    };
+    expect((await request("/auth/link-social", body, user.cookie)).status).toBe(
+      403,
+    );
+    const code = await send(user);
+    expect(
+      (await request("/auth/confirmation/verify", { code }, user.cookie))
+        .status,
+    ).toBe(200);
+    for (const callbackURL of [
+      body.callbackURL,
+      "kotoseto://google-calendar",
+    ]) {
+      const response = await request(
+        "/auth/link-social",
+        { ...body, callbackURL },
+        user.cookie,
+      );
+      expect(response.status).toBe(200);
+      const url = new URL(((await response.json()) as { url: string }).url);
+      expect(url.origin).toBe("https://accounts.google.com");
+      expect(
+        [...new Set(url.searchParams.get("scope")?.split(" "))].sort(),
+      ).toEqual(
+        ["openid", "email", "profile", ...GOOGLE_CALENDAR_SCOPES].sort(),
+      );
+      expect(url.searchParams.get("access_type")).toBe("offline");
+      expect(url.searchParams.get("prompt")).toBe("consent select_account");
+      expect(url.searchParams.get("state")).toBeTruthy();
+      expect(url.searchParams.get("code_challenge")).toBeTruthy();
+      expect(url.searchParams.get("redirect_uri")).toBe(
+        origin + "/api/auth/callback/google",
+      );
+    }
+    expect(
+      (
+        await request(
+          "/auth/link-social",
+          { ...body, callbackURL: "https://untrusted.example.test/" },
+          user.cookie,
+        )
+      ).status,
+    ).toBe(403);
   });
 });

@@ -4477,3 +4477,28 @@ dialog::backdrop {
 .completion-notification-setting .form-hint {
   margin-block: 8px 0;
 }
+
+.calendar-settings .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+.calendar-settings .checkbox-label input {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+.calendar-settings fieldset {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  min-width: 0;
+}
+.calendar-settings fieldset:disabled,
+.calendar-settings label:has(input:disabled) {
+  opacity: 0.65;
+  cursor: default;
+}

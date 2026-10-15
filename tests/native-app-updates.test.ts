@@ -16,6 +16,9 @@ const fake = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => fake }));
+vi.mock("expo-constants", () => ({
+  default: { expoConfig: { version: "9.9.9" } },
+}));
 vi.mock("../apps/native/src/lib/auth", () => ({
   API_ORIGIN: "https://taskroom.crelo1119.workers.dev",
 }));
@@ -71,6 +74,16 @@ it("offers only a newer version and never sends authentication to the public rel
     new Response("Unavailable", { status: 503 }),
   );
   await expect(checkAppUpdate()).rejects.toThrow("取得できません");
+});
+it("shows the APK's installed version in settings even when bundled config or the latest release differs", async () => {
+  const { installedAppVersion } = await import(
+    "../apps/native/src/lib/app-updates"
+  );
+  await expect(installedAppVersion()).resolves.toEqual({
+    version: "0.1.3",
+    versionCode: 4,
+  });
+  expect(fake.fetch).not.toHaveBeenCalled();
 });
 
 it("accepts only the dedicated service download with matching version and checksum", () => {

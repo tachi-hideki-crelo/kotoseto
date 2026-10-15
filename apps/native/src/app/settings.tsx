@@ -1,13 +1,33 @@
 import { router } from "expo-router";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsHeader, SettingsRow } from "../components/SettingsMenu";
+import { installedAppVersion } from "../lib/app-updates";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 
 export default function SettingsRoute() {
   const { styles } = useThemedStyles(createStyles);
   const { data, error, authInvalid } = useWorkspace();
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    void installedAppVersion()
+      .then((value) => {
+        if (current)
+          setVersion(
+            value.version +
+              (value.versionCode ? "（ビルド " + value.versionCode + "）" : ""),
+          );
+      })
+      .catch(() => {
+        if (current) setVersion("取得できませんでした");
+      });
+    return () => {
+      current = false;
+    };
+  }, []);
   return (
     <SafeAreaView style={styles.page}>
       <SettingsHeader title="設定" />
@@ -86,8 +106,21 @@ export default function SettingsRoute() {
               description="このスマホへのお知らせをオン・オフにします"
               onPress={() => router.push("/push-settings")}
             />
+            <Text accessibilityRole="header" style={styles.heading}>
+              外部サービスとの連携
+            </Text>
+            <SettingsRow
+              icon="calendar"
+              title="Googleカレンダー連携"
+              description="期限付きタスクをGoogleカレンダーへ自動反映します"
+              onPress={() => router.push("/google-calendar")}
+            />
           </>
         )}
+        <Text style={styles.heading}>アプリについて</Text>
+        <Text accessibilityLabel="現在のバージョン" style={styles.hint}>
+          バージョン {version ?? "確認中…"}
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );

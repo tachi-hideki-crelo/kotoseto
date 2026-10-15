@@ -1,6 +1,7 @@
 import { ORPCError, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { Env } from "@taskroom/api/context";
+import { dispatchDueCalendars } from "@taskroom/api/google-calendar";
 import { parseNativeRelease } from "@taskroom/api/native-release";
 import { appRouter } from "@taskroom/api/routers/index";
 import { member } from "@taskroom/api/services";
@@ -298,6 +299,7 @@ export default {
             : Promise.allSettled([
                 reminders(env),
                 dispatchPush(env),
+                dispatchDueCalendars(env),
                 ...(recoverBackup ? [weeklyBackup(env)] : []),
               ]).then((results) => {
                 if (results.some((result) => result.status === "rejected"))

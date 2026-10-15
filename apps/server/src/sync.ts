@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "@taskroom/api/context";
+import { syncCalendarUser } from "@taskroom/api/google-calendar";
+import { idSchema } from "@taskroom/shared";
 
 interface Connection {
   userId: string;
@@ -32,6 +34,16 @@ function closeIfOpen(socket: WebSocket, code: number, reason: string) {
 export class SyncRoom extends DurableObject<Env> {
   async fetch(request: Request) {
     const path = new URL(request.url).pathname;
+    if (
+      new URL(request.url).origin === "https://sync.internal" &&
+      path === "/calendar-sync" &&
+      request.method === "POST"
+    ) {
+      const userId = idSchema.safeParse(request.headers.get("X-Calendar-User"));
+      if (!userId.success) return new Response("Invalid user", { status: 400 });
+      await syncCalendarUser(this.env, userId.data);
+      return new Response("ok");
+    }
     if (path === "/publish" && request.method === "POST") {
       for (const socket of this.ctx.getWebSockets()) {
         if (socket.readyState !== WebSocket.OPEN) continue;

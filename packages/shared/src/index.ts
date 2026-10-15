@@ -22,6 +22,13 @@ export {
 } from "./calendar-date";
 export { calendarTaskRange, shiftTaskPeriod } from "./calendar-period";
 export * from "./friends";
+export {
+  type CalendarSettings,
+  calendarSettingsSchema,
+  GOOGLE_CALENDAR_SCOPES,
+  type GoogleCalendarStatus,
+  googleTaskEvent,
+} from "./google-calendar";
 export * from "./notes";
 export * from "./recurrence";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";

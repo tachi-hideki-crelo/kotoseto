@@ -22,6 +22,7 @@ export interface Env {
   BACKUP_RECOVERY_AT?: string;
   EXPO_PUSH_ACCESS_TOKEN?: string;
   ANDROID_RELEASE?: string;
+  GOOGLE_CALENDAR_ENABLED?: string;
 }
 export interface Context {
   env: Env;

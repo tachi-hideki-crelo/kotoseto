@@ -4,6 +4,7 @@ import type {
   Snapshot,
 } from "@taskroom/shared";
 import {
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -15,6 +16,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
 import { Button, Field, Modal } from "./common";
+import GoogleCalendarSettings from "./GoogleCalendarSettings";
 
 export default function SettingsDialog({
   snapshot,
@@ -35,8 +37,12 @@ export default function SettingsDialog({
   onTheme: (theme: Layout["theme"]) => Promise<void>;
   onCompletedVisibility: (value: CompletedTaskVisibility) => Promise<void>;
 }) {
-  const [section, setSection] = useState<"index" | "theme" | "completed">(
-    "index",
+  const [section, setSection] = useState<
+    "index" | "theme" | "completed" | "calendar"
+  >(() =>
+    new URLSearchParams(location.search).get("settings") === "google-calendar"
+      ? "calendar"
+      : "index",
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +50,11 @@ export default function SettingsDialog({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    const url = new URL(location.href);
+    if (url.searchParams.get("settings") === "google-calendar") {
+      url.searchParams.delete("settings");
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
     return () => {
       mounted.current = false;
     };
@@ -62,7 +73,7 @@ export default function SettingsDialog({
       if (mounted.current) setSaving(false);
     }
   }
-  function open(next: "theme" | "completed") {
+  function open(next: "theme" | "completed" | "calendar") {
     setSection(next);
     setError(null);
   }
@@ -103,6 +114,13 @@ export default function SettingsDialog({
               description="繰り返し設定の確認・停止・削除を行います"
               onClick={onRecurring}
             />
+            <h3>外部サービスとの連携</h3>
+            <SettingsRow
+              icon={CalendarDays}
+              title="Googleカレンダー連携"
+              description="期限付きタスクをGoogleカレンダーへ自動反映します"
+              onClick={() => open("calendar")}
+            />
           </div>
         ) : (
           <div className="stack-form settings-detail">
@@ -118,7 +136,13 @@ export default function SettingsDialog({
               <ChevronLeft size={17} />
               設定に戻る
             </Button>
-            {section === "theme" ? (
+            {section === "calendar" ? (
+              <GoogleCalendarSettings
+                key={snapshot.user.id}
+                snapshot={snapshot}
+                disabled={disabled}
+              />
+            ) : section === "theme" ? (
               <>
                 <Field label="表示テーマ">
                   <select
@@ -176,6 +200,7 @@ export default function SettingsDialog({
             )}
           </div>
         )}
+        <p className="form-hint">コトセト Web バージョン {__APP_VERSION__}</p>
       </div>
     </Modal>
   );

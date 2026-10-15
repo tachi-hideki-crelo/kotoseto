@@ -3,6 +3,7 @@ import {
   nativeReleaseSchema,
 } from "@taskroom/api/native-release";
 import { requireOptionalNativeModule } from "expo";
+import Constants from "expo-constants";
 import { API_ORIGIN } from "./auth";
 
 interface UpdatesModule {
@@ -12,6 +13,11 @@ interface UpdatesModule {
   ): Promise<"permission_required" | "installer_opened">;
 }
 const native = requireOptionalNativeModule<UpdatesModule>("KotosetoGlance");
+
+export async function installedAppVersion() {
+  if (native) return native.installedVersion();
+  return { version: Constants.expoConfig?.version ?? "開発版", versionCode: 0 };
+}
 
 export function appUpdateErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : "";

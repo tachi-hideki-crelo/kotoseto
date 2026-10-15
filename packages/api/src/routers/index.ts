@@ -1,5 +1,6 @@
 import { ORPCError, type RouterClient } from "@orpc/server";
 import {
+  calendarSettingsSchema,
   completedTaskVisibilitySchema,
   dateOnlySchema,
   idSchema,
@@ -29,6 +30,12 @@ import {
   receivedInvitations,
   removeFriend,
 } from "../friends";
+import {
+  calendarStatus,
+  requestCalendarSync,
+  restartCalendarCreation,
+  saveCalendarSettings,
+} from "../google-calendar";
 import { protectedProcedure as p, runService } from "../index";
 import {
   pushRegistrationSchema,
@@ -92,6 +99,34 @@ const projectFields = z.object({
   emoji: projectEmojiSchema.optional(),
 });
 export const appRouter = {
+  googleCalendar: {
+    restartCreation: p
+      .input(z.object({ version: z.number().int().positive() }).strict())
+      .handler(({ context, input }) =>
+        runService("calendar.restart", context, () =>
+          restartCalendarCreation(context, input.version),
+        ),
+      ),
+    status: p
+      .input(z.object({}).strict())
+      .handler(({ context }) =>
+        runService("calendar.status", context, () => calendarStatus(context)),
+      ),
+    save: p
+      .input(calendarSettingsSchema)
+      .handler(({ context, input }) =>
+        runService("calendar.save", context, () =>
+          saveCalendarSettings(context, input),
+        ),
+      ),
+    sync: p
+      .input(z.object({}).strict())
+      .handler(({ context }) =>
+        runService("calendar.sync", context, () =>
+          requestCalendarSync(context),
+        ),
+      ),
+  },
   friends: {
     get: p
       .input(z.object({ id: idSchema }).strict())

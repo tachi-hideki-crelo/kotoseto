@@ -2,7 +2,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import appConfig from "../native/app.json";
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(appConfig.expo.version) },
   server: {
     port: 5173,
     host: "127.0.0.1",

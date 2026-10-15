@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 
 export type MenuIconName =
+  | "calendar"
   | "friends"
   | "settings"
   | "profile"
@@ -26,7 +27,12 @@ export function MenuIcon({
       accessible={false}
       importantForAccessibility="no-hide-descendants"
     >
-      {kind === "settings" ? (
+      {kind === "calendar" ? (
+        <>
+          <View style={[icons.checkBox, border]} />
+          <Text style={{ color, fontSize: 16, marginTop: 2 }}>▦</Text>
+        </>
+      ) : kind === "settings" ? (
         <>
           {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
             <View

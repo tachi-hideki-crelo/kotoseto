@@ -8,6 +8,7 @@ import {
   getSessionFromCtx,
 } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
+import type { OAuth2Tokens } from "better-auth/oauth2";
 import { z } from "zod";
 import { confirmationEnabled, emailReady, sendAuthEmail } from "./email";
 
@@ -23,7 +24,13 @@ export interface AuthConfig {
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
 }
-export function createAuth(env: AuthConfig, database: Database) {
+export function createAuth(
+  env: AuthConfig,
+  database: Database,
+  options: {
+    googleRefreshAccessToken?: (refreshToken: string) => Promise<OAuth2Tokens>;
+  } = {},
+) {
   const ready = emailReady(env);
   return betterAuth({
     database: drizzleAdapter(database, { provider: "sqlite", schema }),
@@ -93,6 +100,9 @@ export function createAuth(env: AuthConfig, database: Database) {
               clientSecret: env.GOOGLE_CLIENT_SECRET,
               scope: ["openid", "email", "profile"],
               prompt: "select_account",
+              ...(options.googleRefreshAccessToken
+                ? { refreshAccessToken: options.googleRefreshAccessToken }
+                : {}),
             },
           }
         : {},

@@ -61,6 +61,9 @@ vi.mock("../apps/native/src/lib/api", () => ({
   errorMessage: (cause: unknown) =>
     cause instanceof Error ? cause.message : "通信できませんでした",
 }));
+vi.mock("../apps/native/src/lib/app-updates", () => ({
+  installedAppVersion: async () => ({ version: "0.1.24", versionCode: 25 }),
+}));
 vi.mock("../apps/native/src/components/Avatar", () => ({
   Avatar: ({ person }: { person: { name: string } }) =>
     createElement("span", {}, person.name),
@@ -125,6 +128,7 @@ describe("native settings and my page navigation", () => {
       ],
       ["定期タスクの管理", "push", "/recurring-tasks"],
       ["プッシュ通知", "push", "/push-settings"],
+      ["Googleカレンダー連携", "push", "/google-calendar"],
     ] as const;
     for (const [title, method, destination] of routes) {
       vi.clearAllMocks();
