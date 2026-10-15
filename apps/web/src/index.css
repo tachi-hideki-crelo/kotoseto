@@ -1133,6 +1133,7 @@ h1 {
   width: 24px;
   opacity: 0.55;
   margin-left: -8px;
+  touch-action: auto;
 }
 .panel-filter-dot {
   width: 6px;
@@ -1145,7 +1146,7 @@ h1 {
 }
 .panel-header-draggable {
   cursor: grab;
-  touch-action: none;
+  touch-action: auto;
   user-select: none;
 }
 .panel-header-draggable:active {

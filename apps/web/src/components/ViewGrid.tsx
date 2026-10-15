@@ -3,7 +3,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
@@ -53,7 +54,10 @@ export default function ViewGrid({
     >(),
   );
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 350, tolerance: 6 },
+    }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     }),
@@ -189,7 +193,9 @@ export default function ViewGrid({
         void onMove(
           String(active.id),
           String(over.id),
-          "clientX" in activatorEvent ? destination?.side : undefined,
+          "clientX" in activatorEvent || "touches" in activatorEvent
+            ? destination?.side
+            : undefined,
         ).catch(() => undefined);
       }}
     >

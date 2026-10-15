@@ -687,14 +687,26 @@ export function ViewPanel(props: Props) {
     >
       <div
         className={`panel-header ${disabled ? "" : "panel-header-draggable"}`}
-        onPointerDown={(event) => {
+        role="toolbar"
+        aria-label={`${view.title}の操作`}
+        onMouseDown={(event) => {
+          if (
+            disabled ||
+            event.button !== 0 ||
+            (event.target instanceof Element &&
+              event.target.closest("button:not(.panel-grip)"))
+          )
+            return;
+          sort.listeners?.onMouseDown?.(event);
+        }}
+        onTouchStart={(event) => {
           if (
             disabled ||
             (event.target instanceof Element &&
               event.target.closest("button:not(.panel-grip)"))
           )
             return;
-          sort.listeners?.onPointerDown?.(event);
+          sort.listeners?.onTouchStart?.(event);
         }}
       >
         <button
