@@ -1288,50 +1288,76 @@ export async function createMessage(
     mentions: string[];
     attachmentIds: string[];
     operationId: string;
+    rootMessageId?: string;
   },
 ) {
   await member(ctx, input.projectId);
+  if (input.rootMessageId) {
+    const root = await sql(
+      ctx,
+      "SELECT id FROM messages WHERE id=? AND project_id=? AND NOT EXISTS(SELECT 1 FROM message_replies WHERE message_id=messages.id)",
+      input.rootMessageId,
+      input.projectId,
+    ).first();
+    if (!root)
+      throw new ORPCError("NOT_FOUND", { message: "返信先が見つかりません" });
+  }
   await validateAttachments(ctx, input.projectId, input.attachmentIds);
   for (const id of input.mentions)
     await validateAssignee(ctx, input.projectId, id);
   const id = crypto.randomUUID(),
     now = new Date().toISOString();
-  const result = await atomic(
+  const guard = writeGuard(
     ctx,
-    "message.create",
-    input,
-    writeGuard(ctx, input.projectId, input.attachmentIds, input.mentions),
-    { id },
-    [
-      sql(
-        ctx,
-        "INSERT INTO messages(id,project_id,author_id,body,mentions,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-        id,
-        input.projectId,
-        ctx.user.id,
-        input.body,
-        JSON.stringify([...new Set(input.mentions)]),
-        now,
-        now,
-      ),
-      ...attachmentStatements(ctx, "message", id, input.attachmentIds),
-      ...[...new Set(input.mentions)]
-        .filter((u) => u !== ctx.user.id)
-        .map((u) =>
+    input.projectId,
+    input.attachmentIds,
+    input.mentions,
+  );
+  if (input.rootMessageId) {
+    guard.query +=
+      " AND EXISTS(SELECT 1 FROM messages root WHERE root.id=? AND root.project_id=? AND NOT EXISTS(SELECT 1 FROM message_replies WHERE message_id=root.id))";
+    guard.values.push(input.rootMessageId, input.projectId);
+  }
+  const result = await atomic(ctx, "message.create", input, guard, { id }, [
+    sql(
+      ctx,
+      "INSERT INTO messages(id,project_id,author_id,body,mentions,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+      id,
+      input.projectId,
+      ctx.user.id,
+      input.body,
+      JSON.stringify([...new Set(input.mentions)]),
+      now,
+      now,
+    ),
+    ...(input.rootMessageId
+      ? [
           sql(
             ctx,
-            "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?,?)",
-            crypto.randomUUID(),
-            u,
-            input.projectId,
+            "INSERT INTO message_replies(message_id,root_message_id,project_id) VALUES(?,?,?)",
             id,
-            `${ctx.user.name}さんからメンション`,
-            `mention:${id}:${u}`,
-            now,
+            input.rootMessageId,
+            input.projectId,
           ),
+        ]
+      : []),
+    ...attachmentStatements(ctx, "message", id, input.attachmentIds),
+    ...[...new Set(input.mentions)]
+      .filter((u) => u !== ctx.user.id)
+      .map((u) =>
+        sql(
+          ctx,
+          "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?,?)",
+          crypto.randomUUID(),
+          u,
+          input.projectId,
+          id,
+          `${ctx.user.name}さんからメンション`,
+          `mention:${id}:${u}`,
+          now,
         ),
-    ],
-  );
+      ),
+  ]);
   notify(ctx, input.projectId);
   return result;
 }

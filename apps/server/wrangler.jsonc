@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.25\",\"versionCode\":26,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.25/d4c196a628e2a979ea88e866fc49665ae1061ca15901cf9d13b022be7377a096.apk\",\"sha256\":\"d4c196a628e2a979ea88e866fc49665ae1061ca15901cf9d13b022be7377a096\",\"notes\":\"設定に現在のバージョン表示とGoogleカレンダー連携を追加しました。自分が担当する期限付きタスクを専用カレンダーへ自動反映できます。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.26\",\"versionCode\":27,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.26/aca4bc021243b3280063ee80f75b3fb1b4bdc077b267d6ac518037c7c9eea1b1.apk\",\"sha256\":\"aca4bc021243b3280063ee80f75b3fb1b4bdc077b267d6ac518037c7c9eea1b1\",\"notes\":\"チャットがメッセージごとのスレッド形式になりました。返信・検索・添付・メッセージからのタスク作成を利用できます。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [

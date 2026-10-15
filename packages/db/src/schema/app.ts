@@ -270,7 +270,30 @@ export const messages = sqliteTable(
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (t) => [index("message_project_date_idx").on(t.projectId, t.createdAt)],
+  (t) => [
+    index("message_project_date_idx").on(t.projectId, t.createdAt),
+    uniqueIndex("message_id_project_unique").on(t.id, t.projectId),
+  ],
+);
+export const messageReplies = sqliteTable(
+  "message_replies",
+  {
+    messageId: text("message_id").primaryKey(),
+    rootMessageId: text("root_message_id").notNull(),
+    projectId: text("project_id").notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.messageId, t.projectId],
+      foreignColumns: [messages.id, messages.projectId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.rootMessageId, t.projectId],
+      foreignColumns: [messages.id, messages.projectId],
+    }).onDelete("cascade"),
+    check("message_reply_not_self", sql`${t.messageId} != ${t.rootMessageId}`),
+    index("message_reply_root_idx").on(t.rootMessageId, t.messageId),
+  ],
 );
 // A database trigger assigns stable arrival positions, including for older clients.
 export const messagePositions = sqliteTable("message_positions", {

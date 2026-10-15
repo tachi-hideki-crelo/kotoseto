@@ -1,0 +1,122 @@
+import type {
+  Attachment,
+  Project,
+  Snapshot,
+  ThreadMessage,
+} from "@taskroom/shared";
+import { ATTACHMENT_RETENTION_MS } from "@taskroom/shared";
+import { ArrowUpRight, ListPlus, MessageSquare, Pencil } from "lucide-react";
+import { AttachmentList, Avatar, MessageText } from "./common";
+
+export function ChatMessage({
+  message,
+  snapshot,
+  project,
+  attachments,
+  disabled,
+  inThread,
+  onThread,
+  onEdit,
+  onConvert,
+  onTask,
+}: {
+  message: ThreadMessage;
+  snapshot: Snapshot;
+  project: Project;
+  attachments: Attachment[];
+  disabled: boolean;
+  inThread?: boolean;
+  onThread: (id: string, trigger: HTMLButtonElement) => void;
+  onEdit: (message: ThreadMessage) => void;
+  onConvert: (message: ThreadMessage) => void;
+  onTask: (id: string) => void;
+}) {
+  const person = snapshot.people.find(
+    (p) => p.projectId === project.id && p.id === message.authorId,
+  );
+  const own = message.authorId === snapshot.user.id;
+  const taskId =
+    snapshot.tasks.find((task) => task.sourceMessageId === message.id)?.id ??
+    message.taskId;
+  return (
+    <article
+      className={`chat-message ${own ? "chat-message-own" : "chat-message-other"}`}
+      id={`${inThread ? "thread-message" : "message"}-${message.id}`}
+      aria-label={
+        own ? "自分のメッセージ" : `${person?.name ?? "元メンバー"}のメッセージ`
+      }
+    >
+      <Avatar person={person} />
+      <div className="message-stack">
+        <div className="message-meta">
+          <strong>{person?.name ?? "元メンバー"}</strong>
+          {own && <small>自分</small>}
+          <time dateTime={message.createdAt}>
+            {new Intl.DateTimeFormat("ja-JP", {
+              month: "numeric",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: "Asia/Tokyo",
+            }).format(new Date(message.createdAt))}
+          </time>
+          {message.version > 1 && <small>編集済み</small>}
+          {!inThread && message.threadRootId !== message.id && (
+            <small>スレッド内の返信</small>
+          )}
+        </div>
+        <div className="message-content">
+          <p className="message-body">
+            <MessageText body={message.body} />
+          </p>
+          <AttachmentList
+            attachments={attachments.filter(
+              (a) =>
+                a.targetType === "message" &&
+                a.targetId === message.id &&
+                Date.parse(message.createdAt) >
+                  Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
+            )}
+          />
+        </div>
+        <div className="message-actions">
+          {!inThread && (
+            <button
+              type="button"
+              className="message-reply-button"
+              onClick={(e) => onThread(message.id, e.currentTarget)}
+              disabled={disabled}
+            >
+              <MessageSquare size={14} />
+              {message.threadRootId !== message.id
+                ? "スレッドを開く"
+                : message.replyCount > 0
+                  ? `${message.replyCount}件の返信`
+                  : "スレッドで返信"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="message-task-button"
+            onClick={() => (taskId ? onTask(taskId) : onConvert(message))}
+            disabled={disabled}
+          >
+            {taskId ? <ArrowUpRight size={13} /> : <ListPlus size={13} />}
+            <span>{taskId ? "タスクを開く" : "タスクにする"}</span>
+          </button>
+          {(own || project.role === "admin") && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="メッセージを編集"
+              disabled={disabled}
+              onClick={() => onEdit(message)}
+            >
+              <Pencil size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}

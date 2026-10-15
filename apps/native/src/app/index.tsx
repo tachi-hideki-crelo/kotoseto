@@ -1,11 +1,9 @@
 import type { WidgetSlot } from "@taskroom/api/mobile";
 import {
-  type Attachment,
   DEFAULT_LAYOUT,
   filterTasks,
   isTaskVisible,
   type Layout,
-  type Message,
   type Notification,
   type Status,
   type SummaryCard,
@@ -27,13 +25,10 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { AttachmentField } from "../components/AttachmentField";
 import { AuthPanel } from "../components/AuthPanel";
-import { Avatar } from "../components/Avatar";
 import { BottomNavigation } from "../components/BottomNavigation";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
 import { InvitationNotice } from "../components/InvitationNotice";
@@ -54,11 +49,13 @@ import {
 } from "../components/TaskCollectionSheet";
 import { TaskItem as TaskRow } from "../components/TaskItem";
 import { TaskView } from "../components/TaskView";
+import {
+  type NativeChatDraft as ChatDraft,
+  emptyNativeChatDraft as emptyChatDraft,
+  ThreadChat,
+} from "../components/ThreadChat";
 import { api, errorMessage } from "../lib/api";
-import { shareAttachment, type UploadedFile } from "../lib/attachments";
-import { mergeChatMessages, useChatRead } from "../lib/chat-read";
 import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
-import { hasMention, mentionToken } from "../lib/mentions";
 import {
   applyLayoutMove,
   dropPlacement,
@@ -70,13 +67,6 @@ import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
 
 type ViewMode = HomeMode;
-interface ChatDraft {
-  body: string;
-  mentions: { id: string; token: string }[];
-  files: UploadedFile[];
-}
-const emptyChatDraft: ChatDraft = { body: "", mentions: [], files: [] };
-
 export default function HomeRoute() {
   const { userId } = useWorkspace();
   return (
@@ -131,7 +121,6 @@ function HomeScreen() {
         : null,
     [serverSnapshot, layoutPreview, taskPreviews],
   );
-  const [busy, setBusy] = useState(false);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [summaryCard, setSummaryCard] = useState<SummaryCard | null>(null);
   const [calendarDay, setCalendarDay] = useState<{
@@ -158,27 +147,10 @@ function HomeScreen() {
       return () => setFocused(false);
     }, []),
   );
-  const [olderByProject, setOlderByProject] = useState<
-    Record<string, Message[]>
-  >({});
-  const [directByProject, setDirectByProject] = useState<
-    Record<string, Message[]>
-  >({});
-  const [noMoreMessages, setNoMoreMessages] = useState<Record<string, boolean>>(
-    {},
-  );
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [chatSearchDraft, setChatSearchDraft] = useState<{
+  const [chatMessageTarget, setChatMessageTarget] = useState<{
     projectId: string;
-    value: string;
+    messageId: string;
   } | null>(null);
-  const [chatSearchResult, setChatSearchResult] = useState<{
-    projectId: string;
-    query: string;
-    messages: Message[];
-    truncated: boolean;
-  } | null>(null);
-  const [chatSearching, setChatSearching] = useState(false);
   const [layoutBusy, setLayoutBusy] = useState(false);
   const [pendingMove, setPendingMove] = useState<LayoutMove | null>(null);
   const layoutWriting = useRef(false);
@@ -200,25 +172,6 @@ function HomeScreen() {
   }, [snapshot, selectedProject]);
   const visibleProject =
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
-  const chatSearchText =
-    chatSearchDraft && chatSearchDraft.projectId === visibleProject?.id
-      ? chatSearchDraft.value
-      : "";
-  const activeChatSearch =
-    chatSearchResult?.projectId === visibleProject?.id
-      ? chatSearchResult
-      : null;
-  const chat = useChatRead(
-    snapshot,
-    mode === "chat" ? (visibleProject?.id ?? null) : null,
-    mode === "chat" &&
-      focused &&
-      workspace.online &&
-      !workspace.authInvalid &&
-      !showNotifications &&
-      !activeChatSearch,
-    () => workspace.refresh(),
-  );
   const chatUnread =
     snapshot?.projects.reduce(
       (count, item) => count + (snapshot.chatStates?.[item.id]?.unread ?? 0),
@@ -319,15 +272,10 @@ function HomeScreen() {
           if (message.projectId !== target.project)
             throw new Error("通知の投稿を確認できませんでした");
           if (!current) return;
-          setDirectByProject((state) => ({
-            ...state,
-            [message.projectId]: [
-              ...(state[message.projectId] ?? []).filter(
-                (item) => item.id !== message.id,
-              ),
-              message,
-            ],
-          }));
+          setChatMessageTarget({
+            projectId: message.projectId,
+            messageId: message.id,
+          });
         }
         if (!current) return;
         setSelectedProject(config?.projectId ?? target.project ?? null);
@@ -417,29 +365,6 @@ function HomeScreen() {
     }));
   }
 
-  function addMention(person: { id: string; name: string; email: string }) {
-    if (!visibleProject || !snapshot || !workspace.editable) return;
-    const people = snapshot.people.filter(
-      (member) => member.projectId === visibleProject.id,
-    );
-    const token = mentionToken(person, people);
-    updateChatDraft(visibleProject.id, {
-      body: `${chatDraft.body}${chatDraft.body && !chatDraft.body.endsWith(" ") ? " " : ""}${token} `,
-      mentions: [
-        ...chatDraft.mentions.filter((mention) => mention.id !== person.id),
-        { id: person.id, token },
-      ],
-    });
-  }
-
-  async function openAttachment(file: Attachment) {
-    try {
-      await shareAttachment(file);
-    } catch (cause) {
-      Alert.alert("添付ファイル", errorMessage(cause));
-    }
-  }
-
   async function readNotification(id?: string) {
     if (!workspace.editable) return;
     try {
@@ -460,15 +385,12 @@ function HomeScreen() {
     if (item.messageId && workspace.online) {
       try {
         const result = await api.messages.get({ id: item.messageId });
-        setDirectByProject((state) => ({
-          ...state,
-          [item.projectId]: [
-            ...(state[item.projectId] ?? []).filter(
-              (message) => message.id !== result.message.id,
-            ),
-            result.message,
-          ],
-        }));
+        if (result.message.projectId !== item.projectId)
+          throw new Error("通知の投稿を確認できませんでした");
+        setChatMessageTarget({
+          projectId: item.projectId,
+          messageId: result.message.id,
+        });
       } catch (cause) {
         Alert.alert("投稿を開けませんでした", errorMessage(cause));
         return;
@@ -607,113 +529,11 @@ function HomeScreen() {
     }
   }
 
-  async function loadOlderMessages() {
-    if (!visibleProject || !workspace.online || loadingOlder) return;
-    const projectId = visibleProject.id;
-    const known = mergeChatMessages(
-      projectId,
-      olderByProject[projectId] ?? [],
-      chat.messages,
-    );
-    const oldest = known[0];
-    setLoadingOlder(true);
-    try {
-      const result = await api.messages.older({
-        projectId,
-        ...(oldest ? { before: oldest.createdAt, beforeId: oldest.id } : {}),
-      });
-      setOlderByProject((state) => ({
-        ...state,
-        [projectId]: [
-          ...result,
-          ...(state[projectId] ?? []).filter(
-            (item) => !result.some((older) => older.id === item.id),
-          ),
-        ],
-      }));
-      if (result.length < 50)
-        setNoMoreMessages((state) => ({ ...state, [projectId]: true }));
-    } catch (cause) {
-      Alert.alert("過去の投稿を取得できませんでした", errorMessage(cause));
-    } finally {
-      setLoadingOlder(false);
-    }
-  }
-
-  async function searchChat() {
-    const query = chatSearchText.trim();
-    if (
-      !visibleProject ||
-      !workspace.online ||
-      chatSearching ||
-      query.length < 2
-    )
-      return;
-    const projectId = visibleProject.id;
-    setChatSearching(true);
-    try {
-      const result = await api.messages.search({ projectId, query });
-      setChatSearchResult({ projectId, query, ...result });
-    } catch (cause) {
-      Alert.alert("チャットを検索できませんでした", errorMessage(cause));
-    } finally {
-      setChatSearching(false);
-    }
-  }
-
   async function logout() {
     try {
       await workspace.logout();
     } catch (cause) {
       Alert.alert("ログアウト", errorMessage(cause));
-    }
-  }
-
-  async function sendMessage() {
-    if (
-      !visibleProject ||
-      !workspace.editable ||
-      uploading ||
-      busy ||
-      (!chatDraft.body.trim() && !chatDraft.files.length)
-    )
-      return;
-    setBusy(true);
-    try {
-      const projectId = visibleProject.id;
-      const people =
-        snapshot?.people.filter((person) => person.projectId === projectId) ??
-        [];
-      const input = {
-        projectId,
-        body: chatDraft.body.trim(),
-        mentions: chatDraft.mentions
-          .filter(
-            (mention) =>
-              people.some((person) => person.id === mention.id) &&
-              hasMention(chatDraft.body, mention.token),
-          )
-          .map((mention) => mention.id),
-        attachmentIds: chatDraft.files.map((file) => file.id),
-      };
-      const pending = operationFor(
-        pendingMessages.current[projectId] ?? null,
-        input,
-        Crypto.randomUUID,
-      );
-      pendingMessages.current[projectId] = pending;
-      await api.messages.create({
-        ...input,
-        operationId: pending.id,
-      });
-      delete pendingMessages.current[projectId];
-      updateChatDraft(projectId, emptyChatDraft);
-      setChatSearchResult(null);
-      await workspace.refresh(true);
-    } catch (cause) {
-      Alert.alert("送信できませんでした", errorMessage(cause));
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -746,15 +566,6 @@ function HomeScreen() {
       </SafeAreaView>
     );
 
-  const messages = visibleProject
-    ? mergeChatMessages(
-        visibleProject.id,
-        directByProject[visibleProject.id] ?? [],
-        olderByProject[visibleProject.id] ?? [],
-        chat.messages,
-      )
-    : [];
-  const shownMessages = activeChatSearch?.messages ?? messages;
   return (
     <SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
       <View style={styles.header}>
@@ -866,6 +677,29 @@ function HomeScreen() {
               card={false}
             />
           )}
+        />
+      ) : mode === "chat" && visibleProject ? (
+        <ThreadChat
+          key={`${snapshot.user.id}:${visibleProject.id}`}
+          snapshot={snapshot}
+          project={visibleProject}
+          enabled={
+            focused &&
+            workspace.online &&
+            !workspace.authInvalid &&
+            !showNotifications
+          }
+          editable={workspace.editable}
+          channelDraft={chatDraft}
+          onChannelDraft={(update) =>
+            updateChatDraft(visibleProject.id, update)
+          }
+          pendingMessages={pendingMessages}
+          requestedMessage={chatMessageTarget}
+          onRequestHandled={() => setChatMessageTarget(null)}
+          onRefresh={() => workspace.refresh(true)}
+          onBack={() => setSelectedProject(null)}
+          onBusy={setUploading}
         />
       ) : (
         <DragScrollView
@@ -1142,263 +976,15 @@ function HomeScreen() {
               })}
             </View>
           )}
-          {mode === "chat" && visibleProject && (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                style={styles.chatBack}
-                disabled={uploading}
-                onPress={() => setSelectedProject(null)}
-              >
-                <Text style={styles.link}>‹ プロジェクトを選び直す</Text>
-              </Pressable>
-              <Text style={styles.sectionTitle}>
-                {visibleProject?.name ?? "プロジェクトを選択"}の会話
-              </Text>
-              {chat.loading && (
-                <ActivityIndicator accessibilityLabel="チャットを読み込み中" />
-              )}
-              {chat.error && (
-                <View>
-                  <Text accessibilityRole="alert" style={styles.error}>
-                    {chat.error}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.chatBack}
-                    onPress={chat.retry}
-                  >
-                    <Text style={styles.link}>
-                      チャットの読み込み・既読を再試行
-                    </Text>
-                  </Pressable>
-                </View>
-              )}
-              <View style={styles.chatSearch}>
-                <TextInput
-                  style={styles.chatSearchInput}
-                  value={chatSearchText}
-                  onChangeText={(value) =>
-                    visibleProject &&
-                    setChatSearchDraft({
-                      projectId: visibleProject.id,
-                      value,
-                    })
-                  }
-                  placeholder="本文を検索（2文字以上）"
-                  maxLength={100}
-                  returnKeyType="search"
-                  onSubmitEditing={() => void searchChat()}
-                  editable={workspace.online && !chatSearching}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={
-                    !workspace.online ||
-                    chatSearching ||
-                    chatSearchText.trim().length < 2
-                  }
-                  onPress={() => void searchChat()}
-                  style={styles.chatSearchButton}
-                >
-                  <Text style={styles.link}>
-                    {chatSearching ? "検索中…" : "検索"}
-                  </Text>
-                </Pressable>
-              </View>
-              {activeChatSearch && (
-                <View style={styles.chatSearchSummary}>
-                  <Text style={[styles.meta, styles.chatSearchCount]}>
-                    「{activeChatSearch.query}」
-                    {activeChatSearch.messages.length}件
-                    {activeChatSearch.truncated ? "（新しい順に50件まで）" : ""}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setChatSearchResult(null)}
-                  >
-                    <Text style={styles.link}>会話に戻る</Text>
-                  </Pressable>
-                </View>
-              )}
-              {visibleProject &&
-                !activeChatSearch &&
-                !noMoreMessages[visibleProject.id] && (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={!workspace.online || loadingOlder}
-                    onPress={() => void loadOlderMessages()}
-                    style={styles.loadOlder}
-                  >
-                    <Text style={styles.link}>
-                      {loadingOlder ? "読み込み中…" : "過去の投稿を読み込む"}
-                    </Text>
-                  </Pressable>
-                )}
-              {shownMessages.length === 0 && (
-                <Text style={styles.empty}>
-                  {activeChatSearch
-                    ? "一致する投稿はありません。"
-                    : workspace.editable
-                      ? "まだ投稿はありません。"
-                      : "チャットはオフライン保存されません。接続後に表示します。"}
-                </Text>
-              )}
-              {shownMessages.map((message) => (
-                <View
-                  key={message.id}
-                  style={[
-                    styles.message,
-                    message.authorId === snapshot.user.id
-                      ? styles.myMessage
-                      : styles.otherMessage,
-                  ]}
-                >
-                  <View style={styles.messageAuthorRow}>
-                    <Avatar
-                      person={snapshot.people.find(
-                        (person) => person.id === message.authorId,
-                      )}
-                      size={24}
-                    />
-                    <Text style={styles.messageAuthor}>
-                      {snapshot.people.find(
-                        (person) => person.id === message.authorId,
-                      )?.name ?? "メンバー"}
-                    </Text>
-                  </View>
-                  <Text style={styles.messageBody}>{message.body}</Text>
-                  {snapshot.attachments
-                    .filter(
-                      (file) =>
-                        file.targetType === "message" &&
-                        file.targetId === message.id,
-                    )
-                    .map((file) => (
-                      <Pressable
-                        key={file.id}
-                        accessibilityRole="button"
-                        onPress={() => void openAttachment(file)}
-                        style={styles.messageFile}
-                      >
-                        <Text style={styles.link} numberOfLines={1}>
-                          📎 {file.name}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  <View style={styles.messageFooter}>
-                    <Text style={styles.meta}>
-                      {new Date(message.createdAt).toLocaleString("ja-JP")}
-                    </Text>
-                    {message.taskId ? (
-                      <Pressable
-                        onPress={() =>
-                          router.push({
-                            pathname: "/task/[id]",
-                            params: { id: message.taskId ?? "" },
-                          })
-                        }
-                      >
-                        <Text style={styles.link}>タスクを見る</Text>
-                      </Pressable>
-                    ) : (
-                      workspace.editable && (
-                        <Pressable
-                          onPress={() =>
-                            router.push({
-                              pathname: "/task/[id]",
-                              params: {
-                                id: "new",
-                                projectId: message.projectId,
-                                sourceMessageId: message.id,
-                              },
-                            })
-                          }
-                        >
-                          <Text style={styles.link}>タスクにする</Text>
-                        </Pressable>
-                      )
-                    )}
-                  </View>
-                </View>
-              ))}
-            </>
-          )}
         </DragScrollView>
-      )}
-      {mode === "chat" && visibleProject && (
-        <View style={styles.composer}>
-          <View style={styles.composerTools}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {snapshot.people
-                .filter((person) => person.projectId === visibleProject?.id)
-                .map((person) => (
-                  <Pressable
-                    key={person.id}
-                    accessibilityRole="button"
-                    disabled={!workspace.editable || !visibleProject || busy}
-                    onPress={() => addMention(person)}
-                    style={styles.mentionChip}
-                  >
-                    <Text style={styles.mentionText}>@{person.name}</Text>
-                  </Pressable>
-                ))}
-            </ScrollView>
-            {visibleProject && (
-              <AttachmentField
-                key={visibleProject.id}
-                projectId={visibleProject.id}
-                files={chatDraft.files}
-                onChange={(files) =>
-                  updateChatDraft(visibleProject.id, { files })
-                }
-                disabled={!workspace.editable || busy}
-                onBusy={setUploading}
-              />
-            )}
-            <Text style={styles.retentionHint}>
-              チャットの添付は投稿から7日間保存します。
-            </Text>
-          </View>
-          <TextInput
-            style={styles.composerInput}
-            value={chatDraft.body}
-            onChangeText={(body) =>
-              visibleProject && updateChatDraft(visibleProject.id, { body })
-            }
-            editable={workspace.editable && Boolean(visibleProject) && !busy}
-            placeholder="メッセージを書く"
-            multiline
-            maxLength={10000}
-          />
-          <Pressable
-            onPress={() => void sendMessage()}
-            disabled={
-              !workspace.editable ||
-              !visibleProject ||
-              (!chatDraft.body.trim() && !chatDraft.files.length) ||
-              uploading ||
-              busy
-            }
-            style={[
-              styles.sendButton,
-              (!workspace.editable ||
-                !visibleProject ||
-                (!chatDraft.body.trim() && !chatDraft.files.length) ||
-                uploading ||
-                busy) &&
-                styles.disabled,
-            ]}
-          >
-            <Text style={styles.primaryText}>送信</Text>
-          </Pressable>
-        </View>
       )}
       <BottomNavigation
         mode={mode}
         unread={chatUnread}
         disabled={uploading}
-        canAdd={workspace.editable && !busy && snapshot.projects.length > 0}
+        canAdd={
+          workspace.editable && !uploading && snapshot.projects.length > 0
+        }
         person={snapshot.user}
         onSelect={(section) => {
           if (section === "profile") {
@@ -1414,7 +1000,7 @@ function HomeScreen() {
         }}
         onAdd={() => {
           const projectId = project?.id ?? snapshot.projects[0]?.id;
-          if (workspace.editable && !busy && !uploading && projectId)
+          if (workspace.editable && !uploading && projectId)
             router.push({
               pathname: "/task/[id]",
               params: { id: "new", projectId },

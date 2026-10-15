@@ -318,7 +318,7 @@ test("all app dialogs dismiss outside but inside clicks and drags leave them ope
       page
         .getByRole("button", { name: "タスク一覧の表示設定", exact: true })
         .click(),
-    () => page.getByRole("button", { name: "通知", exact: true }).click(),
+    () => page.getByRole("button", { name: /^通知 \d+件$/ }).click(),
     () => page.getByRole("button", { name: "設定", exact: true }).click(),
     () =>
       page

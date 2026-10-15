@@ -116,6 +116,15 @@ export default function App() {
   const [homeChatProjectId, setHomeChatProjectId] = useState<string | null>(
     null,
   );
+  const [chatMessageTarget, setChatMessageTarget] = useState<{
+    projectId: string;
+    messageId: string;
+  } | null>(() => {
+    const params = new URLSearchParams(location.search);
+    const projectId = params.get("project"),
+      messageId = params.get("message");
+    return projectId && messageId ? { projectId, messageId } : null;
+  });
   const [section, setSection] = useState<"home" | "mine">("home"),
     [tab, setTab] = useState<"tasks" | "chat" | "history" | "notes">(() => {
       const value = new URLSearchParams(location.search).get("tab");
@@ -972,6 +981,8 @@ export default function App() {
                   snapshot={snapshot}
                   project={chatProject}
                   disabled={disabled}
+                  requestedMessage={chatMessageTarget}
+                  onRequestHandled={() => setChatMessageTarget(null)}
                   onRefresh={refresh}
                   onConvert={(message) => {
                     if (disabled) return;
@@ -1429,6 +1440,11 @@ export default function App() {
                     } else {
                       selectProject(n.projectId);
                       setTab("chat");
+                      if (n.messageId)
+                        setChatMessageTarget({
+                          projectId: n.projectId,
+                          messageId: n.messageId,
+                        });
                     }
                   }}
                   disabled={disabled}

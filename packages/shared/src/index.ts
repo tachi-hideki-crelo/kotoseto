@@ -434,6 +434,19 @@ export interface Message {
   taskId: string | null;
   mentions: string[];
 }
+export interface ThreadMessage extends Message {
+  threadRootId: string;
+  replyCount: number;
+  lastReplyAt: string | null;
+}
+export interface ChatPage {
+  messages: ThreadMessage[];
+  attachments: Attachment[];
+  nextBefore: number | null;
+}
+export interface ChatThreadPage extends ChatPage {
+  root: ThreadMessage;
+}
 export interface Attachment {
   id: string;
   projectId: string;

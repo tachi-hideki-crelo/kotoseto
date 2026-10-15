@@ -19,6 +19,11 @@ import {
 } from "@taskroom/shared";
 import { z } from "zod";
 import {
+  listChatThreads,
+  readChatThread,
+  searchChatThreads,
+} from "../chat-threads";
+import {
   readCompletionPreference,
   saveCompletionPreference,
 } from "../completion-notifications";
@@ -99,6 +104,51 @@ const projectFields = z.object({
   emoji: projectEmojiSchema.optional(),
 });
 export const appRouter = {
+  threads: {
+    list: p
+      .input(
+        z
+          .object({
+            projectId: idSchema,
+            before: z.number().int().positive().optional(),
+          })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("chat.threads", context, () =>
+          listChatThreads(context, input),
+        ),
+      ),
+    get: p
+      .input(
+        z
+          .object({
+            projectId: idSchema,
+            messageId: idSchema,
+            before: z.number().int().positive().optional(),
+          })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("chat.thread", context, () =>
+          readChatThread(context, input),
+        ),
+      ),
+    search: p
+      .input(
+        z
+          .object({
+            projectId: idSchema,
+            query: z.string().trim().min(2).max(100),
+          })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("chat.search", context, () =>
+          searchChatThreads(context, input),
+        ),
+      ),
+  },
   googleCalendar: {
     restartCreation: p
       .input(z.object({ version: z.number().int().positive() }).strict())
@@ -638,6 +688,7 @@ export const appRouter = {
             body: z.string().trim().max(10000),
             mentions: z.array(idSchema).max(20).default([]),
             attachmentIds: z.array(idSchema).max(5).default([]),
+            rootMessageId: idSchema.optional(),
           })
           .refine(
             (v) => v.body.length > 0 || v.attachmentIds.length > 0,

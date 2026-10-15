@@ -56,17 +56,18 @@ async function bubbleBounds(message: Locator) {
 async function alignment(own: Locator, other: Locator) {
   await expect(own).toHaveClass(/chat-message-own/);
   await expect(other).toHaveClass(/chat-message-other/);
-  await expect(own.locator(":scope > .avatar")).toHaveCount(0);
+  await expect(own.locator(":scope > .avatar")).toHaveCount(1);
   await expect(other.locator(":scope > .avatar")).toHaveCount(1);
-  await expect(own.locator(".message-meta strong")).toHaveText("自分");
+  await expect(own.locator(".message-meta")).toContainText("自分");
   const ownBounds = await bubbleBounds(own);
   const otherBounds = await bubbleBounds(other);
   expect(Math.abs(ownBounds.rightGap)).toBeLessThan(2);
   expect(ownBounds.leftGap).toBeGreaterThan(20);
   expect(otherBounds.leftGap).toBeGreaterThanOrEqual(34);
   expect(otherBounds.leftGap).toBeLessThanOrEqual(48);
-  expect(otherBounds.rightGap).toBeGreaterThan(20);
-  expect(ownBounds.color).not.toBe(otherBounds.color);
+  expect(Math.abs(otherBounds.rightGap)).toBeLessThan(2);
+  expect(ownBounds.leftGap).toBeCloseTo(otherBounds.leftGap, 0);
+  expect(ownBounds.color).toBe(otherBounds.color);
 }
 
 async function noOverflow(page: Page) {
@@ -83,7 +84,7 @@ async function noOverflow(page: Page) {
 }
 
 for (const user of ["demo-owner", "demo-member"]) {
-  test(`message direction and color follow the signed-in account ${user}`, async ({
+  test(`thread messages keep a shared reading order and account permissions for ${user}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1040 });
@@ -144,9 +145,6 @@ for (const user of ["demo-owner", "demo-member"]) {
         .click();
     }
 
-    await page
-      .getByRole("button", { name: "以前のメッセージを表示", exact: true })
-      .click();
     await expect(page.locator(".load-older")).toHaveCount(0);
     await alignment(own, other);
     await setTheme(page, "dark");
@@ -165,7 +163,7 @@ for (const user of ["demo-owner", "demo-member"]) {
   });
 }
 
-test("a newly sent message, long link and attachment fit a phone and keep the right side after editing", async ({
+test("a newly sent message, long link and attachment fit a phone and keep their thread layout after editing", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 900 });
