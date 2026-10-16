@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.27\",\"versionCode\":28,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.27/080d15597dbd957c8d2066369658756cce9178c4b63446d0b0016e64a989710f.apk\",\"sha256\":\"080d15597dbd957c8d2066369658756cce9178c4b63446d0b0016e64a989710f\",\"notes\":\"チャットで@入力による宛先候補とメンションの色分けに対応しました。自分の投稿の背景色も見やすく調整しています。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.28\",\"versionCode\":29,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.28/6817c5c1bea57b54cd16a3f7862e3f7f4793674a990cf00ef27213ff54fe0b48.apk\",\"sha256\":\"6817c5c1bea57b54cd16a3f7862e3f7f4793674a990cf00ef27213ff54fe0b48\",\"notes\":\"メンションを青い文字と薄い青の背景で分かりやすくしました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [

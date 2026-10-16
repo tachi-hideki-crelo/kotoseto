@@ -939,9 +939,9 @@ const createStyles = (c: AppColors) =>
       paddingHorizontal: 10,
     },
     messageMention: {
-      color: c.primary,
+      color: c.mentionForeground,
       fontWeight: "700",
-      backgroundColor: c.accent,
+      backgroundColor: c.mentionBackground,
     },
     metaRow: {
       flexDirection: "row",

@@ -9,7 +9,13 @@ import {
   type SelectedMention,
 } from "@taskroom/shared";
 import { AtSign, Send } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, errorMessage } from "../lib/api";
 import { Avatar, Button, type Uploaded, UploadField } from "./common";
 
@@ -51,8 +57,9 @@ export function ChatComposer({
     [showMentions, setShowMentions] = useState(false),
     [selection, setSelection] = useState({ start: 0, end: 0 }),
     [dismissed, setDismissed] = useState(false),
-    [active, setActive] = useState(0);
+    [activeId, setActiveId] = useState<string | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const composerGroup = useRef<HTMLFieldSetElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const pendingCursor = useRef<number | null>(null);
@@ -65,12 +72,17 @@ export function ChatComposer({
         mention.text
     )
       committedMention.current = null;
-    if (pendingCursor.current === null || !composer.current) return;
+    if (
+      pendingCursor.current === null ||
+      !composer.current ||
+      selection.start !== selection.end
+    )
+      return;
     const cursor = Math.min(pendingCursor.current, draft.body.length);
     pendingCursor.current = null;
     composer.current.focus();
     composer.current.setSelectionRange(cursor, cursor);
-  }, [draft.body]);
+  }, [draft.body, selection.start, selection.end]);
   const people = snapshot.people.filter((p) => p.projectId === project.id);
   const id = rootId ? `thread-composer-${rootId}` : "chat-composer";
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -86,7 +98,23 @@ export function ChatComposer({
   );
   const menuOpen =
     !disabled && !busy && !dismissed && (showMentions || Boolean(query));
-  const activeIndex = Math.min(active, Math.max(0, candidates.length - 1));
+  useEffect(() => {
+    const group = composerGroup.current;
+    if (!menuOpen || !group) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !group.contains(event.target)) {
+        setDismissed(true);
+        setShowMentions(false);
+      }
+    };
+    const document = group.ownerDocument;
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [menuOpen]);
+  const activeIndex = Math.max(
+    0,
+    candidates.findIndex((person) => person.id === activeId),
+  );
   const activePersonId = candidates[activeIndex]?.id;
   useEffect(() => {
     if (menuOpen && activePersonId)
@@ -111,6 +139,45 @@ export function ChatComposer({
     setShowMentions(false);
     setDismissed(true);
     setSelection({ start: next.cursor, end: next.cursor });
+  }
+  function pickerKey(e: KeyboardEvent<HTMLFieldSetElement>) {
+    if (
+      !menuOpen ||
+      e.defaultPrevented ||
+      composing.current ||
+      e.nativeEvent.isComposing ||
+      e.keyCode === 229
+    )
+      return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setDismissed(true);
+      setShowMentions(false);
+      composer.current?.focus();
+      return;
+    }
+    const fromPicker =
+      e.target instanceof Element &&
+      Boolean(e.target.closest(".chat-mention-suggestions"));
+    if (!candidates.length || (e.target !== composer.current && !fromPicker))
+      return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next =
+        (activeIndex + (e.key === "ArrowDown" ? 1 : -1) + candidates.length) %
+        candidates.length;
+      setActiveId(candidates[next].id);
+      if (fromPicker) {
+        const options =
+          composerGroup.current?.querySelectorAll<HTMLButtonElement>(
+            ".chat-mention-suggestions [role='option']",
+          );
+        options?.[next]?.focus();
+      }
+    } else if (e.key === "Tab" && !e.shiftKey) {
+      e.preventDefault();
+      selectPerson(candidates[activeIndex]);
+    }
   }
   useEffect(() => {
     onBusy?.(busy || uploading);
@@ -155,7 +222,20 @@ export function ChatComposer({
     }
   }
   return (
-    <div className="composer">
+    <fieldset
+      ref={composerGroup}
+      className="composer"
+      aria-label={rootId ? "スレッド返信の入力" : "チャットの入力"}
+      onKeyDown={pickerKey}
+      onBlur={(e) => {
+        // Some browsers report no next target while activating a suggestion.
+        // Pointer interaction outside is handled separately above.
+        if (!e.relatedTarget || e.currentTarget.contains(e.relatedTarget))
+          return;
+        setDismissed(true);
+        setShowMentions(false);
+      }}
+    >
       <label className="sr-only" htmlFor={id}>
         {rootId ? "スレッドへの返信" : "メッセージ"}
       </label>
@@ -176,6 +256,7 @@ export function ChatComposer({
                   role="option"
                   ref={index === activeIndex ? activeOption : undefined}
                   aria-selected={index === activeIndex}
+                  onFocus={() => setActiveId(person.id)}
                   onMouseDown={(e) => e.preventDefault()}
                   onPointerDown={(e) => e.preventDefault()}
                   onClick={() => selectPerson(person)}
@@ -204,17 +285,15 @@ export function ChatComposer({
             });
             setDismissed(false);
             setShowMentions(false);
-            setActive(0);
+            setActiveId(null);
           }}
-          onSelect={(e) =>
+          onSelect={(e) => {
+            if (e.currentTarget.ownerDocument.activeElement !== e.currentTarget)
+              return;
             setSelection({
               start: e.currentTarget.selectionStart,
               end: e.currentTarget.selectionEnd,
-            })
-          }
-          onBlur={() => {
-            setDismissed(true);
-            setShowMentions(false);
+            });
           }}
           onCompositionStart={() => {
             composing.current = true;
@@ -253,30 +332,6 @@ export function ChatComposer({
             ) {
               e.preventDefault();
               void send();
-            } else if (menuOpen && e.key === "Escape") {
-              e.preventDefault();
-              setDismissed(true);
-              setShowMentions(false);
-            } else if (
-              menuOpen &&
-              candidates.length &&
-              (e.key === "ArrowDown" || e.key === "ArrowUp")
-            ) {
-              e.preventDefault();
-              setActive(
-                (activeIndex +
-                  (e.key === "ArrowDown" ? 1 : -1) +
-                  candidates.length) %
-                  candidates.length,
-              );
-            } else if (
-              menuOpen &&
-              candidates.length &&
-              e.key === "Tab" &&
-              !e.shiftKey
-            ) {
-              e.preventDefault();
-              selectPerson(candidates[activeIndex]);
             }
           }}
         />
@@ -304,7 +359,7 @@ export function ChatComposer({
             onClick={() => {
               setDismissed(menuOpen);
               setShowMentions(!menuOpen);
-              setActive(0);
+              setActiveId(null);
             }}
             disabled={disabled || busy}
           >
@@ -329,6 +384,6 @@ export function ChatComposer({
           {busy ? "送信中…" : rootId ? "返信" : "送信"}
         </Button>
       </div>
-    </div>
+    </fieldset>
   );
 }

@@ -49,6 +49,8 @@
   --muted-foreground: #636e88;
   --primary: #725bd4;
   --primary-foreground: #ffffff;
+  --mention-foreground: #075bc8;
+  --mention-background: #e3efff;
   --secondary: #f1edfc;
   --secondary-foreground: #59499a;
   --accent: #ece7ff;
@@ -85,6 +87,8 @@
   --muted-foreground: #b3bedb;
   --primary: #b4a1ff;
   --primary-foreground: #261d43;
+  --mention-foreground: #8bc3ff;
+  --mention-background: #1c3657;
   --secondary: #353047;
   --secondary-foreground: #ddd4ff;
   --accent: #3b3455;
@@ -2612,6 +2616,7 @@ dialog::backdrop {
   background: var(--card);
 }
 .composer {
+  min-width: 0;
   border: 1px solid var(--input);
   border-radius: 16px;
   padding: 16px;
@@ -4553,10 +4558,11 @@ dialog::backdrop {
   border-radius: 10px;
 }
 .message-mention {
-  color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--mention-foreground);
+  background: var(--mention-background);
   border-radius: 4px;
-  font-weight: 650;
+  padding: 1px 3px;
+  font-weight: 700;
 }
 .chat-input-wrap {
   position: relative;
