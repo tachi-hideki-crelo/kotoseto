@@ -151,6 +151,7 @@ test("a focused member keeps their identity when an earlier candidate disappears
   await expect(input(page)).toHaveValue("@Bob ");
   await input(page).pressSequentially("選択した相手への確認");
   await input(page).press("Meta+Enter");
+  await expect(input(page)).toHaveValue("");
   const posted = (await client().threads.list({ projectId })).messages.find(
     (m) => m.body.includes("選択した相手への確認"),
   );

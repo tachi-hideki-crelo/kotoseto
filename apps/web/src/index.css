@@ -3561,6 +3561,7 @@ dialog::backdrop {
   left: 50%;
   transform: translateX(-50%);
   z-index: 50;
+  width: max-content;
   max-width: calc(100vw - 24px);
   display: flex;
   align-items: center;
@@ -3571,6 +3572,24 @@ dialog::backdrop {
   border-radius: 16px;
   box-shadow: var(--shadow-dialog);
   font-size: 12px;
+}
+.pwa-update > span {
+  min-width: 0;
+  line-height: 1.6;
+}
+.pwa-update > button {
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .pwa-update {
+    width: calc(100vw - 24px);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .pwa-update > span {
+    grid-column: 1 / -1;
+  }
 }
 
 .completed-history {

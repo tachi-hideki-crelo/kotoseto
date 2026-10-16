@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.28\",\"versionCode\":29,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.28/6817c5c1bea57b54cd16a3f7862e3f7f4793674a990cf00ef27213ff54fe0b48.apk\",\"sha256\":\"6817c5c1bea57b54cd16a3f7862e3f7f4793674a990cf00ef27213ff54fe0b48\",\"notes\":\"メンションを青い文字と薄い青の背景で分かりやすくしました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.29\",\"versionCode\":30,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.29/6042fb18b50b4c434a3232387958db50f04676ee9d8dea94298039b5b18e497a.apk\",\"sha256\":\"6042fb18b50b4c434a3232387958db50f04676ee9d8dea94298039b5b18e497a\",\"notes\":\"チャット入力中も文字と送信ボタンが見えるように調整しました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [

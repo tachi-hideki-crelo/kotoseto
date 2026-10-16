@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { KeyboardAvoidingView, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppUpdateNotice } from "../components/AppUpdateNotice";
 import { AppThemeProvider, darkColors, useAppColors } from "../lib/theme";
@@ -25,11 +26,18 @@ function WorkspaceTheme() {
 }
 function ThemedRoutes() {
   const colors = useAppColors();
+  const { userId, authInvalid } = useWorkspace();
   return (
     <>
       <StatusBar style={colors === darkColors ? "light" : "dark"} />
-      <AppUpdateNotice />
-      <Stack screenOptions={{ headerShown: false }} />
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        enabled={Platform.OS === "ios" && Boolean(userId) && !authInvalid}
+      >
+        <AppUpdateNotice />
+        <Stack screenOptions={{ headerShown: false }} />
+      </KeyboardAvoidingView>
     </>
   );
 }

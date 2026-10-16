@@ -96,6 +96,7 @@ export function ThreadChat({
   onRefresh,
   onBack,
   onBusy,
+  keyboardVisible = false,
 }: {
   snapshot: Snapshot;
   project: Project;
@@ -109,6 +110,7 @@ export function ThreadChat({
   onRefresh: () => Promise<boolean>;
   onBack: () => void;
   onBusy: (busy: boolean) => void;
+  keyboardVisible?: boolean;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const [feed, setFeed] = useState<ChatPage | null>(null),
@@ -148,6 +150,7 @@ export function ThreadChat({
     refresh = useRef(onRefresh),
     target = useRef(threadId);
   const list = useRef<FlatList<ThreadMessage>>(null),
+    composerScroll = useRef<ScrollView>(null),
     composer = useRef<TextInput>(null),
     currentThread = useRef(thread),
     currentFeed = useRef(feed),
@@ -156,6 +159,18 @@ export function ThreadChat({
     scrollFailures = useRef(0),
     displayedMessages = useRef<ThreadMessage[]>([]),
     scrollRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [availableHeight, setAvailableHeight] = useState(0),
+    [suggestionsHeight, setSuggestionsHeight] = useState(0);
+  const compactInputHeight = Math.max(
+    44,
+    Math.min(90, availableHeight * 0.85 - 110),
+  );
+  function revealComposer() {
+    if (keyboardVisible || composer.current?.isFocused())
+      requestAnimationFrame(() =>
+        composerScroll.current?.scrollToEnd({ animated: false }),
+      );
+  }
   const currentRevision = useRef(snapshot.serverTime);
   currentRevision.current = snapshot.serverTime;
   currentThread.current = thread;
@@ -625,13 +640,21 @@ export function ThreadChat({
     );
   }
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={({ nativeEvent }) =>
+        setAvailableHeight(nativeEvent.layout.height)
+      }
+    >
       <FlatList
         ref={list}
+        testID="chat-messages"
+        style={styles.messages}
         data={messages}
         keyExtractor={(m) => m.id}
         renderItem={({ item, index }) => messageRow(item, index)}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         onContentSizeChange={() => {
           if (scrollAfterSend.current) {
             scrollAfterSend.current = false;
@@ -643,7 +666,10 @@ export function ThreadChat({
             if (index >= 0) {
               scrollTarget.current = null;
               if (index === 0)
-                list.current?.scrollToOffset({ offset: 0, animated: false });
+                list.current?.scrollToOffset({
+                  offset: 0,
+                  animated: false,
+                });
               else
                 list.current?.scrollToIndex({
                   index,
@@ -777,21 +803,31 @@ export function ThreadChat({
             ) : null}
           </>
         }
-        ListFooterComponent={
-          !threadId || rootId ? (
-            <View style={styles.composer}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {people.map((person) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    key={person.id}
-                    disabled={!editable || sending}
-                    onPress={() => selectMention(person)}
-                  >
-                    <Text style={styles.mention}>@{person.name}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+      />
+      {(!threadId || rootId) && (
+        <ScrollView
+          ref={composerScroll}
+          style={styles.composerViewport}
+          keyboardShouldPersistTaps="handled"
+          onLayout={revealComposer}
+          onContentSizeChange={revealComposer}
+        >
+          <View style={styles.composer} testID="chat-composer">
+            <View>
+              {!keyboardVisible && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  {people.map((person) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      key={person.id}
+                      disabled={!editable || sending}
+                      onPress={() => selectMention(person)}
+                    >
+                      <Text style={styles.mention}>@{person.name}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              )}
               <AttachmentField
                 key={rootId ?? "channel"}
                 projectId={project.id}
@@ -800,90 +836,107 @@ export function ThreadChat({
                 disabled={!editable || sending}
                 onBusy={setUploading}
               />
-              {query && editable && !sending && (
-                <ScrollView
-                  style={styles.mentionSuggestions}
-                  keyboardShouldPersistTaps="always"
-                  accessibilityLabel="メンションの候補"
-                  nestedScrollEnabled
-                >
-                  {candidates.length ? (
-                    candidates.map((person) => (
-                      <Pressable
-                        key={person.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${person.name}にメンション`}
-                        onPress={() => selectMention(person, true)}
-                        style={styles.mentionOption}
-                      >
-                        <Avatar person={person} size={26} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.author}>{person.name}</Text>
-                          <Text style={styles.meta}>{person.email}</Text>
-                        </View>
-                      </Pressable>
-                    ))
-                  ) : (
-                    <Text style={styles.meta}>該当するメンバーがいません</Text>
-                  )}
-                </ScrollView>
-              )}
-              <TextInput
-                ref={composer}
-                accessibilityLabel={
-                  threadId ? "スレッドへの返信" : "メッセージ"
+            </View>
+            {query && editable && !sending && (
+              <ScrollView
+                style={[
+                  styles.mentionSuggestions,
+                  {
+                    height: Math.min(
+                      suggestionsHeight || 120,
+                      keyboardVisible ? 120 : 180,
+                    ),
+                  },
+                ]}
+                onContentSizeChange={(_width, height) =>
+                  setSuggestionsHeight(height)
                 }
-                style={styles.composerInput}
-                value={draft.body}
-                onChangeText={(body) => {
-                  update({ body });
-                  // Keep the native selection: IME replacements can leave the
-                  // caret unchanged or report it before the new text arrives.
-                  setMentionFocused(true);
-                }}
-                onSelectionChange={({ nativeEvent: { selection } }) =>
-                  setSelection(selection)
+                keyboardShouldPersistTaps="always"
+                accessibilityLabel="メンションの候補"
+                nestedScrollEnabled
+              >
+                {candidates.length ? (
+                  candidates.map((person) => (
+                    <Pressable
+                      key={person.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${person.name}にメンション`}
+                      onPress={() => selectMention(person, true)}
+                      style={styles.mentionOption}
+                    >
+                      <Avatar person={person} size={26} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.author}>{person.name}</Text>
+                        <Text style={styles.meta}>{person.email}</Text>
+                      </View>
+                    </Pressable>
+                  ))
+                ) : (
+                  <Text style={styles.meta}>該当するメンバーがいません</Text>
+                )}
+              </ScrollView>
+            )}
+            <TextInput
+              ref={composer}
+              accessibilityLabel={threadId ? "スレッドへの返信" : "メッセージ"}
+              style={[
+                styles.composerInput,
+                keyboardVisible && {
+                  minHeight: Math.min(54, compactInputHeight),
+                  maxHeight: compactInputHeight,
+                },
+              ]}
+              value={draft.body}
+              onChangeText={(body) => {
+                update({ body });
+                // Keep the native selection: IME replacements can leave the
+                // caret unchanged or report it before the new text arrives.
+                setMentionFocused(true);
+              }}
+              onSelectionChange={({ nativeEvent: { selection } }) =>
+                setSelection(selection)
+              }
+              onFocus={() => {
+                setMentionFocused(true);
+                revealComposer();
+              }}
+              placeholder={
+                threadId ? "スレッドに返信する…" : "メッセージを書く"
+              }
+              placeholderTextColor={colors.mutedForeground}
+              editable={editable && !sending}
+              multiline
+              submitBehavior="newline"
+              maxLength={10000}
+            />
+            <View style={styles.sendRow}>
+              <Text style={styles.meta}>添付は投稿から7日間保存</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void send()}
+                disabled={
+                  !editable ||
+                  sending ||
+                  uploading ||
+                  (!draft.body.trim() && !draft.files.length)
                 }
-                onFocus={() => setMentionFocused(true)}
-                placeholder={
-                  threadId ? "スレッドに返信する…" : "メッセージを書く"
-                }
-                placeholderTextColor={colors.mutedForeground}
-                editable={editable && !sending}
-                multiline
-                submitBehavior="newline"
-                maxLength={10000}
-              />
-              <View style={styles.sendRow}>
-                <Text style={styles.meta}>添付は投稿から7日間保存</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void send()}
-                  disabled={
-                    !editable ||
+                style={[
+                  styles.send,
+                  (!editable ||
                     sending ||
                     uploading ||
-                    (!draft.body.trim() && !draft.files.length)
-                  }
-                  style={[
-                    styles.send,
-                    (!editable ||
-                      sending ||
-                      uploading ||
-                      (!draft.body.trim() && !draft.files.length)) &&
-                      styles.disabled,
-                  ]}
-                >
-                  <Text style={styles.sendText}>
-                    {sending ? "送信中…" : threadId ? "返信" : "送信"}
-                  </Text>
-                </Pressable>
-              </View>
+                    (!draft.body.trim() && !draft.files.length)) &&
+                    styles.disabled,
+                ]}
+              >
+                <Text style={styles.sendText}>
+                  {sending ? "送信中…" : threadId ? "返信" : "送信"}
+                </Text>
+              </Pressable>
             </View>
-          ) : null
-        }
-        ListFooterComponentStyle={styles.composerFooter}
-      />
+          </View>
+        </ScrollView>
+      )}
       <ModalSheet
         visible={Boolean(editing)}
         title="メッセージを編集"
@@ -921,6 +974,7 @@ export function ThreadChat({
 const createStyles = (c: AppColors) =>
   StyleSheet.create({
     container: { flex: 1, minHeight: 0 },
+    messages: { flex: 1, minHeight: 0 },
     header: { paddingVertical: 10, gap: 8 },
     title: { color: c.foreground, fontSize: 18, fontWeight: "700" },
     list: { paddingHorizontal: 16, paddingBottom: 16, flexGrow: 1 },
@@ -994,7 +1048,6 @@ const createStyles = (c: AppColors) =>
     error: { color: c.destructive, fontSize: 13 },
     empty: { color: c.mutedForeground, padding: 24, textAlign: "center" },
     loadOlder: { color: c.primary, padding: 12, textAlign: "center" },
-    composerFooter: { flexGrow: 1, justifyContent: "flex-end" },
     composer: {
       backgroundColor: c.card,
       padding: 12,
@@ -1002,6 +1055,7 @@ const createStyles = (c: AppColors) =>
       borderColor: c.border,
       gap: 8,
     },
+    composerViewport: { flexGrow: 0, flexShrink: 1, maxHeight: "85%" },
     composerInput: {
       color: c.foreground,
       backgroundColor: c.background,
@@ -1018,6 +1072,8 @@ const createStyles = (c: AppColors) =>
       paddingHorizontal: 9,
     },
     mentionSuggestions: {
+      flexGrow: 0,
+      flexShrink: 1,
       maxHeight: 180,
       backgroundColor: c.background,
       borderWidth: 1,

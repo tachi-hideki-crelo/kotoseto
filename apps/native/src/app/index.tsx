@@ -63,6 +63,7 @@ import {
 } from "../lib/mobile-drag";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { useKeyboardVisible } from "../lib/use-keyboard-visible";
 import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
 
@@ -78,6 +79,7 @@ export default function HomeRoute() {
 
 function HomeScreen() {
   const { colors, styles } = useThemedStyles(createStyles);
+  const keyboardVisible = useKeyboardVisible();
   const workspace = useWorkspace();
   const params = useLocalSearchParams<{
     project?: string;
@@ -568,85 +570,87 @@ function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
-      <View style={styles.header}>
-        <View>
-          <Image
-            accessible
-            source={require("../../assets/icon.png")}
-            accessibilityLabel="コトセト"
-            style={{ width: 44, height: 44, borderRadius: 12 }}
-          />
-          <Text style={styles.muted}>{snapshot.user.name} さん</Text>
+      <View style={mode === "chat" && keyboardVisible && styles.hidden}>
+        <View style={styles.header}>
+          <View>
+            <Image
+              accessible
+              source={require("../../assets/icon.png")}
+              accessibilityLabel="コトセト"
+              style={{ width: 44, height: 44, borderRadius: 12 }}
+            />
+            <Text style={styles.muted}>{snapshot.user.name} さん</Text>
+          </View>
+          <Pressable
+            onPress={() => router.push("/settings")}
+            accessibilityRole="button"
+            accessibilityLabel="設定を開く"
+            style={styles.accountButton}
+          >
+            <MenuIcon kind="settings" color={colors.foreground} />
+          </Pressable>
         </View>
         <Pressable
-          onPress={() => router.push("/settings")}
           accessibilityRole="button"
-          accessibilityLabel="設定を開く"
-          style={styles.accountButton}
-        >
-          <MenuIcon kind="settings" color={colors.foreground} />
-        </Pressable>
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setShowNotifications(true)}
-        style={styles.notificationTrigger}
-      >
-        <Text style={styles.link}>
-          通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
-        </Text>
-      </Pressable>
-      <View style={[styles.sync, !workspace.editable && styles.offline]}>
-        <Text style={styles.syncText}>
-          {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}
-          {new Date(snapshot.serverTime).toLocaleString("ja-JP")}
-        </Text>
-        <Pressable
-          onPress={() => void workspace.refresh()}
-          accessibilityRole="button"
-        >
-          <Text style={styles.link}>更新</Text>
-        </Pressable>
-      </View>
-      {workspace.error && <Text style={styles.error}>{workspace.error}</Text>}
-      <InvitationNotice
-        key={snapshot.user.id}
-        userId={snapshot.user.id}
-        serverTime={snapshot.serverTime}
-        enabled={workspace.editable}
-      />
-      <ProjectSelector
-        mode={mode}
-        projects={snapshot.projects}
-        selectedId={project?.id ?? null}
-        disabled={uploading}
-        canCreate={workspace.editable}
-        onSelect={(id) => {
-          setSelectedProject(id);
-          setWidgetConfig(null);
-          setWidgetTitle("");
-          setMonthResult(null);
-          setMonthError(null);
-          setSelectedDay(null);
-        }}
-        onCreate={() =>
-          router.push({ pathname: "/project/[id]", params: { id: "new" } })
-        }
-      />
-      {project && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() =>
-            router.push({
-              pathname: "/project/[id]",
-              params: { id: project.id },
-            })
-          }
+          onPress={() => setShowNotifications(true)}
           style={styles.notificationTrigger}
         >
-          <Text style={styles.link}>プロジェクトの設定 ›</Text>
+          <Text style={styles.link}>
+            通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
+          </Text>
         </Pressable>
-      )}
+        <View style={[styles.sync, !workspace.editable && styles.offline]}>
+          <Text style={styles.syncText}>
+            {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}
+            {new Date(snapshot.serverTime).toLocaleString("ja-JP")}
+          </Text>
+          <Pressable
+            onPress={() => void workspace.refresh()}
+            accessibilityRole="button"
+          >
+            <Text style={styles.link}>更新</Text>
+          </Pressable>
+        </View>
+        {workspace.error && <Text style={styles.error}>{workspace.error}</Text>}
+        <InvitationNotice
+          key={snapshot.user.id}
+          userId={snapshot.user.id}
+          serverTime={snapshot.serverTime}
+          enabled={workspace.editable}
+        />
+        <ProjectSelector
+          mode={mode}
+          projects={snapshot.projects}
+          selectedId={project?.id ?? null}
+          disabled={uploading}
+          canCreate={workspace.editable}
+          onSelect={(id) => {
+            setSelectedProject(id);
+            setWidgetConfig(null);
+            setWidgetTitle("");
+            setMonthResult(null);
+            setMonthError(null);
+            setSelectedDay(null);
+          }}
+          onCreate={() =>
+            router.push({ pathname: "/project/[id]", params: { id: "new" } })
+          }
+        />
+        {project && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.push({
+                pathname: "/project/[id]",
+                params: { id: project.id },
+              })
+            }
+            style={styles.notificationTrigger}
+          >
+            <Text style={styles.link}>プロジェクトの設定 ›</Text>
+          </Pressable>
+        )}
+      </View>
       {mode === "notes" ? (
         <Notes
           key={snapshot.user.id}
@@ -683,6 +687,7 @@ function HomeScreen() {
           key={`${snapshot.user.id}:${visibleProject.id}`}
           snapshot={snapshot}
           project={visibleProject}
+          keyboardVisible={keyboardVisible}
           enabled={
             focused &&
             workspace.online &&
@@ -978,35 +983,37 @@ function HomeScreen() {
           )}
         </DragScrollView>
       )}
-      <BottomNavigation
-        mode={mode}
-        unread={chatUnread}
-        disabled={uploading}
-        canAdd={
-          workspace.editable && !uploading && snapshot.projects.length > 0
-        }
-        person={snapshot.user}
-        onSelect={(section) => {
-          if (section === "profile") {
-            router.navigate({
-              pathname: "/profile",
-              params: { project: project?.id },
-            });
-            return;
+      {!(mode === "chat" && keyboardVisible) && (
+        <BottomNavigation
+          mode={mode}
+          unread={chatUnread}
+          disabled={uploading}
+          canAdd={
+            workspace.editable && !uploading && snapshot.projects.length > 0
           }
-          setMode(section);
-          setWidgetConfig(null);
-          if (section === "chat") setSelectedProject(null);
-        }}
-        onAdd={() => {
-          const projectId = project?.id ?? snapshot.projects[0]?.id;
-          if (workspace.editable && !uploading && projectId)
-            router.push({
-              pathname: "/task/[id]",
-              params: { id: "new", projectId },
-            });
-        }}
-      />
+          person={snapshot.user}
+          onSelect={(section) => {
+            if (section === "profile") {
+              router.navigate({
+                pathname: "/profile",
+                params: { project: project?.id },
+              });
+              return;
+            }
+            setMode(section);
+            setWidgetConfig(null);
+            if (section === "chat") setSelectedProject(null);
+          }}
+          onAdd={() => {
+            const projectId = project?.id ?? snapshot.projects[0]?.id;
+            if (workspace.editable && !uploading && projectId)
+              router.push({
+                pathname: "/task/[id]",
+                params: { id: "new", projectId },
+              });
+          }}
+        />
+      )}
       {summaryCard && (
         <TaskCollectionSheet
           key={`summary:${snapshot.user.id}:${project?.id ?? "all"}:${summaryCard}`}
@@ -1178,6 +1185,7 @@ const createStyles = (colors: AppColors) =>
       textAlign: "center",
     },
     disabled: { opacity: 0.45 },
+    hidden: { display: "none" },
     link: { color: colors.primary, fontWeight: "700", fontSize: 13 },
     header: {
       flexDirection: "row",
