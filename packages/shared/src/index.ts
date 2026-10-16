@@ -29,6 +29,7 @@ export {
   type GoogleCalendarStatus,
   googleTaskEvent,
 } from "./google-calendar";
+export * from "./mentions";
 export * from "./notes";
 export * from "./recurrence";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";

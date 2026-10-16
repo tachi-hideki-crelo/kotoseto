@@ -67,7 +67,13 @@ export function ChatMessage({
         </div>
         <div className="message-content">
           <p className="message-body">
-            <MessageText body={message.body} />
+            <MessageText
+              body={message.body}
+              people={snapshot.people.filter(
+                (p) =>
+                  p.projectId === project.id && message.mentions.includes(p.id),
+              )}
+            />
           </p>
           <AttachmentList
             attachments={attachments.filter(

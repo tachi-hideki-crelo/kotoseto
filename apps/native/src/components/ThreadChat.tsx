@@ -6,13 +6,22 @@ import type {
   Snapshot,
   ThreadMessage,
 } from "@taskroom/shared";
-import { ATTACHMENT_RETENTION_MS } from "@taskroom/shared";
+import {
+  ATTACHMENT_RETENTION_MS,
+  insertMention,
+  type MentionAnchor,
+  mentionCandidates,
+  mentionedIds,
+  mentionQuery,
+  mentionSegments,
+} from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
 import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -30,7 +39,7 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { useChatRead } from "../lib/chat-read";
-import { hasMention, mentionToken } from "../lib/mentions";
+import { mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { AttachmentField } from "./AttachmentField";
@@ -123,7 +132,17 @@ export function ThreadChat({
     } | null>(null);
   const [editing, setEditing] = useState<ThreadMessage | null>(null),
     [editBody, setEditBody] = useState("");
+  const [selection, setSelection] = useState({ start: 0, end: 0 }),
+    [mentionFocused, setMentionFocused] = useState(false);
+  const pendingCursor = useRef<number | null>(null);
+  const committedMention = useRef<MentionAnchor | null>(null);
   const request = useRef<AbortController | null>(null),
+    deferredRefresh = useRef<{ id: string | null } | null>(null),
+    replayLoad = useRef<((id: string | null) => Promise<void>) | null>(null),
+    olderRequest = useRef<{
+      id: string | null;
+      controller: AbortController;
+    } | null>(null),
     searchRequest = useRef<AbortController | null>(null),
     syncedRevision = useRef(snapshot.serverTime),
     refresh = useRef(onRefresh),
@@ -154,10 +173,21 @@ export function ThreadChat({
     onRefresh,
   );
   const load = useCallback(
-    async (id: string | null, before?: number) => {
+    async (id: string | null, before?: number): Promise<void> => {
       if (!enabled) return;
+      // Background synchronization must not cancel a requested older page.
+      if (
+        !before &&
+        olderRequest.current?.id === id &&
+        !olderRequest.current.controller.signal.aborted
+      ) {
+        deferredRefresh.current = { id };
+        return;
+      }
+      deferredRefresh.current = null;
       request.current?.abort();
       const controller = new AbortController();
+      olderRequest.current = before ? { id, controller } : null;
       const revision = currentRevision.current;
       request.current = controller;
       setLoading(true);
@@ -233,11 +263,19 @@ export function ThreadChat({
       } catch (cause) {
         if (!controller.signal.aborted) setError(errorMessage(cause));
       } finally {
+        if (olderRequest.current?.controller === controller)
+          olderRequest.current = null;
         if (!controller.signal.aborted) setLoading(false);
+        const queued = deferredRefresh.current as { id: string | null } | null;
+        if (!controller.signal.aborted && queued?.id === id) {
+          deferredRefresh.current = null;
+          void replayLoad.current?.(id);
+        }
       }
     },
     [enabled, project.id],
   );
+  replayLoad.current = load;
   useEffect(() => {
     if (!enabled) {
       setLoading(false);
@@ -289,6 +327,31 @@ export function ThreadChat({
     ? (drafts[rootId] ?? emptyNativeChatDraft)
     : channelDraft;
   const people = snapshot.people.filter((p) => p.projectId === project.id);
+  useLayoutEffect(() => {
+    const mention = committedMention.current;
+    if (
+      mention &&
+      draft.body.slice(mention.start, mention.start + mention.text.length) !==
+        mention.text
+    )
+      committedMention.current = null;
+    if (pendingCursor.current === null || !composer.current) return;
+    const cursor = Math.min(pendingCursor.current, draft.body.length);
+    pendingCursor.current = null;
+    composer.current.focus();
+    composer.current.setNativeProps({
+      selection: { start: cursor, end: cursor },
+    });
+  }, [draft.body]);
+  const query = mentionFocused
+    ? mentionQuery(
+        draft.body,
+        selection.start,
+        selection.end,
+        committedMention.current,
+      )
+    : null;
+  const candidates = query ? mentionCandidates(people, query.query) : [];
   const active = threadId ? thread : (result ?? feed);
   const nextBefore = (threadId ? thread : feed)?.nextBefore;
   const messages = threadId
@@ -306,8 +369,29 @@ export function ThreadChat({
       }));
     else onChannelDraft(update);
   }
+  function selectMention(person: (typeof people)[number], typed = false) {
+    const token = mentionToken(person, people);
+    const range =
+      typed && query
+        ? query
+        : { start: draft.body.length, end: draft.body.length };
+    const next = insertMention(draft.body, token, range);
+    if (next.body.length > 10000) return;
+    pendingCursor.current = next.cursor;
+    committedMention.current = next.mention;
+    update({
+      body: next.body,
+      mentions: [
+        ...draft.mentions.filter((m) => m.token !== token),
+        { id: person.id, token },
+      ],
+    });
+    setMentionFocused(false);
+    setSelection({ start: next.cursor, end: next.cursor });
+  }
   function openThread(id: string) {
     if (sending || uploading) return;
+    setMentionFocused(false);
     setThread(null);
     setThreadId(id);
     scrollTarget.current = id;
@@ -316,6 +400,7 @@ export function ThreadChat({
   }
   function back() {
     if (sending || uploading) return;
+    setMentionFocused(false);
     if (threadId) {
       setThreadId(null);
       setThread(null);
@@ -346,13 +431,7 @@ export function ThreadChat({
       const input = {
         projectId: project.id,
         body: draft.body.trim(),
-        mentions: draft.mentions
-          .filter(
-            (m) =>
-              people.some((p) => p.id === m.id) &&
-              hasMention(draft.body, m.token),
-          )
-          .map((m) => m.id),
+        mentions: mentionedIds(draft.body, people, draft.mentions),
         attachmentIds: draft.files.map((f) => f.id),
         ...(rootId ? { rootMessageId: rootId } : {}),
       };
@@ -365,6 +444,8 @@ export function ThreadChat({
       await api.messages.create({ ...input, operationId: operation.id });
       delete pendingMessages.current[key];
       update(emptyNativeChatDraft);
+      committedMention.current = null;
+      setMentionFocused(false);
       setResult(null);
       scrollAfterSend.current = true;
       await refreshAfterWrite();
@@ -429,7 +510,10 @@ export function ThreadChat({
       message.taskId;
     return (
       <View>
-        <View style={styles.message} testID={`chat-message-${message.id}`}>
+        <View
+          style={[styles.message, own && styles.ownMessage]}
+          testID={`chat-message-${message.id}`}
+        >
           <Avatar person={person} size={32} />
           <View style={styles.messageContent}>
             <View style={styles.metaRow}>
@@ -446,7 +530,20 @@ export function ThreadChat({
               </Text>
               {message.version > 1 && <Text style={styles.meta}>編集済み</Text>}
             </View>
-            <Text style={styles.body}>{message.body}</Text>
+            <Text style={styles.body}>
+              {mentionSegments(
+                message.body,
+                people.filter((p) => message.mentions.includes(p.id)),
+              ).map((part) =>
+                part.mention ? (
+                  <Text key={part.start} style={styles.messageMention}>
+                    {part.text}
+                  </Text>
+                ) : (
+                  part.text
+                ),
+              )}
+            </Text>
             {attachments
               .filter(
                 (file) =>
@@ -689,17 +786,7 @@ export function ThreadChat({
                     accessibilityRole="button"
                     key={person.id}
                     disabled={!editable || sending}
-                    onPress={() => {
-                      const token = mentionToken(person, people);
-                      update({
-                        body: `${draft.body}${draft.body && !draft.body.endsWith(" ") ? " " : ""}${token} `,
-                        mentions: [
-                          ...draft.mentions.filter((m) => m.id !== person.id),
-                          { id: person.id, token },
-                        ],
-                      });
-                      composer.current?.focus();
-                    }}
+                    onPress={() => selectMention(person)}
                   >
                     <Text style={styles.mention}>@{person.name}</Text>
                   </Pressable>
@@ -713,6 +800,34 @@ export function ThreadChat({
                 disabled={!editable || sending}
                 onBusy={setUploading}
               />
+              {query && editable && !sending && (
+                <ScrollView
+                  style={styles.mentionSuggestions}
+                  keyboardShouldPersistTaps="always"
+                  accessibilityLabel="メンションの候補"
+                  nestedScrollEnabled
+                >
+                  {candidates.length ? (
+                    candidates.map((person) => (
+                      <Pressable
+                        key={person.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${person.name}にメンション`}
+                        onPress={() => selectMention(person, true)}
+                        style={styles.mentionOption}
+                      >
+                        <Avatar person={person} size={26} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.author}>{person.name}</Text>
+                          <Text style={styles.meta}>{person.email}</Text>
+                        </View>
+                      </Pressable>
+                    ))
+                  ) : (
+                    <Text style={styles.meta}>該当するメンバーがいません</Text>
+                  )}
+                </ScrollView>
+              )}
               <TextInput
                 ref={composer}
                 accessibilityLabel={
@@ -720,13 +835,23 @@ export function ThreadChat({
                 }
                 style={styles.composerInput}
                 value={draft.body}
-                onChangeText={(body) => update({ body })}
+                onChangeText={(body) => {
+                  update({ body });
+                  // Keep the native selection: IME replacements can leave the
+                  // caret unchanged or report it before the new text arrives.
+                  setMentionFocused(true);
+                }}
+                onSelectionChange={({ nativeEvent: { selection } }) =>
+                  setSelection(selection)
+                }
+                onFocus={() => setMentionFocused(true)}
                 placeholder={
                   threadId ? "スレッドに返信する…" : "メッセージを書く"
                 }
                 placeholderTextColor={colors.mutedForeground}
                 editable={editable && !sending}
                 multiline
+                submitBehavior="newline"
                 maxLength={10000}
               />
               <View style={styles.sendRow}>
@@ -808,6 +933,16 @@ const createStyles = (c: AppColors) =>
       borderBottomColor: c.border,
     },
     messageContent: { flex: 1, gap: 8, minWidth: 0 },
+    ownMessage: {
+      backgroundColor: c.accent,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+    },
+    messageMention: {
+      color: c.primary,
+      fontWeight: "700",
+      backgroundColor: c.accent,
+    },
     metaRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -881,6 +1016,20 @@ const createStyles = (c: AppColors) =>
       fontSize: 12,
       paddingVertical: 6,
       paddingHorizontal: 9,
+    },
+    mentionSuggestions: {
+      maxHeight: 180,
+      backgroundColor: c.background,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 10,
+      padding: 6,
+    },
+    mentionOption: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      padding: 9,
     },
     sendRow: {
       flexDirection: "row",

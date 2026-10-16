@@ -3,6 +3,7 @@ import {
   type Attachment,
   deadline,
   MAX_FILE_SIZE,
+  mentionSegments,
   type Person,
   PRIORITY_LABELS,
   type Priority,
@@ -488,7 +489,13 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
     </div>
   );
 }
-export function MessageText({ body }: { body: string }) {
+export function MessageText({
+  body,
+  people = [],
+}: {
+  body: string;
+  people?: Person[];
+}) {
   const parts = body.split(/(https?:\/\/[^\s<>]+)/g);
   return (
     <>
@@ -503,7 +510,17 @@ export function MessageText({ body }: { body: string }) {
             {part}
           </a>
         ) : (
-          part
+          <span key={`${index}-${part}`}>
+            {mentionSegments(part, people).map((segment, i) =>
+              segment.mention ? (
+                <span key={`${i}-${segment.text}`} className="message-mention">
+                  {segment.text}
+                </span>
+              ) : (
+                segment.text
+              ),
+            )}
+          </span>
         ),
       )}
     </>

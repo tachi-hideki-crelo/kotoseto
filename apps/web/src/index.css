@@ -2618,7 +2618,8 @@ dialog::backdrop {
   background: var(--background);
   margin: 12px 0 6px;
 }
-.composer > textarea {
+.composer > textarea,
+.chat-input-wrap > textarea {
   border: 0;
   background: transparent;
   width: 100%;
@@ -4546,6 +4547,44 @@ dialog::backdrop {
 }
 .threaded-chat .message-body {
   line-height: 1.7;
+}
+.threaded-chat .chat-message-own {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  border-radius: 10px;
+}
+.message-mention {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  border-radius: 4px;
+  font-weight: 650;
+}
+.chat-input-wrap {
+  position: relative;
+}
+.chat-mention-suggestions.mention-menu {
+  left: 0;
+  right: auto;
+  bottom: calc(100% + 6px);
+  top: auto;
+  width: min(340px, 100%);
+  min-width: 0;
+}
+.chat-mention-suggestions button[aria-selected="true"] {
+  background: var(--accent);
+}
+.chat-mention-suggestions button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.composer .chat-mention-suggestions button small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.chat-mention-suggestions p {
+  margin: 10px;
+  font-size: 13px;
+  color: var(--muted-foreground);
 }
 .message-reply-button {
   display: inline-flex;
