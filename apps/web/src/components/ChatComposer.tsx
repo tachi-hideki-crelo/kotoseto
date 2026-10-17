@@ -194,7 +194,13 @@ export function ChatComposer({
           );
         options?.[next]?.focus();
       }
-    } else if (e.key === "Tab" && !e.shiftKey) {
+    } else if (
+      ((e.key === "Tab" && !e.shiftKey) ||
+        (e.key === "Enter" && !e.shiftKey && !e.repeat)) &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey
+    ) {
       e.preventDefault();
       selectPerson(candidates[activeIndex]);
     }
@@ -277,7 +283,12 @@ export function ChatComposer({
                   ref={index === activeIndex ? activeOption : undefined}
                   aria-selected={index === activeIndex}
                   onFocus={() => setActiveId(person.id)}
-                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => {
+                    if (e.button === 0) {
+                      e.preventDefault();
+                      selectPerson(person);
+                    }
+                  }}
                   onPointerDown={(e) => {
                     if (e.pointerType === "mouse" && e.button === 0) {
                       e.preventDefault();
@@ -409,7 +420,9 @@ export function ChatComposer({
           </button>
         </div>
         <span className="composer-hint" id={`${id}-hint`}>
-          {isMac ? "⌘ + Enter" : "Ctrl + Enter"}で送信 · Enterで改行
+          {menuOpen
+            ? "↑↓で候補を選択 · Enterで確定"
+            : `${isMac ? "⌘ + Enter" : "Ctrl + Enter"}で送信 · Enterで改行`}
         </span>
         <Button
           type="button"

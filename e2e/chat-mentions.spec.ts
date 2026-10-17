@@ -16,11 +16,13 @@ function client(user = "demo-owner"): AppRouterClient {
   );
 }
 let projectId: string;
+let projectName: string;
 test.beforeEach(async ({ page }) => {
+  projectName = `メンションの確認 ${crypto.randomUUID().slice(0, 8)}`;
   projectId = (
     await client().projects.create({
       workspaceId: "workspace-main",
-      name: "メンションの確認",
+      name: projectName,
       color: "#725bd4",
       operationId: crypto.randomUUID(),
     })
@@ -749,4 +751,127 @@ test("a recipient selected during Chrome IME composition can be continued and se
   } finally {
     await session.detach();
   }
+});
+
+for (const platform of ["MacIntel", "Win32"]) {
+  test(`home chat and thread confirm the selected recipient with Enter on ${platform}`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (platform) =>
+        Object.defineProperty(navigator, "platform", { get: () => platform }),
+      platform,
+    );
+    await page.goto("/?tab=chat");
+    await page
+      .getByRole("button", { name: new RegExp(`${projectName}のチャット`) })
+      .click();
+    await expect(input(page)).toBeVisible();
+    await input(page).pressSequentially("@");
+    const member = page.getByRole("option", { name: /佐藤 美咲/ });
+    const count = await page.getByRole("option").count();
+    for (let step = 0; step < count; step++) {
+      await input(page).press("ArrowDown");
+      if ((await member.getAttribute("aria-selected")) === "true") break;
+    }
+    await expect(member).toHaveAttribute("aria-selected", "true");
+    await input(page).press("Enter");
+    await expect(input(page)).toHaveValue("@佐藤 美咲 ");
+    await expect(
+      page.getByRole("listbox", { name: "メンションの候補" }),
+    ).toHaveCount(0);
+    await expect(page.locator(".chat-main .draft-mention")).toHaveText(
+      "@佐藤 美咲",
+    );
+    await expect(page.locator(".chat-main .chat-message")).toHaveCount(1);
+    await input(page).press("Enter");
+    await input(page).pressSequentially("候補の確定後は改行できます");
+    await input(page).press(
+      platform === "MacIntel" ? "Meta+Enter" : "Control+Enter",
+    );
+    await expect(input(page)).toHaveValue("");
+    const posted = (await client().threads.list({ projectId })).messages.find(
+      (message) => message.body.includes("候補の確定後は改行できます"),
+    );
+    expect(posted?.body).toBe("@佐藤 美咲 \n候補の確定後は改行できます");
+    expect(posted?.mentions).toEqual(["demo-member"]);
+    const own = page
+      .locator(".chat-message-own")
+      .filter({ hasText: "候補の確定後は改行できます" });
+    await own
+      .getByRole("button", { name: "スレッドで返信", exact: true })
+      .click();
+    const reply = page.getByLabel("スレッドへの返信", { exact: true });
+    await reply.pressSequentially("@佐藤");
+    await reply.press("Enter");
+    await expect(reply).toHaveValue("@佐藤 美咲 ");
+    await reply.pressSequentially("返信の宛先も確定できます");
+    await reply.press(platform === "MacIntel" ? "Meta+Enter" : "Control+Enter");
+    await expect(reply).toHaveValue("");
+    const thread = await client().threads.get({
+      projectId,
+      messageId: posted?.id ?? "",
+    });
+    expect(thread.messages.at(-1)?.mentions).toEqual(["demo-member"]);
+  });
+}
+
+test("mouse fallback confirms before release even if pointer events do not reach the picker", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest(".chat-mention-suggestions")
+        )
+          event.stopImmediatePropagation();
+      },
+      true,
+    ),
+  );
+  let includeEarlierMember = false;
+  await page.route("**/api/rpc/snapshot", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (includeEarlierMember) {
+      const member = data.json.people.find(
+        (person: { id: string; projectId: string }) =>
+          person.projectId === projectId && person.id === "demo-member",
+      );
+      data.json.people.unshift({
+        ...member,
+        id: "qa-mouse-earlier-member",
+        name: "Alice",
+        email: "alice@example.test",
+      });
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await start(page);
+  await input(page).pressSequentially("@");
+  const box = await page
+    .getByRole("option", { name: /佐藤 美咲/ })
+    .boundingBox();
+  if (!box) throw new Error("Mention candidate is not visible");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  try {
+    includeEarlierMember = true;
+    await client("demo-member").messages.create({
+      projectId,
+      body: "マウス操作中の候補の更新",
+      operationId: crypto.randomUUID(),
+    });
+    await expect(
+      page
+        .locator(".chat-main .message-body")
+        .filter({ hasText: "マウス操作中の候補の更新" }),
+    ).toBeVisible();
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(input(page)).toHaveValue("@佐藤 美咲 ");
 });

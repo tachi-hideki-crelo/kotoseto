@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.30\",\"versionCode\":31,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.30/fe4057516c4a45f74caf3868c6041419df59f294fd522ffd0b445a86f1c10922.apk\",\"sha256\":\"fe4057516c4a45f74caf3868c6041419df59f294fd522ffd0b445a86f1c10922\",\"notes\":\"Androidのキーボード表示時に入力欄が隠れる問題を修正しました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.31\",\"versionCode\":32,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.31/14d30d826354585cb17c95142cfe670e8279067b86846bf51f6914dd5cc42479.apk\",\"sha256\":\"14d30d826354585cb17c95142cfe670e8279067b86846bf51f6914dd5cc42479\",\"notes\":\"チャット画面を会話中心のUIに変更しました。上部のプロジェクト名から検索、下部の＋からファイルを添付できます。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [

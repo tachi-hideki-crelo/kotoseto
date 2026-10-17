@@ -29,6 +29,7 @@ import {
   ActivityIndicator,
   BackHandler,
   FlatList,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -36,6 +37,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { useChatRead } from "../lib/chat-read";
@@ -44,6 +46,7 @@ import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { AttachmentField } from "./AttachmentField";
 import { Avatar } from "./Avatar";
+import { ChatOptionsSheet } from "./ChatOptionsSheet";
 import { ModalSheet } from "./ModalSheet";
 
 export interface NativeChatDraft {
@@ -97,6 +100,7 @@ export function ThreadChat({
   onBack,
   onBusy,
   keyboardVisible = false,
+  connectionError,
 }: {
   snapshot: Snapshot;
   project: Project;
@@ -111,6 +115,7 @@ export function ThreadChat({
   onBack: () => void;
   onBusy: (busy: boolean) => void;
   keyboardVisible?: boolean;
+  connectionError?: string | null;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const [feed, setFeed] = useState<ChatPage | null>(null),
@@ -126,6 +131,8 @@ export function ThreadChat({
     [uploading, setUploading] = useState(false),
     [error, setError] = useState("");
   const [search, setSearch] = useState(""),
+    [optionsVisible, setOptionsVisible] = useState(false),
+    [attachmentsVisible, setAttachmentsVisible] = useState(false),
     [searching, setSearching] = useState(false),
     [result, setResult] = useState<{
       messages: ThreadMessage[];
@@ -163,7 +170,7 @@ export function ThreadChat({
     [suggestionsHeight, setSuggestionsHeight] = useState(0);
   const compactInputHeight = Math.max(
     44,
-    Math.min(90, availableHeight * 0.85 - 110),
+    Math.min(110, availableHeight * 0.35),
   );
   function revealComposer() {
     if (keyboardVisible || composer.current?.isFocused())
@@ -312,19 +319,9 @@ export function ThreadChat({
     [],
   );
   useEffect(() => {
-    if (!enabled || !threadId) return;
-    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (!sending && !uploading) {
-        setThreadId(null);
-        setThread(null);
-        scrollTarget.current = null;
-      }
-      return true;
-    });
-    return () => listener.remove();
-  }, [enabled, threadId, sending, uploading]);
-  useEffect(() => {
     if (requestedMessage?.projectId === project.id) {
+      searchRequest.current?.abort();
+      setSearching(false);
       setThread(null);
       scrollTarget.current = requestedMessage.messageId;
       scrollFailures.current = 0;
@@ -407,21 +404,34 @@ export function ThreadChat({
   function openThread(id: string) {
     if (sending || uploading) return;
     setMentionFocused(false);
+    searchRequest.current?.abort();
+    setSearching(false);
     setThread(null);
     setThreadId(id);
     scrollTarget.current = id;
     scrollFailures.current = 0;
     setError("");
   }
-  function back() {
+  const back = useCallback(() => {
     if (sending || uploading) return;
+    Keyboard.dismiss();
+    searchRequest.current?.abort();
+    setSearching(false);
     setMentionFocused(false);
     if (threadId) {
       setThreadId(null);
       setThread(null);
       scrollTarget.current = null;
     } else onBack();
-  }
+  }, [sending, uploading, threadId, onBack]);
+  useEffect(() => {
+    if (!enabled) return;
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      back();
+      return true;
+    });
+    return () => listener.remove();
+  }, [enabled, back]);
   async function refreshAfterWrite() {
     const refreshed = await refresh.current().catch(() => false);
     await load(target.current);
@@ -482,11 +492,18 @@ export function ThreadChat({
         { projectId: project.id, query: search.trim() },
         { signal: controller.signal },
       );
-      if (!controller.signal.aborted) setResult(page);
+      if (!controller.signal.aborted) {
+        setResult(page);
+        setThreadId(null);
+        setThread(null);
+        scrollTarget.current = null;
+        setOptionsVisible(false);
+        Keyboard.dismiss();
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setError(errorMessage(cause));
     } finally {
-      setSearching(false);
+      if (searchRequest.current === controller) setSearching(false);
     }
   }
   async function saveEdit() {
@@ -646,6 +663,39 @@ export function ThreadChat({
         setAvailableHeight(nativeEvent.layout.height)
       }
     >
+      <View style={styles.header} testID="chat-header">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            threadId ? "チャットに戻る" : "プロジェクト一覧に戻る"
+          }
+          disabled={sending || uploading}
+          style={styles.backButton}
+          onPress={back}
+        >
+          <Text style={styles.backArrow}>‹</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${project.name}のチャットメニュー`}
+          accessibilityState={{ expanded: optionsVisible }}
+          disabled={sending || uploading}
+          style={styles.channelTitle}
+          onPress={() => {
+            Keyboard.dismiss();
+            setOptionsVisible(true);
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            accessibilityRole="header"
+            style={styles.title}
+          >
+            {project.name}
+          </Text>
+          <Text style={styles.titleChevron}>⌄</Text>
+        </Pressable>
+      </View>
       <FlatList
         ref={list}
         testID="chat-messages"
@@ -711,45 +761,6 @@ export function ThreadChat({
         }
         ListHeaderComponent={
           <>
-            <View style={styles.header}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={sending || uploading}
-                onPress={back}
-              >
-                <Text style={styles.action}>
-                  {threadId ? "‹ チャットに戻る" : "‹ プロジェクトを選び直す"}
-                </Text>
-              </Pressable>
-              <Text accessibilityRole="header" style={styles.title}>
-                {threadId ? "スレッド" : `${project.name}のチャット`}
-              </Text>
-            </View>
-            {!threadId && (
-              <View style={styles.search}>
-                <TextInput
-                  accessibilityLabel="チャットの本文を検索"
-                  style={styles.input}
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder="本文を検索（2文字以上）"
-                  placeholderTextColor={colors.mutedForeground}
-                  maxLength={100}
-                  editable={enabled && !searching}
-                  returnKeyType="search"
-                  onSubmitEditing={() => void searchMessages()}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!enabled || searching || search.trim().length < 2}
-                  onPress={() => void searchMessages()}
-                >
-                  <Text style={styles.action}>
-                    {searching ? "検索中…" : "検索"}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
             {!threadId && result && (
               <View style={styles.metaRow}>
                 <Text style={styles.meta}>
@@ -764,15 +775,18 @@ export function ThreadChat({
                 </Pressable>
               </View>
             )}
-            {(error || chat.error) && (
+            {(error || chat.error || connectionError) && (
               <View style={styles.errorBox}>
                 <Text accessibilityRole="alert" style={styles.error}>
-                  {error || chat.error}
+                  {error || chat.error || connectionError}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
                   disabled={!enabled || loading}
                   onPress={() => {
+                    void refresh
+                      .current()
+                      .catch((cause) => setError(errorMessage(cause)));
                     void load(threadId);
                     chat.retry();
                   }}
@@ -805,138 +819,205 @@ export function ThreadChat({
         }
       />
       {(!threadId || rootId) && (
-        <ScrollView
-          ref={composerScroll}
-          style={styles.composerViewport}
-          keyboardShouldPersistTaps="handled"
-          onLayout={revealComposer}
-          onContentSizeChange={revealComposer}
+        <SafeAreaView
+          edges={keyboardVisible ? [] : ["bottom"]}
+          style={styles.composerSafeArea}
         >
-          <View style={styles.composer} testID="chat-composer">
-            <View>
-              {!keyboardVisible && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  {people.map((person) => (
-                    <Pressable
-                      accessibilityRole="button"
-                      key={person.id}
-                      disabled={!editable || sending}
-                      onPress={() => selectMention(person)}
-                    >
-                      <Text style={styles.mention}>@{person.name}</Text>
-                    </Pressable>
-                  ))}
+          <ScrollView
+            ref={composerScroll}
+            style={styles.composerViewport}
+            keyboardShouldPersistTaps="handled"
+            onLayout={revealComposer}
+            onContentSizeChange={revealComposer}
+          >
+            <View style={styles.composer} testID="chat-composer">
+              {query && editable && !sending && (
+                <ScrollView
+                  style={[
+                    styles.mentionSuggestions,
+                    {
+                      height: Math.min(
+                        suggestionsHeight || 120,
+                        keyboardVisible ? 120 : 180,
+                      ),
+                    },
+                  ]}
+                  onContentSizeChange={(_width, height) =>
+                    setSuggestionsHeight(height)
+                  }
+                  keyboardShouldPersistTaps="always"
+                  accessibilityLabel="メンションの候補"
+                  nestedScrollEnabled
+                >
+                  {candidates.length ? (
+                    candidates.map((person) => (
+                      <Pressable
+                        key={person.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${person.name}にメンション`}
+                        onPress={() => selectMention(person, true)}
+                        style={styles.mentionOption}
+                      >
+                        <Avatar person={person} size={26} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.author}>{person.name}</Text>
+                          <Text style={styles.meta}>{person.email}</Text>
+                        </View>
+                      </Pressable>
+                    ))
+                  ) : (
+                    <Text style={styles.meta}>該当するメンバーがいません</Text>
+                  )}
                 </ScrollView>
               )}
-              <AttachmentField
-                key={rootId ?? "channel"}
-                projectId={project.id}
-                files={draft.files}
-                onChange={(files) => update({ files })}
-                disabled={!editable || sending}
-                onBusy={setUploading}
-              />
-            </View>
-            {query && editable && !sending && (
-              <ScrollView
-                style={[
-                  styles.mentionSuggestions,
-                  {
-                    height: Math.min(
-                      suggestionsHeight || 120,
-                      keyboardVisible ? 120 : 180,
-                    ),
-                  },
-                ]}
-                onContentSizeChange={(_width, height) =>
-                  setSuggestionsHeight(height)
-                }
-                keyboardShouldPersistTaps="always"
-                accessibilityLabel="メンションの候補"
-                nestedScrollEnabled
-              >
-                {candidates.length ? (
-                  candidates.map((person) => (
-                    <Pressable
-                      key={person.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${person.name}にメンション`}
-                      onPress={() => selectMention(person, true)}
-                      style={styles.mentionOption}
-                    >
-                      <Avatar person={person} size={26} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.author}>{person.name}</Text>
-                        <Text style={styles.meta}>{person.email}</Text>
-                      </View>
-                    </Pressable>
-                  ))
-                ) : (
-                  <Text style={styles.meta}>該当するメンバーがいません</Text>
+              {draft.files.length > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="添付ファイルを確認"
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setAttachmentsVisible(true);
+                  }}
+                >
+                  <Text style={styles.attachedCount}>
+                    📎 添付 {draft.files.length}件
+                  </Text>
+                </Pressable>
+              )}
+              <View style={styles.composerRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="ファイルを添付"
+                  disabled={!editable || sending || uploading}
+                  style={styles.plusButton}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setMentionFocused(false);
+                    setAttachmentsVisible(true);
+                  }}
+                >
+                  <Text style={styles.plusText}>＋</Text>
+                </Pressable>
+                <TextInput
+                  ref={composer}
+                  accessibilityLabel={
+                    threadId ? "スレッドへの返信" : "メッセージ"
+                  }
+                  style={[
+                    styles.composerInput,
+                    styles.inputFlex,
+                    { maxHeight: compactInputHeight },
+                  ]}
+                  value={draft.body}
+                  onChangeText={(body) => {
+                    update({ body });
+                    setMentionFocused(true);
+                  }}
+                  onSelectionChange={({ nativeEvent: { selection } }) =>
+                    setSelection(selection)
+                  }
+                  onFocus={() => {
+                    setMentionFocused(true);
+                    revealComposer();
+                  }}
+                  placeholder={threadId ? "スレッドに返信する…" : "メッセージ"}
+                  placeholderTextColor={colors.mutedForeground}
+                  editable={editable && !sending}
+                  multiline
+                  submitBehavior="newline"
+                  maxLength={10000}
+                />
+                {(keyboardVisible ||
+                  Boolean(draft.body.trim()) ||
+                  draft.files.length > 0) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={threadId ? "返信" : "送信"}
+                    onPress={() => void send()}
+                    disabled={
+                      !editable ||
+                      sending ||
+                      uploading ||
+                      (!draft.body.trim() && !draft.files.length)
+                    }
+                    style={[
+                      styles.send,
+                      (!editable ||
+                        sending ||
+                        uploading ||
+                        (!draft.body.trim() && !draft.files.length)) &&
+                        styles.disabled,
+                    ]}
+                  >
+                    {sending ? (
+                      <ActivityIndicator color={colors.primaryForeground} />
+                    ) : (
+                      <Text style={styles.sendText}>↑</Text>
+                    )}
+                  </Pressable>
                 )}
-              </ScrollView>
-            )}
-            <TextInput
-              ref={composer}
-              accessibilityLabel={threadId ? "スレッドへの返信" : "メッセージ"}
-              style={[
-                styles.composerInput,
-                keyboardVisible && {
-                  minHeight: Math.min(54, compactInputHeight),
-                  maxHeight: compactInputHeight,
-                },
-              ]}
-              value={draft.body}
-              onChangeText={(body) => {
-                update({ body });
-                // Keep the native selection: IME replacements can leave the
-                // caret unchanged or report it before the new text arrives.
-                setMentionFocused(true);
-              }}
-              onSelectionChange={({ nativeEvent: { selection } }) =>
-                setSelection(selection)
-              }
-              onFocus={() => {
-                setMentionFocused(true);
-                revealComposer();
-              }}
-              placeholder={
-                threadId ? "スレッドに返信する…" : "メッセージを書く"
-              }
-              placeholderTextColor={colors.mutedForeground}
-              editable={editable && !sending}
-              multiline
-              submitBehavior="newline"
-              maxLength={10000}
-            />
-            <View style={styles.sendRow}>
-              <Text style={styles.meta}>添付は投稿から7日間保存</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void send()}
-                disabled={
-                  !editable ||
-                  sending ||
-                  uploading ||
-                  (!draft.body.trim() && !draft.files.length)
-                }
-                style={[
-                  styles.send,
-                  (!editable ||
-                    sending ||
-                    uploading ||
-                    (!draft.body.trim() && !draft.files.length)) &&
-                    styles.disabled,
-                ]}
-              >
-                <Text style={styles.sendText}>
-                  {sending ? "送信中…" : threadId ? "返信" : "送信"}
-                </Text>
-              </Pressable>
+              </View>
             </View>
-          </View>
-        </ScrollView>
+          </ScrollView>
+        </SafeAreaView>
       )}
+      <ChatOptionsSheet
+        visible={optionsVisible}
+        title={project.name}
+        onClose={() => {
+          Keyboard.dismiss();
+          setOptionsVisible(false);
+        }}
+      >
+        <Text style={styles.author}>メッセージを検索</Text>
+        <View style={styles.search}>
+          <TextInput
+            accessibilityLabel="チャットの本文を検索"
+            style={styles.input}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="本文を検索（2文字以上）"
+            placeholderTextColor={colors.mutedForeground}
+            maxLength={100}
+            editable={enabled && !searching}
+            returnKeyType="search"
+            onSubmitEditing={() => void searchMessages()}
+          />
+          <Pressable
+            accessibilityRole="button"
+            disabled={!enabled || searching || search.trim().length < 2}
+            onPress={() => void searchMessages()}
+          >
+            <Text style={styles.action}>{searching ? "検索中…" : "検索"}</Text>
+          </Pressable>
+        </View>
+        {!!error && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        )}
+      </ChatOptionsSheet>
+      <ModalSheet
+        visible={attachmentsVisible}
+        title="ファイルを添付"
+        onClose={() => {
+          if (!uploading) setAttachmentsVisible(false);
+        }}
+      >
+        {attachmentsVisible && (
+          <View style={styles.attachmentPanel}>
+            <AttachmentField
+              key={rootId ?? "channel"}
+              projectId={project.id}
+              files={draft.files}
+              onChange={(files) => update({ files })}
+              disabled={!editable || sending}
+              onBusy={setUploading}
+            />
+            <Text style={styles.meta}>添付は投稿から7日間保存されます。</Text>
+          </View>
+        )}
+      </ModalSheet>
       <ModalSheet
         visible={Boolean(editing)}
         title="メッセージを編集"
@@ -953,7 +1034,7 @@ export function ThreadChat({
           accessibilityLabel="メッセージの内容"
           value={editBody}
           onChangeText={setEditBody}
-          style={styles.composerInput}
+          style={[styles.composerInput, styles.editInput]}
           editable={!sending}
           multiline
           maxLength={10000}
@@ -962,10 +1043,10 @@ export function ThreadChat({
         <Pressable
           accessibilityRole="button"
           disabled={!editable || sending || !editBody.trim()}
-          style={styles.send}
+          style={styles.saveEdit}
           onPress={() => void saveEdit()}
         >
-          <Text style={styles.sendText}>変更を保存</Text>
+          <Text style={styles.saveEditText}>変更を保存</Text>
         </Pressable>
       </ModalSheet>
     </View>
@@ -975,8 +1056,37 @@ const createStyles = (c: AppColors) =>
   StyleSheet.create({
     container: { flex: 1, minHeight: 0 },
     messages: { flex: 1, minHeight: 0 },
-    header: { paddingVertical: 10, gap: 8 },
-    title: { color: c.foreground, fontSize: 18, fontWeight: "700" },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: 56,
+      paddingHorizontal: 6,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
+      backgroundColor: c.card,
+    },
+    backButton: {
+      width: 44,
+      height: 48,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    backArrow: { color: c.foreground, fontSize: 38, lineHeight: 42 },
+    channelTitle: {
+      flex: 1,
+      minHeight: 52,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingRight: 16,
+    },
+    title: {
+      flexShrink: 1,
+      color: c.foreground,
+      fontSize: 18,
+      fontWeight: "700",
+    },
+    titleChevron: { color: c.mutedForeground, fontSize: 20, marginTop: 9 },
     list: { paddingHorizontal: 16, paddingBottom: 16, flexGrow: 1 },
     message: {
       flexDirection: "row",
@@ -1050,27 +1160,48 @@ const createStyles = (c: AppColors) =>
     loadOlder: { color: c.primary, padding: 12, textAlign: "center" },
     composer: {
       backgroundColor: c.card,
-      padding: 12,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      gap: 6,
+    },
+    composerSafeArea: {
+      flexShrink: 1,
+      maxHeight: "65%",
+      backgroundColor: c.card,
       borderTopWidth: 1,
       borderColor: c.border,
-      gap: 8,
     },
-    composerViewport: { flexGrow: 0, flexShrink: 1, maxHeight: "85%" },
+    composerViewport: { flexGrow: 0, flexShrink: 1 },
+    composerRow: { flexDirection: "row", gap: 8, alignItems: "flex-end" },
     composerInput: {
       color: c.foreground,
       backgroundColor: c.background,
-      padding: 12,
-      minHeight: 70,
+      padding: 10,
+      fontSize: 16,
+      lineHeight: 22,
+      minHeight: 44,
       maxHeight: 130,
       textAlignVertical: "top",
-      borderRadius: 10,
+      borderRadius: 14,
     },
-    mention: {
+    inputFlex: { flex: 1 },
+    editInput: { minHeight: 90, margin: 16 },
+    plusButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.muted,
+    },
+    plusText: { color: c.foreground, fontSize: 26, lineHeight: 32 },
+    attachedCount: {
       color: c.primary,
       fontSize: 12,
-      paddingVertical: 6,
-      paddingHorizontal: 9,
+      paddingHorizontal: 6,
+      paddingVertical: 4,
     },
+    attachmentPanel: { paddingHorizontal: 16, paddingBottom: 20, gap: 12 },
     mentionSuggestions: {
       flexGrow: 0,
       flexShrink: 1,
@@ -1087,18 +1218,28 @@ const createStyles = (c: AppColors) =>
       gap: 8,
       padding: 9,
     },
-    sendRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 8,
-    },
     send: {
+      backgroundColor: c.primary,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    sendText: {
+      color: c.primaryForeground,
+      fontWeight: "700",
+      fontSize: 26,
+      lineHeight: 30,
+    },
+    saveEdit: {
       backgroundColor: c.primary,
       borderRadius: 10,
       paddingHorizontal: 22,
       paddingVertical: 11,
+      margin: 16,
+      alignItems: "center",
     },
-    sendText: { color: c.primaryForeground, fontWeight: "700" },
+    saveEditText: { color: c.primaryForeground, fontWeight: "700" },
     disabled: { opacity: 0.45 },
   });

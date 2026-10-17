@@ -174,6 +174,7 @@ function HomeScreen() {
   }, [snapshot, selectedProject]);
   const visibleProject =
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
+  const conversationOpen = mode === "chat" && Boolean(visibleProject);
   const chatUnread =
     snapshot?.projects.reduce(
       (count, item) => count + (snapshot.chatStates?.[item.id]?.unread ?? 0),
@@ -570,87 +571,91 @@ function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
-      <View style={mode === "chat" && keyboardVisible && styles.hidden}>
-        <View style={styles.header}>
-          <View>
-            <Image
-              accessible
-              source={require("../../assets/icon.png")}
-              accessibilityLabel="コトセト"
-              style={{ width: 44, height: 44, borderRadius: 12 }}
-            />
-            <Text style={styles.muted}>{snapshot.user.name} さん</Text>
+      {!conversationOpen && (
+        <View>
+          <View style={styles.header}>
+            <View>
+              <Image
+                accessible
+                source={require("../../assets/icon.png")}
+                accessibilityLabel="コトセト"
+                style={{ width: 44, height: 44, borderRadius: 12 }}
+              />
+              <Text style={styles.muted}>{snapshot.user.name} さん</Text>
+            </View>
+            <Pressable
+              onPress={() => router.push("/settings")}
+              accessibilityRole="button"
+              accessibilityLabel="設定を開く"
+              style={styles.accountButton}
+            >
+              <MenuIcon kind="settings" color={colors.foreground} />
+            </Pressable>
           </View>
           <Pressable
-            onPress={() => router.push("/settings")}
             accessibilityRole="button"
-            accessibilityLabel="設定を開く"
-            style={styles.accountButton}
-          >
-            <MenuIcon kind="settings" color={colors.foreground} />
-          </Pressable>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowNotifications(true)}
-          style={styles.notificationTrigger}
-        >
-          <Text style={styles.link}>
-            通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
-          </Text>
-        </Pressable>
-        <View style={[styles.sync, !workspace.editable && styles.offline]}>
-          <Text style={styles.syncText}>
-            {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}
-            {new Date(snapshot.serverTime).toLocaleString("ja-JP")}
-          </Text>
-          <Pressable
-            onPress={() => void workspace.refresh()}
-            accessibilityRole="button"
-          >
-            <Text style={styles.link}>更新</Text>
-          </Pressable>
-        </View>
-        {workspace.error && <Text style={styles.error}>{workspace.error}</Text>}
-        <InvitationNotice
-          key={snapshot.user.id}
-          userId={snapshot.user.id}
-          serverTime={snapshot.serverTime}
-          enabled={workspace.editable}
-        />
-        <ProjectSelector
-          mode={mode}
-          projects={snapshot.projects}
-          selectedId={project?.id ?? null}
-          disabled={uploading}
-          canCreate={workspace.editable}
-          onSelect={(id) => {
-            setSelectedProject(id);
-            setWidgetConfig(null);
-            setWidgetTitle("");
-            setMonthResult(null);
-            setMonthError(null);
-            setSelectedDay(null);
-          }}
-          onCreate={() =>
-            router.push({ pathname: "/project/[id]", params: { id: "new" } })
-          }
-        />
-        {project && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.push({
-                pathname: "/project/[id]",
-                params: { id: project.id },
-              })
-            }
+            onPress={() => setShowNotifications(true)}
             style={styles.notificationTrigger}
           >
-            <Text style={styles.link}>プロジェクトの設定 ›</Text>
+            <Text style={styles.link}>
+              通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
+            </Text>
           </Pressable>
-        )}
-      </View>
+          <View style={[styles.sync, !workspace.editable && styles.offline]}>
+            <Text style={styles.syncText}>
+              {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}
+              {new Date(snapshot.serverTime).toLocaleString("ja-JP")}
+            </Text>
+            <Pressable
+              onPress={() => void workspace.refresh()}
+              accessibilityRole="button"
+            >
+              <Text style={styles.link}>更新</Text>
+            </Pressable>
+          </View>
+          {workspace.error && (
+            <Text style={styles.error}>{workspace.error}</Text>
+          )}
+          <InvitationNotice
+            key={snapshot.user.id}
+            userId={snapshot.user.id}
+            serverTime={snapshot.serverTime}
+            enabled={workspace.editable}
+          />
+          <ProjectSelector
+            mode={mode}
+            projects={snapshot.projects}
+            selectedId={project?.id ?? null}
+            disabled={uploading}
+            canCreate={workspace.editable}
+            onSelect={(id) => {
+              setSelectedProject(id);
+              setWidgetConfig(null);
+              setWidgetTitle("");
+              setMonthResult(null);
+              setMonthError(null);
+              setSelectedDay(null);
+            }}
+            onCreate={() =>
+              router.push({ pathname: "/project/[id]", params: { id: "new" } })
+            }
+          />
+          {project && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                router.push({
+                  pathname: "/project/[id]",
+                  params: { id: project.id },
+                })
+              }
+              style={styles.notificationTrigger}
+            >
+              <Text style={styles.link}>プロジェクトの設定 ›</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       {mode === "notes" ? (
         <Notes
           key={snapshot.user.id}
@@ -688,6 +693,7 @@ function HomeScreen() {
           snapshot={snapshot}
           project={visibleProject}
           keyboardVisible={keyboardVisible}
+          connectionError={workspace.error}
           enabled={
             focused &&
             workspace.online &&
@@ -983,7 +989,7 @@ function HomeScreen() {
           )}
         </DragScrollView>
       )}
-      {!(mode === "chat" && keyboardVisible) && (
+      {!conversationOpen && (
         <BottomNavigation
           mode={mode}
           unread={chatUnread}
@@ -1185,7 +1191,6 @@ const createStyles = (colors: AppColors) =>
       textAlign: "center",
     },
     disabled: { opacity: 0.45 },
-    hidden: { display: "none" },
     link: { color: colors.primary, fontWeight: "700", fontSize: 13 },
     header: {
       flexDirection: "row",
