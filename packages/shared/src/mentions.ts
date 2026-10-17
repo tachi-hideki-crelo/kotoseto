@@ -82,6 +82,77 @@ export function insertMention(
   };
 }
 
+// A confirmed mention includes its following separator, so Backspace works
+// immediately after choosing a recipient as well as at the end of the name.
+export function removeMentionBackward(
+  body: string,
+  selected: SelectedMention[],
+  start: number,
+  end = start,
+) {
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < start ||
+    end > body.length ||
+    end === 0 ||
+    !selected.length
+  )
+    return null;
+  let from = start === end ? start - 1 : start,
+    to = end;
+  const tokens = new Set(selected.map((mention) => mention.token));
+  let matched = false;
+  for (const part of mentionSegments(body, [], [...tokens])) {
+    if (!tokens.has(part.text)) continue;
+    const tokenEnd = part.start + part.text.length;
+    const atomicEnd = tokenEnd + (body[tokenEnd] === " " ? 1 : 0);
+    if (part.start >= to || atomicEnd <= from) continue;
+    from = Math.min(from, part.start);
+    to = Math.max(to, atomicEnd);
+    matched = true;
+  }
+  if (!matched) return null;
+  const next = body.slice(0, from) + body.slice(to);
+  const remaining = new Set(
+    mentionSegments(next, [], [...tokens]).map((part) => part.text),
+  );
+  return {
+    body: next,
+    cursor: from,
+    mentions: selected.filter((mention) => remaining.has(mention.token)),
+  };
+}
+
+// Native keyboards report the changed text, including hardware Backspace on
+// Android. Only expand a pure deletion that touches a confirmed mention.
+export function mentionDeletionFromChange(
+  body: string,
+  next: string,
+  selected: SelectedMention[],
+  selection?: { start: number; end: number },
+) {
+  const removed = body.length - next.length;
+  if (removed <= 0) return null;
+  if (selection) {
+    const from =
+      selection.start === selection.end
+        ? selection.end - removed
+        : selection.start;
+    if (
+      from >= 0 &&
+      selection.end - from === removed &&
+      body.slice(0, from) + body.slice(selection.end) === next
+    )
+      return removeMentionBackward(body, selected, from, selection.end);
+  }
+  let start = 0;
+  while (start < next.length && body[start] === next[start]) start++;
+  if (body.slice(start + removed) !== next.slice(start)) return null;
+  return removeMentionBackward(body, selected, start, start + removed);
+}
+
 export function mentionedIds(
   body: string,
   people: MentionPerson[],

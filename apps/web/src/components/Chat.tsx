@@ -7,15 +7,44 @@ import type {
   Snapshot,
   ThreadMessage,
 } from "@taskroom/shared";
-import { ArrowLeft, MessageSquare, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, MessageSquare, Search, Users, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
 import { useChatRead } from "../lib/chat-read";
 import { useOperation } from "../lib/workspace";
-import { ChatComposer, type ChatDraft, emptyChatDraft } from "./ChatComposer";
+import { type ChatDraft, emptyChatDraft } from "./ChatComposer";
+import { ChatComposerSheet } from "./ChatComposerSheet";
 import { ChatMessage } from "./ChatMessage";
-import { Button, Modal } from "./common";
+import { ChatProjectSelect } from "./ChatProjectSelect";
+import { Avatar, Button, Modal } from "./common";
+
+type ScrollState = {
+  initialized: boolean;
+  following: boolean;
+  lastId?: string;
+  older?: {
+    height: number;
+    top: number;
+    firstId?: string;
+    anchor?: { id: string; top: number };
+  };
+};
+const newScrollState = (): ScrollState => ({
+  initialized: false,
+  following: true,
+});
+
+function visibleAnchor(element: HTMLDivElement) {
+  const bounds = element.getBoundingClientRect();
+  for (const message of element.querySelectorAll<HTMLElement>(
+    ".chat-message[id]",
+  )) {
+    const rect = message.getBoundingClientRect();
+    if (rect.bottom > bounds.top && rect.top < bounds.bottom)
+      return { id: message.id, top: rect.top - bounds.top };
+  }
+}
 
 function merge(pages: ChatPage[]) {
   const messages = new Map<string, ThreadMessage>(),
@@ -39,6 +68,7 @@ export default function Chat({
   onRefresh,
   onConvert,
   onTask,
+  onSelectProject,
   requestedMessage,
   onRequestHandled,
 }: {
@@ -48,11 +78,18 @@ export default function Chat({
   onRefresh: () => Promise<unknown>;
   onConvert: (message: Message) => void;
   onTask: (id: string) => void;
+  onSelectProject: (id: string) => void;
   requestedMessage?: { projectId: string; messageId: string } | null;
   onRequestHandled?: () => void;
 }) {
   const client = useQueryClient();
   const editOperation = useOperation();
+  const deleteOperation = useOperation();
+  const [deleting, setDeleting] = useState<ThreadMessage | null>(null),
+    [deletingBusy, setDeletingBusy] = useState(false),
+    [deleteError, setDeleteError] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false),
+    [membersOpen, setMembersOpen] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [focusedMessageId, setFocusedMessageId] = useState<string | null>(null);
   const [threadBusy, setThreadBusy] = useState(false);
@@ -64,6 +101,7 @@ export default function Chat({
     [searching, setSearching] = useState(false);
   const [searchResult, setSearchResult] = useState<{
     query: string;
+    revision: string;
     messages: ThreadMessage[];
     attachments: Attachment[];
     truncated: boolean;
@@ -71,6 +109,38 @@ export default function Chat({
   const trigger = useRef<HTMLButtonElement | null>(null),
     threadHeading = useRef<HTMLHeadingElement>(null),
     threadMessages = useRef<HTMLDivElement>(null);
+  const mainMessages = useRef<HTMLDivElement>(null),
+    resetSearchScroll = useRef(false),
+    mainScroll = useRef<ScrollState>(newScrollState()),
+    threadScroll = useRef<ScrollState>(newScrollState());
+  const people = snapshot.people.filter(
+    (person) => person.projectId === project.id,
+  );
+  const resultQuery = searchResult?.query,
+    resultRevision = searchResult?.revision;
+  useEffect(() => {
+    if (disabled || !resultQuery || resultRevision === snapshot.serverTime)
+      return;
+    const controller = new AbortController();
+    void api.threads
+      .search(
+        { projectId: project.id, query: resultQuery },
+        { signal: controller.signal },
+      )
+      .then((result) => {
+        if (!controller.signal.aborted)
+          setSearchResult((current) =>
+            current?.query === resultQuery &&
+            current.revision === resultRevision
+              ? { ...result, query: resultQuery, revision: snapshot.serverTime }
+              : current,
+          );
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) toast.error(errorMessage(cause));
+      });
+    return () => controller.abort();
+  }, [disabled, project.id, resultQuery, resultRevision, snapshot.serverTime]);
   const feed = useInfiniteQuery({
     queryKey: ["chat-threads", snapshot.user.id, project.id],
     queryFn: async ({ pageParam, signal }) => ({
@@ -106,30 +176,48 @@ export default function Chat({
     enabled: !disabled && Boolean(threadId),
     retry: false,
   });
-  // Read-on-open is project-wide, but only acknowledge after the chat loaded.
-  const loadedRevision = threadId
-    ? thread.data?.pages[0]?.observedRevision
-    : feed.data?.pages[0]?.observedRevision;
-  const activeQuery = threadId ? thread : feed;
+  const feedRevision = feed.data?.pages[0]?.observedRevision,
+    threadRevision = thread.data?.pages[0]?.observedRevision;
   useEffect(() => {
-    // Invalidation can reuse the very first pending request. Once it finishes,
-    // fetch again if its snapshot revision is already behind the workspace.
+    // Both lists remain visible on desktop. Catch each one up independently
+    // after invalidation reused a pending first-page or pagination request.
     if (
       !disabled &&
-      loadedRevision &&
-      loadedRevision !== snapshot.serverTime &&
-      activeQuery.isSuccess &&
-      !activeQuery.isFetching
+      feedRevision &&
+      feedRevision !== snapshot.serverTime &&
+      feed.isSuccess &&
+      !feed.isFetching
     )
-      void activeQuery.refetch();
+      void feed.refetch({ cancelRefetch: false });
   }, [
     disabled,
-    loadedRevision,
+    feedRevision,
     snapshot.serverTime,
-    activeQuery.isSuccess,
-    activeQuery.isFetching,
-    activeQuery.refetch,
+    feed.isSuccess,
+    feed.isFetching,
+    feed.refetch,
   ]);
+  useEffect(() => {
+    if (
+      !disabled &&
+      threadId &&
+      threadRevision &&
+      threadRevision !== snapshot.serverTime &&
+      thread.isSuccess &&
+      !thread.isFetching
+    )
+      void thread.refetch({ cancelRefetch: false });
+  }, [
+    disabled,
+    threadId,
+    threadRevision,
+    snapshot.serverTime,
+    thread.isSuccess,
+    thread.isFetching,
+    thread.refetch,
+  ]);
+  // Read-on-open is project-wide, but only acknowledge after the chat loaded.
+  const loadedRevision = threadId ? threadRevision : feedRevision;
   const { readError, retryRead, recent } = useChatRead(
     snapshot,
     project.id,
@@ -138,12 +226,16 @@ export default function Chat({
       (!searchResult || Boolean(threadId)),
   );
   useEffect(() => {
-    void client.invalidateQueries({
-      queryKey: ["chat-threads", snapshot.user.id, project.id],
-    });
-    void client.invalidateQueries({
-      queryKey: ["chat-thread", snapshot.user.id, project.id],
-    });
+    // Keep an older-page request in flight; the revision check catches up
+    // after it completes without discarding the page the reader just loaded.
+    void client.invalidateQueries(
+      { queryKey: ["chat-threads", snapshot.user.id, project.id] },
+      { cancelRefetch: false },
+    );
+    void client.invalidateQueries(
+      { queryKey: ["chat-thread", snapshot.user.id, project.id] },
+      { cancelRefetch: false },
+    );
   }, [client, snapshot.serverTime, snapshot.user.id, project.id]);
   useEffect(() => {
     if (requestedMessage?.projectId === project.id) {
@@ -155,8 +247,8 @@ export default function Chat({
   useEffect(() => {
     if (threadId) threadHeading.current?.focus({ preventScroll: true });
   }, [threadId]);
-  const main = merge(feed.data?.pages ?? []),
-    replies = merge(thread.data?.pages ?? []);
+  const main = useMemo(() => merge(feed.data?.pages ?? []), [feed.data]),
+    replies = useMemo(() => merge(thread.data?.pages ?? []), [thread.data]);
   const root = thread.data?.pages[0]?.root;
   const shown = searchResult ?? main;
   const focusedMessageLoaded = Boolean(
@@ -164,9 +256,115 @@ export default function Chat({
       (root?.id === focusedMessageId ||
         replies.messages.some((message) => message.id === focusedMessageId)),
   );
+  useLayoutEffect(() => {
+    if (searchResult) {
+      mainScroll.current.initialized = false;
+      if (resetSearchScroll.current && mainMessages.current) {
+        mainMessages.current.scrollTop = 0;
+        mainScroll.current.older = undefined;
+        resetSearchScroll.current = false;
+      }
+    }
+    function position(
+      element: HTMLDivElement | null,
+      state: ScrollState,
+      messages: ThreadMessage[],
+      ready: boolean,
+    ) {
+      if (!element || !ready) return;
+      const lastId = messages.at(-1)?.id;
+      if (state.older && state.older.firstId !== messages[0]?.id) {
+        const anchor = state.older.anchor;
+        const message = anchor
+          ? element.querySelector<HTMLElement>(`#${CSS.escape(anchor.id)}`)
+          : null;
+        if (message && anchor)
+          element.scrollTop +=
+            message.getBoundingClientRect().top -
+            element.getBoundingClientRect().top -
+            anchor.top;
+        else
+          element.scrollTop =
+            state.older.top + element.scrollHeight - state.older.height;
+        state.older = undefined;
+      } else if (
+        !state.initialized ||
+        (state.following && lastId !== state.lastId)
+      ) {
+        element.scrollTop = element.scrollHeight;
+      }
+      state.initialized = true;
+      state.lastId = lastId;
+    }
+    position(
+      mainMessages.current,
+      mainScroll.current,
+      main.messages,
+      feed.isSuccess && !searchResult,
+    );
+    if (!focusedMessageId)
+      position(
+        threadMessages.current,
+        threadScroll.current,
+        replies.messages,
+        Boolean(root),
+      );
+  }, [
+    feed.data,
+    feed.isSuccess,
+    searchResult,
+    thread.data,
+    focusedMessageId,
+    main.messages,
+    replies.messages,
+    root,
+  ]);
+  function observeScroll(element: HTMLDivElement, state: ScrollState) {
+    if (state.older) {
+      state.older.top = element.scrollTop;
+      state.older.anchor = visibleAnchor(element);
+    }
+    state.following =
+      element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+  }
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        const state =
+          target === mainMessages.current
+            ? mainScroll.current
+            : threadScroll.current;
+        if (
+          state.following &&
+          target.clientHeight &&
+          (target === mainMessages.current ? !searchResult : !focusedMessageId)
+        )
+          target.scrollTop = target.scrollHeight;
+      }
+    });
+    if (mainMessages.current) observer.observe(mainMessages.current);
+    if (threadMessages.current) observer.observe(threadMessages.current);
+    return () => observer.disconnect();
+  }, [threadId, root, searchResult, focusedMessageId]);
+  function loadOlder(inThread = false) {
+    const element = inThread ? threadMessages.current : mainMessages.current;
+    const state = inThread ? threadScroll.current : mainScroll.current;
+    if (element)
+      state.older = {
+        height: element.scrollHeight,
+        top: element.scrollTop,
+        firstId: (inThread ? replies.messages : main.messages)[0]?.id,
+        anchor: visibleAnchor(element),
+      };
+    void (inThread ? thread : feed).fetchNextPage().then((result) => {
+      if (result.isError) state.older = undefined;
+    });
+  }
   useEffect(() => {
     if (disabled || !focusedMessageId || !threadId) return;
     if (focusedMessageLoaded) {
+      threadScroll.current.initialized = true;
+      threadScroll.current.following = false;
       const frame = requestAnimationFrame(() => {
         document
           .getElementById(`thread-message-${focusedMessageId}`)
@@ -196,7 +394,9 @@ export default function Chat({
   function openThread(id: string, button: HTMLButtonElement) {
     trigger.current = button;
     setThreadId(id);
-    setFocusedMessageId(id);
+    threadScroll.current = newScrollState();
+    const message = shown.messages.find((item) => item.id === id);
+    setFocusedMessageId(message?.threadRootId !== id ? id : null);
   }
   function closeThread() {
     if (threadBusy) return;
@@ -207,12 +407,14 @@ export default function Chat({
   async function refreshChat() {
     const results = await Promise.allSettled([
       onRefresh(),
-      client.invalidateQueries({
-        queryKey: ["chat-threads", snapshot.user.id, project.id],
-      }),
-      client.invalidateQueries({
-        queryKey: ["chat-thread", snapshot.user.id, project.id],
-      }),
+      client.invalidateQueries(
+        { queryKey: ["chat-threads", snapshot.user.id, project.id] },
+        { cancelRefetch: false },
+      ),
+      client.invalidateQueries(
+        { queryKey: ["chat-thread", snapshot.user.id, project.id] },
+        { cancelRefetch: false },
+      ),
     ]);
     if (results.some((result) => result.status === "rejected"))
       toast.error(
@@ -224,12 +426,15 @@ export default function Chat({
     if (disabled || searching || searchText.trim().length < 2) return;
     setSearching(true);
     try {
+      const result = await api.threads.search({
+        projectId: project.id,
+        query: searchText.trim(),
+      });
+      resetSearchScroll.current = true;
       setSearchResult({
         query: searchText.trim(),
-        ...(await api.threads.search({
-          projectId: project.id,
-          query: searchText.trim(),
-        })),
+        revision: snapshot.serverTime,
+        ...result,
       });
     } catch (cause) {
       toast.error(errorMessage(cause));
@@ -257,6 +462,25 @@ export default function Chat({
       setEditingBusy(false);
     }
   }
+  async function removeMessage() {
+    if (!deleting || deletingBusy || disabled) return;
+    setDeletingBusy(true);
+    setDeleteError("");
+    try {
+      const input = { id: deleting.id, version: deleting.version };
+      await api.messages.delete({
+        ...input,
+        operationId: deleteOperation(input),
+      });
+      setDeleting(null);
+      setSearchResult(null);
+      await refreshChat();
+    } catch (cause) {
+      setDeleteError(errorMessage(cause));
+    } finally {
+      setDeletingBusy(false);
+    }
+  }
   function row(
     message: ThreadMessage,
     attachments: Attachment[],
@@ -269,12 +493,16 @@ export default function Chat({
         snapshot={snapshot}
         project={project}
         attachments={attachments}
-        disabled={disabled || threadBusy || editingBusy}
+        disabled={disabled || threadBusy || editingBusy || deletingBusy}
         inThread={inThread}
         onThread={openThread}
         onEdit={(item) => {
           setEditing(item);
           setEditBody(item.body);
+        }}
+        onDelete={(message) => {
+          setDeleteError("");
+          setDeleting(message);
         }}
         onConvert={onConvert}
         onTask={onTask}
@@ -286,35 +514,60 @@ export default function Chat({
       className={`chat-layout threaded-chat ${threadId ? "has-thread" : ""}`}
     >
       <div className="chat-main">
-        <div className="chat-intro">
-          <MessageSquare size={22} style={{ color: project.color }} />
-          <h2>{project.name}のチャット</h2>
-          <p>
-            メッセージごとにスレッドで会話できます。添付は投稿から7日間保存します。
-          </p>
+        <div className="chat-intro chat-channel-header">
+          <div className="chat-channel-title">
+            <MessageSquare size={22} style={{ color: project.color }} />
+            <ChatProjectSelect
+              snapshot={snapshot}
+              project={project}
+              onSelect={onSelectProject}
+            />
+          </div>
+          <div className="chat-channel-actions">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="チャットを検索"
+              aria-expanded={searchOpen}
+              onClick={() => setSearchOpen(!searchOpen)}
+            >
+              <Search size={19} />
+            </button>
+            <button
+              type="button"
+              className="chat-members-button"
+              aria-label={`メンバー ${people.length}人を確認`}
+              onClick={() => setMembersOpen(true)}
+            >
+              <Users size={19} />
+              <span>{people.length}</span>
+            </button>
+          </div>
         </div>
-        <form className="chat-search" onSubmit={(e) => void search(e)}>
-          <label className="sr-only" htmlFor="chat-search-input">
-            チャットの本文を検索
-          </label>
-          <input
-            id="chat-search-input"
-            type="search"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="チャットの本文を検索（2文字以上）"
-            minLength={2}
-            maxLength={100}
-            disabled={disabled || searching}
-          />
-          <Button
-            type="submit"
-            disabled={disabled || searching || searchText.trim().length < 2}
-          >
-            <Search size={14} />
-            {searching ? "検索中…" : "検索"}
-          </Button>
-        </form>
+        {searchOpen && (
+          <form className="chat-search" onSubmit={(e) => void search(e)}>
+            <label className="sr-only" htmlFor="chat-search-input">
+              チャットの本文を検索
+            </label>
+            <input
+              id="chat-search-input"
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="チャットの本文を検索（2文字以上）"
+              minLength={2}
+              maxLength={100}
+              disabled={disabled || searching}
+            />
+            <Button
+              type="submit"
+              disabled={disabled || searching || searchText.trim().length < 2}
+            >
+              <Search size={14} />
+              {searching ? "検索中…" : "検索"}
+            </Button>
+          </form>
+        )}
         {searchResult && (
           <div className="chat-search-summary" role="status">
             <span>
@@ -350,7 +603,11 @@ export default function Chat({
           </p>
         )}
         <div
+          ref={mainMessages}
           className="chat-messages"
+          onScroll={(event) =>
+            observeScroll(event.currentTarget, mainScroll.current)
+          }
           role="log"
           aria-label="プロジェクトのメッセージ"
         >
@@ -361,7 +618,7 @@ export default function Chat({
             <button
               type="button"
               className="load-older"
-              onClick={() => void feed.fetchNextPage()}
+              onClick={() => loadOlder()}
               disabled={feed.isFetchingNextPage || disabled}
             >
               {feed.isFetchingNextPage
@@ -383,7 +640,7 @@ export default function Chat({
           )}
           {shown.messages.map((message) => row(message, shown.attachments))}
         </div>
-        <ChatComposer
+        <ChatComposerSheet
           snapshot={snapshot}
           project={project}
           disabled={disabled}
@@ -391,6 +648,8 @@ export default function Chat({
           onDraft={(update) => updateDraft("channel", update)}
           onPosted={async () => {
             setSearchResult(null);
+            mainScroll.current.following = true;
+            mainScroll.current.initialized = false;
             await refreshChat();
           }}
         />
@@ -436,7 +695,13 @@ export default function Chat({
           )}
           {root && (
             <>
-              <div ref={threadMessages} className="chat-thread-messages">
+              <div
+                ref={threadMessages}
+                className="chat-thread-messages"
+                onScroll={(event) =>
+                  observeScroll(event.currentTarget, threadScroll.current)
+                }
+              >
                 {row(root, replies.attachments, true)}
                 <div className="thread-reply-divider">
                   {root.replyCount}件の返信
@@ -451,7 +716,7 @@ export default function Chat({
                     type="button"
                     className="load-older"
                     disabled={thread.isFetchingNextPage || disabled}
-                    onClick={() => void thread.fetchNextPage()}
+                    onClick={() => loadOlder(true)}
                   >
                     {thread.isFetchingNextPage
                       ? "読み込み中…"
@@ -472,7 +737,7 @@ export default function Chat({
                   </p>
                 )}
               </div>
-              <ChatComposer
+              <ChatComposerSheet
                 key={root.id}
                 snapshot={snapshot}
                 project={project}
@@ -481,6 +746,8 @@ export default function Chat({
                 draft={drafts[root.id] ?? emptyChatDraft}
                 onDraft={(update) => updateDraft(root.id, update)}
                 onPosted={async () => {
+                  threadScroll.current.following = true;
+                  threadScroll.current.initialized = false;
                   await refreshChat();
                   requestAnimationFrame(() => {
                     const list = threadMessages.current;
@@ -492,6 +759,57 @@ export default function Chat({
             </>
           )}
         </aside>
+      )}
+      {membersOpen && (
+        <Modal
+          title="プロジェクトのメンバー"
+          onClose={() => setMembersOpen(false)}
+        >
+          <div className="modal-body chat-member-list">
+            {people.map((person) => (
+              <div key={person.id} className="chat-member-row">
+                <Avatar person={person} />
+                <span>{person.name}</span>
+                {person.role === "admin" && <small>管理者</small>}
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {deleting && (
+        <Modal
+          title="メッセージを削除"
+          onClose={() => {
+            if (!deletingBusy) setDeleting(null);
+          }}
+        >
+          <div className="modal-body stack-form">
+            <p>
+              このメッセージを削除しますか？削除した本文は元に戻せません。返信と作成済みのタスクは残ります。
+            </p>
+            {deleteError && (
+              <p className="form-error" role="alert">
+                {deleteError}
+              </p>
+            )}
+            <div className="form-actions">
+              <Button
+                variant="outline"
+                disabled={deletingBusy}
+                onClick={() => setDeleting(null)}
+              >
+                キャンセル
+              </Button>
+              <Button
+                className="danger-button"
+                disabled={disabled || deletingBusy}
+                onClick={() => void removeMessage()}
+              >
+                {deletingBusy ? "削除中…" : "削除する"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
       {editing && (
         <Modal

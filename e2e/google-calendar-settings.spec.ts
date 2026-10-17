@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import appConfig from "../apps/native/app.json" with { type: "json" };
 import type {
   CalendarSettings,
   GoogleCalendarStatus,
@@ -182,7 +183,9 @@ test("settings shows the deployed version and the default personal scope, with n
   await login(page);
   const dialog = await open(page);
   await expect(
-    dialog.getByText("コトセト Web バージョン 0.1.25", { exact: true }),
+    dialog.getByText(`コトセト Web バージョン ${appConfig.expo.version}`, {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     dialog.getByLabel("同期するタスク", { exact: true }),

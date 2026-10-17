@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openChatComposer } from "./chat-helper";
 import { openSettings } from "./settings-helper";
 
 const screenshots = "output/chat-ui/2026-10-10";
@@ -18,7 +19,9 @@ async function openChat(page: Page, user = "demo-owner") {
     page.getByRole("heading", { name: "Webサイト制作", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: /^チャット/ }).click();
-  await expect(page.getByLabel("メッセージ", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "メッセージを送る", exact: true }),
+  ).toBeVisible();
 }
 
 async function setTheme(page: Page, value: "light" | "dark") {
@@ -111,13 +114,18 @@ for (const user of ["demo-owner", "demo-member"]) {
           animations: "disabled",
         });
     }
-    await expect(
-      own.getByRole("button", { name: "メッセージを編集", exact: true }),
-    ).toHaveCount(1);
-    await expect(
-      other.getByRole("button", { name: "メッセージを編集", exact: true }),
-    ).toHaveCount(user === "demo-owner" ? 1 : 0);
+    for (const name of ["メッセージを編集", "メッセージを削除"]) {
+      await expect(own.getByRole("button", { name, exact: true })).toHaveCount(
+        1,
+      );
+      await expect(
+        other.getByRole("button", { name, exact: true }),
+      ).toHaveCount(0);
+    }
 
+    await page
+      .getByRole("button", { name: "チャットを検索", exact: true })
+      .click();
     for (const [query, result] of [
       ["新しいサイト", page.locator("#message-message-welcome")],
       ["お問い合わせページ", page.locator("#message-message-proposal")],
@@ -168,6 +176,7 @@ test("a newly sent message, long link and attachment fit a phone and keep their 
 }) => {
   await page.setViewportSize({ width: 360, height: 900 });
   await openChat(page);
+  await openChatComposer(page);
   const body = `表示確認 ${Date.now()}\nスマートフォンでも長いメッセージを最後まで読めます。\nhttps://example.com/${"long-path".repeat(15)}`;
   await page.getByLabel("メッセージ", { exact: true }).fill(body);
   await page.locator('.composer input[type="file"]').setInputFiles({
@@ -181,7 +190,7 @@ test("a newly sent message, long link and attachment fit a phone and keep their 
   await expect(message).toHaveCount(1);
   await expect(message).toHaveClass(/chat-message-own/);
   await expect(message.getByRole("link")).toHaveCount(2);
-  await expect(page.getByLabel("メッセージ", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("メッセージ", { exact: true })).toHaveCount(0);
   await message.scrollIntoViewIfNeeded();
   await noOverflow(page);
   const bounds = await bubbleBounds(message);

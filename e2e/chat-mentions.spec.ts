@@ -2,6 +2,7 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
+import { closeChatComposer, openChatComposer } from "./chat-helper";
 
 function client(user = "demo-owner"): AppRouterClient {
   return createORPCClient(
@@ -62,8 +63,154 @@ async function start(page: Page, platform = "MacIntel") {
   );
   await page.goto(`/?project=${projectId}&tab=chat`);
   await expect(page.locator(".chat-main .chat-message")).toHaveCount(1);
+  await openChatComposer(page);
 }
 const input = (page: Page) => page.getByLabel("メッセージ", { exact: true });
+
+test("reopening channel and thread drafts preserves confirmed mentions and Escape closes the composer", async ({
+  page,
+}) => {
+  await start(page);
+  for (const thread of [false, true]) {
+    if (thread) {
+      await page
+        .locator(".chat-main .chat-message")
+        .first()
+        .getByRole("button", { name: "スレッドで返信", exact: true })
+        .click();
+      await openChatComposer(page, true);
+    }
+    const area = page.locator(thread ? ".chat-thread-panel" : ".chat-main");
+    let composer = area.getByRole("textbox");
+    await composer.fill("@佐藤");
+    await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+    await composer.press("Escape");
+    await expect(area.locator(".chat-composer-sheet")).toHaveCount(0);
+    composer = await openChatComposer(page, thread);
+    await expect(composer).toHaveValue("@佐藤 美咲 ");
+    await composer.press("ArrowLeft");
+    await composer.press("ArrowRight");
+    await expect(area.locator(".draft-mention")).toHaveText("@佐藤 美咲");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await composer.press("Escape");
+    await expect(area.locator(".chat-composer-sheet")).toHaveCount(0);
+    composer = await openChatComposer(page, thread);
+    await composer.pressSequentially("@舘");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await composer.press("Escape");
+    await composer.press("Escape");
+    await expect(area.locator(".chat-composer-sheet")).toHaveCount(0);
+  }
+});
+
+test("one Backspace removes a confirmed mention in the channel and thread without altering nearby text or notifying deleted recipients", async ({
+  page,
+}) => {
+  await start(page);
+  await input(page).fill("@");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  await input(page).press("Backspace");
+  await expect(input(page)).toHaveValue("");
+  await expect(page.locator(".chat-main .draft-mention")).toHaveCount(0);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await input(page).fill("前半 @佐藤");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  await input(page).pressSequentially("後半");
+  await input(page).press("Meta+ArrowLeft");
+  for (let offset = 0; offset < "前半 @佐藤 美咲 ".length; offset++)
+    await input(page).press("ArrowRight");
+  await input(page).press("Backspace");
+  await expect(input(page)).toHaveValue("前半 後半");
+  expect(
+    await input(page).evaluate((element: HTMLTextAreaElement) => [
+      element.selectionStart,
+      element.selectionEnd,
+    ]),
+  ).toEqual([3, 3]);
+  await input(page).press("Backspace");
+  await expect(input(page)).toHaveValue("前半後半");
+  // Typing the same name without choosing it again must not restore a recipient.
+  await input(page).fill("メンション削除後の本文 @佐藤 美咲 確認");
+  await input(page).press("Meta+Enter");
+  await expect(input(page)).toHaveCount(0);
+  const posted = (await client().threads.list({ projectId })).messages.find(
+    (message) => message.body.startsWith("メンション削除後の本文"),
+  );
+  expect(posted?.mentions).toEqual([]);
+  expect(
+    (await client("demo-member").snapshot()).notifications.some(
+      (notice) => notice.messageId === posted?.id,
+    ),
+  ).toBe(false);
+  await page
+    .locator(".chat-main .chat-message")
+    .first()
+    .getByRole("button", { name: "スレッドで返信", exact: true })
+    .click();
+  const reply = await openChatComposer(page, true);
+  await reply.fill("@");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  await closeChatComposer(page);
+  await openChatComposer(page, true);
+  await reply.press("Backspace");
+  await expect(reply).toHaveValue("");
+  await expect(page.locator(".chat-thread-panel .draft-mention")).toHaveCount(
+    0,
+  );
+});
+
+test("virtual-keyboard input removes a mention as one token and composition deletion stays native", async ({
+  page,
+}) => {
+  await start(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await input(page).fill("@");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  // Software keyboards may report only an InputEvent, without a Backspace keydown.
+  await input(page).evaluate((element: HTMLTextAreaElement) => {
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    set?.call(element, element.value.slice(0, -1));
+    element.setSelectionRange(element.value.length, element.value.length);
+    element.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "deleteContentBackward",
+      }),
+    );
+  });
+  await expect(input(page)).toHaveValue("");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await input(page).fill("@");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  await input(page).dispatchEvent("compositionstart");
+  await input(page).dispatchEvent("keydown", {
+    key: "Backspace",
+    isComposing: true,
+    keyCode: 229,
+  });
+  await expect(input(page)).toHaveValue("@佐藤 美咲 ");
+  await input(page).evaluate((element: HTMLTextAreaElement) => {
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    set?.call(element, element.value.slice(0, -1));
+    element.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "deleteContentBackward",
+        isComposing: true,
+      }),
+    );
+  });
+  await expect(input(page)).toHaveValue("@佐藤 美咲");
+  await input(page).dispatchEvent("compositionend");
+  await input(page).press("Backspace");
+  await expect(input(page)).toHaveValue("");
+});
 
 test("mention candidates remain selectable when focus moves from the input into the picker", async ({
   page,
@@ -153,7 +300,7 @@ test("a focused member keeps their identity when an earlier candidate disappears
   await expect(input(page)).toHaveValue("@Bob ");
   await input(page).pressSequentially("選択した相手への確認");
   await input(page).press("Meta+Enter");
-  await expect(input(page)).toHaveValue("");
+  await expect(input(page)).toHaveCount(0);
   const posted = (await client().threads.list({ projectId })).messages.find(
     (m) => m.body.includes("選択した相手への確認"),
   );
@@ -186,10 +333,11 @@ test("focused candidates support arrow navigation and Escape in both the channel
   ).toHaveCount(0);
   await expect(input(page)).toBeFocused();
   await expect(input(page)).toHaveValue("@");
+  await closeChatComposer(page);
   await page
     .getByRole("button", { name: "スレッドで返信", exact: true })
     .click();
-  const reply = page.getByLabel("スレッドへの返信", { exact: true });
+  const reply = await openChatComposer(page, true);
   await reply.fill("@");
   await reply.press("Shift+Tab");
   await expect(options.last()).toBeFocused();
@@ -215,7 +363,7 @@ test("a browser blur without a related target preserves selection until the cand
   await expect(
     page.getByRole("listbox", { name: "メンションの候補" }),
   ).toBeVisible();
-  await page.locator(".chat-messages").click({ position: { x: 4, y: 4 } });
+  await page.locator(".chat-compose-destination").click();
   await expect(
     page.getByRole("listbox", { name: "メンションの候補" }),
   ).toHaveCount(0);
@@ -226,8 +374,24 @@ test("toolbar selection keeps the caret when replacing identical mention text an
 }) => {
   await start(page);
   await input(page).fill("@佐藤 美咲 ");
-  await input(page).press("Home");
-  await input(page).press("Shift+End");
+  await input(page).press("Meta+ArrowLeft");
+  await expect
+    .poll(() =>
+      input(page).evaluate((element: HTMLTextAreaElement) => [
+        element.selectionStart,
+        element.selectionEnd,
+      ]),
+    )
+    .toEqual([0, 0]);
+  await input(page).press("Shift+Meta+ArrowRight");
+  await expect
+    .poll(() =>
+      input(page).evaluate((element: HTMLTextAreaElement) => [
+        element.selectionStart,
+        element.selectionEnd,
+      ]),
+    )
+    .toEqual([0, 7]);
   await page
     .getByRole("button", { name: "メンションするメンバーを選択" })
     .click();
@@ -246,6 +410,14 @@ test("toolbar selection keeps the caret when replacing identical mention text an
   await expect(
     page.getByRole("listbox", { name: "メンションの候補" }),
   ).toBeVisible();
+  await page.locator(".chat-composer-sheet .dialog-header button").focus();
+  await expect(
+    page.getByRole("listbox", { name: "メンションの候補" }),
+  ).toHaveCount(0);
+  await closeChatComposer(page);
+  await page
+    .getByRole("button", { name: "チャットを検索", exact: true })
+    .click();
   await page.getByPlaceholder("チャットの本文を検索（2文字以上）").focus();
   await expect(
     page.getByRole("listbox", { name: "メンションの候補" }),
@@ -414,7 +586,7 @@ test("Windows uses Ctrl+Enter and plain Enter remains a newline in both composer
   await row
     .getByRole("button", { name: "スレッドで返信", exact: true })
     .click();
-  const reply = page.getByLabel("スレッドへの返信", { exact: true });
+  const reply = await openChatComposer(page, true);
   await reply.fill("@佐藤");
   await reply.press("Tab");
   await expect(reply).toHaveValue("@佐藤 美咲 ");
@@ -431,8 +603,24 @@ test("cursor insertion preserves suffix, IME Enter never sends and Escape dismis
 }) => {
   await start(page);
   await input(page).fill("前半 @佐 後半");
-  await input(page).press("Home");
+  await input(page).press("Meta+ArrowLeft");
+  await expect
+    .poll(() =>
+      input(page).evaluate((element: HTMLTextAreaElement) => [
+        element.selectionStart,
+        element.selectionEnd,
+      ]),
+    )
+    .toEqual([0, 0]);
   for (let i = 0; i < 5; i++) await input(page).press("ArrowRight");
+  await expect
+    .poll(() =>
+      input(page).evaluate((element: HTMLTextAreaElement) => [
+        element.selectionStart,
+        element.selectionEnd,
+      ]),
+    )
+    .toEqual([5, 5]);
   await page.getByRole("option", { name: /佐藤 美咲/ }).click();
   await expect(input(page)).toHaveValue("前半 @佐藤 美咲  後半");
   await input(page).dispatchEvent("compositionstart");
@@ -564,7 +752,7 @@ test("mouse selection survives a membership refresh between pressing and releasi
   );
   await input(page).pressSequentially("宛先を維持して送信");
   await input(page).press("Meta+Enter");
-  await expect(input(page)).toHaveValue("");
+  await expect(input(page)).toHaveCount(0);
   const posted = (await client().threads.list({ projectId })).messages.find(
     (message) => message.body.includes("宛先を維持して送信"),
   );
@@ -603,10 +791,11 @@ test("selected mentions are blue before sending in both channel and thread draft
   await page.locator(".chat-main .composer").screenshot({
     path: "output/chat-input-recheck/2026-10-17/draft-mention-dark.png",
   });
+  await closeChatComposer(page);
   await page
     .getByRole("button", { name: "スレッドで返信", exact: true })
     .click();
-  const reply = page.getByLabel("スレッドへの返信", { exact: true });
+  const reply = await openChatComposer(page, true);
   await reply.fill("@");
   await page.getByRole("option", { name: /佐藤 美咲/ }).click();
   await expect(reply).toHaveValue("@佐藤 美咲 ");
@@ -644,9 +833,15 @@ test("draft highlighting follows textarea scrolling and preserves readable force
   await expect
     .poll(() => input(page).evaluate((element) => element.scrollTop))
     .toBeGreaterThan(0);
-  expect(await highlight.evaluate((element) => element.scrollTop)).toBe(
-    await input(page).evaluate((element) => element.scrollTop),
-  );
+  await expect
+    .poll(() =>
+      page.locator(".chat-main .chat-input-wrap").evaluate((element) => {
+        const input = element.querySelector("textarea"),
+          highlight = element.querySelector(".chat-draft-highlight");
+        return Math.abs((input?.scrollTop ?? 0) - (highlight?.scrollTop ?? 0));
+      }),
+    )
+    .toBe(0);
   expect(await highlight.evaluate((element) => element.clientWidth)).toBe(
     await input(page).evaluate((element) => element.clientWidth),
   );
@@ -694,6 +889,9 @@ test("a removed same-named recipient is not highlighted as a remaining member", 
     "同名のメンバーへの変更を同期",
   ]);
   await input(page).pressSequentially("@");
+  await expect(
+    page.getByRole("option", { name: /Alex.*member@example.test/ }),
+  ).toBeVisible();
   await page.getByRole("option", { name: /member@example.test/ }).click();
   await expect(input(page)).toHaveValue("@Alex @Alex <member@example.test> ");
   // Deleting the first mention retains both explicitly selected identities.
@@ -717,7 +915,7 @@ test("a removed same-named recipient is not highlighted as a remaining member", 
     "@Alex <member@example.test> 退出後の宛先を確認",
   );
   await input(page).press("Meta+Enter");
-  await expect(input(page)).toHaveValue("");
+  await expect(input(page)).toHaveCount(0);
   const posted = (await client().threads.list({ projectId })).messages.find(
     (message) => message.body.includes("退出後の宛先を確認"),
   );
@@ -743,7 +941,7 @@ test("a recipient selected during Chrome IME composition can be continued and se
     );
     await input(page).pressSequentially("変換中に選択した宛先への確認");
     await input(page).press("Meta+Enter");
-    await expect(input(page)).toHaveValue("");
+    await expect(input(page)).toHaveCount(0);
     const posted = (await client().threads.list({ projectId })).messages.find(
       (message) => message.body.includes("変換中に選択した宛先への確認"),
     );
@@ -766,7 +964,7 @@ for (const platform of ["MacIntel", "Win32"]) {
     await page
       .getByRole("button", { name: new RegExp(`${projectName}のチャット`) })
       .click();
-    await expect(input(page)).toBeVisible();
+    await openChatComposer(page);
     await input(page).pressSequentially("@");
     const member = page.getByRole("option", { name: /佐藤 美咲/ });
     const count = await page.getByRole("option").count();
@@ -789,7 +987,7 @@ for (const platform of ["MacIntel", "Win32"]) {
     await input(page).press(
       platform === "MacIntel" ? "Meta+Enter" : "Control+Enter",
     );
-    await expect(input(page)).toHaveValue("");
+    await expect(input(page)).toHaveCount(0);
     const posted = (await client().threads.list({ projectId })).messages.find(
       (message) => message.body.includes("候補の確定後は改行できます"),
     );
@@ -801,13 +999,13 @@ for (const platform of ["MacIntel", "Win32"]) {
     await own
       .getByRole("button", { name: "スレッドで返信", exact: true })
       .click();
-    const reply = page.getByLabel("スレッドへの返信", { exact: true });
+    const reply = await openChatComposer(page, true);
     await reply.pressSequentially("@佐藤");
     await reply.press("Enter");
     await expect(reply).toHaveValue("@佐藤 美咲 ");
     await reply.pressSequentially("返信の宛先も確定できます");
     await reply.press(platform === "MacIntel" ? "Meta+Enter" : "Control+Enter");
-    await expect(reply).toHaveValue("");
+    await expect(reply).toHaveCount(0);
     const thread = await client().threads.get({
       projectId,
       messageId: posted?.id ?? "",

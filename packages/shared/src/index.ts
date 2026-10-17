@@ -431,6 +431,7 @@ export interface Message {
   version: number;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string | null;
   sequence?: number;
   taskId: string | null;
   mentions: string[];

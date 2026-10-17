@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { tokyoDate } from "../packages/shared/src/index";
+import { openChatComposer } from "./chat-helper";
 
 const prefix = () =>
   `E2E ${Date.now()} ${Math.random().toString(36).slice(2, 6)}`;
@@ -111,6 +112,7 @@ test("chat attachment becomes one task and source remains accessible", async ({
     .getByRole("button", { name: /Webサイト制作/ })
     .click();
   await page.getByRole("button", { name: /^チャット/ }).click();
+  await openChatComposer(page);
   await expect(page.locator(".composer .file-limit")).toHaveText("各20MBまで");
   await expect(
     page.getByText(
@@ -128,6 +130,9 @@ test("chat attachment becomes one task and source remains accessible", async ({
   await page.getByRole("button", { name: "送信", exact: true }).click();
   const message = page.locator(".chat-message").filter({ hasText: title });
   await expect(message).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "チャットを検索", exact: true })
+    .click();
   await page.getByLabel("チャットの本文を検索").fill(title);
   await page.getByRole("button", { name: "検索", exact: true }).click();
   await expect(page.locator(".chat-search-summary")).toContainText("結果 1件");

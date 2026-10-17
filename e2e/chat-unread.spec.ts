@@ -74,7 +74,9 @@ const tasks = (page: Page) =>
 const badge = (page: Page) => chat(page).locator(".count");
 async function open(page: Page) {
   await chat(page).click();
-  await expect(page.getByLabel("メッセージ", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "メッセージを送る", exact: true }),
+  ).toBeVisible();
   await expect(badge(page)).toHaveCount(0);
 }
 
@@ -300,6 +302,9 @@ test("keeps posts hidden by search unread until the normal conversation is shown
   await login(page, id);
   await open(page);
   await expect.poll(() => unread(id)).toBe(0);
+  await page
+    .getByRole("button", { name: "チャットを検索", exact: true })
+    .click();
   await page.getByLabel("チャットの本文を検索", { exact: true }).fill("議事録");
   await page.getByRole("button", { name: "検索", exact: true }).click();
   await expect(page.locator(".chat-search-summary")).toContainText("結果 1件");

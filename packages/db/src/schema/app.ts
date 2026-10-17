@@ -269,6 +269,7 @@ export const messages = sqliteTable(
     version: integer().notNull().default(1),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    deletedAt: text("deleted_at"),
   },
   (t) => [
     index("message_project_date_idx").on(t.projectId, t.createdAt),

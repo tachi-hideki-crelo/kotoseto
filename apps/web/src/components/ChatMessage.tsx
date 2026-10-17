@@ -5,7 +5,13 @@ import type {
   ThreadMessage,
 } from "@taskroom/shared";
 import { ATTACHMENT_RETENTION_MS } from "@taskroom/shared";
-import { ArrowUpRight, ListPlus, MessageSquare, Pencil } from "lucide-react";
+import {
+  ArrowUpRight,
+  ListPlus,
+  MessageSquare,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { AttachmentList, Avatar, MessageText } from "./common";
 
 export function ChatMessage({
@@ -17,6 +23,7 @@ export function ChatMessage({
   inThread,
   onThread,
   onEdit,
+  onDelete,
   onConvert,
   onTask,
 }: {
@@ -28,6 +35,7 @@ export function ChatMessage({
   inThread?: boolean;
   onThread: (id: string, trigger: HTMLButtonElement) => void;
   onEdit: (message: ThreadMessage) => void;
+  onDelete: (message: ThreadMessage) => void;
   onConvert: (message: ThreadMessage) => void;
   onTask: (id: string) => void;
 }) {
@@ -60,30 +68,39 @@ export function ChatMessage({
               timeZone: "Asia/Tokyo",
             }).format(new Date(message.createdAt))}
           </time>
-          {message.version > 1 && <small>編集済み</small>}
+          {message.version > 1 && !message.deletedAt && <small>編集済み</small>}
           {!inThread && message.threadRootId !== message.id && (
             <small>スレッド内の返信</small>
           )}
         </div>
         <div className="message-content">
-          <p className="message-body">
-            <MessageText
-              body={message.body}
-              people={snapshot.people.filter(
-                (p) =>
-                  p.projectId === project.id && message.mentions.includes(p.id),
+          <p
+            className={`message-body ${message.deletedAt ? "message-deleted" : ""}`}
+          >
+            {message.deletedAt ? (
+              "このメッセージは削除されました。"
+            ) : (
+              <MessageText
+                body={message.body}
+                people={snapshot.people.filter(
+                  (p) =>
+                    p.projectId === project.id &&
+                    message.mentions.includes(p.id),
+                )}
+              />
+            )}
+          </p>
+          {!message.deletedAt && (
+            <AttachmentList
+              attachments={attachments.filter(
+                (a) =>
+                  a.targetType === "message" &&
+                  a.targetId === message.id &&
+                  Date.parse(message.createdAt) >
+                    Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
               )}
             />
-          </p>
-          <AttachmentList
-            attachments={attachments.filter(
-              (a) =>
-                a.targetType === "message" &&
-                a.targetId === message.id &&
-                Date.parse(message.createdAt) >
-                  Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
-            )}
-          />
+          )}
         </div>
         <div className="message-actions">
           {!inThread && (
@@ -101,25 +118,38 @@ export function ChatMessage({
                   : "スレッドで返信"}
             </button>
           )}
-          <button
-            type="button"
-            className="message-task-button"
-            onClick={() => (taskId ? onTask(taskId) : onConvert(message))}
-            disabled={disabled}
-          >
-            {taskId ? <ArrowUpRight size={13} /> : <ListPlus size={13} />}
-            <span>{taskId ? "タスクを開く" : "タスクにする"}</span>
-          </button>
-          {(own || project.role === "admin") && (
+          {!message.deletedAt && (
             <button
               type="button"
-              className="icon-button"
-              aria-label="メッセージを編集"
+              className="message-task-button"
+              onClick={() => (taskId ? onTask(taskId) : onConvert(message))}
               disabled={disabled}
-              onClick={() => onEdit(message)}
             >
-              <Pencil size={13} />
+              {taskId ? <ArrowUpRight size={13} /> : <ListPlus size={13} />}
+              <span>{taskId ? "タスクを開く" : "タスクにする"}</span>
             </button>
+          )}
+          {!message.deletedAt && own && (
+            <>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="メッセージを編集"
+                disabled={disabled}
+                onClick={() => onEdit(message)}
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                type="button"
+                className="icon-button message-delete-button"
+                aria-label="メッセージを削除"
+                disabled={disabled}
+                onClick={() => onDelete(message)}
+              >
+                <Trash2 size={13} />
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -11,6 +11,7 @@ import {
   insertMention,
   type MentionAnchor,
   mentionCandidates,
+  mentionDeletionFromChange,
   mentionedIds,
   mentionQuery,
   mentionSegments,
@@ -135,12 +136,15 @@ export function ThreadChat({
     [attachmentsVisible, setAttachmentsVisible] = useState(false),
     [searching, setSearching] = useState(false),
     [result, setResult] = useState<{
+      query: string;
+      revision: string;
       messages: ThreadMessage[];
       attachments: Attachment[];
       truncated: boolean;
     } | null>(null);
   const [editing, setEditing] = useState<ThreadMessage | null>(null),
     [editBody, setEditBody] = useState("");
+  const [deleting, setDeleting] = useState<ThreadMessage | null>(null);
   const [selection, setSelection] = useState({ start: 0, end: 0 }),
     [mentionFocused, setMentionFocused] = useState(false);
   const pendingCursor = useRef<number | null>(null);
@@ -163,6 +167,8 @@ export function ThreadChat({
     currentFeed = useRef(feed),
     scrollTarget = useRef<string | null>(null),
     scrollAfterSend = useRef(false),
+    initialScroll = useRef(true),
+    followingLatest = useRef(true),
     scrollFailures = useRef(0),
     displayedMessages = useRef<ThreadMessage[]>([]),
     scrollRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -312,6 +318,31 @@ export function ThreadChat({
     void load(threadId);
   }, [load, threadId, snapshot.serverTime]);
   useEffect(() => () => searchRequest.current?.abort(), []);
+  const resultQuery = result?.query,
+    resultRevision = result?.revision;
+  useEffect(() => {
+    if (!enabled || !resultQuery || resultRevision === snapshot.serverTime)
+      return;
+    const controller = new AbortController();
+    void api.threads
+      .search(
+        { projectId: project.id, query: resultQuery },
+        { signal: controller.signal },
+      )
+      .then((page) => {
+        if (!controller.signal.aborted)
+          setResult((current) =>
+            current?.query === resultQuery &&
+            current.revision === resultRevision
+              ? { ...page, query: resultQuery, revision: snapshot.serverTime }
+              : current,
+          );
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(errorMessage(cause));
+      });
+    return () => controller.abort();
+  }, [enabled, project.id, resultQuery, resultRevision, snapshot.serverTime]);
   useEffect(
     () => () => {
       if (scrollRetry.current) clearTimeout(scrollRetry.current);
@@ -339,6 +370,16 @@ export function ThreadChat({
     ? (drafts[rootId] ?? emptyNativeChatDraft)
     : channelDraft;
   const people = snapshot.people.filter((p) => p.projectId === project.id);
+  const selectedTokens = new Set(
+    draft.mentions
+      .filter((mention) => people.some((person) => person.id === mention.id))
+      .map((mention) => mention.token),
+  );
+  const draftSegments = mentionSegments(
+    draft.body,
+    [],
+    draft.mentions.map((mention) => mention.token),
+  );
   useLayoutEffect(() => {
     const mention = committedMention.current;
     if (
@@ -408,7 +449,10 @@ export function ThreadChat({
     setSearching(false);
     setThread(null);
     setThreadId(id);
-    scrollTarget.current = id;
+    const message = messages.find((item) => item.id === id);
+    scrollTarget.current = message?.threadRootId !== id ? id : null;
+    initialScroll.current = true;
+    followingLatest.current = true;
     scrollFailures.current = 0;
     setError("");
   }
@@ -422,6 +466,8 @@ export function ThreadChat({
       setThreadId(null);
       setThread(null);
       scrollTarget.current = null;
+      initialScroll.current = true;
+      followingLatest.current = true;
     } else onBack();
   }, [sending, uploading, threadId, onBack]);
   useEffect(() => {
@@ -473,6 +519,8 @@ export function ThreadChat({
       setMentionFocused(false);
       setResult(null);
       scrollAfterSend.current = true;
+      initialScroll.current = true;
+      followingLatest.current = true;
       await refreshAfterWrite();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -487,13 +535,14 @@ export function ThreadChat({
     searchRequest.current = controller;
     setSearching(true);
     setError("");
+    const revision = currentRevision.current;
     try {
       const page = await api.threads.search(
         { projectId: project.id, query: search.trim() },
         { signal: controller.signal },
       );
       if (!controller.signal.aborted) {
-        setResult(page);
+        setResult({ ...page, query: search.trim(), revision });
         setThreadId(null);
         setThread(null);
         scrollTarget.current = null;
@@ -534,6 +583,30 @@ export function ThreadChat({
       setSending(false);
     }
   }
+  async function removeMessage() {
+    if (!deleting || sending || uploading || !editable) return;
+    setSending(true);
+    setError("");
+    try {
+      const input = { id: deleting.id, version: deleting.version };
+      const key = `${project.id}:delete:${deleting.id}`;
+      const operation = operationFor(
+        pendingMessages.current[key] ?? null,
+        input,
+        Crypto.randomUUID,
+      );
+      pendingMessages.current[key] = operation;
+      await api.messages.delete({ ...input, operationId: operation.id });
+      delete pendingMessages.current[key];
+      setDeleting(null);
+      setResult(null);
+      await refreshAfterWrite();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSending(false);
+    }
+  }
   function messageRow(message: ThreadMessage, index: number) {
     const person = people.find((p) => p.id === message.authorId),
       own = message.authorId === snapshot.user.id;
@@ -560,43 +633,50 @@ export function ThreadChat({
                   timeZone: "Asia/Tokyo",
                 })}
               </Text>
-              {message.version > 1 && <Text style={styles.meta}>編集済み</Text>}
-            </View>
-            <Text style={styles.body}>
-              {mentionSegments(
-                message.body,
-                people.filter((p) => message.mentions.includes(p.id)),
-              ).map((part) =>
-                part.mention ? (
-                  <Text key={part.start} style={styles.messageMention}>
-                    {part.text}
-                  </Text>
-                ) : (
-                  part.text
-                ),
+              {message.version > 1 && !message.deletedAt && (
+                <Text style={styles.meta}>編集済み</Text>
               )}
+            </View>
+            <Text
+              style={[styles.body, message.deletedAt && styles.deletedMessage]}
+            >
+              {message.deletedAt
+                ? "このメッセージは削除されました。"
+                : mentionSegments(
+                    message.body,
+                    people.filter((p) => message.mentions.includes(p.id)),
+                  ).map((part) =>
+                    part.mention ? (
+                      <Text key={part.start} style={styles.messageMention}>
+                        {part.text}
+                      </Text>
+                    ) : (
+                      part.text
+                    ),
+                  )}
             </Text>
-            {attachments
-              .filter(
-                (file) =>
-                  file.targetType === "message" &&
-                  file.targetId === message.id &&
-                  Date.parse(message.createdAt) >
-                    Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
-              )
-              .map((file) => (
-                <Pressable
-                  key={file.id}
-                  accessibilityRole="button"
-                  onPress={() =>
-                    void shareAttachment(file).catch((cause) =>
-                      setError(errorMessage(cause)),
-                    )
-                  }
-                >
-                  <Text style={styles.action}>📎 {file.name}</Text>
-                </Pressable>
-              ))}
+            {!message.deletedAt &&
+              attachments
+                .filter(
+                  (file) =>
+                    file.targetType === "message" &&
+                    file.targetId === message.id &&
+                    Date.parse(message.createdAt) >
+                      Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
+                )
+                .map((file) => (
+                  <Pressable
+                    key={file.id}
+                    accessibilityRole="button"
+                    onPress={() =>
+                      void shareAttachment(file).catch((cause) =>
+                        setError(errorMessage(cause)),
+                      )
+                    }
+                  >
+                    <Text style={styles.action}>📎 {file.name}</Text>
+                  </Pressable>
+                ))}
             <View style={styles.actions}>
               {!threadId && (
                 <Pressable
@@ -613,37 +693,52 @@ export function ThreadChat({
                   </Text>
                 </Pressable>
               )}
-              <Pressable
-                accessibilityRole="button"
-                disabled={!editable || sending || uploading}
-                onPress={() =>
-                  router.push({
-                    pathname: "/task/[id]",
-                    params: taskId
-                      ? { id: taskId }
-                      : {
-                          id: "new",
-                          projectId: project.id,
-                          sourceMessageId: message.id,
-                        },
-                  })
-                }
-              >
-                <Text style={styles.action}>
-                  {taskId ? "タスクを見る" : "タスクにする"}
-                </Text>
-              </Pressable>
-              {(own || project.role === "admin") && (
+              {!message.deletedAt && (
                 <Pressable
                   accessibilityRole="button"
                   disabled={!editable || sending || uploading}
-                  onPress={() => {
-                    setEditing(message);
-                    setEditBody(message.body);
-                  }}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/task/[id]",
+                      params: taskId
+                        ? { id: taskId }
+                        : {
+                            id: "new",
+                            projectId: project.id,
+                            sourceMessageId: message.id,
+                          },
+                    })
+                  }
                 >
-                  <Text style={styles.action}>編集</Text>
+                  <Text style={styles.action}>
+                    {taskId ? "タスクを見る" : "タスクにする"}
+                  </Text>
                 </Pressable>
+              )}
+              {!message.deletedAt && own && (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!editable || sending || uploading}
+                    onPress={() => {
+                      setEditing(message);
+                      setEditBody(message.body);
+                    }}
+                  >
+                    <Text style={styles.action}>編集</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="メッセージを削除"
+                    disabled={!editable || sending || uploading}
+                    onPress={() => {
+                      setError("");
+                      setDeleting(message);
+                    }}
+                  >
+                    <Text style={styles.deleteAction}>削除</Text>
+                  </Pressable>
+                </>
               )}
             </View>
           </View>
@@ -696,6 +791,26 @@ export function ThreadChat({
           <Text style={styles.titleChevron}>⌄</Text>
         </Pressable>
       </View>
+      {(error || chat.error || connectionError) && (
+        <View style={styles.errorBox}>
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error || chat.error || connectionError}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={!enabled || loading}
+            onPress={() => {
+              void refresh
+                .current()
+                .catch((cause) => setError(errorMessage(cause)));
+              void load(threadId);
+              chat.retry();
+            }}
+          >
+            <Text style={styles.action}>再読み込み</Text>
+          </Pressable>
+        </View>
+      )}
       <FlatList
         ref={list}
         testID="chat-messages"
@@ -705,6 +820,19 @@ export function ThreadChat({
         renderItem={({ item, index }) => messageRow(item, index)}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        onScrollBeginDrag={() => {
+          initialScroll.current = false;
+        }}
+        onScroll={({ nativeEvent }) => {
+          const nearEnd =
+            nativeEvent.contentSize.height -
+              nativeEvent.contentOffset.y -
+              nativeEvent.layoutMeasurement.height <
+            80;
+          followingLatest.current = nearEnd;
+        }}
+        scrollEventThrottle={16}
         onContentSizeChange={() => {
           if (scrollAfterSend.current) {
             scrollAfterSend.current = false;
@@ -715,6 +843,8 @@ export function ThreadChat({
             );
             if (index >= 0) {
               scrollTarget.current = null;
+              initialScroll.current = false;
+              followingLatest.current = false;
               if (index === 0)
                 list.current?.scrollToOffset({
                   offset: 0,
@@ -727,6 +857,12 @@ export function ThreadChat({
                   viewPosition: 0.2,
                 });
             }
+          } else if (
+            (!result || threadId) &&
+            messages.length &&
+            (initialScroll.current || followingLatest.current)
+          ) {
+            list.current?.scrollToEnd({ animated: false });
           }
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -769,29 +905,13 @@ export function ThreadChat({
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setResult(null)}
-                >
-                  <Text style={styles.action}>会話に戻る</Text>
-                </Pressable>
-              </View>
-            )}
-            {(error || chat.error || connectionError) && (
-              <View style={styles.errorBox}>
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {error || chat.error || connectionError}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!enabled || loading}
                   onPress={() => {
-                    void refresh
-                      .current()
-                      .catch((cause) => setError(errorMessage(cause)));
-                    void load(threadId);
-                    chat.retry();
+                    initialScroll.current = true;
+                    followingLatest.current = true;
+                    setResult(null);
                   }}
                 >
-                  <Text style={styles.action}>再読み込み</Text>
+                  <Text style={styles.action}>会話に戻る</Text>
                 </Pressable>
               </View>
             )}
@@ -808,7 +928,11 @@ export function ThreadChat({
               <Pressable
                 accessibilityRole="button"
                 disabled={!enabled || loading}
-                onPress={() => void load(threadId, nextBefore)}
+                onPress={() => {
+                  initialScroll.current = false;
+                  followingLatest.current = false;
+                  void load(threadId, nextBefore);
+                }}
               >
                 <Text style={styles.loadOlder}>
                   {threadId ? "以前の返信を表示" : "過去の投稿を読み込む"}
@@ -908,10 +1032,26 @@ export function ThreadChat({
                     styles.inputFlex,
                     { maxHeight: compactInputHeight },
                   ]}
-                  value={draft.body}
                   onChangeText={(body) => {
-                    update({ body });
-                    setMentionFocused(true);
+                    const removed = mentionDeletionFromChange(
+                      draft.body,
+                      body,
+                      draft.mentions,
+                      selection,
+                    );
+                    if (removed) {
+                      pendingCursor.current = removed.cursor;
+                      committedMention.current = null;
+                      update({
+                        body: removed.body,
+                        mentions: removed.mentions,
+                      });
+                      setSelection({
+                        start: removed.cursor,
+                        end: removed.cursor,
+                      });
+                    } else update({ body });
+                    setMentionFocused(!removed);
                   }}
                   onSelectionChange={({ nativeEvent: { selection } }) =>
                     setSelection(selection)
@@ -926,7 +1066,22 @@ export function ThreadChat({
                   multiline
                   submitBehavior="newline"
                   maxLength={10000}
-                />
+                >
+                  <Text style={styles.composerText}>
+                    {draftSegments.map((part) => (
+                      <Text
+                        key={part.start}
+                        style={
+                          selectedTokens.has(part.text)
+                            ? styles.composerMention
+                            : undefined
+                        }
+                      >
+                        {part.text}
+                      </Text>
+                    ))}
+                  </Text>
+                </TextInput>
                 {(keyboardVisible ||
                   Boolean(draft.body.trim()) ||
                   draft.files.length > 0) && (
@@ -1049,6 +1204,41 @@ export function ThreadChat({
           <Text style={styles.saveEditText}>変更を保存</Text>
         </Pressable>
       </ModalSheet>
+      <ModalSheet
+        visible={Boolean(deleting)}
+        title="メッセージを削除"
+        onClose={() => {
+          if (!sending) setDeleting(null);
+        }}
+      >
+        <View style={styles.deletePanel}>
+          <Text style={styles.body}>
+            このメッセージを削除しますか？削除した本文は元に戻せません。返信と作成済みのタスクは残ります。
+          </Text>
+          {!!error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            disabled={!editable || sending}
+            style={styles.deleteConfirm}
+            onPress={() => void removeMessage()}
+          >
+            <Text style={styles.saveEditText}>
+              {sending ? "削除中…" : "削除する"}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={sending}
+            onPress={() => setDeleting(null)}
+          >
+            <Text style={styles.action}>キャンセル</Text>
+          </Pressable>
+        </View>
+      </ModalSheet>
     </View>
   );
 }
@@ -1107,6 +1297,17 @@ const createStyles = (c: AppColors) =>
       fontWeight: "700",
       backgroundColor: c.mentionBackground,
     },
+    composerMention: { color: c.mentionForeground },
+    composerText: { color: c.foreground, fontSize: 16, lineHeight: 22 },
+    deletedMessage: { color: c.mutedForeground, fontStyle: "italic" },
+    deleteAction: { color: c.destructive, fontSize: 13, paddingVertical: 7 },
+    deletePanel: { padding: 16, gap: 16 },
+    deleteConfirm: {
+      padding: 12,
+      borderRadius: 10,
+      backgroundColor: c.destructive,
+      alignItems: "center",
+    },
     metaRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1154,7 +1355,7 @@ const createStyles = (c: AppColors) =>
       color: c.foreground,
       backgroundColor: c.card,
     },
-    errorBox: { paddingVertical: 8 },
+    errorBox: { paddingVertical: 8, paddingHorizontal: 12 },
     error: { color: c.destructive, fontSize: 13 },
     empty: { color: c.mutedForeground, padding: 24, textAlign: "center" },
     loadOlder: { color: c.primary, padding: 12, textAlign: "center" },

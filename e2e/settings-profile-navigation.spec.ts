@@ -23,17 +23,21 @@ test("header and sidebar open the settings menu; profile is a separate dialog", 
     page.getByRole("button", { name: "設定とアカウント", exact: true }),
   ).toHaveCount(0);
   let dialog = await openSettings(page);
-  for (const label of [
+  const settings = [
     "プロフィール",
     "ともだちリスト",
     "表示テーマ",
     "完了したタスクの表示",
     "定期タスクの管理",
-  ])
+    "Googleカレンダー連携",
+  ];
+  for (const label of settings)
     await expect(
       dialog.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
-  await expect(dialog.locator(".settings-menu-icon svg")).toHaveCount(5);
+  await expect(dialog.locator(".settings-menu-icon svg")).toHaveCount(
+    settings.length,
+  );
   await expect(
     dialog.getByText("名前・アイコンの変更とログアウト", { exact: true }),
   ).toBeVisible();

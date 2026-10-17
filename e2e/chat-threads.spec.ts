@@ -2,6 +2,7 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
+import { closeChatComposer, openChatComposer } from "./chat-helper";
 
 function client(user = "demo-owner"): AppRouterClient {
   return createORPCClient(
@@ -47,7 +48,7 @@ async function open(page: Page) {
     .getByRole("button", { name: /スレッドで返信|件の返信/ })
     .click();
   await expect(
-    panel(page).getByLabel("スレッドへの返信", { exact: true }),
+    panel(page).getByRole("button", { name: /返信を送る/ }),
   ).toBeVisible();
 }
 test.beforeEach(async () => {
@@ -83,6 +84,7 @@ test("replies belong to a parent, update live and remain separate from the proje
   await login(page);
   await open(page);
   const text = "スレッドにまとめた返信です";
+  await openChatComposer(page, true);
   await panel(page).getByLabel("スレッドへの返信", { exact: true }).fill(text);
   await panel(page).getByRole("button", { name: "返信", exact: true }).click();
   await expect(
@@ -118,6 +120,7 @@ test("a reply can be edited and converted to a task with its content and attachm
   await login(page);
   await open(page);
   const body = "添付付きの返信をタスクにします";
+  await openChatComposer(page, true);
   await panel(page).getByLabel("スレッドへの返信", { exact: true }).fill(body);
   await panel(page)
     .locator('input[type="file"]')
@@ -220,6 +223,9 @@ test("search and notification targets open the entire thread even for a reply", 
   const posted = await reply("通知と検索から開くスレッド返信", ["demo-owner"]);
   await login(page);
   await page
+    .getByRole("button", { name: "チャットを検索", exact: true })
+    .click();
+  await page
     .getByLabel("チャットの本文を検索", { exact: true })
     .fill("検索から開く");
   await page.getByRole("button", { name: "検索", exact: true }).click();
@@ -297,6 +303,7 @@ test("a failed response retains the reply and retry reuses the same operation wi
   await login(page);
   await open(page);
   const body = "通信が不安定でも二重投稿しない返信";
+  await openChatComposer(page, true);
   await panel(page).getByLabel("スレッドへの返信", { exact: true }).fill(body);
   let intercepted = 0;
   await page.route("**/api/rpc/messages/create", async (route) => {
@@ -311,14 +318,16 @@ test("a failed response retains the reply and retry reuses the same operation wi
   await expect(
     panel(page).getByLabel("スレッドへの返信", { exact: true }),
   ).toHaveValue(body);
+  await closeChatComposer(page);
   await panel(page)
     .getByRole("button", { name: "スレッドを閉じる", exact: true })
     .click();
   await open(page);
+  await openChatComposer(page, true);
   await panel(page).getByRole("button", { name: "返信", exact: true }).click();
   await expect(
     panel(page).getByLabel("スレッドへの返信", { exact: true }),
-  ).toHaveValue("");
+  ).toHaveCount(0);
   expect(
     (
       await client().threads.get({ projectId, messageId: rootId })
@@ -351,10 +360,53 @@ test("older parent posts and replies load without mixing the two lists", async (
   await expect(page.locator(".chat-main .chat-message")).toHaveCount(56);
   await open(page);
   await expect(panel(page).locator(".chat-message")).toHaveCount(51);
+  let releaseOlder!: () => void, olderStarted!: () => void;
+  const pendingOlder = new Promise<void>((resolve) => {
+    releaseOlder = resolve;
+  });
+  const olderRequested = new Promise<void>((resolve) => {
+    olderStarted = resolve;
+  });
+  let held = false;
+  await page.route("**/api/rpc/threads/get", async (route) => {
+    if (held || !route.request().postDataJSON()?.json?.before)
+      return route.continue();
+    held = true;
+    const response = await route.fetch();
+    olderStarted();
+    await pendingOlder;
+    await route.fulfill({ response });
+  });
   await panel(page)
     .getByRole("button", { name: "以前の返信を表示", exact: true })
     .click();
+  await olderRequested;
+  try {
+    const refreshed = page.waitForResponse(async (response) => {
+      if (!response.url().endsWith("/api/rpc/snapshot") || !response.ok())
+        return false;
+      const payload = await response.json();
+      return payload.json.messages.some(
+        (message: { id: string; body: string }) =>
+          message.id === rootId &&
+          message.body === "履歴の読み込み中に同期した親投稿",
+      );
+    });
+    await client().messages.edit({
+      id: rootId,
+      version: 1,
+      body: "履歴の読み込み中に同期した親投稿",
+      operationId: crypto.randomUUID(),
+    });
+    await refreshed;
+  } finally {
+    releaseOlder();
+  }
   await expect(panel(page).locator(".chat-message")).toHaveCount(56);
+  await expect(panel(page).locator(`#thread-message-${rootId}`)).toContainText(
+    "履歴の読み込み中に同期した親投稿",
+  );
+  await page.unroute("**/api/rpc/threads/get");
   await expect(page.locator(".chat-main .chat-message")).toHaveCount(56);
   await expect(
     panel(page).getByRole("button", { name: "以前の返信を表示", exact: true }),
@@ -366,6 +418,9 @@ test("older parent posts and replies load without mixing the two lists", async (
   ).toBeInViewport();
   await panel(page)
     .getByRole("button", { name: "スレッドを閉じる", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "チャットを検索", exact: true })
     .click();
   await page
     .getByLabel("チャットの本文を検索", { exact: true })
@@ -380,6 +435,75 @@ test("older parent posts and replies load without mixing the two lists", async (
   ).toBeInViewport();
 });
 
+test("main-feed pagination catches up an edit while the thread stays open", async ({
+  page,
+}) => {
+  await login(page);
+  await open(page);
+  const posts = await Promise.all(
+    Array.from({ length: 55 }, (_, index) =>
+      client().messages.create({
+        projectId,
+        body: `別スレッド表示中の投稿 ${index}`,
+        operationId: crypto.randomUUID(),
+      }),
+    ),
+  );
+  await expect(page.locator(".chat-main .chat-message")).toHaveCount(50);
+  let release!: () => void, started!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let held = false;
+  await page.route("**/api/rpc/threads/list", async (route) => {
+    if (held || !route.request().postDataJSON()?.json?.before)
+      return route.continue();
+    held = true;
+    const response = await route.fetch();
+    started();
+    await pending;
+    await route.fulfill({ response });
+  });
+  await page
+    .getByRole("button", { name: "以前のメッセージを表示", exact: true })
+    .click();
+  await requested;
+  const changed = posts.at(-1);
+  if (!changed) throw new Error("The fixture must include a recent post");
+  const body = "スレッドを閉じずに同期する本文";
+  try {
+    const snapshot = page.waitForResponse(async (response) => {
+      if (!response.url().endsWith("/api/rpc/snapshot") || !response.ok())
+        return false;
+      return (await response.json()).json.messages.some(
+        (message: { id: string; body: string }) =>
+          message.id === changed.id && message.body === body,
+      );
+    });
+    const thread = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/rpc/threads/get") && response.ok(),
+    );
+    await client().messages.edit({
+      id: changed.id,
+      version: 1,
+      body,
+      operationId: crypto.randomUUID(),
+    });
+    await snapshot;
+    await thread;
+  } finally {
+    release();
+  }
+  await expect(page.locator(".chat-main .chat-message")).toHaveCount(56);
+  await expect(page.locator(`#message-${changed.id}`)).toContainText(body);
+  await expect(panel(page)).toBeVisible();
+  await page.unroute("**/api/rpc/threads/list");
+});
+
 test("phone threads preserve drafts when closed, fit light and dark layouts, and keep task actions", async ({
   page,
 }) => {
@@ -387,6 +511,7 @@ test("phone threads preserve drafts when closed, fit light and dark layouts, and
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   await open(page);
+  await openChatComposer(page, true);
   await panel(page)
     .getByLabel("スレッドへの返信", { exact: true })
     .fill("閉じても保持する下書き");
@@ -400,11 +525,13 @@ test("phone threads preserve drafts when closed, fit light and dark layouts, and
     path: "output/chat-threads/2026-10-16/mobile-light.png",
     fullPage: true,
   });
+  await closeChatComposer(page);
   await panel(page)
     .getByRole("button", { name: "チャットに戻る", exact: true })
     .click();
   await expect(page.locator(".chat-main")).toBeVisible();
   await open(page);
+  await openChatComposer(page, true);
   await expect(
     panel(page).getByLabel("スレッドへの返信", { exact: true }),
   ).toHaveValue("閉じても保持する下書き");
