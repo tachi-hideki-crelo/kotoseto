@@ -1091,6 +1091,251 @@ describe("private files and chat-to-task conversion", () => {
 });
 
 describe("invitations and real WebSocket synchronization", () => {
+  it("checks the maximum hibernated connection set within the free D1 query budget", async () => {
+    const { authorizedSyncConnections } = await import(
+      "../apps/server/src/security"
+    );
+    const sessionId = op();
+    await db
+      .prepare(
+        "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id) VALUES(?,?,?,?,?,'demo-owner')",
+      )
+      .bind(sessionId, Date.now() + 60_000, op(), Date.now(), Date.now())
+      .run();
+    let queries = 0;
+    const limitedDb = {
+      prepare(query: string) {
+        const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+          ({
+            bind: (...values: unknown[]) => {
+              expect(values.length).toBeLessThanOrEqual(100);
+              return wrap(statement.bind(...values));
+            },
+            all: async <T>() => {
+              if (++queries > 50) throw new Error("D1 query budget exceeded");
+              return statement.all<T>();
+            },
+          }) as D1PreparedStatement;
+        return wrap(db.prepare(query));
+      },
+    } as D1Database;
+    try {
+      const authorized = await authorizedSyncConnections(
+        {
+          DB: limitedDb,
+          APP_ENV: "production",
+        } as import("../packages/api/src/context").Env,
+        Array.from({ length: 32768 }, () => ({
+          userId: "demo-owner",
+          sessionId,
+          projectId: "project-web",
+        })),
+      );
+      expect(authorized.size).toBe(32768);
+      expect(authorized.has(0)).toBe(true);
+      expect(authorized.has(32767)).toBe(true);
+      expect(queries).toBeGreaterThan(0);
+      expect(queries).toBeLessThanOrEqual(50);
+    } finally {
+      await db.prepare("DELETE FROM session WHERE id=?").bind(sessionId).run();
+    }
+  });
+  it("keeps session, confirmation and membership checks when batching sync access", async () => {
+    const { authorizedSyncConnections } = await import(
+      "../apps/server/src/security"
+    );
+    const valid = op(),
+      expired = op(),
+      unconfirmed = op();
+    for (const [id, expiresAt, confirmed] of [
+      [valid, Date.now() + 60_000, 1],
+      [expired, Date.now() - 60_000, 1],
+      [unconfirmed, Date.now() + 60_000, 0],
+    ] as const) {
+      await db
+        .prepare(
+          "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id,email_confirmed) VALUES(?,?,?,?,?,'demo-owner',?)",
+        )
+        .bind(id, expiresAt, op(), Date.now(), Date.now(), confirmed)
+        .run();
+    }
+    const connections = [
+      { userId: "demo-owner", sessionId: valid, projectId: "project-web" },
+      { userId: "demo-owner", sessionId: expired, projectId: "project-web" },
+      {
+        userId: "demo-owner",
+        sessionId: unconfirmed,
+        projectId: "project-web",
+      },
+      { userId: "demo-member", sessionId: valid, projectId: "project-web" },
+      { userId: "demo-owner", sessionId: valid, projectId: "missing-project" },
+      { userId: "demo-owner", sessionId: valid, projectId: null },
+      { userId: "demo-owner", sessionId: "local", projectId: "project-web" },
+    ];
+    try {
+      expect(
+        await authorizedSyncConnections(
+          {
+            DB: db,
+            APP_ENV: "production",
+          } as import("../packages/api/src/context").Env,
+          connections,
+        ),
+      ).toEqual(new Set([0, 5]));
+      expect(
+        await authorizedSyncConnections(
+          {
+            DB: db,
+            APP_ENV: "development",
+          } as import("../packages/api/src/context").Env,
+          connections,
+        ),
+      ).toEqual(new Set([0, 5, 6]));
+      await db
+        .prepare("UPDATE user SET email_verified=0 WHERE id='demo-owner'")
+        .run();
+      expect(
+        await authorizedSyncConnections(
+          {
+            DB: db,
+            APP_ENV: "production",
+          } as import("../packages/api/src/context").Env,
+          connections,
+        ),
+      ).toEqual(new Set());
+    } finally {
+      await db
+        .prepare("UPDATE user SET email_verified=1 WHERE id='demo-owner'")
+        .run();
+      await db
+        .prepare("DELETE FROM session WHERE id IN (?,?,?)")
+        .bind(valid, expired, unconfirmed)
+        .run();
+    }
+  });
+  it.each(["ip", "user"] as const)(
+    "rate limits %s WebSocket connection attempts before upgrading",
+    async (scope) => {
+      const now = Date.now(),
+        window = Math.floor(now / 60000);
+      const ip = `198.51.100.${scope === "ip" ? "72" : "73"}`;
+      const prefix =
+        scope === "ip" ? `sync-ip:${ip}` : "sync-user:demo-owner:project-web";
+      const keys = [window, window + 1].map((value) => `${prefix}:${value}`);
+      for (const key of keys)
+        await db
+          .prepare(
+            "INSERT OR REPLACE INTO request_limits(key,count,expires_at) VALUES(?,?,?)",
+          )
+          .bind(key, scope === "ip" ? 3000 : 60, now + 120000)
+          .run();
+      try {
+        const response = await mf.dispatchFetch(
+          "http://localhost/api/sync?projectId=project-web",
+          {
+            headers: {
+              Upgrade: "websocket",
+              Cookie: "taskroom_dev=demo-owner",
+              "CF-Connecting-IP": ip,
+            },
+          },
+        );
+        if (response.webSocket) {
+          response.webSocket.accept();
+          response.webSocket.close();
+        }
+        expect(response.status).toBe(429);
+      } finally {
+        for (const key of keys)
+          await db
+            .prepare("DELETE FROM request_limits WHERE key=?")
+            .bind(key)
+            .run();
+      }
+    },
+  );
+  it("allows a 20-project, 12-tab sync burst without spending the mutation quota", async () => {
+    const ip = "198.51.100.74";
+    const projects = Array.from({ length: 20 }, () => op());
+    const window = Math.floor(Date.now() / 60000);
+    const keys = [window, window + 1].map((value) => `${ip}:${value}`);
+    const sockets: WebSocket[] = [];
+    try {
+      for (const project of projects)
+        await db.batch([
+          db
+            .prepare(
+              "INSERT INTO projects(id,workspace_id,name,color,created_at) VALUES(?,'workspace-main','Sync burst test','#123456',?)",
+            )
+            .bind(project, new Date().toISOString()),
+          db
+            .prepare(
+              "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-owner','member')",
+            )
+            .bind(project),
+        ]);
+      for (const key of keys)
+        await db
+          .prepare(
+            "INSERT INTO request_limits(key,count,expires_at) VALUES(?,3000,?)",
+          )
+          .bind(key, Date.now() + 120000)
+          .run();
+      for (let tab = 0; tab < 12; tab++)
+        for (const project of [undefined, ...projects]) {
+          const response = await mf.dispatchFetch(
+            `http://localhost/api/sync${project ? `?projectId=${project}` : ""}`,
+            {
+              headers: {
+                Upgrade: "websocket",
+                Cookie: "taskroom_dev=demo-owner",
+                "CF-Connecting-IP": ip,
+              },
+            },
+          );
+          if (response.webSocket) {
+            response.webSocket.accept();
+            sockets.push(response.webSocket as unknown as WebSocket);
+          }
+          expect(response.status).toBe(101);
+        }
+      expect(sockets).toHaveLength(252);
+      const consumed = await db
+        .prepare(
+          "SELECT SUM(count) AS count FROM request_limits WHERE key IN (?,?)",
+        )
+        .bind(...keys)
+        .first<{ count: number }>();
+      expect(consumed?.count).toBe(6000);
+      const blockedMutation = await mf.dispatchFetch(
+        "http://localhost/api/rpc/snapshot",
+        {
+          method: "POST",
+          headers: {
+            Cookie: "taskroom_dev=demo-owner",
+            "CF-Connecting-IP": ip,
+            "Content-Type": "application/json",
+          },
+          body: "{}",
+        },
+      );
+      expect(blockedMutation.status).toBe(429);
+    } finally {
+      for (const socket of sockets) socket.close();
+      for (const project of projects)
+        await db.batch([
+          db
+            .prepare("DELETE FROM project_members WHERE project_id=?")
+            .bind(project),
+          db.prepare("DELETE FROM projects WHERE id=?").bind(project),
+        ]);
+      for (const key of keys)
+        await db
+          .prepare("DELETE FROM request_limits WHERE key=?")
+          .bind(key)
+          .run();
+    }
+  });
   it("rejects an outsider WebSocket and emits change signals only on authorized connections", async () => {
     const blocked = await mf.dispatchFetch(
       "http://localhost/api/sync?projectId=project-web",
@@ -1301,6 +1546,81 @@ describe("maintenance jobs and partial failures", () => {
       await db.prepare("SELECT 1 FROM attachments WHERE id=?").bind(id).first(),
     ).toBeNull();
   });
+  it("handles the same upload ID racing after both requests read no reservation", async () => {
+    const { upload: uploadFile } = await import("../apps/server/src/files");
+    const { createDb } = await import("../packages/db/src/index");
+    const id = op();
+    let reads = 0;
+    let release = () => {};
+    const bothRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const racingDb = {
+      prepare(query: string) {
+        const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+          ({
+            bind: (...values: unknown[]) => wrap(statement.bind(...values)),
+            run: () => statement.run(),
+            all: <T>() => statement.all<T>(),
+            first: async <T>() => {
+              const result = await statement.first<T>();
+              if (query.startsWith("SELECT uploader_id") && reads < 2) {
+                reads++;
+                if (reads === 2) release();
+                await bothRead;
+              }
+              return result;
+            },
+          }) as D1PreparedStatement;
+        return wrap(db.prepare(query));
+      },
+    } as D1Database;
+    const bucket = await mf.getR2Bucket("FILES");
+    const env = {
+      DB: racingDb,
+      FILES: bucket,
+    } as unknown as import("../packages/api/src/context").Env;
+    const context = () => ({
+      env,
+      db: createDb(env),
+      user: {
+        id: "demo-owner",
+        name: "Owner",
+        email: "owner@example.test",
+        image: null,
+      },
+      local: true,
+      sessionId: "local",
+      waitUntil: () => undefined,
+      request: new Request("http://localhost/api/files/project-web", {
+        method: "POST",
+        headers: {
+          "X-Upload-Id": id,
+          "X-File-Name": "sample.pdf",
+          "Content-Type": "application/pdf",
+        },
+        body: "%PDF-1.7\nexample",
+      }),
+    });
+    const results = await Promise.allSettled([
+      uploadFile(context(), "project-web"),
+      uploadFile(context(), "project-web"),
+    ]);
+    expect(reads).toBe(2);
+    expect(results.some((result) => result.status === "fulfilled")).toBe(true);
+    for (const result of results) {
+      if (result.status === "rejected")
+        expect(result.reason).toMatchObject({ code: "CONFLICT" });
+    }
+    expect((await upload(id)).status).toBe(200);
+    expect(await bucket.get(`projects/project-web/${id}`)).not.toBeNull();
+    expect(
+      await db
+        .prepare("SELECT ready FROM attachments WHERE id=?")
+        .bind(id)
+        .first(),
+    ).toEqual({ ready: 1 });
+  });
   it("creates due notifications once at Tokyo 09:00 and ignores completed tasks", async () => {
     const { reminders } = await import("../apps/server/src/jobs");
     const created = await owner.tasks.create({
@@ -1349,6 +1669,77 @@ describe("maintenance jobs and partial failures", () => {
         .first(),
     ).toBeNull();
   });
+  it.each(["completed", "postponed", "reassigned", "deleted"] as const)(
+    "does not notify the selected assignee when a task is %s before the reminder insert",
+    async (change) => {
+      const { reminders } = await import("../apps/server/src/jobs");
+      const task = await owner.tasks.create({
+        ...defaults,
+        projectId: "project-web",
+        assigneeId: "demo-member",
+        dueDate: "2026-10-05",
+        operationId: op(),
+      });
+      let changed = false;
+      const racingDb = {
+        batch: db.batch.bind(db),
+        prepare(query: string) {
+          if (!query.startsWith("SELECT t.id,t.project_id"))
+            return db.prepare(query);
+          const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+            ({
+              bind: (...values: unknown[]) => wrap(statement.bind(...values)),
+              first: <T>() => statement.first<T>(),
+              run: () => statement.run(),
+              all: async <T>() => {
+                const result = await statement.all<T>();
+                if (
+                  query.includes("FROM tasks t JOIN project_members") &&
+                  !changed
+                ) {
+                  changed = true;
+                  const mutation = {
+                    completed: "UPDATE tasks SET status='done' WHERE id=?",
+                    postponed:
+                      "UPDATE tasks SET remind_at='2026-10-06T00:00:00.000Z' WHERE id=?",
+                    reassigned:
+                      "UPDATE tasks SET assignee_id='demo-owner' WHERE id=?",
+                    deleted: "DELETE FROM tasks WHERE id=?",
+                  }[change];
+                  await db.prepare(mutation).bind(task.id).run();
+                }
+                return result;
+              },
+            }) as D1PreparedStatement;
+          return wrap(db.prepare(query));
+        },
+      } as D1Database;
+      try {
+        await reminders(
+          {
+            DB: racingDb,
+            SYNC: await mf.getDurableObjectNamespace("SYNC"),
+          } as unknown as import("../packages/api/src/context").Env,
+          new Date("2026-10-05T02:00:00Z"),
+        );
+        expect(changed).toBe(true);
+        expect(
+          await db
+            .prepare(
+              "SELECT 1 FROM notifications WHERE task_id=? AND kind='due'",
+            )
+            .bind(task.id)
+            .first(),
+        ).toBeNull();
+      } finally {
+        await db.prepare("DELETE FROM tasks WHERE id=?").bind(task.id).run();
+        await db
+          .prepare("DELETE FROM notifications WHERE task_id=?")
+          .bind(task.id)
+          .run();
+      }
+    },
+  );
   it("removes abandoned files while retaining linked files and retrying R2 failures", async () => {
     const { cleanupAttachments } = await import("../apps/server/src/jobs");
     const linked = op(),
@@ -1974,6 +2365,79 @@ it("streams multipart SQL backups across the 16MiB boundary", async () => {
 });
 
 describe("weekly backup failures", () => {
+  it("keeps a full daily cleanup invocation within the free D1 statement budget", async () => {
+    const { dailyMaintenance } = await import("../apps/server/src/jobs");
+    const prefix = `cleanup-${op()}`;
+    for (let index = 0; index < 15; index++)
+      await db
+        .prepare(
+          "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES(?,'project-web','demo-owner','old.pdf','application/pdf',1,?,'synthetic',0,'2020-01-01T00:00:00.000Z')",
+        )
+        .bind(`${prefix}-file-${index}`, `${prefix}/file-${index}`)
+        .run();
+    for (let index = 0; index < 5; index++)
+      await db
+        .prepare(
+          "INSERT INTO profile_avatars(id,user_id,mime,size,object_key,hash,ready,created_at) VALUES(?,'demo-owner','image/png',1,?,'synthetic',0,'2020-01-01T00:00:00.000Z')",
+        )
+        .bind(`${prefix}-avatar-${index}`, `${prefix}/avatar-${index}`)
+        .run();
+    let queries = 0;
+    const count = (amount = 1) => {
+      queries += amount;
+      if (queries > 50) throw new Error("D1 statement budget exceeded");
+    };
+    const statements = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+    const limitedDb = {
+      prepare(query: string) {
+        const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+          const wrapped = {
+            bind: (...values: unknown[]) => wrap(statement.bind(...values)),
+            all: <T>() => {
+              count();
+              return statement.all<T>();
+            },
+            first: <T>() => {
+              count();
+              return statement.first<T>();
+            },
+            run: () => {
+              count();
+              return statement.run();
+            },
+          } as D1PreparedStatement;
+          statements.set(wrapped, statement);
+          return wrapped;
+        };
+        return wrap(db.prepare(query));
+      },
+      batch(batch: D1PreparedStatement[]) {
+        count(batch.length);
+        return db.batch(
+          batch.map((statement) => statements.get(statement) ?? statement),
+        );
+      },
+    } as D1Database;
+    try {
+      await expect(
+        dailyMaintenance({
+          DB: limitedDb,
+          FILES: await mf.getR2Bucket("FILES"),
+        } as unknown as import("../packages/api/src/context").Env),
+      ).resolves.toBeUndefined();
+      expect(queries).toBeLessThanOrEqual(50);
+      expect(queries).toBeGreaterThan(40);
+    } finally {
+      await db
+        .prepare("DELETE FROM attachments WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+      await db
+        .prepare("DELETE FROM profile_avatars WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+    }
+  });
   it("runs daily cleanup without export credentials or external API calls", async () => {
     const { dailyMaintenance } = await import("../apps/server/src/jobs");
     const fetchMock = vi
@@ -2475,6 +2939,100 @@ describe("mobile authorization and delivery", () => {
       await db
         .prepare("DELETE FROM session WHERE id=?")
         .bind(staleSession)
+        .run();
+    }
+  });
+
+  it("does not send to a push token replaced between selection and claiming", async () => {
+    const { dispatchPush } = await import("../apps/server/src/push");
+    const id = crypto.randomUUID();
+    const oldToken = `ExpoPushToken[${crypto.randomUUID().replaceAll("-", "")}]`;
+    const newToken = `ExpoPushToken[${crypto.randomUUID().replaceAll("-", "")}]`;
+    await owner.push.register({
+      installationId: id,
+      token: oldToken,
+      platform: "android",
+    });
+    const now = new Date();
+    const notificationId = crypto.randomUUID();
+    await db
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?,'demo-owner','project-web','mention','token rotation',?,?)",
+      )
+      .bind(notificationId, notificationId, now.toISOString())
+      .run();
+    let replaced = false;
+    const racingDb = {
+      prepare(query: string) {
+        const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+          ({
+            bind: (...values: unknown[]) => wrap(statement.bind(...values)),
+            first: <T>() => statement.first<T>(),
+            run: () => statement.run(),
+            all: async <T>() => {
+              const result = await statement.all<T>();
+              if (query.includes("p.token,n.kind,d.attempts") && !replaced) {
+                replaced = true;
+                await owner.push.register({
+                  installationId: id,
+                  token: newToken,
+                  platform: "android",
+                });
+              }
+              return result;
+            },
+          }) as D1PreparedStatement;
+        return wrap(db.prepare(query));
+      },
+    } as D1Database;
+    const env = {
+      DB: racingDb,
+      APP_ENV: "development",
+    } as import("../packages/api/src/context").Env;
+    const sent: Array<{ to: string; data: { notificationId: string } }> = [];
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/push/send")) {
+          const messages = JSON.parse(String(init?.body)) as typeof sent;
+          sent.push(...messages);
+          return Response.json({
+            data: messages.map(() => ({
+              status: "ok",
+              id: crypto.randomUUID(),
+            })),
+          });
+        }
+        if (String(input).endsWith("/push/getReceipts"))
+          return Response.json({ data: {} });
+        throw new Error("Unexpected push endpoint");
+      });
+    try {
+      await dispatchPush(env, now);
+      expect(replaced).toBe(true);
+      expect(sent.map((message) => message.to)).not.toContain(oldToken);
+      expect(
+        await db
+          .prepare(
+            "SELECT state,attempts FROM push_deliveries WHERE notification_id=? AND device_id=?",
+          )
+          .bind(notificationId, id)
+          .first(),
+      ).toMatchObject({ state: "pending", attempts: 0 });
+      await dispatchPush(env, new Date(now.getTime() + 60_000));
+      expect(
+        sent.filter(
+          (message) =>
+            message.to === newToken &&
+            message.data.notificationId === notificationId,
+        ),
+      ).toHaveLength(1);
+    } finally {
+      mock.mockRestore();
+      await owner.push.unregister({ installationId: id });
+      await db
+        .prepare("DELETE FROM notifications WHERE id=?")
+        .bind(notificationId)
         .run();
     }
   });

@@ -124,3 +124,25 @@ it("rejects a response that started before logout even if it arrives afterwards"
   expect(storage.records.size).toBe(0);
   expect(await loadCache()).toBeNull();
 });
+
+it("erases cached data and rejects stale writes when the generation write exceeds storage quota", async () => {
+  await saveCache(snapshot());
+  const generation = cacheGeneration();
+  const writing = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("QuotaExceededError");
+  });
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await clearCache();
+    await saveCache(snapshot(), generation);
+    expect(storage.records.size).toBe(0);
+    expect(await loadCache()).toBeNull();
+    expect(localStorage.getItem("taskroom-active-user")).toBeNull();
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      "cache_generation_unavailable",
+    );
+  } finally {
+    writing.mockRestore();
+    warning.mockRestore();
+  }
+});

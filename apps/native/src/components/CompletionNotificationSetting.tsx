@@ -40,6 +40,8 @@ export function CompletionNotificationSetting({
     };
   }, []);
   const pending = useRef<PendingOperation | null>(null);
+  const reloadAfterSave = useRef<(() => Promise<void>) | null>(null);
+  const mutationError = useRef<string | null>(null);
   const projectId = "projectId" in target ? target.projectId : undefined;
   const taskId = "taskId" in target ? target.taskId : undefined;
   const load = useCallback(async () => {
@@ -54,10 +56,11 @@ export function CompletionNotificationSetting({
           });
       if (generation.current === current) {
         setSetting(next);
-        setError(null);
+        setError(mutationError.current);
       }
     } catch (cause) {
-      if (generation.current === current) setError(errorMessage(cause));
+      if (generation.current === current)
+        setError(mutationError.current ?? errorMessage(cause));
     } finally {
       if (generation.current === current) setLoading(false);
     }
@@ -65,7 +68,8 @@ export function CompletionNotificationSetting({
   const serverTime = workspace.data?.serverTime;
   useEffect(() => {
     if (!serverTime) return;
-    if (!lock.current) void load();
+    if (lock.current) reloadAfterSave.current = load;
+    else void load();
     return () => {
       generation.current++;
     };
@@ -75,6 +79,7 @@ export function CompletionNotificationSetting({
       return;
     lock.current = true;
     setLoading(true);
+    mutationError.current = null;
     setError(null);
     const current = generation.current;
     const fields = {
@@ -104,18 +109,21 @@ export function CompletionNotificationSetting({
       if (generation.current === current) {
         await load();
         const refreshed = await workspace.refresh(true);
-        if (mounted.current)
-          setError(
-            refreshed
-              ? errorMessage(cause)
-              : `${errorMessage(cause)} 最新の表示を読み込めませんでした。通知設定を再読み込みしてください。`,
-          );
+        if (mounted.current) {
+          mutationError.current = refreshed
+            ? errorMessage(cause)
+            : `${errorMessage(cause)} 最新の表示を読み込めませんでした。通知設定を再読み込みしてください。`;
+          setError(mutationError.current);
+        }
       }
     } finally {
       lock.current = false;
       if (mounted.current) {
         setPendingEnabled(null);
         setLoading(false);
+        const reload = reloadAfterSave.current;
+        reloadAfterSave.current = null;
+        if (reload) void reload();
       }
     }
   }
@@ -155,7 +163,10 @@ export function CompletionNotificationSetting({
         <Pressable
           accessibilityRole="button"
           disabled={loading || !workspace.editable}
-          onPress={() => void load()}
+          onPress={() => {
+            mutationError.current = null;
+            void load();
+          }}
         >
           <Text style={styles.link}>通知設定を再読み込み</Text>
         </Pressable>

@@ -67,6 +67,13 @@ export default function PushSettingsRoute() {
       const value = await isPushEnabled(userId);
       if (mounted.current && currentUser.current === userId) setEnabled(value);
     } catch (cause) {
+      try {
+        const value = await isPushEnabled(userId);
+        if (mounted.current && currentUser.current === userId)
+          setEnabled(value);
+      } catch {
+        if (mounted.current && currentUser.current === userId) setLoaded(false);
+      }
       if (mounted.current && currentUser.current === userId)
         setError(errorMessage(cause));
     } finally {

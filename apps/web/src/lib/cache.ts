@@ -4,13 +4,14 @@ import { del, get, keys, set } from "idb-keyval";
 const activeKey = "taskroom-active-user";
 const generationKey = "taskroom-cache-generation";
 let pending: Promise<unknown> = Promise.resolve();
+let localGeneration = 0;
 
 export function cacheGeneration() {
   try {
-    return localStorage.getItem(generationKey);
+    return `${localGeneration}:${localStorage.getItem(generationKey) ?? ""}`;
   } catch {
     // The subsequent save reports unavailable browser storage without blocking online reads.
-    return null;
+    return `${localGeneration}:unavailable`;
   }
 }
 function locked<T>(work: () => Promise<T>): Promise<T> {
@@ -73,7 +74,13 @@ export function loadCache(): Promise<Snapshot | null> {
 }
 export function clearCache() {
   // Invalidate before waiting for the lock, including responses that began before logout.
-  localStorage.setItem(generationKey, crypto.randomUUID());
+  localGeneration += 1;
+  try {
+    localStorage.setItem(generationKey, crypto.randomUUID());
+  } catch {
+    // A full localStorage must not prevent removing private IndexedDB records.
+    console.warn("cache_generation_unavailable");
+  }
   localStorage.removeItem(activeKey);
   return locked(erase);
 }

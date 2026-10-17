@@ -25,17 +25,15 @@ export async function reminders(env: Env, now = new Date()) {
     await env.DB.batch(
       due.results.map((t) =>
         env.DB.prepare(
-          "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at) SELECT ?,?,?,'due',?,?,?,? WHERE EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)",
+          "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at) SELECT ?,t.assignee_id,t.project_id,'due',t.id,t.title,'due:'||t.id||':'||t.assignee_id||':'||t.remind_at,? FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=t.assignee_id WHERE t.id=? AND t.project_id=? AND t.assignee_id=? AND t.remind_at=? AND t.status!='done' AND t.remind_at<=?",
         ).bind(
           crypto.randomUUID(),
-          t.assignee_id,
-          t.project_id,
-          t.id,
-          t.title,
-          `due:${t.id}:${t.assignee_id}:${t.remind_at}`,
           now.toISOString(),
+          t.id,
           t.project_id,
           t.assignee_id,
+          t.remind_at,
+          now.toISOString(),
         ),
       ),
     );
@@ -50,7 +48,7 @@ export async function reminders(env: Env, now = new Date()) {
   return due.results.length;
 }
 export async function cleanupAttachments(env: Env, now = new Date()) {
-  const cleanupBatchSize = 15;
+  const cleanupBatchSize = 14;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,
   ).toISOString();

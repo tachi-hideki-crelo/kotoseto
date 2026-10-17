@@ -2,12 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "@taskroom/api/context";
 import { syncCalendarUser } from "@taskroom/api/google-calendar";
 import { idSchema } from "@taskroom/shared";
+import { authorizedSyncConnections, type SyncConnection } from "./security";
 
-interface Connection {
-  userId: string;
-  sessionId: string;
-  projectId: string | null;
-}
 function sendIfOpen(socket: WebSocket, message: object) {
   if (socket.readyState !== WebSocket.OPEN) return;
   try {
@@ -45,25 +41,16 @@ export class SyncRoom extends DurableObject<Env> {
       return new Response("ok");
     }
     if (path === "/publish" && request.method === "POST") {
-      for (const socket of this.ctx.getWebSockets()) {
-        if (socket.readyState !== WebSocket.OPEN) continue;
-        const connection = socket.deserializeAttachment() as Connection;
-        const validSession =
-          (this.env.APP_ENV === "development" &&
-            connection.sessionId === "local") ||
-          (await this.env.DB.prepare(
-            "SELECT 1 FROM session WHERE id=? AND user_id=? AND expires_at>? AND email_confirmed=1",
-          )
-            .bind(connection.sessionId, connection.userId, Date.now())
-            .first());
-        const validMember =
-          !connection.projectId ||
-          (await this.env.DB.prepare(
-            "SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
-          )
-            .bind(connection.projectId, connection.userId)
-            .first());
-        if (!validSession || !validMember) {
+      const sockets = this.ctx
+        .getWebSockets()
+        .filter((socket) => socket.readyState === WebSocket.OPEN);
+      const connections = sockets.map(
+        (socket) => socket.deserializeAttachment() as SyncConnection,
+      );
+      const authorized = await authorizedSyncConnections(this.env, connections);
+      for (const [index, socket] of sockets.entries()) {
+        const connection = connections[index];
+        if (!authorized.has(index)) {
           sendIfOpen(socket, { type: "access-revoked" });
           closeIfOpen(socket, 1008, "Access revoked");
           continue;
@@ -86,7 +73,7 @@ export class SyncRoom extends DurableObject<Env> {
       .filter(
         (ws) =>
           ws.readyState === WebSocket.OPEN &&
-          (ws.deserializeAttachment() as Connection).userId === userId,
+          (ws.deserializeAttachment() as SyncConnection).userId === userId,
       );
     if (connections.length >= 12)
       return new Response("Too many connections", { status: 429 });
@@ -96,7 +83,7 @@ export class SyncRoom extends DurableObject<Env> {
       userId,
       sessionId,
       projectId: request.headers.get("X-Project-Id"),
-    } satisfies Connection);
+    } satisfies SyncConnection);
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );

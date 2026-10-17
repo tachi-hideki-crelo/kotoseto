@@ -52,6 +52,11 @@ bun run build:native
 - ブラウザの実行記録は `playwright-report`、スクリーンショットとサーバーエラー検査記録は `test-results` に出力されます。どちらもGit管理対象外です。
 - 開発中のVite画面はService Workerを使用しません。オフライン再読み込みは本番アセットを使うE2Eで検証します。
 
+## セキュリティ点検
+
+DeepSecのローカル点検環境は [`.deepsec/README.md`](.deepsec/README.md) にあります。
+依存はアプリ本体とは別に管理します。AI解析は既存のCodexログインを使用し、`review` コマンドで最大5ファイルずつ処理します。
+
 ## 構成
 
 | ディレクトリ | 役割 |

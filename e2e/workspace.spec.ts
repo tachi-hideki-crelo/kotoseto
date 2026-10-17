@@ -272,6 +272,70 @@ test("offline mode is read-only and logout clears user caches", async ({
   expect(remaining).toEqual([]);
 });
 
+test("logout clears private caches and the other tab when the generation write exceeds quota", async ({
+  page,
+  context,
+}) => {
+  await login(page);
+  const second = await context.newPage();
+  await second.goto("/");
+  await expect(second.locator(".sidebar")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("taskroom-active-user")),
+    )
+    .toBe("demo-owner");
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "taskroom-cache-generation")
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      return original.call(this, key, value);
+    };
+  });
+  await page
+    .getByRole("button", { name: "プロフィールを開く", exact: true })
+    .click();
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+  for (const tab of [page, second]) {
+    await expect(tab.locator(".sidebar")).toHaveCount(0);
+    await expect(
+      tab.getByRole("button", { name: /Googleでログイン/ }),
+    ).toBeVisible();
+  }
+  expect(
+    await page.evaluate(() => localStorage.getItem("taskroom-active-user")),
+  ).toBeNull();
+  expect(
+    await page.evaluate(
+      () =>
+        new Promise<IDBValidKey[]>((resolve, reject) => {
+          const open = indexedDB.open("keyval-store");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const keys = db
+              .transaction("keyval")
+              .objectStore("keyval")
+              .getAllKeys();
+            keys.onerror = () => {
+              db.close();
+              reject(keys.error);
+            };
+            keys.onsuccess = () => {
+              db.close();
+              resolve(
+                keys.result.filter((key) =>
+                  String(key).startsWith("taskroom:"),
+                ),
+              );
+            };
+          };
+        }),
+    ),
+  ).toEqual([]);
+});
+
 test("cached tasks remain readable when the browser is online but the API is unreachable", async ({
   page,
 }) => {
@@ -299,6 +363,79 @@ test("cached tasks remain readable when the browser is online but the API is unr
   await expect(
     page.getByRole("button", { name: "タスクを追加", exact: true }).first(),
   ).toBeEnabled();
+});
+test("revoked private data stays hidden while cache deletion is blocked and the API fails", async ({
+  page,
+}) => {
+  let notify: ((message: string) => void) | undefined;
+  const revoke = () => notify?.(JSON.stringify({ type: "access-revoked" }));
+  await page.routeWebSocket(/\/api\/sync(?:\?|$)/, (socket) => {
+    notify = (message) => socket.send(message);
+    socket.onMessage((message) => {
+      if (message === "ping") socket.send("pong");
+    });
+  });
+  await login(page);
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("taskroom-active-user")),
+    )
+    .toBe("demo-owner");
+  let reachable = false;
+  await page.route("**/api/rpc/snapshot", (route) =>
+    reachable ? route.continue() : route.abort("connectionfailed"),
+  );
+  await page.reload();
+  await expect(page.locator(".offline-banner")).toBeVisible();
+  await expect(page.locator(".task-row").first()).toBeVisible();
+  notify = undefined;
+  reachable = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".offline-banner")).toHaveCount(0);
+  await expect.poll(() => Boolean(notify)).toBe(true);
+  await page.evaluate(() => {
+    const state = window as unknown as {
+      releaseCacheLock?: () => void;
+      cacheLockHeld?: boolean;
+    };
+    void navigator.locks.request(
+      "taskroom-cache",
+      () =>
+        new Promise<void>((resolve) => {
+          state.releaseCacheLock = resolve;
+          state.cacheLockHeld = true;
+        }),
+    );
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { cacheLockHeld?: boolean }).cacheLockHeld,
+      ),
+    )
+    .toBe(true);
+  try {
+    reachable = false;
+    const failed = page.waitForEvent("requestfailed", {
+      predicate: (request) => request.url().endsWith("/api/rpc/snapshot"),
+    });
+    revoke();
+    await failed;
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(page.locator(".sidebar")).toHaveCount(0);
+    await expect(page.locator(".task-row")).toHaveCount(0);
+  } finally {
+    await page.evaluate(() =>
+      (
+        window as unknown as { releaseCacheLock?: () => void }
+      ).releaseCacheLock?.(),
+    );
+  }
 });
 for (const width of [360, 390, 768, 1440])
   test(`responsive layout and task editor at ${width}px`, async ({ page }) => {

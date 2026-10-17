@@ -10,8 +10,9 @@ writeFileSync("test-results/server-errors.log", "");
 const state = await mkdtemp(join(tmpdir(), "taskroom-e2e-"));
 const cli = resolve("node_modules/wrangler/bin/wrangler.js");
 const config = ["--config", "apps/server/wrangler.test.jsonc"];
-const port = process.env.E2E_PORT ?? "8788";
-if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
+const portInput = process.env.E2E_PORT ?? "8788";
+const port = String(Number(portInput));
+if (!/^\d+$/.test(portInput) || Number(port) < 1024 || Number(port) > 65535)
   throw new Error("E2E_PORT must be a local unprivileged port");
 let child: ChildProcess | undefined,
   stopping = false;

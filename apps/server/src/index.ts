@@ -48,13 +48,23 @@ app.use("/api/*", async (c, next) => {
   c.header("Referrer-Policy", "no-referrer");
   const publicApkHead =
     c.req.method === "HEAD" && c.req.path.startsWith("/api/native/apk/");
-  if (
-    ((c.req.method !== "GET" && !publicApkHead) || c.req.header("Upgrade")) &&
-    !validOrigin(c.req.raw, c.env)
-  )
+  const protectedRequest =
+    (c.req.method !== "GET" && !publicApkHead) ||
+    Boolean(c.req.header("Upgrade"));
+  if (protectedRequest && !validOrigin(c.req.raw, c.env))
     return c.json({ message: "許可されていない送信元です" }, 403);
-  if (c.req.method !== "GET" && !publicApkHead)
-    await rateLimit(c.req.raw, c.env);
+  if (protectedRequest) {
+    const syncHandshake =
+      c.req.method === "GET" &&
+      c.req.path === "/api/sync" &&
+      c.req.header("Upgrade")?.toLowerCase() === "websocket";
+    await rateLimit(
+      c.req.raw,
+      c.env,
+      undefined,
+      syncHandshake ? "sync-ip" : "requests",
+    );
+  }
   await next();
 });
 // Personal card orders can contain up to 2,000 IDs per view. Keep the larger
@@ -228,6 +238,7 @@ app.get("/api/sync", async (c) => {
   const projectId = c.req.query("projectId");
   if (projectId) await member(context, idSchema.parse(projectId));
   const scope = projectId ?? `user:${context.user.id}`;
+  await rateLimit(c.req.raw, c.env, `${context.user.id}:${scope}`, "sync-user");
   const headers = new Headers({
     Upgrade: "websocket",
     "X-User-Id": context.user.id,

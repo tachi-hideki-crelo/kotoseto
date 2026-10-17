@@ -62,7 +62,7 @@ function projectId() {
   );
 }
 
-async function register(epoch: number) {
+async function register(epoch: number, beforeSend?: () => Promise<boolean>) {
   if (epoch !== registrationEpoch) return false;
   const id = projectId();
   if (!id) throw new Error("プッシュ通知のアプリ設定が未完了です");
@@ -80,13 +80,14 @@ async function register(epoch: number) {
     await SecureStore.deleteItemAsync(installationKey);
     return false;
   }
-  await bounded(
-    api.push.register({
-      installationId: deviceId,
-      token,
-      platform: Platform.OS === "ios" ? "ios" : "android",
-    }),
-  );
+  if (beforeSend && !(await beforeSend())) return false;
+  // Keep the operation queue until the request settles. A UI timeout does not
+  // prove that the server cancelled the write; disable must run after it.
+  await api.push.register({
+    installationId: deviceId,
+    token,
+    platform: Platform.OS === "ios" ? "ios" : "android",
+  });
   return epoch === registrationEpoch;
 }
 
@@ -100,18 +101,40 @@ async function ensureAndroidChannel() {
 
 export async function enablePush(userId: string) {
   const epoch = registrationEpoch;
-  return enqueue(async () => {
+  // The user controls how long the OS permission dialog stays open. Only
+  // queue/service work after that decision belongs to the network deadline.
+  await ensureAndroidChannel();
+  if (epoch !== registrationEpoch) return;
+  const current = await Notifications.getPermissionsAsync();
+  if (epoch !== registrationEpoch) return;
+  if (!current.granted) {
+    const requested = await Notifications.requestPermissionsAsync();
     if (epoch !== registrationEpoch) return;
-    // Android 13 requires a channel before asking for notification permission.
-    await ensureAndroidChannel();
-    const current = await Notifications.getPermissionsAsync();
-    if (!current.granted) {
-      const requested = await Notifications.requestPermissionsAsync();
-      if (!requested.granted) throw new Error("通知の許可が必要です");
-    }
-    if (await register(epoch))
+    if (!requested.granted) throw new Error("通知の許可が必要です");
+  }
+  let cancelled = false;
+  const operation = enqueue(async () => {
+    if (epoch !== registrationEpoch) return;
+    await register(epoch, async () => {
+      if (cancelled || epoch !== registrationEpoch) return false;
+      // Persist the user's intent before a server write with an uncertain
+      // response, so foreground sync can reconcile a late registration.
       await SecureStore.setItemAsync(enabledKey, userId);
+      if (cancelled || epoch !== registrationEpoch) {
+        await SecureStore.deleteItemAsync(enabledKey);
+        return false;
+      }
+      return true;
+    });
   });
+  try {
+    return await bounded(operation);
+  } catch (cause) {
+    // Cancel work that has not reached the server yet. An in-flight write keeps
+    // its persisted intent and queue position until its real response arrives.
+    cancelled = true;
+    throw cause;
+  }
 }
 
 export async function isPushEnabled(userId: string) {
@@ -164,5 +187,7 @@ export async function disablePush(clearOnFailure = false) {
       ).catch(() => undefined);
     return;
   }
-  return enqueue(() => unregister(clearOnFailure));
+  // Bound the screen's wait without releasing queued writes before their
+  // actual responses. A late registration must still precede unregistration.
+  return bounded(enqueue(() => unregister(clearOnFailure)));
 }

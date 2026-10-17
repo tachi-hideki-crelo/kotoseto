@@ -148,7 +148,18 @@ test("history loads only on opening, pages on scroll, retries without losing row
   page.on("request", (request) => {
     if (request.url().endsWith("/api/rpc/tasks/history")) requests++;
   });
+  // The initial socket subscriptions reconcile the workspace once. Complete
+  // that read before measuring the history tab's own request count.
+  let snapshots = 0;
+  const initialSync = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/rpc/snapshot") &&
+      response.ok() &&
+      ++snapshots === 2,
+  );
   await login(page, project.id);
+  await (await initialSync).finished();
+  await expect(page.locator(".sync-state")).toHaveText("同期済み");
   expect(requests).toBe(0);
   await expect(page.locator(".task-row")).toHaveCount(1);
   await expect(page.locator(".overview-all > strong")).toHaveText("108");

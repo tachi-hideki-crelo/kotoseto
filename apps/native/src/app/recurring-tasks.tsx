@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ConfirmActionSheet } from "../components/ConfirmActionSheet";
-import { api, errorMessage } from "../lib/api";
+import { api, errorMessage, isUnauthorized } from "../lib/api";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -91,6 +91,7 @@ function RecurringList({ projectId }: { projectId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<RecurringTask | null>(null);
   const [revision, setRevision] = useState(0);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const lock = useRef(false);
   const pending = useRef<PendingOperation | null>(null);
@@ -117,6 +118,7 @@ function RecurringList({ projectId }: { projectId: string }) {
     setCursor(null);
     setLoading(true);
     setError(null);
+    setMoreError(null);
     void api.recurringTasks
       .list(projectId ? { projectId } : {}, { signal: controller.signal })
       .then((page) => {
@@ -138,6 +140,7 @@ function RecurringList({ projectId }: { projectId: string }) {
     lock.current = true;
     setLoading(true);
     setError(null);
+    setMoreError(null);
     const controller = new AbortController();
     request.current = controller;
     try {
@@ -157,8 +160,21 @@ function RecurringList({ projectId }: { projectId: string }) {
       }
     } catch (cause) {
       if (!controller.signal.aborted && mounted.current) {
-        setError(errorMessage(cause));
-        setTasks([]);
+        const accessLost =
+          isUnauthorized(cause) ||
+          (cause !== null &&
+            typeof cause === "object" &&
+            (("status" in cause && [403, 404].includes(Number(cause.status))) ||
+              ("code" in cause &&
+                ["FORBIDDEN", "NOT_FOUND"].includes(String(cause.code)))));
+        if (accessLost) {
+          setError(errorMessage(cause));
+          setTasks([]);
+          setCursor(null);
+          void workspace.refresh(true);
+        } else {
+          setMoreError(errorMessage(cause));
+        }
       }
     } finally {
       lock.current = false;
@@ -242,18 +258,22 @@ function RecurringList({ projectId }: { projectId: string }) {
             {notice}
           </Text>
         )}
-        {error && (
+        {(error || moreError) && (
           <View style={styles.list}>
             <Text accessibilityRole="alert" style={styles.error}>
-              {error}
+              {error ?? moreError}
             </Text>
             <Pressable
               accessibilityRole="button"
               disabled={loading || !!busy}
               style={styles.button}
-              onPress={() => setRevision((current) => current + 1)}
+              onPress={() =>
+                error ? setRevision((current) => current + 1) : void more()
+              }
             >
-              <Text style={styles.link}>再読み込み</Text>
+              <Text style={styles.link}>
+                {error ? "再読み込み" : "続きを再試行"}
+              </Text>
             </Pressable>
           </View>
         )}
@@ -335,7 +355,7 @@ function RecurringList({ projectId }: { projectId: string }) {
               </View>
             );
           })}
-        {!error && cursor && (
+        {!error && !moreError && cursor && (
           <Pressable
             accessibilityRole="button"
             disabled={loading || !!busy}

@@ -86,7 +86,7 @@ async function login(page: Page, url = "/") {
     {
       name: "taskroom_dev",
       value: "demo-owner",
-      url: process.env.E2E_BASE_URL ?? "http://127.0.0.1:8788",
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8788",
       httpOnly: true,
       sameSite: "Lax",
     },
