@@ -77,11 +77,7 @@ export async function upload(
     new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     (v) => v.toString(16).padStart(2, "0"),
   ).join("");
-  const existing = await sql(
-    ctx,
-    "SELECT uploader_id AS uploaderId,project_id AS projectId,hash,ready,name,mime,size FROM attachments WHERE id=?",
-    id,
-  ).first<{
+  type ExistingUpload = {
     uploaderId: string;
     projectId: string;
     hash: string;
@@ -89,8 +85,14 @@ export async function upload(
     name: string;
     mime: string;
     size: number;
-  }>();
-  if (existing) {
+  };
+  const findExisting = () =>
+    sql(
+      ctx,
+      "SELECT uploader_id AS uploaderId,project_id AS projectId,hash,ready,name,mime,size FROM attachments WHERE id=?",
+      id,
+    ).first<ExistingUpload>();
+  const reuse = (existing: ExistingUpload) => {
     if (
       existing.uploaderId !== ctx.user.id ||
       existing.projectId !== projectId ||
@@ -104,11 +106,13 @@ export async function upload(
         message: "このファイルは処理中です。少し待って再試行してください",
       });
     return { id, name, size: bytes.length, mime };
-  }
+  };
+  const existing = await findExisting();
+  if (existing) return reuse(existing);
   const key = `projects/${projectId}/${id}`;
   const reserved = await sql(
     ctx,
-    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?)",
+    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?) ON CONFLICT(id) DO NOTHING",
     id,
     projectId,
     ctx.user.id,
@@ -124,10 +128,15 @@ export async function upload(
     ctx.user.id,
     key,
   ).run();
-  if (!reserved.meta.changes)
+  if (!reserved.meta.changes) {
+    // Another retry can reserve this ID after our first read. Recheck its
+    // identity/state without touching that request's R2 object or reservation.
+    const concurrent = await findExisting();
+    if (concurrent) return reuse(concurrent);
     throw new ORPCError("FORBIDDEN", {
       message: "保管容量の上限、またはアクセス権を確認してください",
     });
+  }
   try {
     await ctx.env.FILES.put(key, bytes, {
       httpMetadata: { contentType: mime },

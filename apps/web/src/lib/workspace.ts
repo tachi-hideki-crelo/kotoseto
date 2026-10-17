@@ -9,7 +9,10 @@ export function useWorkspace() {
   const client = useQueryClient();
   const [online, setOnline] = useState(navigator.onLine);
   const [cacheLoaded, setCacheLoaded] = useState(false);
-  const [fallbackCache, setFallbackCache] = useState<Snapshot | null>(null);
+  const [fallbackCache, setFallbackCache] = useState<{
+    snapshot: Snapshot;
+    generation: ReturnType<typeof cacheGeneration>;
+  } | null>(null);
   const cacheWarning = useRef(false);
   const warnCache = useCallback(() => {
     if (!cacheWarning.current)
@@ -32,6 +35,9 @@ export function useWorkspace() {
         return generation === cacheGeneration() ? data : null;
       } catch (error) {
         if (!unauthorized(error)) throw error;
+        if (generation !== cacheGeneration()) return null;
+        setFallbackCache(null);
+        client.setQueryData(["workspace"], null);
         await clearCache().catch(warnCache);
         return null;
       }
@@ -58,9 +64,11 @@ export function useWorkspace() {
   useEffect(() => {
     if (!query.isError || query.data) return;
     let active = true;
+    const generation = cacheGeneration();
     void loadCache()
       .then((cached) => {
-        if (active) setFallbackCache(cached);
+        if (active && generation === cacheGeneration())
+          setFallbackCache(cached ? { snapshot: cached, generation } : null);
       })
       .catch(warnCache);
     return () => {
@@ -68,7 +76,10 @@ export function useWorkspace() {
     };
   }, [query.isError, query.data, warnCache]);
   const data =
-    query.data ?? (query.isError ? (fallbackCache ?? undefined) : query.data);
+    query.data ??
+    (query.isError && fallbackCache?.generation === cacheGeneration()
+      ? fallbackCache.snapshot
+      : query.data);
   useEffect(() => {
     const on = () => {
       setOnline(true);
@@ -78,8 +89,12 @@ export function useWorkspace() {
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     if (!navigator.onLine) {
+      const generation = cacheGeneration();
       void loadCache()
-        .then((data) => client.setQueryData(["workspace"], data))
+        .then((data) => {
+          if (generation === cacheGeneration())
+            client.setQueryData(["workspace"], data);
+        })
         .catch(warnCache)
         .finally(() => setCacheLoaded(true));
     } else setCacheLoaded(true);
@@ -177,6 +192,7 @@ export function useWorkspace() {
           return;
         }
         if (data.type === "access-revoked") {
+          setFallbackCache(null);
           client.setQueryData(["workspace"], null);
           void clearCache().catch(warnCache);
           void refresh();
@@ -209,6 +225,7 @@ export function useWorkspace() {
     const channel = new BroadcastChannel("taskroom-session");
     channel.onmessage = (e) => {
       if (e.data === "logout") {
+        setFallbackCache(null);
         client.clear();
         void clearCache()
           .catch(warnCache)

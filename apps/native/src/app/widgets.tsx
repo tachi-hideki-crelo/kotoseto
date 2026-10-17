@@ -48,6 +48,13 @@ function cycle<T>(options: readonly T[], current: T): T {
 }
 
 export default function WidgetsRoute() {
+  const { userId, authInvalid } = useWorkspace();
+  return (
+    <WidgetSettings key={authInvalid ? "anonymous" : (userId ?? "anonymous")} />
+  );
+}
+
+function WidgetSettings() {
   const { styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const params = useLocalSearchParams<{ slot?: string }>();
@@ -56,70 +63,122 @@ export default function WidgetsRoute() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loadGeneration = useRef(0);
+  const latestRead = useRef<{
+    generation: number;
+    promise: Promise<WidgetData>;
+  } | null>(null);
+  const dirty = useRef(new Map<number, number>());
+  const mounted = useRef(true);
   const selected = Number(params.slot);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      loadGeneration.current += 1;
+    };
+  }, []);
 
+  const beginRead = useCallback(() => {
+    const read = {
+      generation: ++loadGeneration.current,
+      promise: Promise.resolve().then(() => api.widgets.read()),
+    };
+    latestRead.current = read;
+    return read;
+  }, []);
   const load = useCallback(async () => {
     if (!workspace.userId || workspace.authInvalid || !workspace.online) return;
-    const currentGeneration = ++loadGeneration.current;
+    const read = beginRead();
     try {
-      const next = await api.widgets.read();
-      if (currentGeneration !== loadGeneration.current) return;
+      const next = await read.promise;
+      if (read.generation !== loadGeneration.current) return;
       setData(next);
-      setDraft(
+      setDraft((current) =>
         Object.fromEntries(
           next.slots.map((slot) => [
             slot.slot,
-            {
-              slot: slot.slot,
-              kind: slot.kind,
-              projectId: slot.projectId,
-              assignee: slot.assignee,
-              period: slot.period,
-              priority: slot.priority,
-            },
+            dirty.current.has(slot.slot) && current[slot.slot]
+              ? current[slot.slot]
+              : {
+                  slot: slot.slot,
+                  kind: slot.kind,
+                  projectId: slot.projectId,
+                  assignee: slot.assignee,
+                  period: slot.period,
+                  priority: slot.priority,
+                },
           ]),
         ),
       );
       setError(null);
     } catch (cause) {
-      if (currentGeneration === loadGeneration.current)
+      if (read.generation === loadGeneration.current)
         setError(errorMessage(cause));
     }
-  }, [workspace.userId, workspace.authInvalid, workspace.online]);
+  }, [beginRead, workspace.userId, workspace.authInvalid, workspace.online]);
   useEffect(() => {
     void load();
+    return () => {
+      loadGeneration.current += 1;
+    };
   }, [load]);
   useEffect(() => {
     if (workspace.userId && !workspace.authInvalid) return;
     loadGeneration.current += 1;
     setData(null);
     setDraft({});
+    dirty.current.clear();
     setError(null);
   }, [workspace.userId, workspace.authInvalid]);
 
   function change(slot: number, update: Partial<WidgetSlot>) {
+    dirty.current.set(slot, (dirty.current.get(slot) ?? 0) + 1);
     setDraft((current) => ({
       ...current,
       [slot]: { ...current[slot], ...update },
     }));
   }
+  async function publishCurrent(userId: string) {
+    let read = beginRead();
+    while (mounted.current) {
+      const outcome = await read.promise.then(
+        (next) => ({ ok: true as const, next }),
+        (cause: unknown) => ({ ok: false as const, cause }),
+      );
+      if (!mounted.current) return false;
+      if (read.generation !== loadGeneration.current) {
+        // Follow a newer refresh, including one that has already finished.
+        // An invalidated read with no replacement needs a fresh request.
+        const latest = latestRead.current;
+        read =
+          latest?.generation === loadGeneration.current ? latest : beginRead();
+        continue;
+      }
+      if (!outcome.ok) throw outcome.cause;
+      setData(outcome.next);
+      await publishUserWidgets(
+        userId,
+        widgetDisplayData(outcome.next, workspace.data?.projects ?? []),
+      );
+      return mounted.current;
+    }
+    return false;
+  }
   async function save(slot: number, addToHome = false) {
     if (!workspace.editable || busy || !workspace.userId) return;
-    const currentGeneration = loadGeneration.current;
+    loadGeneration.current += 1;
+    const savedRevision = dirty.current.get(slot);
     setBusy(true);
     try {
       await api.widgets.configure(draft[slot]);
-      if (currentGeneration !== loadGeneration.current) return;
-      const next = await api.widgets.read();
-      if (currentGeneration !== loadGeneration.current) return;
-      setData(next);
-      await publishUserWidgets(
-        workspace.userId,
-        widgetDisplayData(next, workspace.data?.projects ?? []),
-      );
-      if (currentGeneration !== loadGeneration.current) return;
+      if (!mounted.current) return;
+      // Supersede reads started before the server committed. A read refresh
+      // must not cancel publication of this user's successful save.
+      if (dirty.current.get(slot) === savedRevision) dirty.current.delete(slot);
+      if (!(await publishCurrent(workspace.userId))) return;
       if (addToHome) {
         const supported = await requestAddWidget(slot);
+        if (!mounted.current) return;
         if (!supported)
           Alert.alert(
             "ウィジェット",
@@ -127,9 +186,9 @@ export default function WidgetsRoute() {
           );
       } else Alert.alert("ウィジェット", "設定を保存しました");
     } catch (cause) {
-      Alert.alert("ウィジェット", errorMessage(cause));
+      if (mounted.current) Alert.alert("ウィジェット", errorMessage(cause));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 

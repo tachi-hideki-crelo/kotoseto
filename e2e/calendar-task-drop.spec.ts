@@ -509,15 +509,17 @@ test("phone long-press dragging saves a date and ordinary touch scrolling does n
   await origin.scrollIntoViewIfNeeded();
   const start = await origin.boundingBox();
   const day = page.locator('.fc-daygrid-day[data-date="2026-10-14"]');
-  const end = await day.boundingBox();
-  if (!start || !end) throw new Error("Phone drag endpoints missing");
-  const from = { x: start.x + 45, y: start.y + 15 },
-    to = { x: end.x + end.width / 2, y: end.y + end.height / 2 };
+  if (!start) throw new Error("Phone drag start missing");
+  const from = { x: start.x + 45, y: start.y + 15 };
   await session.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [from],
   });
   await expect(page.locator(".task-drag-preview")).toBeVisible();
+  // The preceding touch scroll can settle while the long press activates.
+  const end = await day.boundingBox();
+  if (!end) throw new Error("Phone drag target missing");
+  const to = { x: end.x + end.width / 2, y: end.y + end.height / 2 };
   for (let step = 1; step <= 12; step++)
     await session.send("Input.dispatchTouchEvent", {
       type: "touchMove",

@@ -94,7 +94,10 @@ export async function setRecurringActive(
   if (!row)
     throw new ORPCError("NOT_FOUND", { message: "定期タスクが見つかりません" });
   const record = parseRecurringRow(row);
-  const index = input.active
+  // Reasserting an active schedule must not discard a delayed Cron backlog.
+  // A stopped schedule or one whose creator left still uses resume semantics.
+  const resuming = input.active && (!record.active || !record.canRun);
+  const index = resuming
     ? nextRecurrenceIndex(
         record.template,
         record.rule,

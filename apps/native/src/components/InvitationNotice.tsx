@@ -35,6 +35,7 @@ export function InvitationNotice({
       current = false;
     };
   }, [userId, serverTime, enabled, retry]);
+  if (!enabled) return null;
   if (error)
     return (
       <Pressable

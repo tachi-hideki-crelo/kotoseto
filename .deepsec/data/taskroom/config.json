@@ -1,0 +1,24 @@
+{
+  "priorityPaths": [
+    "apps/server/src/",
+    "packages/api/src/",
+    "packages/auth/src/"
+  ],
+  "promptAppend": "Perform a read-only security review. Inspect application source and trace its callers; do not modify files or run the application, migrations, deployments, or external services. Do not read environment files, .dev.vars, .wrangler, output, credential stores, private databases, or account tokens. Use synthetic data for any reasoning examples. Report findings with concrete source evidence rather than applying fixes.",
+  "ignorePaths": [
+    "**/.deepsec/**",
+    "**/.wrangler/**",
+    "**/.dev.vars*",
+    "**/.env*",
+    "**/output/**",
+    "**/dev-dist/**",
+    "**/dist-native/**",
+    "**/.expo/**",
+    "**/test-results/**",
+    "**/playwright-report/**",
+    "**/e2e/**",
+    "**/*.gen.ts",
+    "apps/native/android/**",
+    "apps/native/ios/**"
+  ]
+}

@@ -8,6 +8,37 @@ import { createAuth } from "@taskroom/auth";
 import { createDb } from "@taskroom/db";
 import type { Person } from "@taskroom/shared";
 
+export interface SyncConnection {
+  userId: string;
+  sessionId: string;
+  projectId: string | null;
+}
+
+export async function authorizedSyncConnections(
+  env: Env,
+  connections: readonly SyncConnection[],
+) {
+  const authorized = new Set<number>();
+  // One JSON parameter avoids D1's 100-parameter limit. At the platform's
+  // 32,768 hibernated sockets this takes 33 queries, below the Free limit of 50.
+  const batchSize = 1000;
+  for (let offset = 0; offset < connections.length; offset += batchSize) {
+    const batch = connections.slice(offset, offset + batchSize);
+    const result = await env.DB.prepare(
+      "SELECT CAST(c.key AS INTEGER) AS connectionIndex FROM json_each(?) c WHERE ((?=1 AND json_extract(c.value,'$.sessionId')='local') OR EXISTS(SELECT 1 FROM session s JOIN user u ON u.id=s.user_id AND u.email_verified=1 WHERE s.id=json_extract(c.value,'$.sessionId') AND s.user_id=json_extract(c.value,'$.userId') AND s.expires_at>? AND s.email_confirmed=1)) AND (json_extract(c.value,'$.projectId') IS NULL OR EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=json_extract(c.value,'$.projectId') AND m.user_id=json_extract(c.value,'$.userId')))",
+    )
+      .bind(
+        JSON.stringify(batch),
+        env.APP_ENV === "development" ? 1 : 0,
+        Date.now(),
+      )
+      .all<{ connectionIndex: number }>();
+    for (const row of result.results)
+      authorized.add(offset + row.connectionIndex);
+  }
+  return authorized;
+}
+
 export function isLocal(request: Request, env: Env) {
   return (
     env.APP_ENV === "development" &&
@@ -87,16 +118,32 @@ export function validOrigin(request: Request, env: Env) {
     ].includes(origin)
   );
 }
-export async function rateLimit(request: Request, env: Env) {
+export async function rateLimit(
+  request: Request,
+  env: Env,
+  subject = request.headers.get("CF-Connecting-IP") ?? "local",
+  bucket: "requests" | "sync-ip" | "sync-user" = "requests",
+) {
   const now = Date.now(),
     window = Math.floor(now / 60000);
-  const key = `${request.headers.get("CF-Connecting-IP") ?? "local"}:${window}`;
+  // Each tab subscribes once per project and once for the account. Keep
+  // fan-out off the mutation budget, and limit each authorized user/scope
+  // independently so additional projects do not consume each other's quota.
+  const limit =
+    bucket === "sync-ip"
+      ? 3000
+      : bucket === "sync-user"
+        ? 60
+        : isLocal(request, env)
+          ? 3000
+          : 240;
+  const key = `${bucket === "requests" ? "" : `${bucket}:`}${subject}:${window}`;
   const row = await env.DB.prepare(
     "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
   )
     .bind(key, now + 120000)
     .first<{ count: number }>();
-  if (row && row.count > (isLocal(request, env) ? 3000 : 240))
+  if (row && row.count > limit)
     throw new ORPCError("TOO_MANY_REQUESTS", {
       message: "アクセスが集中しています。少し待って再試行してください。",
     });

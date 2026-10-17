@@ -1,4 +1,4 @@
-# PULLFROG ACTION — DO NOT EDIT EXCEPT WHERE INDICATED
+# Keep the action and its CLI source fixed together when updating this workflow.
 name: Pullfrog
 run-name: ${{ inputs.name || github.workflow }}
 on:
@@ -22,14 +22,18 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 1
+          persist-credentials: false
       - name: Run agent
-        uses: pullfrog/pullfrog@v0
+        uses: pullfrog/pullfrog@ad4283a862b8377cb525a0f5bf30f17c023b18ea # v0 / 0.1.98
         with:
           prompt: ${{ inputs.prompt }}
         env:
+          # The action otherwise bootstraps a mutable npm semver range.
+          # Use this commit's CLI and frozen lockfile for the main and post steps.
+          PULLFROG_FORCE_LOCAL_CLI: "1"
           # add at least one provider API key
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

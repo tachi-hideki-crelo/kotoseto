@@ -4,11 +4,10 @@ import { expect, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import { openSettings } from "./settings-helper";
 
-const origin = process.env.E2E_BASE_URL ?? "http://127.0.0.1:8788";
 function client(user = "demo-owner"): AppRouterClient {
   return createORPCClient(
     new RPCLink({
-      url: `${origin}/api/rpc`,
+      url: `${test.info().project.use.baseURL}/api/rpc`,
       fetch: (request, init) => {
         const input = new Request(request, init);
         input.headers.set("Cookie", `taskroom_dev=${user}`);
@@ -34,7 +33,7 @@ async function login(page: Page, user = "demo-owner", url = "/") {
     {
       name: "taskroom_dev",
       value: user,
-      url: origin,
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8788",
       httpOnly: true,
       sameSite: "Lax",
     },
@@ -282,6 +281,9 @@ test("a contact can be re-added after another device removes it without reopenin
   await row
     .getByRole("button", { name: "ともだちリストに追加", exact: true })
     .click();
+  await expect(
+    row.getByRole("button", { name: "追加済み", exact: true }),
+  ).toBeVisible();
   const first = (await client().friends.list({})).friends.find(
     (friend) => friend.email === email,
   );
@@ -791,7 +793,7 @@ for (const failSnapshot of [false, true]) {
       email: "member@example.test",
       operationId: crypto.randomUUID(),
     });
-    let failNext = false,
+    let failReads = false,
       additions = 0;
     await page.routeWebSocket(/\/api\/sync(?:\?|$)/, (socket) => {
       socket.onMessage((message) => {
@@ -799,8 +801,7 @@ for (const failSnapshot of [false, true]) {
       });
     });
     await page.route("**/api/rpc/snapshot", (route) => {
-      if (failNext) {
-        failNext = false;
+      if (failReads) {
         return route.fulfill({
           status: 503,
           json: {
@@ -815,9 +816,11 @@ for (const failSnapshot of [false, true]) {
       }
       return route.continue();
     });
-    await page.route("**/api/rpc/friends/add", (route) => {
+    await page.route("**/api/rpc/friends/add", async (route) => {
       additions++;
-      return route.continue();
+      const response = await route.fetch();
+      failReads = failSnapshot;
+      return route.fulfill({ response });
     });
     await login(
       page,
@@ -837,7 +840,6 @@ for (const failSnapshot of [false, true]) {
       exact: true,
     });
     await expect(add).toBeEnabled();
-    failNext = failSnapshot;
     await add.click();
     if (failSnapshot) {
       await expect(prompt.getByRole("alert")).toContainText(
@@ -854,6 +856,7 @@ for (const failSnapshot of [false, true]) {
       await expect(prompt.getByRole("alert")).toContainText("オンライン");
       expect(additions).toBe(1);
       await page.context().setOffline(false);
+      failReads = false;
       await retry.click();
     }
     await expect(prompt).toHaveCount(0);

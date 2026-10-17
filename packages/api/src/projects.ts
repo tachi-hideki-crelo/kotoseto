@@ -406,9 +406,12 @@ function departureStatements(ctx: Context, projectId: string, userId: string) {
     ),
     sql(
       ctx,
-      "UPDATE recurring_tasks SET active=0,version=version+1,updated_at=? WHERE project_id=? AND creator_id=? AND active=1",
+      "UPDATE recurring_tasks SET active=CASE WHEN creator_id=? THEN 0 ELSE active END,template_json=CASE WHEN json_extract(template_json,'$.assigneeId')=? THEN json_set(template_json,'$.assigneeId',NULL) ELSE template_json END,version=version+1,updated_at=? WHERE project_id=? AND ((creator_id=? AND active=1) OR json_extract(template_json,'$.assigneeId')=?)",
+      userId,
+      userId,
       now,
       projectId,
+      userId,
       userId,
     ),
   ];

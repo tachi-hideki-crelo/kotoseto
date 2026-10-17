@@ -1,0 +1,25 @@
+{
+  "name": "deepsec-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "deepsec scanning workspace",
+  "type": "module",
+  "workspaces": [],
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "scan": "deepsec scan --project-id taskroom",
+    "review": "node --experimental-strip-types scripts/review.ts",
+    "review:validate": "node --experimental-strip-types scripts/review.ts --validate-only",
+    "status": "deepsec status --project-id taskroom",
+    "report": "deepsec report --project-id taskroom"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.135.0",
+    "deepsec": "2.3.10"
+  },
+  "pnpm": {
+    "overrides": {
+      "undici@>=8.0.0 <8.10.2": "8.10.2"
+    }
+  }
+}

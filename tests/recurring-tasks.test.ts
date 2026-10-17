@@ -580,6 +580,77 @@ describe("server-side recurring generation", () => {
       ).results,
     ).toEqual([]);
   });
+  it.each(["leave", "remove"] as const)(
+    "clears recurring assignees on %s without restoring them after rejoining",
+    async (action) => {
+      const { series } = await create();
+      const { series: unrelated } = await create({ assigneeId: "demo-owner" });
+      const { series: otherProject } = await create({
+        projectId: "project-brand",
+      });
+      const created = await member.tasks.create({
+        ...fields,
+        operationId: op(),
+      });
+      const ownedTask = (await owner.tasks.get({ id: created.id })).task;
+      const owned = required(
+        (await owner.recurringTasks.list({})).tasks.find(
+          (item) => item.id === ownedTask.recurringTaskId,
+        ),
+      );
+      const operationId = op();
+      const depart = () =>
+        action === "leave"
+          ? member.projects.leave({ projectId: fields.projectId, operationId })
+          : owner.projects.removeMember({
+              projectId: fields.projectId,
+              userId: "demo-member",
+              operationId,
+            });
+      await depart();
+      await depart();
+      const schedules = (await owner.recurringTasks.list({})).tasks;
+      expect(schedules.find((item) => item.id === series.id)).toMatchObject({
+        template: { assigneeId: null },
+        active: true,
+        version: series.version + 1,
+      });
+      expect(schedules.find((item) => item.id === owned.id)).toMatchObject({
+        template: { assigneeId: null },
+        active: false,
+        version: owned.version + 1,
+      });
+      for (const original of [unrelated, otherProject])
+        expect(schedules.find((item) => item.id === original.id)).toEqual(
+          original,
+        );
+      // Project departure must preserve the confirmed workspace creation policy.
+      expect(
+        await db
+          .prepare(
+            "SELECT 1 FROM workspace_members WHERE workspace_id='workspace-main' AND user_id='demo-member'",
+          )
+          .first(),
+      ).not.toBeNull();
+      await db
+        .prepare(
+          "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-member','member')",
+        )
+        .bind(fields.projectId)
+        .run();
+      await generateRecurringTasks(env, atDay(required(series.nextAddDate)));
+      expect(
+        (await owner.tasks.get({ id: `repeat-${series.id}-1` })).task
+          .assigneeId,
+      ).toBeNull();
+      expect(
+        await db
+          .prepare("SELECT 1 FROM notifications WHERE event_key=?")
+          .bind(`recurring:${series.id}:1`)
+          .first(),
+      ).toBeNull();
+    },
+  );
   it("stops when the creator leaves; a remaining member can take over on resume", async () => {
     const { series } = await create();
     await db
@@ -682,5 +753,37 @@ describe("server-side recurring generation", () => {
     expect((await owner.recurringTasks.list({})).tasks[0].nextOccurrence).toBe(
       5,
     );
+  });
+  it("preserves queued occurrences when an already active schedule is enabled again", async () => {
+    const { series } = await create();
+    // Simulate an older schedule whose Cron cursor has not advanced yet.
+    const template = { ...series.template, dueDate: dayFromToday(-90) };
+    const queued = required(
+      recurrenceDates(template, rule, series.nextOccurrence),
+    );
+    expect(queued.addDate < today).toBe(true);
+    await db
+      .prepare(
+        "UPDATE recurring_tasks SET template_json=?,next_add_date=? WHERE id=?",
+      )
+      .bind(JSON.stringify(template), queued.addDate, series.id)
+      .run();
+    const input = {
+      id: series.id,
+      version: series.version,
+      active: true,
+      operationId: op(),
+    };
+    expect(await owner.recurringTasks.setActive(input)).toEqual({
+      version: series.version + 1,
+    });
+    expect(await owner.recurringTasks.setActive(input)).toEqual({
+      version: series.version + 1,
+    });
+    expect((await owner.recurringTasks.list({})).tasks[0]).toMatchObject({
+      active: true,
+      nextOccurrence: series.nextOccurrence,
+      nextAddDate: queued.addDate,
+    });
   });
 });
