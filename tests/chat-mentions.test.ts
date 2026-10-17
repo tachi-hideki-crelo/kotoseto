@@ -2,10 +2,12 @@ import {
   hasMention,
   insertMention,
   mentionCandidates,
+  mentionDeletionFromChange,
   mentionedIds,
   mentionQuery,
   mentionSegments,
   mentionToken,
+  removeMentionBackward,
 } from "@taskroom/shared";
 import { expect, it } from "vitest";
 
@@ -14,6 +16,157 @@ const people = [
   { id: "b", name: "Alex", email: "alex@example.test" },
   { id: "c", name: "Alex Smith", email: "smith@example.test" },
 ];
+
+const japaneseMention = { id: "a", token: "@佐藤 美咲" };
+it.each(["name-end", "separator", "inside-name"])(
+  "removes a confirmed Japanese mention with one Backspace at %s and preserves the surrounding text",
+  (position) => {
+    const body = `前半 ${japaneseMention.token} 後半`;
+    const start =
+      3 +
+      (position === "inside-name"
+        ? 3
+        : japaneseMention.token.length + (position === "separator" ? 1 : 0));
+    expect(removeMentionBackward(body, [japaneseMention], start)).toEqual({
+      body: "前半 後半",
+      cursor: 3,
+      mentions: [],
+    });
+  },
+);
+
+it("expands a partial mention selection and keeps duplicate occurrences and other recipients", () => {
+  const other = { id: "b", token: "@Alex" };
+  const body = `${japaneseMention.token} ${other.token} ${japaneseMention.token} 後半`;
+  const removed = removeMentionBackward(body, [japaneseMention, other], 2, 4);
+  expect(removed).toEqual({
+    body: `${other.token} ${japaneseMention.token} 後半`,
+    cursor: 0,
+    mentions: [japaneseMention, other],
+  });
+  expect(mentionedIds(removed?.body ?? "", people, removed?.mentions)).toEqual([
+    "a",
+    "b",
+  ]);
+  const final = removeMentionBackward(
+    `${other.token} ${japaneseMention.token} 後半`,
+    [japaneseMention, other],
+    other.token.length + 4,
+  );
+  expect(final).toEqual({
+    body: `${other.token} 後半`,
+    cursor: other.token.length + 1,
+    mentions: [other],
+  });
+});
+
+it("removes every selected mention touched by a deletion range without deleting other text", () => {
+  const other = { id: "b", token: "@Alex" };
+  const body = `前 ${japaneseMention.token} と ${other.token} 後`;
+  expect(
+    removeMentionBackward(
+      body,
+      [japaneseMention, other],
+      4,
+      body.indexOf(other.token) + 3,
+    ),
+  ).toEqual({ body: "前 後", cursor: 2, mentions: [] });
+});
+
+it("treats qualified names, emoji and literal HTML-like names as one selected token", () => {
+  for (const token of [
+    "@Alex <alex@example.test>",
+    "@🙂 開発チーム",
+    "@<QA> A+B (確認)",
+  ]) {
+    const body = `${token} `;
+    expect(
+      removeMentionBackward(body, [{ id: "a", token }], body.length),
+    ).toEqual({ body: "", cursor: 0, mentions: [] });
+  }
+});
+
+it("leaves unconfirmed names, URLs, ordinary text, newlines and extra spaces to normal deletion", () => {
+  for (const body of [
+    "未選択の @佐藤 美咲 ",
+    `https://example.test/?q=(${japaneseMention.token})`,
+    `${japaneseMention.token} 本文`,
+    `${japaneseMention.token}\n`,
+    `${japaneseMention.token}  `,
+  ])
+    expect(
+      removeMentionBackward(
+        body,
+        body.startsWith("未選択") ? [] : [japaneseMention],
+        body.length,
+      ),
+    ).toBeNull();
+  expect(
+    removeMentionBackward(japaneseMention.token, [japaneseMention], 0),
+  ).toBeNull();
+  expect(
+    removeMentionBackward(japaneseMention.token, [japaneseMention], -1),
+  ).toBeNull();
+  expect(
+    removeMentionBackward(japaneseMention.token, [japaneseMention], 2, 1),
+  ).toBeNull();
+});
+
+it("drops deleted recipients even when their name still appears inside a URL", () => {
+  const suffix = `https://example.test/?q=(${japaneseMention.token})`;
+  expect(
+    removeMentionBackward(
+      `${japaneseMention.token} ${suffix}`,
+      [japaneseMention],
+      japaneseMention.token.length,
+    ),
+  ).toEqual({ body: suffix, cursor: 0, mentions: [] });
+});
+
+it("uses the keyboard selection to retain the cursor when identical mentions repeat", () => {
+  const token = "@Alex";
+  const selected = [{ id: "b", token }];
+  const body = `${token} ${token} `;
+  const next = `${token}${token} `;
+  const caret = token.length + 1;
+  expect(
+    mentionDeletionFromChange(body, next, selected, {
+      start: caret,
+      end: caret,
+    }),
+  ).toEqual({ body: `${token} `, cursor: 0, mentions: selected });
+  expect(
+    mentionDeletionFromChange(body, `${token} `, selected, {
+      start: 0,
+      end: caret,
+    }),
+  ).toEqual({ body: `${token} `, cursor: 0, mentions: selected });
+});
+
+it("normalizes native or virtual-keyboard deletions and preserves replacements and composition text", () => {
+  const body = `前 ${japaneseMention.token} 後`;
+  const end = body.indexOf(" 後");
+  for (const next of [
+    body.slice(0, end - 1) + body.slice(end),
+    body.slice(0, end) + body.slice(end + 1),
+  ])
+    expect(mentionDeletionFromChange(body, next, [japaneseMention])).toEqual({
+      body: "前 後",
+      cursor: 2,
+      mentions: [],
+    });
+  for (const next of [
+    body,
+    `${body}追記`,
+    body.replace("佐藤", "鈴木"),
+    body.replace("佐藤", "鈴"),
+    body.slice(0, -1),
+  ])
+    expect(mentionDeletionFromChange(body, next, [japaneseMention])).toBeNull();
+  expect(
+    mentionDeletionFromChange(`${body}かな`, `${body}か`, [japaneseMention]),
+  ).toBeNull();
+});
 
 it("detects at-sign queries at the cursor, including Japanese and space-containing names", () => {
   expect(mentionQuery("確認を @佐藤 美 後半", 9)).toEqual({

@@ -344,6 +344,7 @@ test("member-row addition reconciles a remote removal and allows another add", a
   });
   await button.click();
   await expect(button).toBeDisabled();
+  await expect(button).toHaveText("追加済み");
   const first = (await client().friends.list({})).friends.find(
     (friend) => friend.userId === "demo-outsider",
   );
@@ -355,6 +356,7 @@ test("member-row addition reconciles a remote removal and allows another add", a
   await expect(button).toBeEnabled();
   await button.click();
   await expect(button).toBeDisabled();
+  await expect(button).toHaveText("追加済み");
   const second = (await client().friends.list({})).friends.find(
     (friend) => friend.userId === "demo-outsider",
   );
@@ -458,6 +460,7 @@ test("saved member and invitation buttons stay correct beyond the loaded friend 
       exact: true,
     }),
   ).toBeEnabled();
+  await page.unrouteAll({ behavior: "wait" });
 });
 for (const failSnapshot of [false, true]) {
   test(`local friend removal refreshes saved member flags without sync messages${failSnapshot ? " and recovers a failed snapshot without deleting again" : ""}`, async ({

@@ -10,7 +10,7 @@ import { attachmentCutoff, member, rows, sql } from "./services";
 
 type Stored = Omit<ThreadMessage, "mentions"> & { mentions: string };
 const columns = `m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,
-  m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,
+  m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.deleted_at AS deletedAt,m.mentions,
   t.id AS taskId,mp.sequence,COALESCE(link.root_message_id,m.id) AS threadRootId,
   (SELECT COUNT(*) FROM message_replies replies WHERE replies.root_message_id=m.id) AS replyCount,
   (SELECT MAX(reply.created_at) FROM message_replies replies JOIN messages reply ON reply.id=replies.message_id WHERE replies.root_message_id=m.id) AS lastReplyAt`;
@@ -32,7 +32,7 @@ async function attachments(ctx: Context, projectId: string, ids: string[]) {
     FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id
     JOIN messages m ON m.id=l.target_id AND m.project_id=a.project_id
     WHERE a.project_id=? AND a.ready=1 AND l.target_type='message'
-      AND l.target_id IN (SELECT value FROM json_each(?)) AND m.created_at>?
+      AND l.target_id IN (SELECT value FROM json_each(?)) AND m.created_at>? AND m.deleted_at IS NULL
       AND ${access}`,
     projectId,
     JSON.stringify(ids),
@@ -120,7 +120,7 @@ export async function searchChatThreads(
   const records = await rows<Stored>(
     ctx,
     `SELECT ${columns} ${joins} WHERE m.project_id=? AND ${access}
-      AND instr(lower(m.body),lower(?))>0 ORDER BY mp.sequence DESC LIMIT 51`,
+      AND m.deleted_at IS NULL AND instr(lower(m.body),lower(?))>0 ORDER BY mp.sequence DESC LIMIT 51`,
     input.projectId,
     ctx.user.id,
     input.query,

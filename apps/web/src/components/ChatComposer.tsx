@@ -3,10 +3,12 @@ import {
   insertMention,
   type MentionAnchor,
   mentionCandidates,
+  mentionDeletionFromChange,
   mentionedIds,
   mentionQuery,
   mentionSegments,
   mentionToken,
+  removeMentionBackward,
   type SelectedMention,
 } from "@taskroom/shared";
 import { AtSign, Send } from "lucide-react";
@@ -24,12 +26,14 @@ export type ChatDraft = {
   body: string;
   files: Uploaded[];
   mentions: SelectedMention[];
+  committedMention: MentionAnchor | null;
   operation: { value: string; id: string } | null;
 };
 export const emptyChatDraft: ChatDraft = {
   body: "",
   files: [],
   mentions: [],
+  committedMention: null,
   operation: null,
 };
 
@@ -65,15 +69,14 @@ export function ChatComposer({
   const activeOption = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
   const pendingCursor = useRef<number | null>(null);
-  const committedMention = useRef<MentionAnchor | null>(null);
   useLayoutEffect(() => {
-    const mention = committedMention.current;
+    const mention = draft.committedMention;
     if (
       mention &&
       draft.body.slice(mention.start, mention.start + mention.text.length) !==
         mention.text
     )
-      committedMention.current = null;
+      onDraft({ committedMention: null });
     if (
       pendingCursor.current === null ||
       !composer.current ||
@@ -84,7 +87,13 @@ export function ChatComposer({
     pendingCursor.current = null;
     composer.current.focus();
     composer.current.setSelectionRange(cursor, cursor);
-  }, [draft.body, selection.start, selection.end]);
+  }, [
+    draft.body,
+    draft.committedMention,
+    selection.start,
+    selection.end,
+    onDraft,
+  ]);
   const people = snapshot.people.filter((p) => p.projectId === project.id);
   const selectedTokens = new Set(
     draft.mentions
@@ -109,7 +118,7 @@ export function ChatComposer({
     draft.body,
     selection.start,
     selection.end,
-    committedMention.current,
+    draft.committedMention,
   );
   const candidates = mentionCandidates(
     people,
@@ -148,9 +157,9 @@ export function ChatComposer({
     if (next.body.length > 10000) return;
     composing.current = false;
     pendingCursor.current = next.cursor;
-    committedMention.current = next.mention;
     onDraft({
       body: next.body,
+      committedMention: next.mention,
       mentions: [
         ...draft.mentions.filter((m) => m.token !== token),
         { id: person.id, token },
@@ -236,7 +245,6 @@ export function ChatComposer({
       onDraft({ operation });
       await api.messages.create({ ...data, operationId: operation.id });
       onDraft(emptyChatDraft);
-      committedMention.current = null;
       setShowMentions(false);
       setDismissed(true);
       await onPosted();
@@ -265,50 +273,50 @@ export function ChatComposer({
       <label className="sr-only" htmlFor={id}>
         {rootId ? "スレッドへの返信" : "メッセージ"}
       </label>
+      {menuOpen && (
+        <div
+          className="mention-menu chat-mention-suggestions"
+          id={`${id}-mentions`}
+          role="listbox"
+          aria-label="メンションの候補"
+        >
+          {candidates.length ? (
+            candidates.map((person, index) => (
+              <button
+                key={person.id}
+                id={`${id}-mention-${index}`}
+                type="button"
+                role="option"
+                ref={index === activeIndex ? activeOption : undefined}
+                aria-selected={index === activeIndex}
+                onFocus={() => setActiveId(person.id)}
+                onMouseDown={(e) => {
+                  if (e.button === 0) {
+                    e.preventDefault();
+                    selectPerson(person);
+                  }
+                }}
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse" && e.button === 0) {
+                    e.preventDefault();
+                    selectPerson(person);
+                  }
+                }}
+                onClick={() => selectPerson(person)}
+              >
+                <Avatar person={person} />
+                <span>
+                  {person.name}
+                  <small>{person.email}</small>
+                </span>
+              </button>
+            ))
+          ) : (
+            <p role="status">該当するメンバーがいません</p>
+          )}
+        </div>
+      )}
       <div className="chat-input-wrap">
-        {menuOpen && (
-          <div
-            className="mention-menu chat-mention-suggestions"
-            id={`${id}-mentions`}
-            role="listbox"
-            aria-label="メンションの候補"
-          >
-            {candidates.length ? (
-              candidates.map((person, index) => (
-                <button
-                  key={person.id}
-                  id={`${id}-mention-${index}`}
-                  type="button"
-                  role="option"
-                  ref={index === activeIndex ? activeOption : undefined}
-                  aria-selected={index === activeIndex}
-                  onFocus={() => setActiveId(person.id)}
-                  onMouseDown={(e) => {
-                    if (e.button === 0) {
-                      e.preventDefault();
-                      selectPerson(person);
-                    }
-                  }}
-                  onPointerDown={(e) => {
-                    if (e.pointerType === "mouse" && e.button === 0) {
-                      e.preventDefault();
-                      selectPerson(person);
-                    }
-                  }}
-                  onClick={() => selectPerson(person)}
-                >
-                  <Avatar person={person} />
-                  <span>
-                    {person.name}
-                    <small>{person.email}</small>
-                  </span>
-                </button>
-              ))
-            ) : (
-              <p role="status">該当するメンバーがいません</p>
-            )}
-          </div>
-        )}
         <div
           ref={draftHighlight}
           className="chat-draft-highlight"
@@ -331,12 +339,37 @@ export function ChatComposer({
           value={draft.body}
           onScroll={syncDraftScroll}
           onChange={(e) => {
-            onDraft({ body: e.target.value });
+            const event = e.nativeEvent as InputEvent;
+            const removed =
+              !composing.current &&
+              !event.isComposing &&
+              event.inputType === "deleteContentBackward"
+                ? mentionDeletionFromChange(
+                    draft.body,
+                    e.target.value,
+                    draft.mentions,
+                    {
+                      start: e.target.selectionStart,
+                      end:
+                        e.target.selectionStart +
+                        draft.body.length -
+                        e.target.value.length,
+                    },
+                  )
+                : null;
+            if (removed) {
+              pendingCursor.current = removed.cursor;
+              onDraft({
+                body: removed.body,
+                mentions: removed.mentions,
+                committedMention: null,
+              });
+            } else onDraft({ body: e.target.value });
             setSelection({
-              start: e.target.selectionStart,
-              end: e.target.selectionEnd,
+              start: removed?.cursor ?? e.target.selectionStart,
+              end: removed?.cursor ?? e.target.selectionEnd,
             });
-            setDismissed(false);
+            setDismissed(Boolean(removed));
             setShowMentions(false);
             setActiveId(null);
           }}
@@ -377,6 +410,33 @@ export function ChatComposer({
             )
               return;
             if (
+              e.key === "Backspace" &&
+              !e.metaKey &&
+              !e.ctrlKey &&
+              !e.altKey
+            ) {
+              const removed = removeMentionBackward(
+                draft.body,
+                draft.mentions,
+                e.currentTarget.selectionStart,
+                e.currentTarget.selectionEnd,
+              );
+              if (removed) {
+                e.preventDefault();
+                pendingCursor.current = removed.cursor;
+                onDraft({
+                  body: removed.body,
+                  mentions: removed.mentions,
+                  committedMention: null,
+                });
+                setSelection({ start: removed.cursor, end: removed.cursor });
+                setDismissed(true);
+                setShowMentions(false);
+                setActiveId(null);
+                return;
+              }
+            }
+            if (
               e.key === "Enter" &&
               (isMac ? e.metaKey : e.ctrlKey) &&
               !e.shiftKey &&
@@ -396,6 +456,11 @@ export function ChatComposer({
         disabled={disabled || busy}
         onBusy={setUploading}
       />
+      {!rootId && (
+        <p className="form-hint composer-retention">
+          添付は投稿から7日間保存します。タスクに登録した添付はタスク側でも保存します。
+        </p>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}

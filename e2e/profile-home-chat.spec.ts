@@ -119,12 +119,14 @@ test("home chooses each project without reading others and shows per-project unr
     animations: "disabled",
   });
   await optionA.click();
-  await expect(page.getByLabel("メッセージ", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "メッセージを送る", exact: true }),
+  ).toBeVisible();
   await expect(page.locator(".chat-message")).toHaveCount(2);
   await expect.poll(() => unread(a)).toBe(0);
   expect(await unread(b)).toBe(1);
   await page
-    .getByRole("button", { name: "プロジェクトを選び直す", exact: true })
+    .getByRole("button", { name: /^プロジェクトを選択：ホームの会話/ })
     .click();
   await expect(
     picker.getByRole("button", {
@@ -141,7 +143,7 @@ test("home chooses each project without reading others and shows per-project unr
   await expect.poll(() => unread(b)).toBe(0);
   await post(a, "Bを開いている間に届いたAの相談");
   await page
-    .getByRole("button", { name: "プロジェクトを選び直す", exact: true })
+    .getByRole("button", { name: /^プロジェクトを選択：ホームの会話/ })
     .click();
   await expect(
     picker.getByRole("button", {

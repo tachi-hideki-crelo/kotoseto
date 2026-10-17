@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { closeChatComposer, openChatComposer } from "./chat-helper";
 import { openSettings } from "./settings-helper";
 
 const screenshots = "output/ui-refresh/2026-10-10";
@@ -207,7 +208,10 @@ test("project navigation, overview and all configuration dialogs stay accessible
   await expect(page.getByLabel("ビューの名前", { exact: true })).toBeVisible();
   await noOverflow(page);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "通知", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "メインメニュー", exact: true })
+    .getByRole("button", { name: /^通知(?: \d+)?$/ })
+    .click();
   await expect(
     page.getByRole("dialog", { name: "通知", exact: true }),
   ).toBeVisible();
@@ -321,7 +325,7 @@ for (const width of [360, 390, 768]) {
         fullPage: true,
       });
     await page.getByRole("button", { name: /^チャット/ }).click();
-    await expect(page.getByLabel("メッセージ", { exact: true })).toBeVisible();
+    await openChatComposer(page);
     await page
       .getByLabel("メッセージ", { exact: true })
       .fill("入力中の内容も読みやすく表示されます");
@@ -331,6 +335,7 @@ for (const width of [360, 390, 768]) {
         path: `${screenshots}/mobile-chat.png`,
         fullPage: true,
       });
+    await closeChatComposer(page);
     await page.getByRole("button", { name: "メニューを開く" }).click();
     await page.getByRole("button", { name: "設定", exact: true }).click();
     await noOverflow(page);

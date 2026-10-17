@@ -12,8 +12,10 @@ export default function SourceDialog({
   onClose: () => void;
 }) {
   const { data, error, isPending } = useQuery({
-    queryKey: ["source-message", snapshot.user.id, id],
-    queryFn: () => api.messages.get({ id }),
+    // Older source posts can be outside the snapshot's recent-message window.
+    // A new revision must not keep rendering an edited or deleted cached source.
+    queryKey: ["source-message", snapshot.user.id, id, snapshot.serverTime],
+    queryFn: ({ signal }) => api.messages.get({ id }, { signal }),
     retry: false,
   });
   return (

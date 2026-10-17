@@ -29,7 +29,7 @@ import {
   tokyoDate,
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
-import { and, desc, inArray, ne } from "drizzle-orm";
+import { and, desc, sql as drizzleSql, inArray, ne } from "drizzle-orm";
 import { completionNotice } from "./completion-notifications";
 import type { Context } from "./context";
 import { queueCalendarProject } from "./google-calendar";
@@ -42,7 +42,7 @@ import {
 export const taskColumns =
   "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt, recurring_task_id AS recurringTaskId, recurring_occurrence AS recurringOccurrence";
 export const activeAttachmentLinkSql = `(
-  (l.target_type='message' AND EXISTS(SELECT 1 FROM messages m WHERE m.id=l.target_id AND m.created_at>?))
+  (l.target_type='message' AND EXISTS(SELECT 1 FROM messages m WHERE m.id=l.target_id AND m.created_at>? AND m.deleted_at IS NULL))
   OR (l.target_type='task' AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=l.target_id AND (t.status!='done' OR COALESCE(t.completed_at,t.updated_at)>?)))
 )`;
 export const accessibleAttachmentSql = `(
@@ -354,8 +354,9 @@ export async function snapshot(
     },
   };
   if (!projects.length) return base;
-  const ids = projects.map((p) => p.id),
-    marks = ids.map(() => "?").join(",");
+  // Keep the number of D1 parameters fixed even for more than 100 projects.
+  const projectIds = JSON.stringify(projects.map((p) => p.id)),
+    projectScope = "SELECT value FROM json_each(?)";
   const [
     tasks,
     recentCompleted,
@@ -372,7 +373,10 @@ export async function snapshot(
       .from(taskTable)
       .where(
         and(
-          inArray(taskTable.projectId, ids),
+          inArray(
+            taskTable.projectId,
+            drizzleSql`(SELECT value FROM json_each(${projectIds}))`,
+          ),
           completedHistory ? ne(taskTable.status, "done") : undefined,
         ),
       )
@@ -381,34 +385,34 @@ export async function snapshot(
     completedHistory
       ? rows<Task>(
           ctx,
-          `SELECT ${taskColumns} FROM tasks WHERE project_id IN (${marks}) AND status='done' ORDER BY ${taskCompletionSql} DESC,id DESC LIMIT ${COMPLETED_HISTORY_PAGE_SIZE + 1}`,
-          ...ids,
+          `SELECT ${taskColumns} FROM tasks WHERE project_id IN (${projectScope}) AND status='done' ORDER BY ${taskCompletionSql} DESC,id DESC LIMIT ${COMPLETED_HISTORY_PAGE_SIZE + 1}`,
+          projectIds,
         )
       : Promise.resolve([] as Task[]),
     readTaskSummaries(ctx, new Date(base.serverTime)),
     readChatStates(ctx),
     rows<Person & { projectId: string; role: string }>(
       ctx,
-      `SELECT ${profilePersonColumns},m.project_id AS projectId,m.role FROM user u JOIN project_members m ON u.id=m.user_id ${profilePersonJoins} WHERE m.project_id IN (${marks})`,
-      ...ids,
+      `SELECT ${profilePersonColumns},m.project_id AS projectId,m.role FROM user u JOIN project_members m ON u.id=m.user_id ${profilePersonJoins} WHERE m.project_id IN (${projectScope})`,
+      projectIds,
     ),
     rows<Omit<Message, "mentions"> & { mentions: string }>(
       ctx,
-      `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.mentions,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id IN (${marks}) ORDER BY m.created_at DESC,m.id DESC LIMIT 201`,
-      ...ids,
+      `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.mentions,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.deleted_at AS deletedAt,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id IN (${projectScope}) ORDER BY m.created_at DESC,m.id DESC LIMIT 201`,
+      projectIds,
     ),
     rows<Attachment>(
       ctx,
-      `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id IN (${marks}) AND a.ready=1 AND ${activeAttachmentLinkSql}`,
-      ...ids,
+      `SELECT a.id,a.project_id AS projectId,a.name,a.mime,a.size,a.created_at AS createdAt,l.target_type AS targetType,l.target_id AS targetId FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id IN (${projectScope}) AND a.ready=1 AND ${activeAttachmentLinkSql}`,
+      projectIds,
       attachmentCutoff(),
       attachmentCutoff(),
     ),
     rows<Notification>(
       ctx,
-      `SELECT id,project_id AS projectId,kind,task_id AS taskId,message_id AS messageId,title,read_at AS readAt,created_at AS createdAt FROM notifications WHERE user_id=? AND project_id IN (${marks}) ORDER BY created_at DESC LIMIT 100`,
+      `SELECT id,project_id AS projectId,kind,task_id AS taskId,message_id AS messageId,title,read_at AS readAt,created_at AS createdAt FROM notifications WHERE user_id=? AND project_id IN (${projectScope}) ORDER BY created_at DESC LIMIT 100`,
       ctx.user.id,
-      ...ids,
+      projectIds,
     ),
     rows<{ userId: string }>(
       ctx,
@@ -463,7 +467,7 @@ export async function readChatStates(ctx: Context, projectId?: string) {
     ctx,
     `SELECT pm.project_id AS projectId, COALESCE(r.last_read_sequence,0) AS lastReadSequence,
       COALESCE(MAX(mp.sequence),0) AS latestSequence,
-      SUM(CASE WHEN mp.sequence>COALESCE(r.last_read_sequence,0) AND m.author_id!=pm.user_id THEN 1 ELSE 0 END) AS unread
+      SUM(CASE WHEN mp.sequence>COALESCE(r.last_read_sequence,0) AND m.author_id!=pm.user_id AND m.deleted_at IS NULL THEN 1 ELSE 0 END) AS unread
     FROM project_members pm
     LEFT JOIN chat_read_states r ON r.project_id=pm.project_id AND r.user_id=pm.user_id
     LEFT JOIN messages m ON m.project_id=pm.project_id
@@ -877,11 +881,35 @@ export async function createTask(
   }
   await member(ctx, input.projectId);
   await validateAssignee(ctx, input.projectId, input.assigneeId);
+  function reuseMessageTask(taskId: string) {
+    const guard = projectGuard(ctx, input.projectId);
+    guard.query +=
+      " AND EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=? AND source_message_id=?)";
+    guard.values.push(taskId, input.projectId, input.sourceMessageId);
+    // A reused conversion is also a successful operation. Keep its receipt so
+    // a lost response can be replayed after the source is deleted.
+    return atomic(
+      ctx,
+      "task.create",
+      input,
+      guard,
+      { id: taskId, reused: true },
+      [],
+    );
+  }
   let attachmentIds = input.attachmentIds;
   if (input.sourceMessageId) {
+    // A successful conversion survives deletion of its source, including a
+    // retry after the original response was lost. Membership was checked above.
+    const previous = await replayOperation<{ id: string; reused: boolean }>(
+      ctx,
+      "task.create",
+      input,
+    );
+    if (previous) return previous;
     const message = await sql(
       ctx,
-      "SELECT id FROM messages WHERE id=? AND project_id=?",
+      "SELECT id FROM messages WHERE id=? AND project_id=? AND deleted_at IS NULL",
       input.sourceMessageId,
       input.projectId,
     ).first();
@@ -889,10 +917,11 @@ export async function createTask(
       throw new ORPCError("NOT_FOUND", { message: "元の投稿が見つかりません" });
     const existing = await sql(
       ctx,
-      "SELECT id FROM tasks WHERE source_message_id=?",
+      "SELECT id FROM tasks WHERE source_message_id=? AND project_id=?",
       input.sourceMessageId,
+      input.projectId,
     ).first<{ id: string }>();
-    if (existing) return { id: existing.id, reused: true };
+    if (existing) return reuseMessageTask(existing.id);
     const sourceAttachments = await rows<{ id: string }>(
       ctx,
       "SELECT l.attachment_id AS id FROM attachment_links l JOIN messages m ON m.id=l.target_id WHERE l.target_type='message' AND l.target_id=? AND m.created_at>?",
@@ -938,6 +967,11 @@ export async function createTask(
     attachmentIds,
     input.assigneeId ? [input.assigneeId] : [],
   );
+  if (input.sourceMessageId) {
+    guard.query +=
+      " AND EXISTS(SELECT 1 FROM messages WHERE id=? AND project_id=? AND deleted_at IS NULL)";
+    guard.values.push(input.sourceMessageId, input.projectId);
+  }
   if (input.sourceNoteId) {
     guard.query +=
       " AND EXISTS(SELECT 1 FROM personal_notes WHERE id=? AND user_id=? AND version=? AND task_id IS NULL)";
@@ -1088,7 +1122,7 @@ export async function createTask(
         input.sourceMessageId,
         input.projectId,
       ).first<{ id: string }>();
-      if (existing) return { id: existing.id, reused: true };
+      if (existing) return reuseMessageTask(existing.id);
     }
     throw error;
   }
@@ -1371,24 +1405,86 @@ export async function editMessage(
     input.id,
   ).first<{ projectId: string; authorId: string }>();
   if (!message) throw new ORPCError("NOT_FOUND");
-  const membership = await member(ctx, message.projectId);
-  if (message.authorId !== ctx.user.id && membership.role !== "admin")
-    throw new ORPCError("FORBIDDEN");
+  await member(ctx, message.projectId);
+  if (message.authorId !== ctx.user.id)
+    throw new ORPCError("FORBIDDEN", {
+      message: "メッセージを編集・削除できるのは投稿した本人だけです",
+    });
   const result = await atomic(
     ctx,
     "message.edit",
     input,
-    projectGuard(ctx, message.projectId, message.authorId !== ctx.user.id),
+    projectGuard(ctx, message.projectId),
     { id: input.id },
     [
       sql(
         ctx,
-        "UPDATE messages SET body=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+        "UPDATE messages SET body=?,version=version+1,updated_at=? WHERE id=? AND project_id=? AND author_id=? AND version=? AND deleted_at IS NULL",
         input.body,
         new Date().toISOString(),
         input.id,
+        message.projectId,
+        ctx.user.id,
         input.version,
       ),
+    ],
+    true,
+  );
+  notify(ctx, message.projectId);
+  return result;
+}
+
+export async function deleteMessage(
+  ctx: Context,
+  input: { id: string; version: number; operationId: string },
+) {
+  const message = await sql(
+    ctx,
+    "SELECT project_id AS projectId,author_id AS authorId,deleted_at AS deletedAt FROM messages WHERE id=?",
+    input.id,
+  ).first<{ projectId: string; authorId: string; deletedAt: string | null }>();
+  if (!message) throw new ORPCError("NOT_FOUND");
+  await member(ctx, message.projectId);
+  if (message.authorId !== ctx.user.id)
+    throw new ORPCError("FORBIDDEN", {
+      message: "メッセージを編集・削除できるのは投稿した本人だけです",
+    });
+  // Authorize retries too, but a lost response must not turn a successful delete
+  // into an error. An operation ID cannot be reused with another input or user.
+  const previous = await replayOperation<{ id: string }>(
+    ctx,
+    "message.delete",
+    input,
+  );
+  if (previous) return previous;
+  if (message.deletedAt) throw new ORPCError("NOT_FOUND");
+  const now = new Date().toISOString();
+  const result = await atomic(
+    ctx,
+    "message.delete",
+    input,
+    projectGuard(ctx, message.projectId),
+    { id: input.id },
+    [
+      // Keep the sequence and thread links so other people's replies and linked
+      // tasks survive. Erase the original text and mention identities.
+      sql(
+        ctx,
+        "UPDATE messages SET body=?,mentions='[]',deleted_at=?,updated_at=?,version=version+1 WHERE id=? AND project_id=? AND author_id=? AND version=? AND deleted_at IS NULL",
+        "このメッセージは削除されました。",
+        now,
+        now,
+        input.id,
+        message.projectId,
+        ctx.user.id,
+        input.version,
+      ),
+      sql(
+        ctx,
+        "DELETE FROM attachment_links WHERE target_type='message' AND target_id=?",
+        input.id,
+      ),
+      sql(ctx, "DELETE FROM notifications WHERE message_id=?", input.id),
     ],
     true,
   );

@@ -325,6 +325,17 @@ export default function App() {
       id ? `/?project=${encodeURIComponent(id)}` : "/",
     );
   }
+  function selectChatProject(id: string) {
+    setChatMessageTarget(null);
+    if (selectedProject) {
+      setSelectedProject(id);
+      history.replaceState(
+        null,
+        "",
+        `/?project=${encodeURIComponent(id)}&tab=chat`,
+      );
+    } else setHomeChatProjectId(id);
+  }
   function closeTask() {
     setNewDueDate(undefined);
     setNewProjectId(undefined);
@@ -755,7 +766,9 @@ export default function App() {
             <Settings size={19} />
           </button>
         </header>
-        <div className="page-content">
+        <div
+          className={`page-content ${tab === "chat" ? "chat-page-content" : ""}`}
+        >
           {(!workspace.online || workspace.isError) && (
             <div className="offline-banner">
               <WifiOff size={16} />
@@ -773,7 +786,7 @@ export default function App() {
               </small>
             </div>
           )}
-          {snapshot.truncated && (
+          {snapshot.truncated && tab !== "chat" && (
             <div className="notice-banner">
               表示上限に達しています。チャットは「以前のメッセージを表示」で続きを確認できます。
             </div>
@@ -786,99 +799,103 @@ export default function App() {
                 onOpen={() => setFriendsOpen(true)}
               />
             )}
-            <div className="page-heading">
-              <div>
-                <div className="eyebrow">
-                  {project
-                    ? "プロジェクト"
-                    : section === "mine"
-                      ? "自分のタスク"
-                      : "チームスペース"}
-                  <span />
-                  {new Intl.DateTimeFormat("ja-JP", {
-                    month: "long",
-                    day: "numeric",
-                    weekday: "short",
-                    timeZone: "Asia/Tokyo",
-                  }).format(new Date())}
+            {tab !== "chat" && (
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">
+                    {project
+                      ? "プロジェクト"
+                      : section === "mine"
+                        ? "自分のタスク"
+                        : "チームスペース"}
+                    <span />
+                    {new Intl.DateTimeFormat("ja-JP", {
+                      month: "long",
+                      day: "numeric",
+                      weekday: "short",
+                      timeZone: "Asia/Tokyo",
+                    }).format(new Date())}
+                  </div>
+                  <h1>
+                    {project ? (
+                      <span
+                        className="project-heading-icon"
+                        style={{
+                          backgroundColor: `${project.color}18`,
+                          color: project.color,
+                        }}
+                      >
+                        {project.emoji ? (
+                          <span className="project-emoji">{project.emoji}</span>
+                        ) : (
+                          <FolderClosed size={25} />
+                        )}
+                      </span>
+                    ) : (
+                      <span className="project-heading-icon">
+                        {section === "mine" ? (
+                          <CircleCheck size={25} />
+                        ) : (
+                          <LayoutDashboard size={25} />
+                        )}
+                      </span>
+                    )}
+                    {title}
+                  </h1>
+                  {project?.description && <p>{project.description}</p>}
                 </div>
-                <h1>
-                  {project ? (
-                    <span
-                      className="project-heading-icon"
-                      style={{
-                        backgroundColor: `${project.color}18`,
-                        color: project.color,
-                      }}
-                    >
-                      {project.emoji ? (
-                        <span className="project-emoji">{project.emoji}</span>
-                      ) : (
-                        <FolderClosed size={25} />
-                      )}
-                    </span>
-                  ) : (
-                    <span className="project-heading-icon">
-                      {section === "mine" ? (
-                        <CircleCheck size={25} />
-                      ) : (
-                        <LayoutDashboard size={25} />
-                      )}
-                    </span>
-                  )}
-                  {title}
-                </h1>
-                {project?.description && <p>{project.description}</p>}
-              </div>
-              <div className="heading-actions">
-                <button
-                  type="button"
-                  className="profile-avatar-button"
-                  aria-label="プロフィールを開く"
-                  title="プロフィール"
-                  onClick={() => openProfile()}
-                >
-                  <Avatar person={snapshot.user} />
-                </button>
-                {project && (
-                  <Button
-                    variant="outline"
-                    onClick={() => setProjectDialog(project.id)}
-                    disabled={disabled}
+                <div className="heading-actions">
+                  <button
+                    type="button"
+                    className="profile-avatar-button"
+                    aria-label="プロフィールを開く"
+                    title="プロフィール"
+                    onClick={() => openProfile()}
                   >
-                    <Settings2 size={14} />
-                    プロジェクトの設定
+                    <Avatar person={snapshot.user} />
+                  </button>
+                  {project && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setProjectDialog(project.id)}
+                      disabled={disabled}
+                    >
+                      <Settings2 size={14} />
+                      プロジェクトの設定
+                    </Button>
+                  )}
+                  <Button
+                    className="primary-button"
+                    onClick={() => {
+                      setNewDueDate(undefined);
+                      setNewProjectId(undefined);
+                      setNewStatus("todo");
+                      setNewTask(true);
+                      setTaskId(null);
+                      setSourceDetails(null);
+                    }}
+                    disabled={disabled || !snapshot.projects.length}
+                  >
+                    <Plus size={16} />
+                    タスクを追加
                   </Button>
-                )}
-                <Button
-                  className="primary-button"
-                  onClick={() => {
-                    setNewDueDate(undefined);
-                    setNewProjectId(undefined);
-                    setNewStatus("todo");
-                    setNewTask(true);
-                    setTaskId(null);
-                    setSourceDetails(null);
-                  }}
-                  disabled={disabled || !snapshot.projects.length}
-                >
-                  <Plus size={16} />
-                  タスクを追加
-                </Button>
+                </div>
               </div>
-            </div>
-            <TaskOverview
-              tasks={scopedTasks}
-              serverSummary={summaryQuery.data ?? fallbackSummary}
-              summaryError={summaryQuery.isError && readable}
-              onRetrySummary={() => void summaryQuery.refetch()}
-              cards={snapshot.layout.summaryCards}
-              disabled={disabled || !snapshot.workspace}
-              onSelect={setSummaryCard}
-              onSave={(summaryCards) =>
-                saveLayout({ ...snapshot.layout, summaryCards })
-              }
-            />
+            )}
+            {tab !== "chat" && (
+              <TaskOverview
+                tasks={scopedTasks}
+                serverSummary={summaryQuery.data ?? fallbackSummary}
+                summaryError={summaryQuery.isError && readable}
+                onRetrySummary={() => void summaryQuery.refetch()}
+                cards={snapshot.layout.summaryCards}
+                disabled={disabled || !snapshot.workspace}
+                onSelect={setSummaryCard}
+                onSave={(summaryCards) =>
+                  saveLayout({ ...snapshot.layout, summaryCards })
+                }
+              />
+            )}
             <div className="content-tabs">
               <button
                 type="button"
@@ -958,28 +975,15 @@ export default function App() {
               onOpen={openTask}
             />
           ) : tab === "chat" ? (
-            !chatProject ? (
-              <ChatProjects
-                snapshot={snapshot}
-                onSelect={setHomeChatProjectId}
-              />
-            ) : (
-              <>
-                {!project && (
-                  <div className="chat-project-back">
-                    <Button
-                      variant="outline"
-                      onClick={() => setHomeChatProjectId(null)}
-                    >
-                      プロジェクトを選び直す
-                    </Button>
-                    <strong>{chatProject.name}</strong>
-                  </div>
-                )}
+            <div
+              className={`chat-workspace ${chatProject ? "has-project" : ""}`}
+            >
+              {chatProject ? (
                 <Chat
                   key={`${snapshot.user.id}:${chatProject.id}`}
                   snapshot={snapshot}
                   project={chatProject}
+                  onSelectProject={selectChatProject}
                   disabled={disabled}
                   requestedMessage={chatMessageTarget}
                   onRequestHandled={() => setChatMessageTarget(null)}
@@ -1005,8 +1009,13 @@ export default function App() {
                   }}
                   onTask={openTaskId}
                 />
-              </>
-            )
+              ) : (
+                <ChatProjects
+                  snapshot={snapshot}
+                  onSelect={selectChatProject}
+                />
+              )}
+            </div>
           ) : (
             <>
               <div className="view-toolbar">

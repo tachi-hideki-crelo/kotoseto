@@ -81,6 +81,7 @@ import {
   completedTaskHistory,
   createMessage,
   createTask,
+  deleteMessage,
   deleteTask,
   editMessage,
   member,
@@ -610,7 +611,7 @@ export const appRouter = {
             }
           >(
             context,
-            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) ORDER BY mp.sequence DESC LIMIT 50",
+            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.deleted_at AS deletedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) ORDER BY mp.sequence DESC LIMIT 50",
             input.projectId,
             context.user.id,
           );
@@ -636,7 +637,7 @@ export const appRouter = {
             }
           >(
             context,
-            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) AND instr(lower(m.body),lower(?))>0 ORDER BY m.created_at DESC,m.id DESC LIMIT 51",
+            "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.deleted_at AS deletedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=? AND EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=m.project_id AND pm.user_id=?) AND m.deleted_at IS NULL AND instr(lower(m.body),lower(?))>0 ORDER BY m.created_at DESC,m.id DESC LIMIT 51",
             input.projectId,
             context.user.id,
             input.query,
@@ -654,7 +655,7 @@ export const appRouter = {
       runService("message.get", context, async () => {
         const record = await sql(
           context,
-          "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.id=?",
+          "SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.deleted_at AS deletedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.id=? AND m.deleted_at IS NULL",
           input.id,
         ).first<
           Omit<import("@taskroom/shared").Message, "mentions"> & {
@@ -711,6 +712,17 @@ export const appRouter = {
       .handler(({ context, input }) =>
         runService("message.edit", context, () => editMessage(context, input)),
       ),
+    delete: p
+      .input(
+        operationSchema
+          .extend({ id: idSchema, version: z.number().int().positive() })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("message.delete", context, () =>
+          deleteMessage(context, input),
+        ),
+      ),
     older: p
       .input(
         z
@@ -740,7 +752,7 @@ export const appRouter = {
             mentions: string;
           }>(
             context,
-            `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=?${input.before ? " AND (m.created_at<? OR (m.created_at=? AND m.id<?))" : ""} ORDER BY m.created_at DESC,m.id DESC LIMIT 50`,
+            `SELECT m.id,m.project_id AS projectId,m.author_id AS authorId,m.body,m.version,m.created_at AS createdAt,m.updated_at AS updatedAt,m.deleted_at AS deletedAt,m.mentions,t.id AS taskId,mp.sequence FROM messages m JOIN message_positions mp ON mp.message_id=m.id LEFT JOIN tasks t ON t.source_message_id=m.id WHERE m.project_id=?${input.before ? " AND (m.created_at<? OR (m.created_at=? AND m.id<?))" : ""} ORDER BY m.created_at DESC,m.id DESC LIMIT 50`,
             input.projectId,
             ...(input.before
               ? [input.before, input.before, input.beforeId]

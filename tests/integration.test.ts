@@ -177,7 +177,9 @@ beforeAll(async () => {
     (await readFile(
       "packages/db/migrations/0015_friends_invitations.sql",
       "utf8",
-    ))
+    )) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile("packages/db/migrations/0018_message_deletion.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -434,6 +436,96 @@ describe("server authorization and input boundaries", () => {
 });
 
 describe("atomic writes, optimistic versions and idempotency", () => {
+  it("loads every snapshot collection beyond 100 projects while preserving membership boundaries", async () => {
+    const lastProject = op();
+    const ids: string[] = [
+      ...Array.from({ length: 104 }, () => op()),
+      lastProject,
+    ];
+    const hidden = op();
+    const all = JSON.stringify([...ids, hidden]);
+    try {
+      await db
+        .prepare(
+          "INSERT INTO projects(id,workspace_id,name,color,created_at,host_id) SELECT value,'workspace-main','多数プロジェクトの検証','#725bd4','2026-10-17',CASE WHEN value=? THEN 'demo-outsider' ELSE 'demo-owner' END FROM json_each(?)",
+        )
+        .bind(hidden, all)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO project_members(project_id,user_id,role) SELECT value,CASE WHEN value=? THEN 'demo-outsider' ELSE 'demo-owner' END,'admin' FROM json_each(?)",
+        )
+        .bind(hidden, all)
+        .run();
+      const visibleTask = await owner.tasks.create({
+        ...defaults,
+        projectId: lastProject,
+        operationId: op(),
+      });
+      const visibleMessage = await owner.messages.create({
+        projectId: lastProject,
+        body: "100件より後の投稿",
+        operationId: op(),
+      });
+      const hiddenTask = await outsider.tasks.create({
+        ...defaults,
+        projectId: hidden,
+        operationId: op(),
+      });
+      const hiddenMessage = await outsider.messages.create({
+        projectId: hidden,
+        body: "別メンバーだけの投稿",
+        operationId: op(),
+      });
+      for (const completedHistory of [false, true]) {
+        const result = await owner.snapshot({ completedHistory });
+        expect(result.projects.map((project) => project.id)).toEqual(
+          expect.arrayContaining(ids),
+        );
+        expect(result.projects.some((project) => project.id === hidden)).toBe(
+          false,
+        );
+        expect(result.tasks.some((task) => task.id === visibleTask.id)).toBe(
+          true,
+        );
+        expect(result.tasks.some((task) => task.id === hiddenTask.id)).toBe(
+          false,
+        );
+        expect(
+          result.messages.some((message) => message.id === visibleMessage.id),
+        ).toBe(true);
+        expect(
+          result.messages.some((message) => message.id === hiddenMessage.id),
+        ).toBe(false);
+        expect(
+          result.people.filter((person) => ids.includes(person.projectId)),
+        ).toHaveLength(ids.length);
+        expect(
+          result.people.some((person) => person.projectId === hidden),
+        ).toBe(false);
+      }
+    } finally {
+      for (const table of [
+        "notifications",
+        "tasks",
+        "messages",
+        "project_members",
+      ])
+        await db
+          .prepare(
+            `DELETE FROM ${table} WHERE project_id IN (SELECT value FROM json_each(?))`,
+          )
+          .bind(all)
+          .run();
+      await db
+        .prepare(
+          "DELETE FROM projects WHERE id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(all)
+        .run();
+    }
+  });
+
   it("replays an identical create once and rejects operation ID reuse with different content", async () => {
     const input = { ...defaults, projectId: "project-web", operationId: op() };
     const first = await owner.tasks.create(input),
