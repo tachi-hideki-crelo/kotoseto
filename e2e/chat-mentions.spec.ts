@@ -500,7 +500,7 @@ test("touch mention selection works in narrow light and dark themes", async ({
   });
   await expect(page.locator(".message-mention")).toHaveCSS(
     "color",
-    "rgb(139, 195, 255)",
+    "rgb(98, 173, 255)",
   );
   await expect(page.locator(".message-mention")).toHaveCSS(
     "background-color",
@@ -511,4 +511,242 @@ test("touch mention selection works in narrow light and dark themes", async ({
     fullPage: true,
   });
   await context.close();
+});
+
+test("mouse selection survives a membership refresh between pressing and releasing the candidate", async ({
+  page,
+}) => {
+  let includeEarlierMember = false;
+  await page.route("**/api/rpc/snapshot", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (includeEarlierMember) {
+      const member = data.json.people.find(
+        (person: { id: string; projectId: string }) =>
+          person.projectId === projectId && person.id === "demo-member",
+      );
+      data.json.people.unshift({
+        ...member,
+        id: "qa-new-candidate",
+        name: "Alice",
+        email: "alice@example.test",
+      });
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await start(page);
+  await input(page).fill("@");
+  const option = page.getByRole("option", { name: /佐藤 美咲/ });
+  const box = await option.boundingBox();
+  if (!box) throw new Error("Mention candidate is not visible");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  try {
+    includeEarlierMember = true;
+    await client("demo-member").messages.create({
+      projectId,
+      body: "候補の選択中に新しいメンバーを同期",
+      operationId: crypto.randomUUID(),
+    });
+    await expect(
+      page.locator(".chat-main .message-body").filter({
+        hasText: "候補の選択中に新しいメンバーを同期",
+      }),
+    ).toBeVisible();
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(input(page)).toHaveValue("@佐藤 美咲 ");
+  await expect(page.locator(".chat-main .draft-mention")).toHaveText(
+    "@佐藤 美咲",
+  );
+  await input(page).pressSequentially("宛先を維持して送信");
+  await input(page).press("Meta+Enter");
+  await expect(input(page)).toHaveValue("");
+  const posted = (await client().threads.list({ projectId })).messages.find(
+    (message) => message.body.includes("宛先を維持して送信"),
+  );
+  expect(posted?.mentions).toEqual(["demo-member"]);
+  expect(
+    (await client("demo-member").snapshot()).notifications.some(
+      (notice) => notice.kind === "mention" && notice.messageId === posted?.id,
+    ),
+  ).toBe(true);
+});
+
+test("selected mentions are blue before sending in both channel and thread drafts", async ({
+  page,
+}) => {
+  await start(page);
+  await input(page).fill("@");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  const mainHighlight = page.locator(".chat-main .chat-draft-highlight");
+  await expect(mainHighlight).toHaveAttribute("aria-hidden", "true");
+  await expect(mainHighlight.locator(".draft-mention")).toHaveCSS(
+    "color",
+    "rgb(7, 91, 200)",
+  );
+  await input(page).pressSequentially("確認お願いします\n次の行も入力できます");
+  await expect(input(page)).toHaveValue(
+    "@佐藤 美咲 確認お願いします\n次の行も入力できます",
+  );
+  await page.locator(".chat-main .composer").screenshot({
+    path: "output/chat-input-recheck/2026-10-17/draft-mention-light.png",
+  });
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await expect(mainHighlight.locator(".draft-mention")).toHaveCSS(
+    "color",
+    "rgb(98, 173, 255)",
+  );
+  await page.locator(".chat-main .composer").screenshot({
+    path: "output/chat-input-recheck/2026-10-17/draft-mention-dark.png",
+  });
+  await page
+    .getByRole("button", { name: "スレッドで返信", exact: true })
+    .click();
+  const reply = page.getByLabel("スレッドへの返信", { exact: true });
+  await reply.fill("@");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  await expect(reply).toHaveValue("@佐藤 美咲 ");
+  await expect(page.locator(".chat-thread-panel .draft-mention")).toHaveCSS(
+    "color",
+    "rgb(98, 173, 255)",
+  );
+  await page.setViewportSize({ width: 360, height: 844 });
+  await expect(reply).toBeVisible();
+  await expect(reply).toHaveCSS("font-size", "16px");
+  await expect(
+    page.locator(".chat-thread-panel .chat-draft-highlight"),
+  ).toHaveCSS("font-size", "16px");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("draft highlighting follows textarea scrolling and preserves readable forced colors", async ({
+  page,
+}) => {
+  await start(page);
+  await input(page).fill("@");
+  await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+  await input(page).pressSequentially(
+    `<img src=x onerror=alert(1)>\n${"複数行の入力を確認します\n".repeat(25)}`,
+  );
+  const highlight = page.locator(".chat-main .chat-draft-highlight");
+  await expect(highlight).toContainText("<img src=x onerror=alert(1)>");
+  await expect(highlight.locator("img,script")).toHaveCount(0);
+  await input(page).hover();
+  await page.mouse.wheel(0, 1500);
+  await expect
+    .poll(() => input(page).evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await highlight.evaluate((element) => element.scrollTop)).toBe(
+    await input(page).evaluate((element) => element.scrollTop),
+  );
+  expect(await highlight.evaluate((element) => element.clientWidth)).toBe(
+    await input(page).evaluate((element) => element.clientWidth),
+  );
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(highlight).toHaveCSS("display", "none");
+  await expect(input(page)).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
+  await expect(input(page)).toHaveValue(/複数行の入力を確認します/);
+});
+
+test("a removed same-named recipient is not highlighted as a remaining member", async ({
+  page,
+}) => {
+  let sameName = false;
+  let removed = false;
+  await page.route("**/api/rpc/snapshot", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.json.people = data.json.people
+      .filter(
+        (person: { id: string; projectId: string }) =>
+          !removed ||
+          person.projectId !== projectId ||
+          person.id !== "demo-member",
+      )
+      .map((person: { id: string; projectId: string; name: string }) =>
+        person.projectId === projectId &&
+        (person.id === "demo-owner" || sameName)
+          ? { ...person, name: "Alex" }
+          : person,
+      );
+    await route.fulfill({ response, json: data });
+  });
+  await start(page);
+  await input(page).fill("@");
+  await page.getByRole("option", { name: /Alex/ }).click();
+  await expect(input(page)).toHaveValue("@Alex ");
+  sameName = true;
+  await client().messages.create({
+    projectId,
+    body: "同名のメンバーへの変更を同期",
+    operationId: crypto.randomUUID(),
+  });
+  await expect(page.locator(".chat-main .message-body")).toContainText([
+    "別のメンバーの投稿",
+    "同名のメンバーへの変更を同期",
+  ]);
+  await input(page).pressSequentially("@");
+  await page.getByRole("option", { name: /member@example.test/ }).click();
+  await expect(input(page)).toHaveValue("@Alex @Alex <member@example.test> ");
+  // Deleting the first mention retains both explicitly selected identities.
+  await input(page).fill("@Alex <member@example.test> 退出後の宛先を確認");
+  await expect(page.locator(".chat-main .draft-mention")).toHaveText(
+    "@Alex <member@example.test>",
+  );
+  removed = true;
+  await client().messages.create({
+    projectId,
+    body: "メンバーの退出を同期",
+    operationId: crypto.randomUUID(),
+  });
+  await expect(
+    page.locator(".chat-main .message-body").filter({
+      hasText: "メンバーの退出を同期",
+    }),
+  ).toBeVisible();
+  await expect(page.locator(".chat-main .draft-mention")).toHaveCount(0);
+  await expect(page.locator(".chat-main .chat-draft-highlight")).toContainText(
+    "@Alex <member@example.test> 退出後の宛先を確認",
+  );
+  await input(page).press("Meta+Enter");
+  await expect(input(page)).toHaveValue("");
+  const posted = (await client().threads.list({ projectId })).messages.find(
+    (message) => message.body.includes("退出後の宛先を確認"),
+  );
+  expect(posted?.mentions).toEqual([]);
+});
+
+test("a recipient selected during Chrome IME composition can be continued and sent", async ({
+  page,
+}) => {
+  await start(page);
+  await input(page).focus();
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send("Input.imeSetComposition", {
+      text: "@佐藤",
+      selectionStart: 3,
+      selectionEnd: 3,
+    });
+    await page.getByRole("option", { name: /佐藤 美咲/ }).click();
+    await expect(input(page)).toHaveValue("@佐藤 美咲 ");
+    await expect(page.locator(".chat-main .draft-mention")).toHaveText(
+      "@佐藤 美咲",
+    );
+    await input(page).pressSequentially("変換中に選択した宛先への確認");
+    await input(page).press("Meta+Enter");
+    await expect(input(page)).toHaveValue("");
+    const posted = (await client().threads.list({ projectId })).messages.find(
+      (message) => message.body.includes("変換中に選択した宛先への確認"),
+    );
+    expect(posted?.mentions).toEqual(["demo-member"]);
+  } finally {
+    await session.detach();
+  }
 });

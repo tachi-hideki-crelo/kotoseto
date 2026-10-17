@@ -5,6 +5,7 @@ import {
   mentionCandidates,
   mentionedIds,
   mentionQuery,
+  mentionSegments,
   mentionToken,
   type SelectedMention,
 } from "@taskroom/shared";
@@ -59,6 +60,7 @@ export function ChatComposer({
     [dismissed, setDismissed] = useState(false),
     [activeId, setActiveId] = useState<string | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const draftHighlight = useRef<HTMLDivElement>(null);
   const composerGroup = useRef<HTMLFieldSetElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
   const composing = useRef(false);
@@ -84,6 +86,23 @@ export function ChatComposer({
     composer.current.setSelectionRange(cursor, cursor);
   }, [draft.body, selection.start, selection.end]);
   const people = snapshot.people.filter((p) => p.projectId === project.id);
+  const selectedTokens = new Set(
+    draft.mentions
+      .filter((mention) => people.some((person) => person.id === mention.id))
+      .map((mention) => mention.token),
+  );
+  const draftSegments = mentionSegments(
+    draft.body,
+    [],
+    draft.mentions.map((mention) => mention.token),
+  );
+  function syncDraftScroll() {
+    if (draftHighlight.current && composer.current) {
+      draftHighlight.current.scrollTop = composer.current.scrollTop;
+      draftHighlight.current.scrollLeft = composer.current.scrollLeft;
+    }
+  }
+  useLayoutEffect(syncDraftScroll, [draft.body]);
   const id = rootId ? `thread-composer-${rootId}` : "chat-composer";
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const query = mentionQuery(
@@ -127,6 +146,7 @@ export function ChatComposer({
     const token = mentionToken(person, people);
     const next = insertMention(draft.body, token, range);
     if (next.body.length > 10000) return;
+    composing.current = false;
     pendingCursor.current = next.cursor;
     committedMention.current = next.mention;
     onDraft({
@@ -258,7 +278,12 @@ export function ChatComposer({
                   aria-selected={index === activeIndex}
                   onFocus={() => setActiveId(person.id)}
                   onMouseDown={(e) => e.preventDefault()}
-                  onPointerDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button === 0) {
+                      e.preventDefault();
+                      selectPerson(person);
+                    }
+                  }}
                   onClick={() => selectPerson(person)}
                 >
                   <Avatar person={person} />
@@ -273,10 +298,27 @@ export function ChatComposer({
             )}
           </div>
         )}
+        <div
+          ref={draftHighlight}
+          className="chat-draft-highlight"
+          aria-hidden="true"
+        >
+          {draftSegments.map((segment) =>
+            selectedTokens.has(segment.text) ? (
+              <span key={segment.start} className="draft-mention">
+                {segment.text}
+              </span>
+            ) : (
+              segment.text
+            ),
+          )}
+          {"\n"}
+        </div>
         <textarea
           ref={composer}
           id={id}
           value={draft.body}
+          onScroll={syncDraftScroll}
           onChange={(e) => {
             onDraft({ body: e.target.value });
             setSelection({

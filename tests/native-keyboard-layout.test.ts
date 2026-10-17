@@ -79,7 +79,7 @@ interface NativeAvoider {
   _updateBottomIfNecessary: () => Promise<void>;
   componentDidUpdate: (props: KeyboardFrame, state: { bottom: number }) => void;
 }
-function installedAvoider() {
+function installedAvoider(os = "ios") {
   // Exercise the installed RN lifecycle, not a copied keyboard-padding formula.
   const source = readFileSync(
     "node_modules/react-native/Libraries/Components/Keyboard/KeyboardAvoidingView.js",
@@ -115,7 +115,7 @@ function installedAvoider() {
     "../../StyleSheet/StyleSheet": {
       compose: (a: unknown, b: unknown) => [a, b],
     },
-    "../../Utilities/Platform": { OS: "ios" },
+    "../../Utilities/Platform": { OS: os },
     "../AccessibilityInfo/AccessibilityInfo": {
       prefersCrossFadeTransitions: async () => false,
     },
@@ -188,22 +188,66 @@ it.each([
   ["ios", "test-user", false, true],
   ["ios", null, false, false],
   ["ios", "test-user", true, false],
-  ["android", "test-user", false, false],
+  ["android", "test-user", false, true],
+  ["android", null, false, false],
+  ["android", "test-user", true, false],
 ] as const)(
-  "uses root avoidance only for authenticated iOS (%s, %s, invalid=%s)",
+  "uses root avoidance only for authenticated native sessions (%s, %s, invalid=%s)",
   (os, userId, authInvalid, enabled) => {
     Object.assign(state, { os, userId, authInvalid });
     const html = renderToStaticMarkup(createElement(RootLayout));
     const frame = state.frames.at(-1);
     expect(state.frames).toHaveLength(1);
     expect(frame?.enabled).toBe(enabled);
-    expect(frame?.behavior).toBe(os === "ios" ? "padding" : undefined);
+    expect(frame?.behavior).toBe("padding");
     expect(frame?.keyboardVerticalOffset ?? 0).toBe(0);
     // Banner changes and hiding Home's header must not move the avoidance frame.
-    // AuthPanel already avoids the keyboard, so anonymous/invalid sessions use it alone.
+    // AuthPanel owns its keyboard layout, so anonymous/invalid sessions use it alone.
     expect(html).toContain(
       '<div data-keyboard-frame="true"><aside id="app-update"></aside><main id="routes">',
     );
+  },
+);
+
+it.each(["overlay", "resize-before-event", "resize-after-event"])(
+  "keeps the Android viewport above the IME without double compensation (%s)",
+  async (mode) => {
+    Object.assign(state, {
+      os: "android",
+      userId: "test-user",
+      authInvalid: false,
+    });
+    renderToStaticMarkup(createElement(RootLayout));
+    const frame = state.frames.at(-1);
+    if (!frame) throw new Error("Missing native keyboard frame");
+    const Native = installedAvoider("android");
+    const avoider = new Native(frame);
+    let height = 844;
+    const layout = async (nextHeight: number) => {
+      height = nextHeight;
+      await avoider._onLayout({
+        persist() {},
+        nativeEvent: { layout: { x: 0, y: 0, width: 390, height } },
+      });
+    };
+    await layout(844);
+    if (mode === "resize-before-event") await layout(524);
+    avoider._keyboardEvent = {
+      duration: 0,
+      endCoordinates: { screenY: 524, height: 320 },
+    };
+    await avoider._updateBottomIfNecessary();
+    if (mode === "resize-after-event") await layout(524);
+    expect(height - avoider.state.bottom).toBe(524);
+    // Emoji/input-language panels can change IME height while it stays open.
+    avoider._keyboardEvent.endCoordinates = { screenY: 444, height: 400 };
+    await avoider._updateBottomIfNecessary();
+    if (mode !== "overlay") await layout(444);
+    expect(height - avoider.state.bottom).toBe(444);
+    avoider._keyboardEvent = null;
+    await avoider._updateBottomIfNecessary();
+    await layout(844);
+    expect(avoider.state.bottom).toBe(0);
   },
 );
 

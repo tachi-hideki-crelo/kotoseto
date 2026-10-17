@@ -87,7 +87,7 @@
   --muted-foreground: #b3bedb;
   --primary: #b4a1ff;
   --primary-foreground: #261d43;
-  --mention-foreground: #8bc3ff;
+  --mention-foreground: #62adff;
   --mention-background: #1c3657;
   --secondary: #353047;
   --secondary-foreground: #ddd4ff;
@@ -2634,6 +2634,46 @@ dialog::backdrop {
   min-height: 88px;
   color: var(--foreground);
 }
+.chat-input-wrap > textarea,
+.chat-draft-highlight {
+  padding: 2px;
+  font-size: 14px;
+  line-height: 1.8;
+  letter-spacing: normal;
+  scrollbar-gutter: stable;
+}
+.chat-input-wrap > textarea {
+  display: block;
+  position: relative;
+  color: transparent;
+  caret-color: var(--foreground);
+}
+.chat-input-wrap > textarea::placeholder {
+  color: var(--muted-foreground);
+}
+.chat-draft-highlight {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: var(--foreground);
+}
+.draft-mention {
+  color: var(--mention-foreground);
+  background: var(--mention-background);
+  border-radius: 3px;
+}
+@media (forced-colors: active) {
+  .chat-input-wrap > textarea {
+    color: CanvasText;
+    caret-color: CanvasText;
+  }
+  .chat-draft-highlight {
+    display: none;
+  }
+}
 .composer > .upload-field {
   margin-top: 6px;
 }
@@ -3399,6 +3439,7 @@ dialog::backdrop {
   .field textarea,
   .stack-form > textarea,
   .composer textarea,
+  .composer .chat-draft-highlight,
   .chat-search input {
     font-size: 16px;
   }
