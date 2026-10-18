@@ -5,7 +5,7 @@
     "slug": "kotoseto",
     "scheme": "kotoseto",
     "platforms": ["ios", "android"],
-    "version": "0.1.32",
+    "version": "0.1.33",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -14,7 +14,7 @@
       "bundleIdentifier": "dev.crelo.kotoseto"
     },
     "android": {
-      "versionCode": 33,
+      "versionCode": 34,
       "softwareKeyboardLayoutMode": "resize",
       "package": "dev.crelo.kotoseto",
       "googleServicesFile": "./google-services.json",
