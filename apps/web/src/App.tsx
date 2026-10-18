@@ -76,6 +76,7 @@ import { VIEW_ICONS, VIEW_LABELS, ViewPanel } from "./components/Views";
 import { api, errorMessage, unauthorized } from "./lib/api";
 import { clearCache } from "./lib/cache";
 import type { LayoutUpdate } from "./lib/layout-writes";
+import { setLoginScreenVisible } from "./lib/login-screen";
 import { useLayoutEditor } from "./lib/use-layout-editor";
 import { useWorkspace } from "./lib/workspace";
 
@@ -108,6 +109,11 @@ export default function App() {
   const pendingTaskChanges = useRef(new Map<string, Promise<unknown>>());
   const layoutEditor = useLayoutEditor(workspace.data, workspace.refresh);
   const snapshot = layoutEditor.snapshot;
+  const showingLogin = !snapshot || Boolean(passwordResetToken);
+  useEffect(() => {
+    setLoginScreenVisible(showingLogin);
+    return () => setLoginScreenVisible(false);
+  }, [showingLogin]);
   const queryClient = useQueryClient();
   const { setTheme } = useTheme();
   const [selectedProject, setSelectedProject] = useState<string | null>(
