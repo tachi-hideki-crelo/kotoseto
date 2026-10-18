@@ -161,7 +161,7 @@ describe("multi-select views", () => {
       task("wrong-assignee", { assigneeId: "outsider" }),
       task("wrong-day", { dueDate: "2026-11-01" }),
     ];
-    for (const type of ["list", "calendar", "board", "cards"] as const) {
+    for (const type of ["list", "calendar", "board"] as const) {
       const selected = {
         ...view,
         type,

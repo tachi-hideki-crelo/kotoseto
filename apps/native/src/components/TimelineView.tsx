@@ -11,6 +11,9 @@ import { router } from "expo-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { COLLAPSED_LIMIT, nextLimit } from "../lib/view-limit";
+import { DescriptionMark } from "./DescriptionMark";
+import { ShowMore } from "./ShowMore";
 
 const dayWidth = 38,
   labelWidth = 150;
@@ -25,7 +28,8 @@ export function TimelineView({
 }) {
   const { styles } = useThemedStyles(createStyles);
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
-  const [limit, setLimit] = useState(40);
+  const [limit, setLimit] = useState(COLLAPSED_LIMIT);
+  const [unscheduledLimit, setUnscheduledLimit] = useState(COLLAPSED_LIMIT);
   const [showUnscheduled, setShowUnscheduled] = useState(false);
   const days = useMemo(() => timelineDays(month), [month]);
   const projects = useMemo(
@@ -51,7 +55,8 @@ export function TimelineView({
   }, [month, today]);
   function changeMonth(offset: number) {
     setMonth((value) => shiftCalendarMonth(value, offset));
-    setLimit(40);
+    setLimit(COLLAPSED_LIMIT);
+    setUnscheduledLimit(COLLAPSED_LIMIT);
   }
   function open(task: Task) {
     router.push({ pathname: "/task/[id]", params: { id: task.id } });
@@ -82,7 +87,8 @@ export function TimelineView({
           accessibilityRole="button"
           onPress={() => {
             setMonth(today.slice(0, 7));
-            setLimit(40);
+            setLimit(COLLAPSED_LIMIT);
+            setUnscheduledLimit(COLLAPSED_LIMIT);
           }}
           style={styles.arrow}
         >
@@ -108,16 +114,20 @@ export function TimelineView({
                 onPress={() => open(task)}
                 style={styles.label}
               >
-                <Text
-                  style={[
-                    styles.taskTitle,
-                    task.status === "done" && styles.done,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {task.status === "done" ? "✓ " : ""}
-                  {task.title}
-                </Text>
+                <View style={styles.titleRow}>
+                  <Text
+                    style={[
+                      styles.taskTitle,
+                      styles.titleText,
+                      task.status === "done" && styles.done,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {task.status === "done" ? "✓ " : ""}
+                    {task.title}
+                  </Text>
+                  <DescriptionMark task={task} />
+                </View>
                 <Text
                   style={[styles.project, { borderLeftColor: color }]}
                   numberOfLines={1}
@@ -199,17 +209,13 @@ export function TimelineView({
           この月に予定されているタスクはありません。
         </Text>
       )}
-      {rows.length > limit && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setLimit((value) => value + 40)}
-          style={styles.more}
-        >
-          <Text style={styles.link}>
-            さらに表示（残り{rows.length - limit}件）
-          </Text>
-        </Pressable>
-      )}
+      <ShowMore
+        total={rows.length}
+        limit={limit}
+        label="タイムラインの"
+        onMore={() => setLimit(nextLimit)}
+        onCollapse={() => setLimit(COLLAPSED_LIMIT)}
+      />
       {unscheduled.length > 0 && (
         <View>
           <Pressable
@@ -225,18 +231,18 @@ export function TimelineView({
           </Pressable>
           {showUnscheduled &&
             unscheduled
-              .slice(0, limit)
+              .slice(0, unscheduledLimit)
               .map((task) => (
                 <View key={task.id}>{renderTask(task, false)}</View>
               ))}
-          {showUnscheduled && unscheduled.length > limit && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setLimit((value) => value + 40)}
-              style={styles.more}
-            >
-              <Text style={styles.link}>さらに表示</Text>
-            </Pressable>
+          {showUnscheduled && (
+            <ShowMore
+              total={unscheduled.length}
+              limit={unscheduledLimit}
+              label="日付未設定のタスクを"
+              onMore={() => setUnscheduledLimit(nextLimit)}
+              onCollapse={() => setUnscheduledLimit(COLLAPSED_LIMIT)}
+            />
           )}
         </View>
       )}
@@ -246,6 +252,8 @@ export function TimelineView({
 
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
+    titleRow: { flexDirection: "row", alignItems: "center" },
+    titleText: { flexShrink: 1 },
     navigation: {
       flexDirection: "row",
       alignItems: "center",

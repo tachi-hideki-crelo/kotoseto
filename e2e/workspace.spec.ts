@@ -189,7 +189,7 @@ test("views can coexist and settings follow the same account", async ({
   await page.getByRole("button", { name: "ビューを追加", exact: true }).click();
   await page
     .locator(".view-add-menu")
-    .getByRole("button", { name: "カード", exact: true })
+    .getByRole("button", { name: "ボード", exact: true })
     .click();
   const view = prefix();
   await page.getByLabel("ビューの名前", { exact: true }).fill(view);

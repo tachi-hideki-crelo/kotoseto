@@ -187,10 +187,15 @@ const uniqueSelections = <T extends z.ZodType>(schema: T, maximum: number) =>
       (values) => new Set(values).size === values.length,
       "選択項目が重複しています",
     );
+// The card view was retired. Saved layouts and older apps may still send it, so
+// read it as a list. Its personal task order is dropped as an unknown key.
+const viewTypeSchema = z
+  .enum(["list", "calendar", "board", "cards", "timeline"])
+  .transform((type) => (type === "cards" ? "list" : type));
 export const viewSchema = z.object({
   id: idSchema,
   title: z.string().trim().min(1).max(80),
-  type: z.enum(["list", "calendar", "board", "cards", "timeline"]),
+  type: viewTypeSchema,
   width: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   projectId: idSchema.nullable().default(null),
   status: z.union([statusSchema, z.literal("all")]).default("all"),
@@ -204,8 +209,6 @@ export const viewSchema = z.object({
   assignees: uniqueSelections(assigneeSelectionSchema, 32).optional(),
   priorities: uniqueSelections(prioritySchema, 5).optional(),
   periods: uniqueSelections(periodSchema, 3).optional(),
-  // Card order is personal to this view. Missing IDs never add tasks to its scope.
-  taskOrder: uniqueSelections(idSchema, 2000).optional(),
 });
 export const SUMMARY_CARD_IDS = [
   "all",
@@ -540,6 +543,10 @@ export const ALLOWED_MIMES: Record<string, string[]> = {
     "pptx",
   ],
 };
+// 説明が空白だけのタスクは「説明あり」として扱わない。
+export function hasDescription(task: { description?: string | null }) {
+  return Boolean(task.description?.trim());
+}
 export function tokyoDate(value: Date | string = new Date()): string {
   return new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Tokyo",
@@ -633,11 +640,6 @@ export function filterTasks(
   const today = tokyoDate(now);
   const week = tokyoDate(new Date(now.getTime() + 6 * 86400000));
   const selected = viewSelections(view);
-  const positions = new Map(
-    view.type === "cards"
-      ? view.taskOrder?.map((id, index) => [id, index] as const)
-      : [],
-  );
   return tasks
     .filter((t) => {
       const due = deadline(t);
@@ -668,16 +670,14 @@ export function filterTasks(
             )))
       );
     })
-    .sort(
-      (a, b) =>
-        (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity) ||
-        (view.sort === "priority"
-          ? PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority]
-          : view.sort === "updated"
-            ? b.updatedAt.localeCompare(a.updatedAt)
-            : (reminderTime(a) ?? "9999").localeCompare(
-                reminderTime(b) ?? "9999",
-              ) || a.title.localeCompare(b.title, "ja")),
+    .sort((a, b) =>
+      view.sort === "priority"
+        ? PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority]
+        : view.sort === "updated"
+          ? b.updatedAt.localeCompare(a.updatedAt)
+          : (reminderTime(a) ?? "9999").localeCompare(
+              reminderTime(b) ?? "9999",
+            ) || a.title.localeCompare(b.title, "ja"),
     );
 }
 export function safeFileName(name: string): string {

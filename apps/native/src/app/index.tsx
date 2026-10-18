@@ -22,6 +22,7 @@ import {
   Alert,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -141,6 +142,7 @@ function HomeScreen() {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [chatDrafts, setChatDrafts] = useState<Record<string, ChatDraft>>({});
   const [uploading, setUploading] = useState(false);
+  const [pulling, setPulling] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [focused, setFocused] = useState(false);
   useFocusEffect(
@@ -192,7 +194,8 @@ function HomeScreen() {
       mode === "chat" ||
       mode === "page" ||
       mode === "history" ||
-      mode === "notes"
+      mode === "notes" ||
+      mode === "cards"
         ? "list"
         : mode,
     projectId: project?.id ?? null,
@@ -601,18 +604,13 @@ function HomeScreen() {
               通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
             </Text>
           </Pressable>
-          <View style={[styles.sync, !workspace.editable && styles.offline]}>
-            <Text style={styles.syncText}>
-              {workspace.editable ? "同期中" : "閲覧のみ"} · 最終同期{" "}
-              {new Date(snapshot.serverTime).toLocaleString("ja-JP")}
-            </Text>
-            <Pressable
-              onPress={() => void workspace.refresh()}
-              accessibilityRole="button"
-            >
-              <Text style={styles.link}>更新</Text>
-            </Pressable>
-          </View>
+          {!workspace.editable && !(workspace.loading && !workspace.error) && (
+            <View style={[styles.sync, styles.offline]}>
+              <Text style={styles.syncText}>
+                閲覧のみ · オフラインか接続できない状態です
+              </Text>
+            </View>
+          )}
           {workspace.error && (
             <Text style={styles.error}>{workspace.error}</Text>
           )}
@@ -716,6 +714,15 @@ function HomeScreen() {
         <DragScrollView
           style={styles.content}
           contentContainerStyle={{ paddingBottom: 20 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={() => {
+                setPulling(true);
+                void workspace.refresh(true).finally(() => setPulling(false));
+              }}
+            />
+          }
         >
           {widgetConfig && (
             <View style={styles.widgetScope}>

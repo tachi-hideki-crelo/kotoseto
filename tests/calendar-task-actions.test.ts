@@ -526,28 +526,7 @@ describe("day task pagination and project colors/emojis", () => {
   });
 });
 describe("saved multi-select view compatibility", () => {
-  it("supports full card orders while keeping payload limits on layouts and other RPCs", async () => {
-    const api = client(),
-      before = await api.snapshot();
-    const taskOrder = Array.from({ length: 2000 }, () => crypto.randomUUID());
-    const views: ViewConfig[] = Array.from({ length: 12 }, (_, i) => ({
-      ...DEFAULT_LAYOUT.views[0],
-      id: `large-cards-${i}`,
-      type: "cards",
-      taskOrder,
-    }));
-    const layout = { ...before.layout, views };
-    expect(
-      new TextEncoder().encode(JSON.stringify(layout)).length,
-    ).toBeGreaterThan(64 * 1024);
-    await api.layout.save({
-      workspaceId: "workspace-main",
-      layout,
-      version: before.layoutVersion,
-      operationId: op(),
-    });
-    const saved = await api.snapshot();
-    expect(saved.layout.views).toEqual(views);
+  it("keeps payload limits on layouts and other RPCs", async () => {
     for (const [path, length] of [
       ["layout/save", 1024 * 1024 + 1],
       ["tasks/create", 64 * 1024 + 1],
@@ -565,73 +544,33 @@ describe("saved multi-select view compatibility", () => {
       );
       expect(response.status).toBe(413);
     }
+  });
+  it("reads retired card views as lists and drops their personal task order", async () => {
+    const api = client(),
+      before = await api.snapshot();
+    const legacy = {
+      ...DEFAULT_LAYOUT.views[0],
+      id: "legacy-cards",
+      type: "cards",
+      taskOrder: ["task-design", "task-copy"],
+    } as unknown as ViewConfig;
+    const current = await api.snapshot();
+    await api.layout.save({
+      workspaceId: "workspace-main",
+      version: current.layoutVersion,
+      layout: { ...before.layout, views: [legacy] },
+      operationId: op(),
+    });
+    const saved = (await api.snapshot()).layout.views[0];
+    expect(saved).toMatchObject({ id: "legacy-cards", type: "list" });
+    expect(saved).not.toHaveProperty("taskOrder");
+    const latest = await api.snapshot();
     await api.layout.save({
       workspaceId: "workspace-main",
       layout: before.layout,
-      version: saved.layoutVersion,
+      version: latest.layoutVersion,
       operationId: op(),
     });
-  });
-  it("persists personal card orders, preserves them for older clients and clears them on explicit sorting", async () => {
-    const api = client(),
-      before = await api.snapshot(),
-      memberBefore = await client("demo-member").snapshot();
-    const view: ViewConfig = {
-      ...DEFAULT_LAYOUT.views[0],
-      type: "cards",
-      taskOrder: ["task-design", "task-copy"],
-    };
-    const save = async (next: ViewConfig) => {
-      const current = await api.snapshot();
-      await api.layout.save({
-        workspaceId: "workspace-main",
-        version: current.layoutVersion,
-        layout: { ...before.layout, views: [next] },
-        operationId: op(),
-      });
-      return api.snapshot();
-    };
-    const first = await save(view);
-    expect(first.layout.views[0].taskOrder).toEqual(view.taskOrder);
-    expect((await client("demo-member").snapshot()).layout).toEqual(
-      memberBefore.layout,
-    );
-    const { taskOrder: _order, ...legacy } = view;
-    expect(
-      (await save({ ...legacy, width: 2 })).layout.views[0].taskOrder,
-    ).toEqual(view.taskOrder);
-    expect(
-      (await save({ ...legacy, sort: "priority" })).layout.views[0].taskOrder,
-    ).toBeUndefined();
-    await save(view);
-    expect(
-      (await save({ ...view, taskOrder: [] })).layout.views[0].taskOrder,
-    ).toEqual([]);
-    await save(view);
-    expect(
-      (await save({ ...legacy, type: "list" })).layout.views[0].taskOrder,
-    ).toBeUndefined();
-    const current = await api.snapshot();
-    await expect(
-      api.layout.save({
-        workspaceId: "workspace-main",
-        version: current.layoutVersion,
-        layout: {
-          ...current.layout,
-          views: [{ ...view, taskOrder: ["same", "same"] }],
-        },
-        operationId: op(),
-      }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect((await api.snapshot()).layout).toEqual(current.layout);
-    await expect(
-      client("demo-outsider").layout.save({
-        workspaceId: "workspace-main",
-        version: 0,
-        layout: current.layout,
-        operationId: op(),
-      }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
   });
   it("synchronizes selections while preserving them when older clients save other settings", async () => {
     const api = client(),

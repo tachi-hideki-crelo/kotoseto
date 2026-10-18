@@ -257,16 +257,6 @@ test("the personal choice persists on every view and device while other members 
   await saveLayout({
     ...DEFAULT_LAYOUT,
     theme: "light",
-    views: [
-      ...DEFAULT_LAYOUT.views,
-      {
-        ...DEFAULT_LAYOUT.views[0],
-        id: "visibility-cards",
-        title: "カード",
-        type: "cards",
-        width: 3,
-      },
-    ],
   });
   const originalTask = (await api.tasks.get({ id: completed.id })).task;
   await login(page, project.id);
@@ -275,7 +265,7 @@ test("the personal choice persists on every view and device while other members 
     page.locator(".fc-event-title").filter({ hasText: completedTitle }),
   ).toHaveCount(1);
   await choose(page, "immediate");
-  for (const type of ["list", "board", "calendar", "cards"])
+  for (const type of ["list", "board", "calendar"])
     await expect(
       page.locator(`.view-${type}`).getByText(completedTitle, { exact: true }),
     ).toHaveCount(0);
@@ -299,7 +289,7 @@ test("the personal choice persists on every view and device while other members 
       originalTask,
     );
     await choose(page, "keep");
-    for (const type of ["list", "board", "calendar", "cards"])
+    for (const type of ["list", "board", "calendar"])
       await expect(
         page
           .locator(`.view-${type}`)

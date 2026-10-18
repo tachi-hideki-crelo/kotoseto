@@ -1172,9 +1172,7 @@ export default function App() {
                         projectId: selectedProject,
                         mine: section === "mine",
                       }),
-                      ...(sortPriority
-                        ? { sort: "priority" as const, taskOrder: [] }
-                        : {}),
+                      ...(sortPriority ? { sort: "priority" as const } : {}),
                       ...(filter !== "all"
                         ? {
                             status: filter as Task["status"],
@@ -1211,17 +1209,6 @@ export default function App() {
                             ),
                           }))
                         }
-                        onTaskOrder={(taskOrder) => {
-                          setSortPriority(false);
-                          return saveLayout((layout) => ({
-                            ...layout,
-                            views: layout.views.map((item) =>
-                              item.id === view.id
-                                ? { ...item, taskOrder }
-                                : item,
-                            ),
-                          }));
-                        }}
                         onOpen={openTask}
                         onChange={changeTask}
                         onSettings={() => setViewDialog(view)}

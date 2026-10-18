@@ -5,6 +5,7 @@ import {
   DEFAULT_LAYOUT,
   DEFAULT_SUMMARY_CARDS,
   filterTasks,
+  hasDescription,
   isTaskVisible,
   layoutSaveSchema,
   layoutSchema,
@@ -18,6 +19,7 @@ import {
   type Task,
   taskFieldsSchema,
   tokyoDate,
+  viewSchema,
 } from "../packages/shared/src/index";
 
 const task = (
@@ -219,7 +221,7 @@ describe("shared dates, filtering and boundaries", () => {
       task("b", "2026-09-26", "done"),
       { ...task("c", null), assigneeId: null },
     ];
-    for (const type of ["list", "calendar", "board", "cards"] as const) {
+    for (const type of ["list", "calendar", "board"] as const) {
       const filtered = filterTasks(
         tasks,
         { ...DEFAULT_LAYOUT.views[0], type, status: "todo", assignee: "me" },
@@ -460,4 +462,25 @@ describe("personal summary cards", () => {
       ).toBe(2);
     },
   );
+});
+
+describe("task description mark", () => {
+  it("marks tasks with a non-blank description only", () => {
+    expect(hasDescription({ description: "詳細メモ" })).toBe(true);
+    expect(hasDescription({ description: "" })).toBe(false);
+    expect(hasDescription({ description: "  \n " })).toBe(false);
+    expect(hasDescription({})).toBe(false);
+  });
+});
+
+describe("retired card view", () => {
+  it("reads saved card views as lists and drops their task order", () => {
+    const parsed = viewSchema.parse({
+      ...DEFAULT_LAYOUT.views[0],
+      type: "cards",
+      taskOrder: ["a", "b"],
+    });
+    expect(parsed.type).toBe("list");
+    expect(parsed).not.toHaveProperty("taskOrder");
+  });
 });
