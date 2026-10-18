@@ -45,7 +45,7 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AuthPanel } from "./components/AuthPanel";
 import CalendarDayDialog from "./components/CalendarDayDialog";
@@ -76,6 +76,7 @@ import { VIEW_ICONS, VIEW_LABELS, ViewPanel } from "./components/Views";
 import { api, errorMessage, unauthorized } from "./lib/api";
 import { clearCache } from "./lib/cache";
 import type { LayoutUpdate } from "./lib/layout-writes";
+import { setLoginScreenVisible } from "./lib/login-screen";
 import { useLayoutEditor } from "./lib/use-layout-editor";
 import { useWorkspace } from "./lib/workspace";
 
@@ -108,6 +109,12 @@ export default function App() {
   const pendingTaskChanges = useRef(new Map<string, Promise<unknown>>());
   const layoutEditor = useLayoutEditor(workspace.data, workspace.refresh);
   const snapshot = layoutEditor.snapshot;
+  const showingLogin = !snapshot || Boolean(passwordResetToken);
+  // 描画の前に反映し、ログイン画面の最初のフレームに更新案内が映らないようにする。
+  useLayoutEffect(() => {
+    setLoginScreenVisible(showingLogin);
+    return () => setLoginScreenVisible(false);
+  }, [showingLogin]);
   const queryClient = useQueryClient();
   const { setTheme } = useTheme();
   const [selectedProject, setSelectedProject] = useState<string | null>(

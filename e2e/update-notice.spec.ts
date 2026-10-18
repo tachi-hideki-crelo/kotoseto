@@ -173,3 +173,29 @@ test("mobile update notice keeps horizontal readable text and both actions withi
   await Promise.all([page.waitForEvent("load"), button.click()]);
   await expect(page.locator(".pwa-update")).toHaveCount(0);
 });
+
+test("the update notice stays hidden on the login screen and appears after login", async ({
+  page,
+}) => {
+  await showUpdate(page);
+  // Pretend the session ended: the app falls back to the login screen.
+  await page.route("**/api/rpc/**", (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({
+        json: {
+          code: "UNAUTHORIZED",
+          status: 401,
+          message: "ログインしてください",
+        },
+      }),
+    }),
+  );
+  await page.reload();
+  await expect(page.locator(".auth-panel")).toBeVisible();
+  await expect(page.locator(".pwa-update")).toHaveCount(0);
+  await page.unroute("**/api/rpc/**");
+  await page.reload();
+  await expect(page.locator(".pwa-update")).toBeVisible();
+});

@@ -1,11 +1,14 @@
 import { useRegisterSW } from "virtual:pwa-register/react";
+import { useLoginScreenVisible } from "../lib/login-screen";
 import { Button } from "./common";
 export default function UpdateNotice() {
   const {
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW();
-  if (!needRefresh) return null;
+  // ログイン画面では出さない。ログイン後に、更新が待機中なら案内する。
+  const onLoginScreen = useLoginScreenVisible();
+  if (!needRefresh || onLoginScreen) return null;
   return (
     <div className="pwa-update" role="status">
       <span>新しいバージョンを利用できます。</span>
