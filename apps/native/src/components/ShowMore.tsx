@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
-import { isExpanded, remainingCount } from "../lib/view-limit";
+import { COLLAPSED_LIMIT, isExpanded, remainingCount } from "../lib/view-limit";
 
 // ビュー内の表示件数を切り替える。ビュー自体はスクロールさせず、ページ全体のスクロールを妨げない。
 export function ShowMore({
@@ -18,7 +18,8 @@ export function ShowMore({
 }) {
   const { styles } = useThemedStyles(createStyles);
   const remaining = remainingCount(total, limit);
-  const expanded = isExpanded(limit);
+  // 隠れているタスクが無いときは、展開済みでも「閉じる」を出さない。
+  const expanded = isExpanded(limit) && total > COLLAPSED_LIMIT;
   if (!remaining && !expanded) return null;
   return (
     <View style={styles.row}>

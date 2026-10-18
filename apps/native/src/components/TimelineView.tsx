@@ -56,6 +56,7 @@ export function TimelineView({
   function changeMonth(offset: number) {
     setMonth((value) => shiftCalendarMonth(value, offset));
     setLimit(COLLAPSED_LIMIT);
+    setUnscheduledLimit(COLLAPSED_LIMIT);
   }
   function open(task: Task) {
     router.push({ pathname: "/task/[id]", params: { id: task.id } });
@@ -87,6 +88,7 @@ export function TimelineView({
           onPress={() => {
             setMonth(today.slice(0, 7));
             setLimit(COLLAPSED_LIMIT);
+            setUnscheduledLimit(COLLAPSED_LIMIT);
           }}
           style={styles.arrow}
         >

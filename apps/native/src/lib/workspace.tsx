@@ -288,16 +288,21 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       }
       if (stopped) return;
       let opened = false;
-      // React Native の WebSocket だけが、認証用の Cookie を送る第3引数を持つ。
-      const socket = new (
-        WebSocket as unknown as new (
-          url: string,
-          protocols?: string | string[] | null,
-          options?: { headers: Record<string, string> },
-        ) => WebSocket
-      )(syncSocketUrl(API_ORIGIN, projectId), null, {
-        headers: cookie ? { Cookie: cookie } : {},
-      });
+      let socket: WebSocket;
+      try {
+        // React Native の WebSocket だけが、認証用の Cookie を送る第3引数を持つ。
+        socket = new (
+          WebSocket as unknown as new (
+            url: string,
+            protocols?: string | string[] | null,
+            options?: { headers: Record<string, string> },
+          ) => WebSocket
+        )(syncSocketUrl(API_ORIGIN, projectId), null, {
+          headers: cookie ? { Cookie: cookie } : {},
+        });
+      } catch {
+        return retry(attempt + 1);
+      }
       sockets.add(socket);
       socket.onopen = () => {
         opened = true;
