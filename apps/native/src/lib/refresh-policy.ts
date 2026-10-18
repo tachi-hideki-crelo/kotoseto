@@ -1,10 +1,10 @@
-export const READ_ONLY_AFTER_FAILURES = 2;
+const READ_ONLY_AFTER_FAILURES = 2;
 
 const BASE_TIMEOUT_MS = 30_000;
 const TIMEOUT_STEP_MS = 15_000;
 const MAX_TIMEOUT_MS = 90_000;
 const BASE_RETRY_MS = 5_000;
-const MAX_RETRY_MS = 60_000;
+const MAX_RETRY_MS = 30_000;
 
 // isInternetReachable は Android で一時的に false のまま残ることがあるため、
 // 接続の有無（isConnected）だけで更新を止める。実際の到達性は通信の成否で判断する。

@@ -15,14 +15,14 @@ import { AppState } from "react-native";
 import { api, errorMessage, isUnauthorized } from "./api";
 import { authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
+import { disablePush, syncPush } from "./push";
 import {
   isNetworkOnline,
   isReadOnlyAfter,
   refreshFailureMessage,
   retryDelayMs,
   snapshotTimeoutMs,
-} from "./network-status";
-import { disablePush, syncPush } from "./push";
+} from "./refresh-policy";
 import { confirmedSessionUserId } from "./session-confirmation";
 import {
   clearUserWidgets,
@@ -225,7 +225,9 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       // Keep the in-app notification path available during transient push failures.
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refresh();
+      // 失敗中は再試行ループ（バックオフ）だけを唯一のスケジュールにする。
+      if (AppState.currentState === "active" && failures.current === 0)
+        void refresh();
     }, 60_000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {

@@ -6,7 +6,7 @@ import {
   refreshFailureMessage,
   retryDelayMs,
   snapshotTimeoutMs,
-} from "../apps/native/src/lib/network-status";
+} from "../apps/native/src/lib/refresh-policy";
 
 it("treats a stale isInternetReachable=false as online", () => {
   expect(isNetworkOnline({ isConnected: true })).toBe(true);
@@ -32,7 +32,8 @@ it("backs off retries exponentially up to a cap", () => {
   expect(retryDelayMs(1)).toBe(5_000);
   expect(retryDelayMs(2)).toBe(10_000);
   expect(retryDelayMs(3)).toBe(20_000);
-  expect(retryDelayMs(100)).toBe(60_000);
+  expect(retryDelayMs(4)).toBe(30_000);
+  expect(retryDelayMs(100)).toBe(30_000);
 });
 
 it("recognises timeouts, including wrapped ones, and reports them in Japanese", () => {
