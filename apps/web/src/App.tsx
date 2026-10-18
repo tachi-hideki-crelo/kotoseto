@@ -45,7 +45,7 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AuthPanel } from "./components/AuthPanel";
 import CalendarDayDialog from "./components/CalendarDayDialog";
@@ -110,7 +110,8 @@ export default function App() {
   const layoutEditor = useLayoutEditor(workspace.data, workspace.refresh);
   const snapshot = layoutEditor.snapshot;
   const showingLogin = !snapshot || Boolean(passwordResetToken);
-  useEffect(() => {
+  // 描画の前に反映し、ログイン画面の最初のフレームに更新案内が映らないようにする。
+  useLayoutEffect(() => {
     setLoginScreenVisible(showingLogin);
     return () => setLoginScreenVisible(false);
   }, [showingLogin]);
