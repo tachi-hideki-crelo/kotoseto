@@ -138,12 +138,8 @@ export function ProjectBadge({ project }: { project?: Project }) {
 export function DescriptionMark({ task }: { task: Task }) {
   if (!hasDescription(task)) return null;
   return (
-    <span
-      className="description-mark"
-      role="img"
-      aria-label="説明あり"
-      title="説明あり"
-    >
+    // ボタン名に混ざらないよう読み上げ対象から外し、ホバーで意味を示す。
+    <span className="description-mark" aria-hidden="true" title="説明あり">
       <AlignLeft size={13} aria-hidden />
     </span>
   );
