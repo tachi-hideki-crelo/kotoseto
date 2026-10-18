@@ -17,9 +17,10 @@ import { authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
 import {
   isNetworkOnline,
-  READ_ONLY_AFTER_FAILURES,
+  isReadOnlyAfter,
   refreshFailureMessage,
-  SNAPSHOT_TIMEOUT_MS,
+  retryDelayMs,
+  snapshotTimeoutMs,
 } from "./network-status";
 import { disablePush, syncPush } from "./push";
 import { confirmedSessionUserId } from "./session-confirmation";
@@ -43,8 +44,6 @@ interface WorkspaceState {
   logout: () => Promise<void>;
   confirmSession: () => Promise<void>;
 }
-
-const RETRY_INTERVAL_MS = 10_000;
 
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
 
@@ -108,7 +107,9 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
               completedHistory: true,
               summaryCardsVersion: 2,
             },
-            { signal: AbortSignal.timeout(SNAPSHOT_TIMEOUT_MS) },
+            {
+              signal: AbortSignal.timeout(snapshotTimeoutMs(failures.current)),
+            },
           );
           if (currentGeneration !== generation.current) return false;
           if (next.user.id !== userId) {
@@ -157,7 +158,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           }
           failures.current += 1;
           setFailing(true);
-          if (failures.current >= READ_ONLY_AFTER_FAILURES) setReachable(false);
+          if (isReadOnlyAfter(failures.current)) setReachable(false);
           setError(refreshFailureMessage(cause, errorMessage(cause)));
           return false;
         } finally {
@@ -244,10 +245,24 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!userId || !online || (reachable && !failing) || authInvalid) return;
-    const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refresh();
-    }, RETRY_INTERVAL_MS);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        try {
+          if (AppState.currentState === "active") await refresh();
+        } catch {
+          // 失敗は refresh 側で状態に反映済み。ループは止めずに次回へ進む。
+        } finally {
+          if (!cancelled) schedule();
+        }
+      }, retryDelayMs(failures.current));
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [authInvalid, failing, online, reachable, refresh, userId]);
 
   useEffect(() => {
