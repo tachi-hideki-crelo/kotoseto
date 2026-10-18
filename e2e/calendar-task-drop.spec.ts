@@ -173,12 +173,12 @@ test("list tasks gain a deadline on drop and all views retain it after reload", 
   await page.screenshot({ path: `${screenshots}/desktop-saved.png` });
 });
 
-test("card drops preserve Tokyo time, range start, fields and saved card order", async ({
+test("board drops preserve Tokyo time, range start, fields and the saved layout", async ({
   page,
 }) => {
   const startAt = "2026-10-12T01:00:30.500Z",
     dueAt = "2026-10-14T02:30:45.123Z";
-  const { api, task, origin } = await setup(page, "cards", {
+  const { api, task, origin } = await setup(page, "board", {
     startAt,
     startDate: null,
     dueAt,
@@ -390,7 +390,7 @@ test("failed and conflicting saves preserve data and can retry with the latest v
 test("a second drop during a pending save does not send a duplicate update", async ({
   page,
 }) => {
-  const { api, task, origin } = await setup(page, "cards");
+  const { api, task, origin } = await setup(page, "list");
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -418,7 +418,7 @@ test("same-day drops do not rewrite an equivalent deadline timestamp format", as
   page,
 }) => {
   const dueAt = "2026-10-14T11:30:45+09:00";
-  const { api, task, origin } = await setup(page, "cards", {
+  const { api, task, origin } = await setup(page, "list", {
     dueAt,
     dueDate: null,
   });

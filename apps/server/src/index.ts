@@ -67,8 +67,8 @@ app.use("/api/*", async (c, next) => {
   }
   await next();
 });
-// Personal card orders can contain up to 2,000 IDs per view. Keep the larger
-// bounded payload exclusive to layout saves; all other RPC limits stay intact.
+// Keep the larger bounded payload exclusive to layout saves; all other RPC
+// limits stay intact.
 const layoutBodyLimit = bodyLimit({
   maxSize: 1024 * 1024,
   onError: (c) =>

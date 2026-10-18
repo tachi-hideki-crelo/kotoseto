@@ -1219,13 +1219,6 @@ h1 {
   cursor: default;
   background: transparent;
 }
-.gallery-card {
-  min-width: 0;
-  touch-action: auto;
-}
-.gallery-card.dragging {
-  opacity: 0.25;
-}
 .task-table {
   max-height: 386px;
   overflow: auto;
@@ -1613,8 +1606,12 @@ h1 {
   touch-action: none;
   user-select: none;
 }
-.gallery-card .task-card-draggable {
-  touch-action: auto;
+.description-mark {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--muted-foreground);
 }
 .card-top {
   display: flex;
@@ -1696,24 +1693,6 @@ h1 {
   cursor: grabbing;
   box-shadow: var(--shadow-dialog);
   border-color: var(--ring);
-}
-.gallery-grid {
-  display: grid;
-  gap: 16px;
-  padding: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-}
-.gallery-add {
-  border: 1px dashed var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 140px;
-  border-radius: 12px;
-  font-size: 13px;
-  background: var(--background);
-  color: var(--primary);
 }
 .calendar-container {
   padding: 16px;
@@ -3370,10 +3349,6 @@ dialog::backdrop {
   }
   .card-description {
     font-size: 12px;
-  }
-  .gallery-grid {
-    grid-template-columns: 1fr;
-    padding: 12px;
   }
   .page-footnote {
     font-size: 10px;

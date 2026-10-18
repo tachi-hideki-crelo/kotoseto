@@ -21,6 +21,7 @@ import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 import { Avatar } from "./Avatar";
+import { DescriptionMark } from "./DescriptionMark";
 import { DragHandle } from "./MobileDrag";
 
 export function TaskItem({
@@ -149,9 +150,18 @@ export function TaskItem({
               {project.name}
             </Text>
           )}
-          <Text style={[styles.title, latest.status === "done" && styles.done]}>
-            {task.title}
-          </Text>
+          <View style={styles.titleRow}>
+            <Text
+              style={[
+                styles.title,
+                styles.titleText,
+                latest.status === "done" && styles.done,
+              ]}
+            >
+              {task.title}
+            </Text>
+            <DescriptionMark task={task} />
+          </View>
           {card && Boolean(task.description) && (
             <Text style={styles.description} numberOfLines={2}>
               {task.description}
@@ -196,6 +206,8 @@ const createStyles = (colors: AppColors) =>
       marginBottom: 9,
     },
     card: { minHeight: 110, paddingVertical: 14 },
+    titleRow: { flexDirection: "row", alignItems: "center" },
+    titleText: { flexShrink: 1 },
     content: {
       flex: 1,
       flexDirection: "row",

@@ -2,6 +2,7 @@ import {
   ALLOWED_MIMES,
   type Attachment,
   deadline,
+  hasDescription,
   MAX_FILE_SIZE,
   mentionSegments,
   type Person,
@@ -16,6 +17,7 @@ import {
 } from "@taskroom/shared";
 import { Button } from "@taskroom/ui/components/button";
 import {
+  AlignLeft,
   Check,
   CheckCircle2,
   Circle,
@@ -131,6 +133,20 @@ export function ProjectBadge({ project }: { project?: Project }) {
       <span>{project.name}</span>
     </span>
   ) : null;
+}
+// 説明が入力されているタスクのタイトル横に付ける目印。
+export function DescriptionMark({ task }: { task: Task }) {
+  if (!hasDescription(task)) return null;
+  return (
+    <span
+      className="description-mark"
+      role="img"
+      aria-label="説明あり"
+      title="説明あり"
+    >
+      <AlignLeft size={13} aria-hidden />
+    </span>
+  );
 }
 export function PriorityBadge({ priority }: { priority: Priority }) {
   const Icon =

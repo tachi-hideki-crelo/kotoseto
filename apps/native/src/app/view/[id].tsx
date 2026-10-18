@@ -468,7 +468,6 @@ function ViewEditor({
             { value: "list", label: "一覧" },
             { value: "calendar", label: "カレンダー" },
             { value: "board", label: "ボード" },
-            { value: "cards", label: "カード" },
             { value: "timeline", label: "タイムライン" },
           ]}
           onChange={(value) => change("type", value)}

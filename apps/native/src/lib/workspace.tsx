@@ -13,7 +13,7 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { api, errorMessage, isUnauthorized } from "./api";
-import { authClient } from "./auth";
+import { API_ORIGIN, authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
 import { disablePush, syncPush } from "./push";
 import {
@@ -24,6 +24,13 @@ import {
   snapshotTimeoutMs,
 } from "./refresh-policy";
 import { confirmedSessionUserId } from "./session-confirmation";
+import {
+  REFRESH_DEBOUNCE_MS,
+  reconnectDelayMs,
+  shouldRefreshOnMessage,
+  syncScopes,
+  syncSocketUrl,
+} from "./sync-socket";
 import {
   clearUserWidgets,
   publishUserWidgets,
@@ -244,6 +251,76 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!online) setReachable(false);
   }, [online]);
+
+  // 他の人や他の端末で変更があったらすぐ反映する。通信が切れた場合は上の定期取得が補う。
+  const scopesKey = syncScopes(
+    data?.user.id === userId ? data.projects.map((project) => project.id) : [],
+  ).join(",");
+  useEffect(() => {
+    if (!userId || !online || authInvalid) return;
+    let stopped = false;
+    const sockets = new Set<WebSocket>();
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (stopped || refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        // 取得中に届いた変更も取りこぼさないよう、進行中の取得を待ってから再取得する。
+        if (!stopped) void refresh(true);
+      }, REFRESH_DEBOUNCE_MS);
+    };
+    const connect = async (projectId: string, attempt: number) => {
+      if (stopped) return;
+      const retry = (next: number) => {
+        if (stopped) return;
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          void connect(projectId, next);
+        }, reconnectDelayMs(next));
+        timers.add(timer);
+      };
+      let cookie: string;
+      try {
+        cookie = await authClient.getCookie();
+      } catch {
+        return retry(attempt + 1);
+      }
+      if (stopped) return;
+      let opened = false;
+      // React Native の WebSocket だけが、認証用の Cookie を送る第3引数を持つ。
+      const socket = new (
+        WebSocket as unknown as new (
+          url: string,
+          protocols?: string | string[] | null,
+          options?: { headers: Record<string, string> },
+        ) => WebSocket
+      )(syncSocketUrl(API_ORIGIN, projectId), null, {
+        headers: cookie ? { Cookie: cookie } : {},
+      });
+      sockets.add(socket);
+      socket.onopen = () => {
+        opened = true;
+        // 接続できていなかった間の変更を取り込む。
+        if (attempt > 0) scheduleRefresh();
+      };
+      socket.onmessage = (event) => {
+        if (shouldRefreshOnMessage(event.data)) scheduleRefresh();
+      };
+      socket.onerror = () => {};
+      socket.onclose = () => {
+        sockets.delete(socket);
+        retry(opened ? 1 : attempt + 1);
+      };
+    };
+    for (const scope of scopesKey.split(",")) void connect(scope, 0);
+    return () => {
+      stopped = true;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      for (const timer of timers) clearTimeout(timer);
+      for (const socket of sockets) socket.close();
+    };
+  }, [authInvalid, online, refresh, scopesKey, userId]);
 
   useEffect(() => {
     if (!userId || !online || (reachable && !failing) || authInvalid) return;

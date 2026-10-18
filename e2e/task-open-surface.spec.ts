@@ -177,30 +177,26 @@ test("list metadata and padding open details without updating the task; keyboard
   });
 });
 
-for (const type of ["board", "cards"] as const) {
-  test(`${type} project, description, footer and padding open details; completion stays separate`, async ({
-    page,
-  }) => {
-    const id = await create();
-    const source = await login(page, type);
-    const card = source
-      .locator(type === "cards" ? ".gallery-card" : ".task-card")
-      .filter({ hasText: title });
-    for (const selector of [
-      ".project-badge",
-      ".card-description",
-      ".due",
-      ".avatar",
-    ]) {
-      await click(page, card.locator(selector));
-      await expectDetails(page);
-    }
-    await click(page, card, true);
+test("board project, description, footer and padding open details; completion stays separate", async ({
+  page,
+}) => {
+  const id = await create();
+  const source = await login(page, "board");
+  const card = source.locator(".task-card").filter({ hasText: title });
+  for (const selector of [
+    ".project-badge",
+    ".card-description",
+    ".due",
+    ".avatar",
+  ]) {
+    await click(page, card.locator(selector));
     await expectDetails(page);
-    await toggle(page, source);
-    expect((await client().tasks.get({ id })).task.status).toBe("done");
-  });
-}
+  }
+  await click(page, card, true);
+  await expectDetails(page);
+  await toggle(page, source);
+  expect((await client().tasks.get({ id })).task.status).toBe("done");
+});
 
 test("timeline label and empty date track open the correct task, including unscheduled and sticky labels", async ({
   page,
@@ -274,42 +270,6 @@ test("summary and calendar day list padding open details; only completion keeps 
   await expect(page.getByRole("dialog", { name: "タスクの詳細" })).toHaveCount(
     0,
   );
-});
-
-test("gallery attachment links still open the file without opening task details", async ({
-  page,
-}) => {
-  await create();
-  const source = await login(page, "cards");
-  const card = source.locator(".gallery-card").filter({ hasText: title });
-  await click(page, card.locator(".card-description"));
-  const dialog = page.getByRole("dialog", {
-    name: "タスクの詳細",
-    exact: true,
-  });
-  await dialog.locator('input[type="file"]').setInputFiles({
-    name: "説明資料.pdf",
-    mimeType: "application/pdf",
-    buffer: Buffer.from("%PDF-1.7\nLocal test file"),
-  });
-  await expect(dialog.locator(".file-chip")).toContainText("説明資料.pdf");
-  await dialog.getByRole("button", { name: "変更を保存", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  const link = card.getByRole("link", { name: /説明資料.pdf/ });
-  const href = await link.getAttribute("href");
-  if (!href) throw new Error("Attachment link missing");
-  await page.context().route(`**${href}`, (route) =>
-    route.fulfill({
-      contentType: "text/plain",
-      body: "Local test attachment",
-    }),
-  );
-  const popup = page.waitForEvent("popup");
-  await link.click();
-  const file = await popup;
-  await expect(file).toHaveURL(new RegExp(href));
-  await expect(dialog).toHaveCount(0);
-  await file.close();
 });
 
 test("dragging list metadata onto a calendar changes the deadline without opening details", async ({

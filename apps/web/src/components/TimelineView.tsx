@@ -11,7 +11,7 @@ import {
 } from "@taskroom/shared";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
-import { ProjectBadge, TaskCheck } from "./common";
+import { DescriptionMark, ProjectBadge, TaskCheck } from "./common";
 import { CalendarTaskDragArea, useTaskDrag } from "./TaskCalendarDrag";
 
 function TimelineTaskRow({
@@ -166,6 +166,7 @@ export default function TimelineView({
                       onClick={() => onOpen(task)}
                     >
                       <span className="timeline-task-text">{task.title}</span>
+                      <DescriptionMark task={task} />
                       <ProjectBadge project={project} />
                     </button>
                   </div>
@@ -241,6 +242,7 @@ export default function TimelineView({
                   onClick={() => onOpen(task)}
                 >
                   <span className="timeline-task-text">{task.title}</span>
+                  <DescriptionMark task={task} />
                   <ProjectBadge project={projects.get(task.projectId)} />
                 </button>
               </TimelineTaskRow>

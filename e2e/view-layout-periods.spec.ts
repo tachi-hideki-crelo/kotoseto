@@ -21,7 +21,7 @@ function client(): AppRouterClient {
   );
 }
 let original: Layout, projectId: string;
-const viewIds = ["view-list", "view-cards", "view-calendar"];
+const viewIds = ["view-list", "view-board", "view-calendar"];
 async function saveLayout(layout: Layout) {
   const snapshot = await client().snapshot();
   await client().layout.save({
@@ -46,16 +46,8 @@ async function order(page: Page) {
       nodes.map((node) => node.getAttribute("data-view-id")),
     );
 }
-async function beginDrag(
-  page: Page,
-  origin: Locator,
-  preview = ".view-drag-preview",
-) {
+async function beginDrag(page: Page, origin: Locator) {
   await origin.scrollIntoViewIfNeeded();
-  if (preview === ".task-drag-preview")
-    await origin.evaluate((node) =>
-      node.scrollIntoView({ block: "center", inline: "nearest" }),
-    );
   const box = await origin.boundingBox();
   if (!box) throw new Error("Drag origin is missing");
   const point = {
@@ -65,7 +57,7 @@ async function beginDrag(
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
   await page.mouse.move(point.x + 12, point.y, { steps: 3 });
-  await expect(page.locator(preview)).toBeVisible();
+  await expect(page.locator(".view-drag-preview")).toBeVisible();
 }
 async function dragCalendarToGap(page: Page) {
   const list = page.locator('[data-view-id="view-list"]');
@@ -85,7 +77,7 @@ async function dragCalendarToGap(page: Page) {
   await page.mouse.up();
   await expect
     .poll(() => order(page))
-    .toEqual(["view-list", "view-calendar", "view-cards"]);
+    .toEqual(["view-list", "view-calendar", "view-board"]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 async function resize(
@@ -123,7 +115,7 @@ test.beforeEach(async ({ page }) => {
     theme: "dark",
     views: [
       list,
-      { ...list, id: "view-cards", title: "カード", type: "cards", width: 2 },
+      { ...list, id: "view-board", title: "ボード", type: "board", width: 2 },
       DEFAULT_LAYOUT.views[1],
     ],
   });
@@ -187,7 +179,7 @@ test("title-row dragging fills the upper gap immediately and rapid edge resizing
   expect(saved.layout.views.map((view) => view.id)).toEqual([
     "view-list",
     "view-calendar",
-    "view-cards",
+    "view-board",
   ]);
   expect(saved.layout.views[1].width).toBe(2);
   await page.reload();
@@ -264,7 +256,7 @@ test("view keyboard moves/cancel, failed saves, offline handles and resize cance
   await page.keyboard.press("Space");
   await expect
     .poll(() => order(page))
-    .toEqual(["view-cards", "view-list", "view-calendar"]);
+    .toEqual(["view-board", "view-list", "view-calendar"]);
   await expect(page.locator(".views-grid")).toHaveAttribute(
     "aria-busy",
     "false",
@@ -272,7 +264,7 @@ test("view keyboard moves/cancel, failed saves, offline handles and resize cance
   await page.reload();
   await expect
     .poll(() => order(page))
-    .toEqual(["view-cards", "view-list", "view-calendar"]);
+    .toEqual(["view-board", "view-list", "view-calendar"]);
   await page.route("**/api/rpc/layout/save", (route) => route.abort());
   await edge.press("ArrowRight");
   await expect(page.locator("[data-sonner-toast]")).toContainText(
@@ -284,128 +276,6 @@ test("view keyboard moves/cancel, failed saves, offline handles and resize cance
   await expect(handle).toBeDisabled();
   await expect(edge).toBeDisabled();
   await context.setOffline(false);
-});
-
-test("whole cards reorder independently of panels and preserve completion, details and saved sorting", async ({
-  page,
-}) => {
-  const a = await create("カードA", {
-    dueDate: "2026-10-12",
-    priority: "high",
-  });
-  const b = await create("カードB", {
-    dueDate: "2026-10-13",
-    priority: "low",
-  });
-  await page.goto(`/?project=${projectId}`);
-  const cards = page.locator('[data-view-id="view-cards"]');
-  const first = cards.locator(".gallery-card").filter({ hasText: "カードA" });
-  const second = cards.locator(".gallery-card").filter({ hasText: "カードB" });
-  await page.getByRole("button", { name: "並び替え", exact: true }).click();
-  const prioritySort = page.getByRole("button", {
-    name: "優先度順",
-    exact: true,
-  });
-  await expect(prioritySort).toHaveAttribute("aria-pressed", "true");
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードA");
-  await cards.scrollIntoViewIfNeeded();
-  await beginDrag(
-    page,
-    second.getByRole("button", { name: "カードB", exact: true }),
-    ".task-drag-preview",
-  );
-  const box = await first.boundingBox();
-  if (!box) throw new Error("Destination card is missing");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {
-    steps: 15,
-  });
-  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
-  await page.mouse.up();
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードB");
-  await expect(
-    page.getByRole("button", { name: "並び替え", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await expect.poll(() => order(page)).toEqual(viewIds);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator(".views-grid")).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
-  await page.reload();
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードB");
-  expect((await client().snapshot()).layout.views[1].taskOrder).toEqual([
-    b.id,
-    a.id,
-  ]);
-  await second
-    .getByRole("button", { name: "カードBを完了にする", exact: true })
-    .click();
-  await expect(
-    second.getByRole("button", { name: "カードBを未着手に戻す", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await second.getByRole("button", { name: "カードB", exact: true }).click();
-  await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(
-    "カードB",
-  );
-  await page.keyboard.press("Escape");
-  await cards
-    .getByRole("button", { name: "カードの表示設定", exact: true })
-    .click();
-  await page.getByLabel("並び順", { exact: true }).selectOption("due");
-  await page.getByRole("button", { name: "設定を保存", exact: true }).click();
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードA");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator(".views-grid")).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
-  const keyboardHandle = first.getByRole("button", {
-    name: "カードAを並び替え",
-    exact: true,
-  });
-  await keyboardHandle.focus();
-  await page.keyboard.press("Space", { delay: 30 });
-  await expect(page.locator(".task-drag-preview")).toBeVisible();
-  await page.keyboard.press("ArrowRight", { delay: 30 });
-  await page.keyboard.press("Escape");
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードA");
-  await keyboardHandle.focus();
-  await page.keyboard.press("Space", { delay: 30 });
-  await page.keyboard.press("ArrowRight", { delay: 30 });
-  await page.keyboard.press("Space");
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードB");
-  await expect(page.locator(".views-grid")).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
-  await beginDrag(
-    page,
-    first.getByRole("button", { name: "カードA", exact: true }),
-    ".task-drag-preview",
-  );
-  const cardsBox = await cards.boundingBox();
-  if (!cardsBox) throw new Error("Card view bounds missing");
-  await page.mouse.move(cardsBox.x - 30, cardsBox.y + 20, { steps: 10 });
-  await page.mouse.up();
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードB");
-  await page.route("**/api/rpc/layout/save", (route) => route.abort());
-  await beginDrag(
-    page,
-    first.getByRole("button", { name: "カードA", exact: true }),
-    ".task-drag-preview",
-  );
-  const secondBox = await second.boundingBox();
-  if (!secondBox) throw new Error("Second card bounds missing");
-  await page.mouse.move(
-    secondBox.x + secondBox.width / 2,
-    secondBox.y + secondBox.height / 2,
-    { steps: 12 },
-  );
-  await page.mouse.up();
-  await expect(page.locator("[data-sonner-toast]")).toContainText(
-    /通信|接続|失敗|fetch/i,
-  );
-  await expect(cards.locator(".gallery-card").first()).toContainText("カードB");
 });
 
 test("calendar spans start to end, retains project colors and opens tasks on interior days", async ({

@@ -1,28 +1,18 @@
 import {
   type CollisionDetection,
-  closestCenter,
   DndContext,
   DragOverlay,
   type KeyboardCoordinateGetter,
   KeyboardSensor,
-  MouseSensor,
   PointerSensor,
   pointerWithin,
   rectIntersection,
-  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import {
-  arrayMove,
-  rectSortingStrategy,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
+import { useSortable } from "@dnd-kit/sortable";
 import {
   type Snapshot,
   STATUS_LABELS,
@@ -39,7 +29,6 @@ import {
   GanttChart,
   GripVertical,
   KanbanSquare,
-  LayoutGrid,
   List,
   MoreHorizontal,
   Plus,
@@ -53,10 +42,9 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { mergeCardOrder } from "../lib/card-order";
 import {
-  AttachmentList,
   Avatar,
+  DescriptionMark,
   DueBadge,
   PriorityBadge,
   ProjectBadge,
@@ -75,14 +63,12 @@ export const VIEW_ICONS = {
   list: List,
   calendar: CalendarDays,
   board: KanbanSquare,
-  cards: LayoutGrid,
   timeline: GanttChart,
 };
 export const VIEW_LABELS = {
   list: "一覧",
   calendar: "カレンダー",
   board: "ボード",
-  cards: "カード",
   timeline: "タイムライン",
 };
 interface Props {
@@ -98,7 +84,6 @@ interface Props {
   onDay: (date: string) => void;
   dropSide?: "before" | "after";
   onResize: (width: ViewConfig["width"]) => Promise<void>;
-  onTaskOrder: (order: string[]) => Promise<void>;
 }
 function TaskCard({
   task,
@@ -204,9 +189,13 @@ function TaskCardContent({
         {onOpen ? (
           <button type="button" className="task-open-target" onClick={onOpen}>
             {task.title}
+            <DescriptionMark task={task} />
           </button>
         ) : (
-          <span className="card-name">{task.title}</span>
+          <span className="card-name">
+            {task.title}
+            <DescriptionMark task={task} />
+          </span>
         )}
       </div>
       {task.description && (
@@ -388,210 +377,6 @@ function BoardView({
   );
 }
 
-function SortableTaskCard({
-  task,
-  snapshot,
-  disabled,
-  onOpen,
-  onChange,
-}: Pick<Props, "snapshot" | "disabled" | "onOpen" | "onChange"> & {
-  task: Task;
-}) {
-  const sort = useSortable({ id: task.id, disabled });
-  return (
-    <article
-      ref={sort.setNodeRef}
-      style={{
-        transform: CSS.Translate.toString(sort.transform),
-        transition: sort.transition,
-      }}
-      className={`gallery-card task-open-surface ${sort.isDragging ? "dragging" : ""}`}
-      onMouseDown={(event) => {
-        if (
-          disabled ||
-          (event.target instanceof Element &&
-            event.target.closest(".task-check,a,input,textarea,select"))
-        )
-          return;
-        sort.listeners?.onMouseDown?.(event);
-      }}
-      onTouchStart={(event) => {
-        if (
-          disabled ||
-          (event.target instanceof Element &&
-            event.target.closest(".task-check,a,input,textarea,select"))
-        )
-          return;
-        sort.listeners?.onTouchStart?.(event);
-      }}
-    >
-      <div
-        className={`task-card task-card-draggable ${task.status === "done" ? "task-done" : ""}`}
-      >
-        <TaskCardContent
-          task={task}
-          snapshot={snapshot}
-          disabled={disabled}
-          onOpen={() => onOpen(task)}
-          onChange={(fields) => void onChange(task, fields)}
-          dragHandle={
-            <button
-              ref={sort.setActivatorNodeRef}
-              type="button"
-              className="drag-handle"
-              aria-label={`${task.title}を並び替え`}
-              {...sort.attributes}
-              onKeyDown={(event) => sort.listeners?.onKeyDown?.(event)}
-              disabled={disabled}
-            >
-              <GripVertical size={14} />
-            </button>
-          }
-        />
-      </div>
-      <AttachmentList
-        attachments={snapshot.attachments
-          .filter((a) => a.targetType === "task" && a.targetId === task.id)
-          .slice(0, 1)}
-      />
-    </article>
-  );
-}
-
-function CardsView({
-  view,
-  tasks,
-  snapshot,
-  disabled,
-  onOpen,
-  onChange,
-  onAdd,
-  onTaskOrder,
-}: Pick<
-  Props,
-  | "view"
-  | "tasks"
-  | "snapshot"
-  | "disabled"
-  | "onOpen"
-  | "onChange"
-  | "onAdd"
-  | "onTaskOrder"
->) {
-  const calendarDrop = useCalendarTaskDrop();
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const activeTask = tasks.find((task) => task.id === activeId);
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, {
-      activationConstraint: { delay: 250, tolerance: 6 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
-  return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={(context) => {
-        if (calendarDrop.hit(context.pointerCoordinates)) return [];
-        const point = context.pointerCoordinates;
-        const grid = context.droppableContainers.find(
-          (item) => item.id === context.active.id,
-        )?.node.current?.parentElement;
-        const bounds = grid?.getBoundingClientRect();
-        if (
-          point &&
-          (!bounds ||
-            point.x < bounds.left ||
-            point.x > bounds.right ||
-            point.y < bounds.top ||
-            point.y > bounds.bottom)
-        )
-          return [];
-        return closestCenter(context);
-      }}
-      onDragStart={({ active }) => {
-        setActiveId(String(active.id));
-        calendarDrop.begin(tasks.find((task) => task.id === active.id));
-      }}
-      onDragMove={() => calendarDrop.preview()}
-      onDragCancel={() => {
-        setActiveId(null);
-        calendarDrop.cancel();
-      }}
-      onDragEnd={({ active, over }) => {
-        setActiveId(null);
-        if (
-          calendarDrop.finish(
-            tasks.find((task) => task.id === active.id),
-            disabled,
-            onChange,
-          )
-        )
-          return;
-        if (disabled || !over || active.id === over.id) return;
-        const from = tasks.findIndex((task) => task.id === active.id),
-          to = tasks.findIndex((task) => task.id === over.id);
-        if (from < 0 || to < 0) return;
-        const ordered = arrayMove(
-          tasks.map((task) => task.id),
-          from,
-          to,
-        );
-        void onTaskOrder(mergeCardOrder(view.taskOrder ?? [], ordered)).catch(
-          () => undefined,
-        );
-      }}
-    >
-      <SortableContext
-        items={tasks.map((task) => task.id)}
-        strategy={rectSortingStrategy}
-      >
-        <div className="gallery-grid">
-          {tasks.map((task) => (
-            <SortableTaskCard
-              key={task.id}
-              task={task}
-              snapshot={snapshot}
-              onOpen={onOpen}
-              onChange={onChange}
-              disabled={disabled}
-            />
-          ))}
-          <button
-            type="button"
-            className="gallery-add"
-            onClick={() => onAdd()}
-            disabled={disabled}
-          >
-            <Plus size={20} />
-            新しいタスク
-          </button>
-        </div>
-      </SortableContext>
-      {createPortal(
-        <DragOverlay
-          className="task-drag-overlay"
-          zIndex={45}
-          dropAnimation={null}
-        >
-          {activeTask && (
-            <article className="task-card task-drag-preview" aria-hidden="true">
-              <TaskCardContent
-                task={activeTask}
-                snapshot={snapshot}
-                disabled={false}
-              />
-            </article>
-          )}
-        </DragOverlay>,
-        document.body,
-      )}
-    </DndContext>
-  );
-}
-
 function TaskListRow({
   task,
   snapshot,
@@ -632,6 +417,7 @@ function TaskListRow({
           onClick={() => onOpen(task)}
         >
           <span>{task.title}</span>
+          <DescriptionMark task={task} />
           <ProjectBadge
             project={snapshot.projects.find((p) => p.id === task.projectId)}
           />
@@ -657,7 +443,6 @@ export function ViewPanel(props: Props) {
     onDay,
     dropSide,
     onResize,
-    onTaskOrder,
   } = props;
   const sort = useSortable({
     id: view.id,
@@ -823,18 +608,6 @@ export function ViewPanel(props: Props) {
             disabled={disabled}
           />
         </Suspense>
-      )}
-      {view.type === "cards" && (
-        <CardsView
-          view={view}
-          tasks={tasks}
-          snapshot={snapshot}
-          disabled={disabled}
-          onOpen={onOpen}
-          onChange={onChange}
-          onAdd={onAdd}
-          onTaskOrder={onTaskOrder}
-        />
       )}
       {(["left", "right"] as const).map((side) => (
         <button
