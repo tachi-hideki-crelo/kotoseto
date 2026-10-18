@@ -47,6 +47,46 @@ describe("shared Web and native authentication flow", () => {
     expect(flow.state.error).toBe("確認メールを送信できませんでした。");
     expect(authenticated).not.toHaveBeenCalled();
   });
+  it("does not claim a mail was sent when the server skipped the resend", async () => {
+    const { flow, request } = setup();
+    await flow.load();
+    request.mockResolvedValueOnce({
+      required: true,
+      email: "te***@example.test",
+      delivered: true,
+      retryAfter: 42,
+      sent: false,
+    } as never);
+    await flow.resend();
+    expect(flow.state.notice).toBeNull();
+    expect(flow.state.confirmation?.retryAfter).toBe(42);
+    request.mockResolvedValueOnce({
+      required: true,
+      email: "te***@example.test",
+      delivered: true,
+      retryAfter: 60,
+      sent: true,
+    } as never);
+    await flow.resend();
+    expect(flow.state.notice).toBe("確認メールを送信しました。");
+  });
+  it.each(["verify", "resend"] as const)(
+    "returns to login with a clear message when the pending login expired during %s",
+    async (action) => {
+      const { flow, request, authenticated } = setup();
+      await flow.load();
+      expect(flow.state.mode).toBe("confirm");
+      request.mockRejectedValueOnce(
+        new AuthRequestError(401, "ログインをやり直してください。"),
+      );
+      if (action === "verify") await flow.verify("123456");
+      else await flow.resend();
+      expect(flow.state.mode).toBe("login");
+      expect(flow.state.confirmation).toBeNull();
+      expect(flow.state.error).toContain("ログインの有効期限が切れました");
+      expect(authenticated).not.toHaveBeenCalled();
+    },
+  );
   it.each(["login", "register"] as const)(
     "stops at confirmation after %s until a code is verified",
     async (mode) => {

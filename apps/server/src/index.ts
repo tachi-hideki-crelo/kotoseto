@@ -15,6 +15,7 @@ import { createAuth } from "@taskroom/auth";
 import { emailReady } from "@taskroom/auth/email";
 import {
   confirmationStatus,
+  logConfirmation,
   sendLoginConfirmation,
   verifyLoginConfirmation,
 } from "@taskroom/auth/login-confirmation";
@@ -154,8 +155,10 @@ app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
     return c.json({ message: "ログインの接続設定が必要です" }, 503);
   const auth = createAuth(c.env, createDb(c.env));
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
-  if (!session)
+  if (!session) {
+    logConfirmation(c.req.param("action"), "no_session");
     return c.json({ message: "ログインをやり直してください。" }, 401);
+  }
   const identity = {
     sessionId: session.session.id,
     userId: session.user.id,

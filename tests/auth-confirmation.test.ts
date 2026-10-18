@@ -542,6 +542,55 @@ describe("registration and login email confirmation in Workers", () => {
         .status,
     ).toBe(200);
   });
+  it("reports whether a mail was actually sent and keeps the cooldown honest", async () => {
+    const user = await signup();
+    const first = await request("/auth/confirmation/send", {}, user.cookie);
+    expect(await first.json()).toMatchObject({ delivered: true, sent: true });
+    const sid = await sessionId(user.cookie);
+    const delivered = mail.get(user.email);
+    const again = await request("/auth/confirmation/send", {}, user.cookie);
+    const skipped = (await again.json()) as {
+      sent: boolean;
+      retryAfter: number;
+    };
+    expect(skipped.sent).toBe(false);
+    expect(skipped.retryAfter).toBeGreaterThan(0);
+    expect(mail.get(user.email)).toBe(delivered);
+    await allowResend(user.email, sid);
+    const resent = await request("/auth/confirmation/send", {}, user.cookie);
+    expect(await resent.json()).toMatchObject({ sent: true });
+  });
+  it("keeps the previous valid code usable when a resend fails to deliver", async () => {
+    const user = await signup();
+    const original = await send(user);
+    const sid = await sessionId(user.cookie);
+    await allowResend(user.email, sid);
+    mailFailure = true;
+    try {
+      const failed = await request("/auth/confirmation/send", {}, user.cookie);
+      expect(failed.status).toBe(503);
+    } finally {
+      mailFailure = false;
+    }
+    const row = await db
+      .prepare(
+        "SELECT delivered, sent_at AS sentAt FROM login_confirmation_challenges WHERE session_id=?",
+      )
+      .bind(sid)
+      .first<{ delivered: number; sentAt: number }>();
+    expect(row?.delivered).toBe(1);
+    // The resend cooldown still applies to the failed attempt.
+    expect(Date.now() - (row?.sentAt ?? 0)).toBeLessThan(10_000);
+    expect(
+      (
+        await request(
+          "/auth/confirmation/verify",
+          { code: original },
+          user.cookie,
+        )
+      ).status,
+    ).toBe(200);
+  });
   it("rejects expired first-factor sessions even if Better Auth renews their expiry", async () => {
     const user = await signup();
     const code = await send(user);

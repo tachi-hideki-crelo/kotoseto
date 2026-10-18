@@ -10,6 +10,9 @@ export const confirmationSchema = z.object({
   email: z.string(),
   delivered: z.boolean(),
   retryAfter: z.number().int().min(0).max(60),
+  // Only the send endpoint reports it: false means the server skipped the send
+  // (cooldown) and no new mail went out. Older servers omit it.
+  sent: z.boolean().optional(),
 });
 export type AuthMode =
   | "login"
@@ -177,20 +180,44 @@ export class AuthFlow {
     }
     this.change({
       confirmation: status,
-      notice: status.delivered ? "確認メールを送信しました。" : null,
+      notice:
+        status.delivered && status.sent !== false
+          ? "確認メールを送信しました。"
+          : null,
     });
     if (!status.required) await this.transport.authenticated();
   }
-  resend = () => this.run(() => this.sendCode());
+  // A pending login only lives for a limited time. When the server no longer
+  // knows it, leave the confirmation screen instead of retrying a dead session.
+  private async whileConfirming(action: () => Promise<void>) {
+    try {
+      await action();
+    } catch (cause) {
+      if (
+        this.state.mode === "confirm" &&
+        cause instanceof AuthRequestError &&
+        cause.status === 401
+      ) {
+        this.change({ mode: "login", confirmation: null });
+        throw new Error(
+          "ログインの有効期限が切れました。もう一度ログインしてください。",
+        );
+      }
+      throw cause;
+    }
+  }
+  resend = () => this.run(() => this.whileConfirming(() => this.sendCode()));
   verify(code: string) {
-    return this.run(async () => {
-      if (!/^\d{6}$/.test(code))
-        throw new Error("6桁の確認コードを入力してください。");
-      z.object({ confirmed: z.literal(true) }).parse(
-        await this.transport.request("/confirmation/verify", { code }),
-      );
-      await this.transport.authenticated();
-    });
+    return this.run(() =>
+      this.whileConfirming(async () => {
+        if (!/^\d{6}$/.test(code))
+          throw new Error("6桁の確認コードを入力してください。");
+        z.object({ confirmed: z.literal(true) }).parse(
+          await this.transport.request("/confirmation/verify", { code }),
+        );
+        await this.transport.authenticated();
+      }),
+    );
   }
   cancel = () =>
     this.run(async () => {

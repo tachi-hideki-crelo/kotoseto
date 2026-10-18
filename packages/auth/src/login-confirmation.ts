@@ -7,6 +7,10 @@ export interface ConfirmationIdentity {
   email: string;
 }
 export const CONFIRMATION_WINDOW = 15 * 60_000;
+// Outcome-only log so a stuck login can be traced without codes, ids or addresses.
+export function logConfirmation(action: string, outcome: string) {
+  console.warn(JSON.stringify({ event: "auth_confirmation", action, outcome }));
+}
 async function sessionStatus(env: EmailConfig, identity: ConfirmationIdentity) {
   const row = await env.DB.prepare(
     "SELECT email_confirmed AS confirmed FROM session WHERE id=? AND user_id=? AND expires_at>? AND (email_confirmed=1 OR created_at>?)",
@@ -56,7 +60,23 @@ export async function sendLoginConfirmation(
   identity: ConfirmationIdentity,
 ) {
   const status = await confirmationStatus(env, identity);
-  if (!status.required || status.retryAfter > 0) return status;
+  if (!status.required || status.retryAfter > 0) {
+    logConfirmation(
+      "send",
+      status.required ? "skipped_cooldown" : "skipped_confirmed",
+    );
+    return { ...status, sent: false };
+  }
+  const previous = await env.DB.prepare(
+    "SELECT nonce,code_hash AS hash,attempts,expires_at AS expiresAt FROM login_confirmation_challenges WHERE session_id=? AND delivered=1",
+  )
+    .bind(identity.sessionId)
+    .first<{
+      nonce: string;
+      hash: string;
+      attempts: number;
+      expiresAt: number;
+    }>();
   const now = Date.now(),
     nonce = crypto.randomUUID(),
     code = randomCode();
@@ -81,19 +101,46 @@ export async function sendLoginConfirmation(
         now - 60_000,
       )
       .first<{ nonce: string }>();
-  if (!reserved) return confirmationStatus(env, identity);
-  await sendAuthEmail(env, {
-    email: identity.email,
-    purpose: "confirmation",
-    code,
-    id: nonce,
-  });
+  if (!reserved) {
+    logConfirmation("send", "skipped_ineligible");
+    return { ...(await confirmationStatus(env, identity)), sent: false };
+  }
+  try {
+    await sendAuthEmail(env, {
+      email: identity.email,
+      purpose: "confirmation",
+      code,
+      id: nonce,
+    });
+  } catch (cause) {
+    logConfirmation(
+      "send",
+      cause instanceof APIError ? `failed_${cause.statusCode}` : "failed",
+    );
+    // The new code was never delivered. Put the previous one back so the mail
+    // already in the user's inbox keeps working; the cooldown still applies.
+    if (previous && previous.expiresAt > Date.now() && previous.attempts < 5)
+      await env.DB.prepare(
+        "UPDATE login_confirmation_challenges SET nonce=?,code_hash=?,attempts=?,delivered=1,expires_at=? WHERE session_id=? AND nonce=?",
+      )
+        .bind(
+          previous.nonce,
+          previous.hash,
+          previous.attempts,
+          previous.expiresAt,
+          identity.sessionId,
+          nonce,
+        )
+        .run();
+    throw cause;
+  }
   await env.DB.prepare(
     "UPDATE login_confirmation_challenges SET delivered=1 WHERE session_id=? AND nonce=?",
   )
     .bind(identity.sessionId, nonce)
     .run();
-  return confirmationStatus(env, identity);
+  logConfirmation("send", "sent");
+  return { ...(await confirmationStatus(env, identity)), sent: true };
 }
 function equalDigest(a: string, b: string) {
   if (a.length !== b.length) return false;
@@ -107,7 +154,14 @@ export async function verifyLoginConfirmation(
   identity: ConfirmationIdentity,
   code: string,
 ) {
-  if (await sessionStatus(env, identity)) return { confirmed: true };
+  let alreadyConfirmed: boolean;
+  try {
+    alreadyConfirmed = await sessionStatus(env, identity);
+  } catch (cause) {
+    logConfirmation("verify", "session_invalid");
+    throw cause;
+  }
+  if (alreadyConfirmed) return { confirmed: true };
   const now = Date.now();
   const row = await env.DB.prepare(
     `UPDATE login_confirmation_challenges SET attempts=attempts+1 WHERE session_id=? AND attempts<5 AND delivered=1 AND expires_at>? AND EXISTS(SELECT 1 FROM session WHERE id=? AND user_id=? AND email_confirmed=0 AND expires_at>? AND created_at>?) RETURNING nonce,code_hash AS hash`,
@@ -126,12 +180,18 @@ export async function verifyLoginConfirmation(
       message:
         "コードが違うか、有効期限・入力回数の上限を過ぎています。新しいコードを送信してください。",
     });
-  if (!row) throw invalid();
+  if (!row) {
+    logConfirmation("verify", "no_open_challenge");
+    throw invalid();
+  }
   const actual = await codeDigest(
     env.BETTER_AUTH_SECRET,
     `${identity.sessionId}:${row.nonce}:${code}`,
   );
-  if (!equalDigest(actual, row.hash)) throw invalid();
+  if (!equalDigest(actual, row.hash)) {
+    logConfirmation("verify", "mismatch");
+    throw invalid();
+  }
   const result = await env.DB.batch([
     env.DB.prepare(
       `UPDATE session SET email_confirmed=1 WHERE id=? AND user_id=? AND expires_at>? AND created_at>? AND email_confirmed=0 AND EXISTS(SELECT 1 FROM login_confirmation_challenges WHERE session_id=? AND nonce=? AND delivered=1 AND expires_at>? AND attempts<=5)`,
@@ -153,5 +213,6 @@ export async function verifyLoginConfirmation(
   ]);
   if (!result[0].meta.changes && !(await sessionStatus(env, identity)))
     throw invalid();
+  logConfirmation("verify", "confirmed");
   return { confirmed: true };
 }
