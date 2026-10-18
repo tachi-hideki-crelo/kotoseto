@@ -16,6 +16,13 @@ import { api, errorMessage, isUnauthorized } from "./api";
 import { authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
 import { disablePush, syncPush } from "./push";
+import {
+  isNetworkOnline,
+  isReadOnlyAfter,
+  refreshFailureMessage,
+  retryDelayMs,
+  snapshotTimeoutMs,
+} from "./refresh-policy";
 import { confirmedSessionUserId } from "./session-confirmation";
 import {
   clearUserWidgets,
@@ -46,11 +53,12 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   const authUserId = session.data?.user.id ?? null;
   const userId = confirmedSessionUserId(session.data);
   const network = Network.useNetworkState();
-  const online =
-    network.isConnected !== false && network.isInternetReachable !== false;
+  const online = isNetworkOnline(network);
   const [data, setData] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [reachable, setReachable] = useState(false);
+  const [failing, setFailing] = useState(false);
+  const failures = useRef(0);
   const [authInvalid, setAuthInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
@@ -93,11 +101,16 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       };
       const work = (async (): Promise<boolean> => {
         try {
-          const next = await api.snapshot({
-            platform: "mobile",
-            completedHistory: true,
-            summaryCardsVersion: 2,
-          });
+          const next = await api.snapshot(
+            {
+              platform: "mobile",
+              completedHistory: true,
+              summaryCardsVersion: 2,
+            },
+            {
+              signal: AbortSignal.timeout(snapshotTimeoutMs(failures.current)),
+            },
+          );
           if (currentGeneration !== generation.current) return false;
           if (next.user.id !== userId) {
             await invalidate(
@@ -112,6 +125,8 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
             cacheError = true;
           }
           if (currentGeneration !== generation.current) return false;
+          failures.current = 0;
+          setFailing(false);
           setData(next);
           setReachable(true);
           setAuthInvalid(false);
@@ -134,14 +149,17 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           return true;
         } catch (cause) {
           if (currentGeneration !== generation.current) return false;
-          setReachable(false);
           if (isUnauthorized(cause)) {
+            setReachable(false);
             await invalidate(
               "アクセス権を確認できません。再ログインしてください。",
             );
             return false;
           }
-          setError(errorMessage(cause));
+          failures.current += 1;
+          setFailing(true);
+          if (isReadOnlyAfter(failures.current)) setReachable(false);
+          setError(refreshFailureMessage(cause, errorMessage(cause)));
           return false;
         } finally {
           if (currentGeneration === generation.current) setLoading(false);
@@ -161,6 +179,8 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     generation.current += 1;
     setData(null);
     setReachable(false);
+    setFailing(false);
+    failures.current = 0;
     setAuthInvalid(false);
     setError(null);
     setLoading(Boolean(userId));
@@ -205,7 +225,9 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       // Keep the in-app notification path available during transient push failures.
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refresh();
+      // 失敗中は再試行ループ（バックオフ）だけを唯一のスケジュールにする。
+      if (AppState.currentState === "active" && failures.current === 0)
+        void refresh();
     }, 60_000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -222,6 +244,28 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!online) setReachable(false);
   }, [online]);
+
+  useEffect(() => {
+    if (!userId || !online || (reachable && !failing) || authInvalid) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        try {
+          if (AppState.currentState === "active") await refresh();
+        } catch {
+          // 失敗は refresh 側で状態に反映済み。ループは止めずに次回へ進む。
+        } finally {
+          if (!cancelled) schedule();
+        }
+      }, retryDelayMs(failures.current));
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [authInvalid, failing, online, reachable, refresh, userId]);
 
   useEffect(() => {
     const raw =
