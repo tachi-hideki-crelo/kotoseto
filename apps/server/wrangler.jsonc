@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.34\",\"versionCode\":35,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.34/f23c95ff8b252760cb10db340e90547ee33923882b0cf0069d61da00d54cf048.apk\",\"sha256\":\"f23c95ff8b252760cb10db340e90547ee33923882b0cf0069d61da00d54cf048\",\"notes\":\"変更があると自動で同期するようになりました。ビューは4件ずつ表示し、説明があるタスクにマークを付けました。カードのビューは廃止しました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.35\",\"versionCode\":36,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.35/475d9db5cd697058242ca3c559781f173c0ee285b995ee6a84c1d7b99baa7c81.apk\",\"sha256\":\"475d9db5cd697058242ca3c559781f173c0ee285b995ee6a84c1d7b99baa7c81\",\"notes\":\"コトセトの新しいアドレス（kotoseto.com）に対応しました。更新後は、もう一度ログインしてください。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
