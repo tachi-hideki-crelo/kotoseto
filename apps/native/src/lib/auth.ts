@@ -4,8 +4,7 @@ import { createAuthClient } from "better-auth/react";
 import * as SecureStore from "expo-secure-store";
 
 const configuredOrigin = process.env.EXPO_PUBLIC_API_ORIGIN?.replace(/\/$/, "");
-export const API_ORIGIN =
-  configuredOrigin || "https://taskroom.crelo1119.workers.dev";
+export const API_ORIGIN = configuredOrigin || "https://kotoseto.com";
 
 if (
   !/^https:\/\/[^/]+$/.test(API_ORIGIN) &&

@@ -104,6 +104,18 @@ export async function contextFor(
     waitUntil,
   };
 }
+// www.<アプリのドメイン> は、アプリのドメイン（www なし）へ移す。
+export function wwwRedirect(requestUrl: string, appOrigin: string) {
+  try {
+    const url = new URL(requestUrl);
+    const app = new URL(appOrigin);
+    if (url.hostname !== `www.${app.hostname}`) return null;
+    return new URL(`${url.pathname}${url.search}`, app.origin).href;
+  } catch {
+    // 設定が不正でも、すべてのリクエストを失敗させない。
+    return null;
+  }
+}
 export function validOrigin(request: Request, env: Env) {
   const origin = request.headers.get("Origin");
   if (!origin) return request.headers.get("Sec-Fetch-Site") !== "cross-site";
