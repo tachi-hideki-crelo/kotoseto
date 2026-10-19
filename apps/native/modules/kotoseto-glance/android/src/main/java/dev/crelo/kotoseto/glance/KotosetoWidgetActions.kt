@@ -43,7 +43,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal val widgetSlotKey = ActionParameters.Key<Int>("slot")
 internal val widgetTaskKey = ActionParameters.Key<String>("taskId")
-internal const val widgetApiOrigin = "https://taskroom.crelo1119.workers.dev"
+internal const val widgetApiOrigin = "https://kotoseto.com"
 private const val sessionKeyAlias = "kotoseto-widget-session-v1"
 private fun sessionFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, "kotoseto-widget-session.enc"))
 internal fun calendarCache(context: Context) = context.getSharedPreferences("kotoseto-widget-calendar", Context.MODE_PRIVATE)

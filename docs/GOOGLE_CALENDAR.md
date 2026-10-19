@@ -21,7 +21,7 @@
 
 一般のカレンダーに入っている予定内容を読む権限は要求しません。Google Calendar APIを有効にし、OAuth同意画面のデータアクセス・公開状態・検証要否をGoogle Cloudで確認します。ユーザー本人の同意を代行しません。テスト公開のGoogle OAuthは更新トークンが短期間で失効する場合があるため、公開状態とGoogleの検証条件を確認してください。
 
-既存のコールバック `https://taskroom.crelo1119.workers.dev/api/auth/callback/google` を使用します。Webは `/?settings=google-calendar`、スマホは `kotoseto://google-calendar` に戻ります。OAuthのstate・PKCE・本人のセッションは既存のBetter Authで検証します。メール確認を終えていないセッションでは連携できません。
+既存のコールバック `<APP_ORIGIN>/api/auth/callback/google`（本番は `https://kotoseto.com/api/auth/callback/google`）を使用します。Webは `/?settings=google-calendar`、スマホは `kotoseto://google-calendar` に戻ります。OAuthのstate・PKCE・本人のセッションは既存のBetter Authで検証します。メール確認を終えていないセッションでは連携できません。
 
 ## 保存と安全性
 

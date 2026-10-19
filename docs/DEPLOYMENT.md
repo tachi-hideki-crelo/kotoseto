@@ -4,7 +4,7 @@
 
 コトセト専用のCloudflareアカウント `3190db9afa5dd4f904afce396da579d8` を使います。旧名称はTaskroomで、既存のリソース名・URLは維持しています。最新の実行済み範囲は `docs/STATUS.md` を参照してください。初期管理者のメールアドレスは `crelo1119@gmail.com` です。
 
-本番のWeb版は `https://taskroom.crelo1119.workers.dev` に公開済みです。D1・非公開R2・Google OAuth・Worker Secretsも新アカウントへ設定済みです。パスワード・トークン・GoogleのクライアントシークレットをチャットやGitへ貼り付けないでください。CLIの対話入力またはCloudflareのSecrets画面へ直接入力します。
+本番のWeb版は独自ドメイン `https://kotoseto.com` で公開します（旧 `https://taskroom.crelo1119.workers.dev` はAPKの配布とインストール済みアプリのAPI用に残します）。D1・非公開R2・Google OAuth・Worker Secretsも新アカウントへ設定済みです。パスワード・トークン・GoogleのクライアントシークレットをチャットやGitへ貼り付けないでください。CLIの対話入力またはCloudflareのSecrets画面へ直接入力します。
 
 ## 1. Cloudflareと保存先
 
@@ -37,6 +37,17 @@ bunx wrangler login --device --scopes account:read user:read workers:write worke
 `bun run preflight` は、`account_id` の明示と `vars.CLOUDFLARE_ACCOUNT_ID`・`vars.D1_DATABASE_ID` の一致を確認します。作成・公開前にはCLIの認証先メールアドレスも目視で確認します。
 
 本番名・バケット名を変更する場合は、設定と以下のコマンドを同じ名前にそろえます。開発用・E2E用の設定ファイルはデプロイしません。
+
+## 独自ドメイン（kotoseto.com）
+
+`kotoseto.com` はCloudflare Registrarで登録し、Worker `taskroom` と同じCloudflareアカウントのDNSで管理します。`APP_ORIGIN` は `https://kotoseto.com` です。公開前に次を行います。
+
+1. CloudflareのWorkers & Pages → `taskroom` → Settings → Domains & Routes で、カスタムドメイン `kotoseto.com` と `www.kotoseto.com` を追加します（`www` は `https://kotoseto.com` へ301で移ります）。デプロイ用APIトークンにゾーン権限を足さなくて済むよう、ドメインの追加はダッシュボードで行います。
+2. Google Cloud Consoleの `Taskroom Web` クライアントに、承認済みJavaScript生成元 `https://kotoseto.com` と、リダイレクトURI `https://kotoseto.com/api/auth/callback/google` を追加します。旧URLは、インストール済みの旧アプリ（0.1.34）が更新されるまで残します。
+3. 確認メールの差出人 `kotoseto@crelo.dev` は変更しません（`crelo.dev` のDKIM設定のまま）。
+4. 公開後、Google Search Consoleに `https://kotoseto.com` を登録し、`https://kotoseto.com/sitemap.xml` を送信します。
+
+Androidアプリは、接続先を `https://kotoseto.com` にした版（0.1.35）から切り替わります。更新APKの配布先は、旧アプリが受け付けるホストだけを許可しているため、当面 `taskroom.crelo1119.workers.dev` のままです。
 
 ## 2. Googleログイン
 

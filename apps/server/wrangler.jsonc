@@ -14,7 +14,7 @@
   },
   "vars": {
     "APP_ENV": "production",
-    "APP_ORIGIN": "https://taskroom.crelo1119.workers.dev",
+    "APP_ORIGIN": "https://kotoseto.com",
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "AUTH_MAIL_FROM": "kotoseto@crelo.dev",
     "AUTH_EMAIL_ENABLED": "true",
