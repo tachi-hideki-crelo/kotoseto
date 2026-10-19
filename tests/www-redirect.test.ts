@@ -17,5 +17,6 @@ describe("www redirect", () => {
       wwwRedirect("https://taskroom.crelo1119.workers.dev/", app),
     ).toBeNull();
     expect(wwwRedirect("https://www.evil.test/", app)).toBeNull();
+    expect(wwwRedirect("https://www.kotoseto.com/", "not a url")).toBeNull();
   });
 });
