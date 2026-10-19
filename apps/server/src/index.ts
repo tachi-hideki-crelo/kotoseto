@@ -44,6 +44,9 @@ app.use("*", async (c, next) => {
   await next();
 });
 app.use("/api/*", async (c, next) => {
+  // 検索エンジンは画面の表示に必要なAPI呼び出しを robots.txt で禁止されると、画面がエラー表示になる。
+  // robots.txt では許可し、APIの応答自体をインデックス対象から外す。
+  c.header("X-Robots-Tag", "noindex, nofollow");
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
