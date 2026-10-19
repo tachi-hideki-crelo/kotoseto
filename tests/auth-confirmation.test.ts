@@ -634,6 +634,13 @@ describe("registration and login email confirmation in Workers", () => {
       (await request("/auth/confirmation/send", {}, cookies(login))).status,
     ).toBe(429);
   });
+  it("keeps API responses out of search indexes without blocking crawlers from rendering the app", async () => {
+    const response = await request("/health");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    // Crawlers must be able to call the API anonymously; otherwise the login screen renders as an error.
+    const robots = await readFile("apps/web/public/robots.txt", "utf8");
+    expect(robots).not.toMatch(/Disallow:\s*\/api/i);
+  });
   it("uses secure cookies, blocks cross-site requests and unsafe reset redirects", async () => {
     const user = await signup();
     expect(user.cookie).toContain("__Secure-better-auth.session_token");
