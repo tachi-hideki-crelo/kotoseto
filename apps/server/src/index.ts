@@ -32,22 +32,11 @@ import { downloadNativeApk } from "./native-apk";
 import { downloadAvatar, uploadAvatar } from "./profile-avatars";
 import { dispatchPush } from "./push";
 import { generateRecurringTasks } from "./recurring";
-import {
-  contextFor,
-  isLocal,
-  rateLimit,
-  validOrigin,
-  wwwRedirect,
-} from "./security";
+import { contextFor, isLocal, rateLimit, validOrigin } from "./security";
 
 export { SyncRoom } from "./sync";
 
 const app = new Hono<{ Bindings: Env }>();
-app.use("*", async (c, next) => {
-  const moved = wwwRedirect(c.req.url, c.env.APP_ORIGIN);
-  if (moved) return c.redirect(moved, 301);
-  await next();
-});
 app.use("*", async (c, next) => {
   c.header("X-Frame-Options", "DENY");
   c.header("X-Content-Type-Options", "nosniff");
