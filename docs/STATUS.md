@@ -2,6 +2,13 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## Android 0.1.35: 接続先を kotoseto.com に切り替え（2026-10-19。配布設定はPRで反映、実機確認待ち）
+
+- アプリの既定の接続先とウィジェットの送信先を `https://kotoseto.com` に変更した（PR #10）。更新APKの取得先は、旧アプリが受け付けるホストが固定のため `taskroom.crelo1119.workers.dev` のまま。更新後は新しいアドレスで再ログインが必要。
+- Android `0.1.35` / versionCode `36` を `eas build --local`（EASの認証情報で署名、JDK 17・Android SDK 36）で作成した。Gradleのユニットテストを含むビルドは成功。パッケージ名・versionName・versionCode、署名証明書が配布中の0.1.34と同一（SHA-256 `e74f6219…375d`）、権限とSDK設定が0.1.34と同一、署名はv2であることを確認した。JSバンドルとウィジェットのネイティブコードに `https://kotoseto.com` が含まれ、更新ファイルの取得先として `workers.dev` が含まれる。110,421,401バイト、SHA-256 `475d9db5cd697058242ca3c559781f173c0ee285b995ee6a84c1d7b99baa7c81`。
+- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.35-<sha256>.apk` へ登録し、取得し直したファイルのSHA-256が一致することを確認した。`ANDROID_RELEASE` の切り替えはこのPRのマージ後の本番公開で行い、公開後の取得確認結果は続けて記録する。実機でのインストール・Googleログイン・ウィジェットは未確認。
+- 全員が0.1.35へ更新したら、Google Cloud Consoleから旧URL（`taskroom.crelo1119.workers.dev`）の承認済みJavaScript生成元とリダイレクトURIを削除する。
+
 ## Android 0.1.34: ビュー4件表示・自動同期・説明ありマーク（2026-10-18。配布設定はPRで反映、実機確認待ち）
 
 - スマホTOPの同期表示を削除し、WebSocketによる自動同期、ビュー（一覧・ボード列・タイムライン）の4件表示、カードビューの廃止、説明ありマークを含む（PR #6、`241a104`）。
