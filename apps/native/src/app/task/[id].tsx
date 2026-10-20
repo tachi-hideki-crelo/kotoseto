@@ -37,13 +37,19 @@ import {
   deadlineTimeInput,
 } from "../../lib/deadline-input";
 import { operationFor, type PendingOperation } from "../../lib/operation";
-import { type FetchedMessage, taskSource } from "../../lib/task-source";
+import { editorProjectId, projectChoices } from "../../lib/task-project";
+import {
+  type FetchedMessage,
+  taskDraftFromSource,
+  taskSource,
+} from "../../lib/task-source";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
 import { useWorkspace } from "../../lib/workspace";
 
 type RouteParams = {
   id: string;
   projectId?: string;
+  projectIds?: string;
   sourceMessageId?: string;
   dueDate?: string;
   assigneeId?: string;
@@ -55,7 +61,7 @@ export default function TaskEditorRoute() {
   const { userId } = useWorkspace();
   return (
     <TaskEditor
-      key={`${userId ?? "anonymous"}:${params.id}:${params.sourceMessageId ?? ""}:${params.projectId ?? ""}:${params.dueDate ?? ""}`}
+      key={`${userId ?? "anonymous"}:${params.id}:${params.sourceMessageId ?? ""}:${params.projectId ?? ""}:${params.projectIds ?? ""}:${params.dueDate ?? ""}`}
       params={params}
     />
   );
@@ -88,11 +94,15 @@ function TaskEditor({ params }: { params: RouteParams }) {
   // Without a project in the route (the "all" view), start on the first project
   // but let the user pick one while creating a task directly.
   const [chosenProjectId, setChosenProjectId] = useState(params.projectId);
-  const projectId =
-    task?.projectId ??
-    source?.projectId ??
-    chosenProjectId ??
-    (editing || params.sourceMessageId ? undefined : snapshot?.projects[0]?.id);
+  const choices = projectChoices(snapshot?.projects ?? [], params.projectIds);
+  const projectId = editorProjectId({
+    taskProjectId: task?.projectId,
+    sourceProjectId: source?.projectId,
+    chosenProjectId,
+    waitingForSource: Boolean(params.sourceMessageId),
+    editing,
+    choices,
+  });
   const project = snapshot?.projects.find((item) => item.id === projectId);
   const sourceFiles = resolvedSource?.attachments ?? [];
   const sourceAttachmentIds = sourceFiles.map((file) => file.id);
@@ -120,9 +130,10 @@ function TaskEditor({ params }: { params: RouteParams }) {
       (file) => !baseFiles.some((base) => base.id === file.id),
     ),
   ];
-  const [title, setTitle] = useState(task?.title ?? "");
+  const draft = taskDraftFromSource(source);
+  const [title, setTitle] = useState(task?.title ?? draft.title);
   const [description, setDescription] = useState(
-    task?.description ?? source?.body ?? "",
+    task?.description ?? draft.description,
   );
   const [status, setStatus] = useState<Status>(task?.status ?? "todo");
   const requestedPriority = prioritySchema.safeParse(params.priority);
@@ -288,7 +299,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       initialized.current = true;
     } else if (!editing && snapshot && (!params.sourceMessageId || source)) {
       // The whole post becomes the description; the title is written by the user.
-      if (source) setDescription(source.body);
+      if (source) setDescription(taskDraftFromSource(source).description);
       initialized.current = true;
     }
   }, [editing, params.sourceMessageId, snapshot, source, task]);
@@ -484,7 +495,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
           <>
             <Text style={styles.label}>プロジェクト</Text>
             <View style={styles.options}>
-              {snapshot.projects.map((item) => (
+              {choices.map((item) => (
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"

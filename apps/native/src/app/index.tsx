@@ -1052,7 +1052,16 @@ function HomeScreen() {
             setCalendarDay(null);
             router.push({
               pathname: "/task/[id]",
-              params: { id: "new", projectId, dueDate: calendarDay.date },
+              params: {
+                id: "new",
+                projectId,
+                // A view over several projects only offers its own projects.
+                projectIds:
+                  !project && selected.length > 1
+                    ? selected.join(",")
+                    : undefined,
+                dueDate: calendarDay.date,
+              },
             });
           }}
         />
