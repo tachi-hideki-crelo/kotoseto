@@ -1,4 +1,5 @@
 import { type Task, tokyoDate } from "@taskroom/shared";
+import { normalizeTimeInput } from "./time-input";
 
 type TaskDeadline = Pick<Task, "dueDate" | "dueAt">;
 
@@ -24,7 +25,10 @@ export function deadlineFields(
   inputTime: string,
 ): TaskDeadline | null {
   const dueDate = inputDate.trim();
-  const time = inputTime.trim();
+  const rawTime = inputTime.trim();
+  // "9" or "9:5" are completed to HH:mm; anything else unusable stays invalid.
+  const time = rawTime ? normalizeTimeInput(rawTime) : "";
+  if (rawTime && !time) return null;
   if (!time) return { dueDate: dueDate || null, dueAt: null };
   const timeMatch = /^(\d{2}):(\d{2})$/.exec(time);
   const midnight = new Date(`${dueDate}T00:00:00Z`);

@@ -3057,11 +3057,15 @@ describe("mobile authorization and delivery", () => {
       priority: "all",
     });
     const before = await owner.widgets.read();
+    // A project widget without a selected project covers every project the user belongs to.
     expect(before.slots[2]).toMatchObject({
       kind: "project",
       projectId: null,
-      tasks: [],
+      title: "すべてのプロジェクト",
     });
+    expect(
+      before.slots[2].tasks.some((task) => task.id === "task-secret"),
+    ).toBe(false);
     expect(
       before.slots[0].tasks.some((task) => task.id === "task-secret"),
     ).toBe(false);
@@ -3085,6 +3089,58 @@ describe("mobile authorization and delivery", () => {
         )
         .bind("project-web", "demo-owner", "admin")
         .run();
+    }
+  });
+
+  it("lists only tasks without a deadline for the undated period and keeps calendars dated", async () => {
+    const now = new Date().toISOString();
+    await db
+      .prepare(
+        "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_date,created_at,updated_at) VALUES('widget-undated','project-web','Undated widget task','todo','medium','demo-owner',NULL,?,?),('widget-dated','project-web','Dated widget task','todo','medium','demo-owner',?,?,?)",
+      )
+      .bind(now, now, tokyoDate(), now, now)
+      .run();
+    try {
+      await owner.widgets.configure({
+        slot: 3,
+        kind: "project",
+        projectId: null,
+        assignee: "me",
+        period: "none",
+        priority: "all",
+      });
+      const slot = (await owner.widgets.read()).slots[2];
+      expect(slot.tasks.some((task) => task.id === "widget-undated")).toBe(
+        true,
+      );
+      expect(slot.tasks.some((task) => task.id === "widget-dated")).toBe(false);
+      expect(
+        slot.tasks.every((task) => task.dueDate === null && !task.dueAt),
+      ).toBe(true);
+      await expect(
+        owner.widgets.configure({
+          slot: 2,
+          kind: "calendar",
+          projectId: null,
+          assignee: "all",
+          period: "none",
+          priority: "all",
+        }),
+      ).rejects.toBeDefined();
+    } finally {
+      await db
+        .prepare(
+          "DELETE FROM tasks WHERE id IN ('widget-undated','widget-dated')",
+        )
+        .run();
+      await owner.widgets.configure({
+        slot: 3,
+        kind: "project",
+        projectId: null,
+        assignee: "me",
+        period: "week",
+        priority: "all",
+      });
     }
   });
 

@@ -27,6 +27,7 @@ import { AttachmentField } from "../../components/AttachmentField";
 import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { DateField } from "../../components/DateField";
 import { RecurrenceFields } from "../../components/RecurrenceFields";
+import { TimeField } from "../../components/TimeField";
 import { api, errorMessage } from "../../lib/api";
 import type { UploadedFile } from "../../lib/attachments";
 import { validCalendarDate } from "../../lib/calendar-route";
@@ -84,7 +85,14 @@ function TaskEditor({ params }: { params: RouteParams }) {
     fetchedSource,
   );
   const source = resolvedSource?.message;
-  const projectId = task?.projectId ?? source?.projectId ?? params.projectId;
+  // Without a project in the route (the "all" view), start on the first project
+  // but let the user pick one while creating a task directly.
+  const [chosenProjectId, setChosenProjectId] = useState(params.projectId);
+  const projectId =
+    task?.projectId ??
+    source?.projectId ??
+    chosenProjectId ??
+    (editing || params.sourceMessageId ? undefined : snapshot?.projects[0]?.id);
   const project = snapshot?.projects.find((item) => item.id === projectId);
   const sourceFiles = resolvedSource?.attachments ?? [];
   const sourceAttachmentIds = sourceFiles.map((file) => file.id);
@@ -112,9 +120,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       (file) => !baseFiles.some((base) => base.id === file.id),
     ),
   ];
-  const [title, setTitle] = useState(
-    task?.title ?? (source ? source.body.split("\n")[0].slice(0, 200) : ""),
-  );
+  const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(
     task?.description ?? source?.body ?? "",
   );
@@ -281,10 +287,8 @@ function TaskEditor({ params }: { params: RouteParams }) {
       setBaseVersion(task.version);
       initialized.current = true;
     } else if (!editing && snapshot && (!params.sourceMessageId || source)) {
-      if (source) {
-        setTitle(source.body.split("\n")[0].slice(0, 200));
-        setDescription(source.body);
-      }
+      // The whole post becomes the description; the title is written by the user.
+      if (source) setDescription(source.body);
       initialized.current = true;
     }
   }, [editing, params.sourceMessageId, snapshot, source, task]);
@@ -474,7 +478,56 @@ function TaskEditor({ params }: { params: RouteParams }) {
         <View style={{ width: 35 }} />
       </View>
       <ScrollView contentContainerStyle={styles.form}>
-        <Text style={styles.project}>{project.name}</Text>
+        {editing || source || params.sourceMessageId ? (
+          <Text style={styles.project}>{project.name}</Text>
+        ) : (
+          <>
+            <Text style={styles.label}>プロジェクト</Text>
+            <View style={styles.options}>
+              {snapshot.projects.map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.name}を選択`}
+                  accessibilityState={{
+                    selected: item.id === project.id,
+                    disabled: files.length > 0,
+                  }}
+                  disabled={!workspace.editable || busy || files.length > 0}
+                  onPress={() => {
+                    if (item.id === project.id) return;
+                    setChosenProjectId(item.id);
+                    setAssigneeId(null);
+                    setCompletionNotificationOverride(undefined);
+                  }}
+                  style={[
+                    styles.option,
+                    item.id === project.id && styles.selected,
+                    files.length > 0 &&
+                      item.id !== project.id &&
+                      styles.disabled,
+                  ]}
+                >
+                  <Text
+                    style={
+                      item.id === project.id
+                        ? styles.selectedText
+                        : styles.optionText
+                    }
+                  >
+                    {item.emoji ? `${item.emoji} ` : ""}
+                    {item.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {files.length > 0 && (
+              <Text style={styles.note}>
+                添付ファイルがあるため、プロジェクトは変更できません。
+              </Text>
+            )}
+          </>
+        )}
         {editing && task && (
           <Pressable
             accessibilityRole="button"
@@ -583,14 +636,11 @@ function TaskEditor({ params }: { params: RouteParams }) {
           disabled={!workspace.editable || busy}
         />
         <Text style={styles.label}>開始の時刻（日本時間・任意）</Text>
-        <TextInput
-          style={styles.input}
+        <TimeField
+          label="開始の時刻"
           value={startTime}
-          onChangeText={setStartTime}
-          editable={workspace.editable}
-          keyboardType="numbers-and-punctuation"
-          placeholder="HH:mm"
-          maxLength={5}
+          onChange={setStartTime}
+          disabled={!workspace.editable || busy || !startDate}
         />
         <Text style={styles.label}>期限（日付）</Text>
         <DateField
@@ -602,14 +652,11 @@ function TaskEditor({ params }: { params: RouteParams }) {
           disabled={!workspace.editable || busy}
         />
         <Text style={styles.label}>時刻（日本時間・任意）</Text>
-        <TextInput
-          style={styles.input}
+        <TimeField
+          label="期限の時刻"
           value={dueTime}
-          onChangeText={setDueTime}
-          editable={workspace.editable}
-          keyboardType="numbers-and-punctuation"
-          placeholder="HH:mm"
-          maxLength={5}
+          onChange={setDueTime}
+          disabled={!workspace.editable || busy || !dueDate}
         />
         <Text style={styles.note}>
           時刻を空欄にすると日付のみの期限になります。

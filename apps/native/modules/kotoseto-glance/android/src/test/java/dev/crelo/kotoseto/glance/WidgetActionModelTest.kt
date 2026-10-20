@@ -30,4 +30,12 @@ class WidgetActionModelTest {
     assertFalse(canApplyWidgetResult("owner-a", null, "request-1", null))
     assertFalse(canApplyWidgetResult("", "", "", ""))
   }
+  @Test fun unknownThemesFallBackToTheDeviceTheme() {
+    assertEquals("light", normalizeWidgetTheme("light"))
+    assertEquals("dark", normalizeWidgetTheme("dark"))
+    assertEquals("system", normalizeWidgetTheme("system"))
+    assertEquals("system", normalizeWidgetTheme(""))
+    assertEquals("system", normalizeWidgetTheme(null))
+    assertEquals("system", normalizeWidgetTheme("sepia"))
+  }
 }

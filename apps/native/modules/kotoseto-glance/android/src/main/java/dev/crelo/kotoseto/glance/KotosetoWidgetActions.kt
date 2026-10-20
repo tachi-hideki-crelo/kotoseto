@@ -196,7 +196,7 @@ internal fun withTaskFeedback(context: Context, slot: Int, tasks: List<WidgetTas
     if (item.optString("ownerId") != root.optString("ownerId") || item.optLong("expiresAt") <= System.currentTimeMillis()) continue
     if (item.optJSONObject("slotConfigs")?.optString(slot.toString()) != config) continue
     val index = result.indexOfFirst { it.id == id }
-    val updated = WidgetTask(id, item.optString("title").take(80), item.optString("phase"))
+    val updated = WidgetTask(id, item.optString("title").take(80), item.optString("phase"), result.firstOrNull { it.id == id }?.due ?: "")
     if (index >= 0) result[index] = updated
     else if (item.optString("phase") in setOf("pending", "done")) result.add(0, updated)
   }

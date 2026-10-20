@@ -22,7 +22,15 @@ import { useWorkspace } from "../lib/workspace";
 
 type WidgetData = Awaited<ReturnType<typeof api.widgets.read>>;
 const kinds: WidgetSlot["kind"][] = ["mine", "calendar", "project"];
-const periods: WidgetSlot["period"][] = ["today", "week", "month", "all"];
+const periods: WidgetSlot["period"][] = [
+  "today",
+  "week",
+  "month",
+  "all",
+  "none",
+];
+// A calendar lists days that have deadlines, so it cannot show undated tasks.
+const calendarPeriods = periods.filter((period) => period !== "none");
 const assignees: WidgetSlot["assignee"][] = ["me", "all", "unassigned"];
 const priorities: WidgetSlot["priority"][] = [
   "all",
@@ -40,6 +48,7 @@ const labels = {
   week: "7日間",
   month: "今月",
   all: "すべて",
+  none: "期限未設定",
   me: "自分",
   unassigned: "担当なし",
 };
@@ -158,7 +167,11 @@ function WidgetSettings() {
       setData(outcome.next);
       await publishUserWidgets(
         userId,
-        widgetDisplayData(outcome.next, workspace.data?.projects ?? []),
+        widgetDisplayData(
+          outcome.next,
+          workspace.data?.projects ?? [],
+          workspace.data?.layout?.theme,
+        ),
       );
       return mounted.current;
     }
@@ -193,7 +206,11 @@ function WidgetSettings() {
   }
 
   const displayData = data
-    ? widgetDisplayData(data, workspace.data?.projects ?? [])
+    ? widgetDisplayData(
+        data,
+        workspace.data?.projects ?? [],
+        workspace.data?.layout?.theme,
+      )
     : null;
   const previews = displayData ? widgetPayload(displayData).slots : [];
 
@@ -261,10 +278,7 @@ function WidgetSettings() {
             const visibleTasks = slot.tasks.filter((task) =>
               allowedProjects.has(task.projectId),
             );
-            const projectIds =
-              value.kind === "project"
-                ? projectChoices.map((item) => item.id)
-                : [null, ...projectChoices.map((item) => item.id)];
+            const projectIds = [null, ...projectChoices.map((item) => item.id)];
             const projectIndex = projectIds.indexOf(value.projectId);
             return (
               <View key={slot.slot} style={styles.card}>
@@ -294,10 +308,10 @@ function WidgetSettings() {
                     change(slot.slot, {
                       kind,
                       assignee: kind === "mine" ? "me" : value.assignee,
-                      projectId:
-                        kind === "project"
-                          ? (value.projectId ?? projectChoices[0]?.id ?? null)
-                          : value.projectId,
+                      period:
+                        kind === "calendar" && value.period === "none"
+                          ? "month"
+                          : value.period,
                     });
                   }}
                 >
@@ -338,7 +352,12 @@ function WidgetSettings() {
                   accessibilityRole="button"
                   style={styles.option}
                   onPress={() =>
-                    change(slot.slot, { period: cycle(periods, value.period) })
+                    change(slot.slot, {
+                      period: cycle(
+                        value.kind === "calendar" ? calendarPeriods : periods,
+                        value.period,
+                      ),
+                    })
                   }
                 >
                   <Text>期間: {labels[value.period]} ›</Text>

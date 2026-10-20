@@ -463,7 +463,7 @@ export const widgetSlots = sqliteTable(
     kind: text({ enum: ["calendar", "project", "mine"] }).notNull(),
     projectId: text("project_id").references(() => projects.id),
     assignee: text({ enum: ["all", "me", "unassigned"] }).notNull(),
-    period: text({ enum: ["all", "today", "week", "month"] }).notNull(),
+    period: text({ enum: ["all", "today", "week", "month", "none"] }).notNull(),
     priority: text({
       enum: ["all", "none", "low", "medium", "high", "urgent"],
     }).notNull(),

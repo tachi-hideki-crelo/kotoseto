@@ -1,0 +1,5 @@
+<resources>
+  <item name="kotoseto_widget_background" type="drawable">@drawable/kotoseto_widget_background_dark</item>
+  <item name="kotoseto_widget_today" type="drawable">@drawable/kotoseto_widget_today_dark</item>
+  <item name="kotoseto_widget_dot" type="drawable">@drawable/kotoseto_widget_dot_dark</item>
+</resources>

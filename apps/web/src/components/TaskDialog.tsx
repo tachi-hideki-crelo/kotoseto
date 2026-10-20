@@ -82,10 +82,8 @@ export default function TaskDialog({
       "",
   );
   const [title, setTitle] = useState(
-    task?.title ??
-      note?.title ??
-      source?.body.split("\n")[0].slice(0, 200) ??
-      "",
+    // A chat post becomes the description; the title is left for the user to write.
+    task?.title ?? note?.title ?? "",
   );
   const [description, setDescription] = useState(
     task?.description ?? note?.body ?? source?.body ?? "",
@@ -383,6 +381,17 @@ export default function TaskDialog({
           required
           disabled={disabled}
         />
+        <Field label="説明">
+          <textarea
+            className="description-input"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="補足や、進めるために必要なことを…"
+            rows={6}
+            maxLength={10000}
+            disabled={disabled}
+          />
+        </Field>
         <div className="task-properties">
           <Field label="プロジェクト">
             <select
@@ -594,17 +603,6 @@ export default function TaskDialog({
             定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は、設定の「定期タスクの管理」から停止・再開できます。
           </p>
         )}
-        <Field label="説明">
-          <textarea
-            className="description-input"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="補足や、進めるために必要なことを…"
-            rows={6}
-            maxLength={10000}
-            disabled={disabled}
-          />
-        </Field>
         <UploadField
           projectId={project}
           files={files}

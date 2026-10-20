@@ -1018,11 +1018,11 @@ function HomeScreen() {
             if (section === "chat") setSelectedProject(null);
           }}
           onAdd={() => {
-            const projectId = project?.id ?? snapshot.projects[0]?.id;
-            if (workspace.editable && !uploading && projectId)
+            // With "all" selected no project is passed; the editor lets the user choose.
+            if (workspace.editable && !uploading && snapshot.projects.length)
               router.push({
                 pathname: "/task/[id]",
-                params: { id: "new", projectId },
+                params: { id: "new", projectId: project?.id },
               });
           }}
         />
@@ -1047,9 +1047,8 @@ function HomeScreen() {
               ? viewSelections(calendarDay.view).projectIds
               : [];
             const projectId =
-              project?.id ??
-              (selected.length === 1 ? selected[0] : snapshot.projects[0]?.id);
-            if (!projectId) return;
+              project?.id ?? (selected.length === 1 ? selected[0] : undefined);
+            if (!snapshot.projects.length) return;
             setCalendarDay(null);
             router.push({
               pathname: "/task/[id]",
