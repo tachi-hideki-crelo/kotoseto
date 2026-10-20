@@ -206,7 +206,7 @@ it("does not discard edits made while an older widget save is still pending", as
   render();
   state.buttons.get("更新")?.onPress?.();
   await vi.waitFor(() => expect(state.read).toHaveBeenCalledTimes(2));
-  expect(render()).toContain("期間: 今日");
+  expect(render()).toContain("期間: 期限未設定");
 });
 
 it("ignores a background read that finishes after newer widget settings were saved", async () => {

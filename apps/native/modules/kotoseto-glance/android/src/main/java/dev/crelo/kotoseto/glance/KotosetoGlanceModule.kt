@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -30,8 +31,6 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.action.clickable
 import androidx.glance.background
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.CheckBox
-import androidx.glance.appwidget.CheckboxDefaults
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
@@ -49,11 +48,13 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
+import androidx.glance.color.ColorProvider as dayNightColor
 import androidx.glance.unit.ColorProvider
 import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
@@ -115,7 +116,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
       if (tasks != null) for (taskIndex in 0 until minOf(8, tasks.length())) {
         val task = tasks.optJSONObject(taskIndex) ?: continue
         val id = task.optString("id")
-        if (id.matches(Regex("[\\w-]{1,100}"))) titles.add(WidgetTask(id, task.optString("title").take(80)))
+        if (id.matches(Regex("[\\w-]{1,100}"))) titles.add(WidgetTask(id, task.optString("title").take(80), due = task.optString("dueLabel").take(20)))
       }
       val days = ArrayList<WidgetCalendarDay>()
       val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
@@ -136,7 +137,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         item.optString("configLabel", "").take(120), root.optString("updatedLabel", ""),
         withTaskFeedback(context, slot, titles), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
         if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
-        month = today.take(7)
+        month = today.take(7), theme = normalizeWidgetTheme(root.optString("theme"))
       )
     }
     WidgetContent.empty(slot)
@@ -165,7 +166,8 @@ internal data class WidgetContent(
   val available: Boolean,
   val month: String = "",
   val notice: String = "",
-  val loading: Boolean = false
+  val loading: Boolean = false,
+  val theme: String = "system"
 ) {
   companion object {
     fun empty(slot: Int) = WidgetContent(
@@ -174,7 +176,44 @@ internal data class WidgetContent(
   }
 }
 
-internal data class WidgetTask(val id: String, val title: String, val phase: String = "idle")
+internal data class WidgetTask(val id: String, val title: String, val phase: String = "idle", val due: String = "")
+
+internal fun normalizeWidgetTheme(raw: String?): String = if (raw == "light" || raw == "dark") raw else "system"
+
+// "system" follows the device's day/night mode; light and dark follow the in-app display setting.
+internal class WidgetPalette(
+  val ink: ColorProvider, val muted: ColorProvider, val faded: ColorProvider, val primary: ColorProvider,
+  val grid: ColorProvider, val cell: ColorProvider, val outsideCell: ColorProvider,
+  val background: Int, val today: Int, val dot: Int
+)
+
+private fun tone(theme: String, light: Long, dark: Long): ColorProvider = when (theme) {
+  "light" -> ColorProvider(Color(light))
+  "dark" -> ColorProvider(Color(dark))
+  else -> dayNightColor(Color(light), Color(dark))
+}
+
+internal fun widgetPalette(theme: String) = WidgetPalette(
+  ink = tone(theme, 0xFF29334F, 0xFFEDF0FF), muted = tone(theme, 0xFF59647E, 0xFFB3BEDB),
+  faded = tone(theme, 0xFF9395A9, 0xFF73809D), primary = tone(theme, 0xFF725BD4, 0xFFB4A1FF),
+  grid = tone(theme, 0xFFE3DCF6, 0xFF3A415A), cell = tone(theme, 0xFFFAF8FF, 0xFF252A3C),
+  outsideCell = tone(theme, 0xFFF2EFF8, 0xFF30364D),
+  background = when (theme) {
+    "light" -> R.drawable.kotoseto_widget_background_light
+    "dark" -> R.drawable.kotoseto_widget_background_dark
+    else -> R.drawable.kotoseto_widget_background
+  },
+  today = when (theme) {
+    "light" -> R.drawable.kotoseto_widget_today_light
+    "dark" -> R.drawable.kotoseto_widget_today_dark
+    else -> R.drawable.kotoseto_widget_today
+  },
+  dot = when (theme) {
+    "light" -> R.drawable.kotoseto_widget_dot_light
+    "dark" -> R.drawable.kotoseto_widget_dot_dark
+    else -> R.drawable.kotoseto_widget_dot
+  }
+)
 
 open class KotosetoGlanceWidget(private val slot: Int) : GlanceAppWidget() {
   override val sizeMode = SizeMode.Exact
@@ -200,16 +239,18 @@ open class KotosetoGlanceWidget(private val slot: Int) : GlanceAppWidget() {
 @Composable
 private fun WidgetLayout(content: WidgetContent, context: Context) {
   val size = LocalSize.current
-  val ink = ColorProvider(Color(0xFF29334F))
-  val muted = ColorProvider(Color(0xFF59647E))
+  val palette = widgetPalette(content.theme)
+  val ink = palette.ink
+  val muted = palette.muted
   val compact = size.width < 200.dp || size.height < 210.dp
-  val padding = if (compact) 6.dp else 12.dp
+  // Keep content clear of the 16dp rounded corners.
+  val padding = if (compact) 10.dp else 14.dp
   val route = if (!content.available) "kotoseto:///" else if (content.calendar)
     "kotoseto:///?mode=calendar&widget=${content.slot}&month=${content.month}" else "kotoseto:///?mode=list&widget=${content.slot}"
   val intent = Intent(Intent.ACTION_VIEW, Uri.parse(route)).setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
   // Nested controls have their own actions; the remaining surface opens the matching app section.
   Column(modifier = GlanceModifier.fillMaxSize()
-    .background(ImageProvider(R.drawable.kotoseto_widget_background))
+    .background(ImageProvider(palette.background))
     .appWidgetBackground().clickable(actionStartActivity(intent)).padding(padding)) {
     if (content.calendar && content.available) {
       Row(modifier = GlanceModifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +265,7 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
           .clickable(actionRunCallback<NextMonthAction>(parameters)), style = TextStyle(color = ink, fontSize = 20.sp, textAlign = TextAlign.Center), maxLines = 1)
       }
     } else {
-      Text(content.title, modifier = GlanceModifier.padding(bottom = 6.dp).clickable(actionStartActivity(intent)),
+      Text(content.title, modifier = GlanceModifier.padding(start = 2.dp, top = 2.dp, bottom = 6.dp).clickable(actionStartActivity(intent)),
         style = TextStyle(color = ink, fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.Bold), maxLines = 1)
     }
     if (!content.available) {
@@ -236,21 +277,21 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       }
       val rowCount = (content.days.size / 7).coerceAtLeast(4)
       val dateSize = ((size.height.value - padding.value * 2 - (if (compact) 38 else 54)) / rowCount - 5).coerceIn(8f, 24f).dp
-      Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().background(Color(0xFFE3DCF6)).padding(0.5.dp)) {
+      Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().background(palette.grid).padding(0.5.dp)) {
         for (week in content.days.chunked(7)) Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
           for (day in week) Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(0.5.dp)) {
             val dayIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///calendar-day?date=${day.date}&slot=${content.slot}"))
               .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
             Column(modifier = GlanceModifier.fillMaxSize()
-              .background(if (day.inMonth) Color(0xFFFAF8FF) else Color(0xFFF2EFF8))
+              .background(if (day.inMonth) palette.cell else palette.outsideCell)
               .clickable(actionStartActivity(dayIntent)), horizontalAlignment = Alignment.CenterHorizontally) {
               val dateModifier = GlanceModifier.width(dateSize).height(dateSize)
-              Box(modifier = if (day.isToday) dateModifier.background(ImageProvider(R.drawable.kotoseto_widget_today)) else dateModifier, contentAlignment = Alignment.Center) {
-                Text(day.label, style = TextStyle(color = if (day.inMonth) ink else ColorProvider(Color(0xFF9395A9)),
+              Box(modifier = if (day.isToday) dateModifier.background(ImageProvider(palette.today)) else dateModifier, contentAlignment = Alignment.Center) {
+                Text(day.label, style = TextStyle(color = if (day.inMonth) ink else palette.faded,
                   fontSize = (dateSize.value * 0.8f).coerceIn(7f, 12f).sp, fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.Normal), maxLines = 1)
               }
               Spacer(modifier = GlanceModifier.height(1.dp))
-              if (day.hasTasks && day.inMonth) Image(provider = ImageProvider(R.drawable.kotoseto_widget_dot), contentDescription = "タスクあり",
+              if (day.hasTasks && day.inMonth) Image(provider = ImageProvider(palette.dot), contentDescription = "タスクあり",
                 modifier = GlanceModifier.width(if (compact) 3.dp else 5.dp).height(if (compact) 3.dp else 5.dp))
             }
           }
@@ -259,16 +300,22 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
     } else if (content.calendar) {
       Text("アプリを開いて同期してください", modifier = GlanceModifier.clickable(actionStartActivity(intent)), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     } else {
-      val taskCount = ((size.height.value - 38) / 36).toInt().coerceIn(1, 8)
+      val taskCount = ((size.height.value - 38) / (if (content.tasks.any { it.due.isNotEmpty() }) 44 else 36)).toInt().coerceIn(1, 8)
       for (task in content.tasks.take(taskCount)) Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        CheckBox(checked = task.phase in setOf("pending", "done"),
-          onCheckedChange = if (task.phase in setOf("pending", "done")) null else actionRunCallback<CompleteWidgetTaskAction>(actionParametersOf(widgetSlotKey to content.slot, widgetTaskKey to task.id)),
-          modifier = GlanceModifier.width(32.dp).height(32.dp),
-          colors = CheckboxDefaults.colors(checkedColor = ColorProvider(Color(0xFF725BD4)), uncheckedColor = muted))
+        val checked = task.phase in setOf("pending", "done")
+        val boxModifier = GlanceModifier.size(32.dp)
+        // A square box on every launcher; the system CheckBox turns round on some device themes.
+        Box(modifier = if (checked) boxModifier else boxModifier.clickable(actionRunCallback<CompleteWidgetTaskAction>(actionParametersOf(widgetSlotKey to content.slot, widgetTaskKey to task.id))),
+          contentAlignment = Alignment.Center) {
+          Image(provider = ImageProvider(if (checked) R.drawable.kotoseto_widget_checkbox_on else R.drawable.kotoseto_widget_checkbox_off),
+            contentDescription = if (checked) "完了済み" else "タスクを完了にする",
+            colorFilter = ColorFilter.tint(if (checked) palette.primary else muted), modifier = GlanceModifier.size(20.dp))
+        }
         val taskIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///task/${task.id}"))
           .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
         Column(modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(taskIntent))) {
           Text(task.title, style = TextStyle(color = ink, fontSize = 12.sp), maxLines = if (task.phase == "idle") 2 else 1)
+          if (task.due.isNotEmpty()) Text("期限 ${task.due}", style = TextStyle(color = muted, fontSize = 10.sp), maxLines = 1)
           val label = when (task.phase) { "pending" -> "完了中…"; "done" -> "完了"; "error" -> "再試行してください"; else -> "" }
           if (label.isNotEmpty()) Text(label, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
         }

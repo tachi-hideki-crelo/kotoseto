@@ -29,3 +29,8 @@ export function taskSource(
   }
   return { message, attachments };
 }
+
+// A chat post becomes the task description as is; the title is left for the user to write.
+export function taskDraftFromSource(source: Pick<Message, "body"> | undefined) {
+  return { title: "", description: source?.body ?? "" };
+}

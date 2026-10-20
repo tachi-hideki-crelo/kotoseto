@@ -11,6 +11,21 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
 }));
 
+// The preview reads the app theme through hooks; render it as a plain function.
+vi.mock("../apps/native/src/lib/theme", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../apps/native/src/lib/theme")>();
+  return {
+    ...actual,
+    useThemedStyles: (
+      factory: (colors: typeof actual.lightColors) => unknown,
+    ) => ({
+      colors: actual.lightColors,
+      styles: factory(actual.lightColors),
+    }),
+  };
+});
+
 // Only text rendered on screen; accessibility labels and props stay separate.
 function texts(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(texts);
@@ -38,7 +53,12 @@ const calendar: WidgetPayload["slots"][number] = {
   configLabel: "全期間 · 全員 · 未設定",
   monthLabel: "2026年10月",
   tasks: [
-    { id: "one", title: "タスク本文は表示しない", dueDate: "2026-10-09" },
+    {
+      id: "one",
+      title: "タスク本文は表示しない",
+      dueDate: "2026-10-09",
+      dueLabel: "10/9",
+    },
   ],
   days: widgetMonthDays([{ date: "2026-10-09", count: 100 }], "2026-10-10"),
 };
@@ -74,4 +94,9 @@ it("keeps the task title while omitting configuration from a task preview", () =
   expect(visible.join(" ")).toContain("タスク本文は表示しない");
   expect(visible.join(" ")).not.toContain("全期間");
   expect(visible.join(" ")).not.toContain("表示枠");
+});
+
+it("shows each task's deadline next to its title", () => {
+  const visible = texts(WidgetPreview({ slot: { ...calendar, kind: "mine" } }));
+  expect(visible.join(" ")).toContain("10/9");
 });

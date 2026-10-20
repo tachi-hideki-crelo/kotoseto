@@ -3,7 +3,7 @@
   android:orientation="vertical" android:padding="12dp"
   android:background="@drawable/kotoseto_widget_background">
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:text="コトセト" android:textColor="#29334F" android:textSize="16sp" android:textStyle="bold" android:layout_marginTop="4dp" />
+    android:text="コトセト" android:textColor="@color/kotoseto_widget_ink" android:textSize="16sp" android:textStyle="bold" android:layout_marginTop="4dp" />
   <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:text="アプリを開いて同期してください" android:textColor="#59647E" android:textSize="11sp" android:layout_marginTop="6dp" />
+    android:text="アプリを開いて同期してください" android:textColor="@color/kotoseto_widget_muted" android:textSize="11sp" android:layout_marginTop="6dp" />
 </LinearLayout>

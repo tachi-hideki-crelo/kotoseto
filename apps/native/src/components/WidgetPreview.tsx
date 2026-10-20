@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from "react-native";
+import { type AppColors, useThemedStyles } from "../lib/theme";
 import type { WidgetPayload } from "../lib/widgets-data";
 
 export function WidgetPreview({
@@ -6,6 +7,7 @@ export function WidgetPreview({
 }: {
   slot: WidgetPayload["slots"][number];
 }) {
+  const { styles } = useThemedStyles(createStyles);
   const weeks = Array.from({ length: slot.days.length / 7 }, (_, index) =>
     slot.days.slice(index * 7, index * 7 + 7),
   );
@@ -54,6 +56,7 @@ export function WidgetPreview({
           {slot.tasks.slice(0, 3).map((task) => (
             <Text key={task.id} style={styles.task} numberOfLines={1}>
               □ {task.title}
+              {task.dueLabel ? `  ${task.dueLabel}` : ""}
             </Text>
           ))}
           {!slot.tasks.length && (
@@ -65,52 +68,66 @@ export function WidgetPreview({
   );
 }
 
-const styles = StyleSheet.create({
-  preview: {
-    backgroundColor: "#faf8ff",
-    borderColor: "#e3dcf6",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-    gap: 6,
-  },
-  title: { color: "#29334f", fontWeight: "700", fontSize: 16 },
-  condition: { color: "#59647e", fontSize: 11 },
-  tasks: { gap: 5, marginTop: 4 },
-  task: { color: "#29334f", fontSize: 13 },
-  calendar: { borderTopWidth: 1, borderLeftWidth: 1, borderColor: "#e3dcf6" },
-  week: { flexDirection: "row" },
-  weekday: {
-    flex: 1,
-    textAlign: "center",
-    color: "#59647e",
-    fontSize: 11,
-    paddingVertical: 8,
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: "#e3dcf6",
-  },
-  day: {
-    flex: 1,
-    alignItems: "center",
-    minHeight: 43,
-    paddingVertical: 4,
-    backgroundColor: "#faf8ff",
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: "#e3dcf6",
-  },
-  outsideDay: { backgroundColor: "#f2eff8" },
-  date: {
-    color: "#29334f",
-    fontSize: 12,
-    width: 24,
-    height: 24,
-    lineHeight: 24,
-    textAlign: "center",
-  },
-  outsideDate: { color: "#9395a9" },
-  today: { backgroundColor: "#d8c8ff", borderRadius: 12, fontWeight: "700" },
-  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: "#7558cf" },
-  noDot: { backgroundColor: "transparent" },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    preview: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 16,
+      padding: 14,
+      gap: 6,
+    },
+    title: { color: colors.foreground, fontWeight: "700", fontSize: 16 },
+    condition: { color: colors.mutedForeground, fontSize: 11 },
+    tasks: { gap: 5, marginTop: 4 },
+    task: { color: colors.foreground, fontSize: 13 },
+    calendar: {
+      borderTopWidth: 1,
+      borderLeftWidth: 1,
+      borderColor: colors.border,
+    },
+    week: { flexDirection: "row" },
+    weekday: {
+      flex: 1,
+      textAlign: "center",
+      color: colors.mutedForeground,
+      fontSize: 11,
+      paddingVertical: 8,
+      borderRightWidth: 1,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    day: {
+      flex: 1,
+      alignItems: "center",
+      minHeight: 43,
+      paddingVertical: 4,
+      backgroundColor: colors.card,
+      borderRightWidth: 1,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    outsideDay: { backgroundColor: colors.muted },
+    date: {
+      color: colors.foreground,
+      fontSize: 12,
+      width: 24,
+      height: 24,
+      lineHeight: 24,
+      textAlign: "center",
+    },
+    outsideDate: { color: colors.faded },
+    today: {
+      backgroundColor: colors.today,
+      borderRadius: 12,
+      fontWeight: "700",
+    },
+    dot: {
+      width: 5,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: colors.primary,
+    },
+    noDot: { backgroundColor: "transparent" },
+  });

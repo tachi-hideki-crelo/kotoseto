@@ -1,8 +1,12 @@
 import type { WidgetSlot } from "@taskroom/api/mobile";
 import { PRIORITY_LABELS, type Project, tokyoDate } from "@taskroom/shared";
 import type { api } from "./api";
+import { deadlineTimeInput } from "./deadline-input";
 
-export type WidgetRead = Awaited<ReturnType<typeof api.widgets.read>>;
+export type WidgetTheme = "light" | "dark" | "system";
+export type WidgetRead = Awaited<ReturnType<typeof api.widgets.read>> & {
+  theme?: WidgetTheme;
+};
 export interface WidgetCalendarDay {
   date: string;
   label: string;
@@ -12,6 +16,7 @@ export interface WidgetCalendarDay {
 }
 export interface WidgetPayload {
   updatedAt: string;
+  theme: WidgetTheme;
   updatedLabel: string;
   expiresAt: number;
   slots: Array<{
@@ -24,7 +29,12 @@ export interface WidgetPayload {
       WidgetSlot,
       "kind" | "projectId" | "assignee" | "period" | "priority"
     >;
-    tasks: Array<{ id: string; title: string; dueDate: string | null }>;
+    tasks: Array<{
+      id: string;
+      title: string;
+      dueDate: string | null;
+      dueLabel: string;
+    }>;
     monthLabel: string;
     days: WidgetCalendarDay[];
   }>;
@@ -56,12 +66,25 @@ export function widgetMonthDays(
     };
   });
 }
+// "10/24" for a date-only deadline, "10/24 18:30" when a time is set (JST).
+export function widgetDueLabel(
+  dueDate: string | null | undefined,
+  dueAt: string | null | undefined,
+): string {
+  const date = dueDate ?? (dueAt ? tokyoDate(dueAt) : null);
+  if (!date) return "";
+  const day = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  if (dueDate || !dueAt) return day;
+  const time = deadlineTimeInput({ dueDate: null, dueAt });
+  return `${day} ${time}`;
+}
 export function widgetConfigLabel(slot: WidgetSlot): string {
   const period = {
     today: "今日",
     week: "今後7日間",
     month: "今月",
     all: "全期間",
+    none: "期限未設定",
   };
   const assignee = { me: "自分", all: "全員", unassigned: "担当なし" };
   return [
@@ -74,10 +97,12 @@ export function widgetConfigLabel(slot: WidgetSlot): string {
 export function widgetDisplayData(
   data: WidgetRead,
   projects: Pick<Project, "id" | "name">[],
+  theme?: WidgetTheme,
 ): WidgetRead {
   const allowedProjects = new Set(projects.map((project) => project.id));
   return {
     ...data,
+    theme: theme ?? data.theme,
     slots: data.slots.map((slot) => {
       if (
         slot.accessRevoked ||
@@ -113,6 +138,7 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
   const monthLabel = `${Number(today.slice(0, 4))}年${Number(today.slice(5, 7))}月`;
   return {
     updatedAt: data.updatedAt,
+    theme: data.theme ?? "system",
     updatedLabel: new Date(data.updatedAt).toLocaleString("ja-JP", {
       timeZone: "Asia/Tokyo",
       year: "numeric",
@@ -143,6 +169,7 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
           id: task.id,
           title: task.title,
           dueDate: task.dueDate ?? (task.dueAt ? tokyoDate(task.dueAt) : null),
+          dueLabel: widgetDueLabel(task.dueDate, task.dueAt),
         }),
       ),
       monthLabel,
@@ -151,5 +178,11 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
   };
 }
 export function emptyWidgetPayload(): WidgetPayload {
-  return { updatedAt: "", updatedLabel: "", expiresAt: 0, slots: [] };
+  return {
+    updatedAt: "",
+    theme: "system",
+    updatedLabel: "",
+    expiresAt: 0,
+    slots: [],
+  };
 }

@@ -23,7 +23,13 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
     // WidgetKit can render a placeholder before the first timeline is saved.
     const snapshot: WidgetPayload = Array.isArray(props?.slots)
       ? props
-      : { updatedAt: "", updatedLabel: "", expiresAt: 0, slots: [] };
+      : {
+          updatedAt: "",
+          theme: "system",
+          updatedLabel: "",
+          expiresAt: 0,
+          slots: [],
+        };
     const number =
       ["slotOne", "slotTwo", "slotThree", "slotFour"].indexOf(
         environment.configuration?.slot ?? "slotOne",

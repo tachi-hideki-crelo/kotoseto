@@ -4,6 +4,7 @@ import {
   type WidgetRead,
   widgetConfigLabel,
   widgetDisplayData,
+  widgetDueLabel,
   widgetMonthDays,
   widgetPayload,
 } from "../apps/native/src/lib/widgets-data";
@@ -212,4 +213,37 @@ it("uses the Tokyo month at the UTC month boundary", () => {
   expect(
     payload.slots[0].days.find((day) => day.date === "2026-11-01")?.isToday,
   ).toBe(true);
+});
+
+it("labels each task with its deadline, including the time when one is set", () => {
+  expect(widgetDueLabel("2026-10-24", null)).toBe("10/24");
+  expect(widgetDueLabel(null, "2026-10-10T15:30:00Z")).toBe("10/11 00:30");
+  expect(widgetDueLabel(null, null)).toBe("");
+  const payload = widgetPayload({
+    ...data,
+    slots: [
+      {
+        ...slot,
+        tasks: [
+          task,
+          { ...task, id: "task-two", dueAt: null, dueDate: "2026-10-12" },
+          { ...task, id: "task-three", dueAt: null, dueDate: null },
+        ],
+      },
+    ],
+  });
+  expect(payload.slots[0].tasks.map((item) => item.dueLabel)).toEqual([
+    "10/11 00:30",
+    "10/12",
+    "",
+  ]);
+});
+
+it("carries the display theme and the undated period label to the widget", () => {
+  expect(widgetPayload(data).theme).toBe("system");
+  expect(widgetPayload({ ...data, theme: "dark" }).theme).toBe("dark");
+  expect(widgetDisplayData(data, [], "light").theme).toBe("light");
+  expect(widgetConfigLabel({ ...slot, period: "none" })).toBe(
+    "期限未設定 · 自分 · 全優先度",
+  );
 });

@@ -1,0 +1,6 @@
+<resources>
+  <!-- "System" theme follows the device: light by default, dark under values-night. -->
+  <item name="kotoseto_widget_background" type="drawable">@drawable/kotoseto_widget_background_light</item>
+  <item name="kotoseto_widget_today" type="drawable">@drawable/kotoseto_widget_today_light</item>
+  <item name="kotoseto_widget_dot" type="drawable">@drawable/kotoseto_widget_dot_light</item>
+</resources>

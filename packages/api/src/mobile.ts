@@ -21,11 +21,12 @@ export const widgetSlotSchema = z
       .regex(/^[\w-]{1,100}$/)
       .nullable(),
     assignee: z.enum(["all", "me", "unassigned"]),
-    period: z.enum(["all", "today", "week", "month"]),
+    // "none" lists only tasks without a deadline.
+    period: z.enum(["all", "today", "week", "month", "none"]),
     priority: z.union([prioritySchema, z.literal("all")]),
   })
-  .refine((v) => v.kind !== "project" || Boolean(v.projectId), {
-    message: "プロジェクトを選択してください",
+  .refine((v) => v.kind !== "calendar" || v.period !== "none", {
+    message: "カレンダーでは期限未設定を選択できません",
   });
 export type WidgetSlot = z.infer<typeof widgetSlotSchema>;
 
@@ -174,8 +175,6 @@ export async function readWidgets(ctx: Context) {
       : null;
     // A revoked project never contributes tasks or metadata to the widget response.
     const accessible = !config.projectId || Boolean(membership);
-    const hasProjectSelection =
-      config.kind !== "project" || Boolean(config.projectId);
     const values: unknown[] = [ctx.user.id];
     const filters = ["t.status!='done'"];
     if (config.projectId) {
@@ -191,7 +190,9 @@ export async function readWidgets(ctx: Context) {
       filters.push("t.priority=?");
       values.push(config.priority);
     }
-    if (config.period !== "all") {
+    if (config.period === "none")
+      filters.push("t.due_date IS NULL AND t.due_at IS NULL");
+    else if (config.period !== "all") {
       const due =
         "COALESCE(t.due_date,substr(datetime(t.due_at,'+9 hours'),1,10))";
       filters.push(`${due} BETWEEN ? AND ?`);
@@ -210,16 +211,15 @@ export async function readWidgets(ctx: Context) {
       filters.push("(t.due_date IS NOT NULL OR t.due_at IS NOT NULL)");
     const dueDay =
       "COALESCE(t.due_date,substr(datetime(t.due_at,'+9 hours'),1,10))";
-    const tasks =
-      accessible && hasProjectSelection
-        ? await rows<WidgetTask>(
-            ctx,
-            `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY CASE WHEN t.due_date IS NULL AND t.due_at IS NULL THEN 1 ELSE 0 END,COALESCE(t.due_date,t.due_at),t.updated_at DESC LIMIT 20`,
-            ...values,
-          )
-        : [];
+    const tasks = accessible
+      ? await rows<WidgetTask>(
+          ctx,
+          `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY CASE WHEN t.due_date IS NULL AND t.due_at IS NULL THEN 1 ELSE 0 END,COALESCE(t.due_date,t.due_at),t.updated_at DESC LIMIT 20`,
+          ...values,
+        )
+      : [];
     const days =
-      accessible && hasProjectSelection && config.kind === "calendar"
+      accessible && config.kind === "calendar"
         ? await rows<{ date: string; count: number }>(
             ctx,
             `SELECT ${dueDay} AS date,COUNT(*) AS count FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} AND ${dueDay} BETWEEN ? AND ? GROUP BY ${dueDay}`,
@@ -237,7 +237,9 @@ export async function readWidgets(ctx: Context) {
       priority: config.priority,
       title:
         config.kind === "project"
-          ? (membership?.name ?? "プロジェクトを選択")
+          ? config.projectId
+            ? (membership?.name ?? "プロジェクトを選択")
+            : "すべてのプロジェクト"
           : config.kind === "calendar"
             ? "カレンダー"
             : "自分のタスク",

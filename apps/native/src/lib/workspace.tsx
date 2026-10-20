@@ -142,7 +142,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
             if (currentGeneration === generation.current)
               await publishUserWidgets(
                 userId,
-                widgetDisplayData(widgets, next.projects),
+                widgetDisplayData(widgets, next.projects, next.layout.theme),
               );
           } catch {
             if (currentGeneration === generation.current)
