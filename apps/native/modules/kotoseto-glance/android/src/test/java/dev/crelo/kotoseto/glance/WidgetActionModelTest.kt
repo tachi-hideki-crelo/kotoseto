@@ -43,6 +43,11 @@ class WidgetActionModelTest {
     assertEquals("10/11 00:30", widgetDueLabel(null, "2026-10-10T15:30:00Z"))
     assertEquals("10/11 00:30", widgetDueLabel(null, "2026-10-10T15:30:00.000Z"))
     assertEquals("10/10 18:30", widgetDueLabel(null, "2026-10-10T18:30:00+09:00"))
+    assertEquals("10/10 19:00", widgetDueLabel(null, "2026-10-10T15:30:00+05:30"))
+    assertEquals("10/10 21:00", widgetDueLabel(null, "2026-10-10T07:00:00-05:00"))
+    assertEquals("10/11 00:30", widgetDueLabel(null, "2026-10-10T15:30:00.123456Z"))
+    assertEquals("10/11 00:30", widgetDueLabel(null, "2026-10-10T15:30Z"))
+    assertEquals("", widgetDueLabel(null, "2026-13-40T15:30:00Z"))
     assertEquals("", widgetDueLabel(null, null))
     assertEquals("", widgetDueLabel("", "not a date"))
   }
