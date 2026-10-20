@@ -1,6 +1,7 @@
 import type { WidgetSlot } from "@taskroom/api/mobile";
 import { PRIORITY_LABELS, type Project, tokyoDate } from "@taskroom/shared";
 import type { api } from "./api";
+import { deadlineTimeInput } from "./deadline-input";
 
 export type WidgetTheme = "light" | "dark" | "system";
 export type WidgetRead = Awaited<ReturnType<typeof api.widgets.read>> & {
@@ -74,12 +75,7 @@ export function widgetDueLabel(
   if (!date) return "";
   const day = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
   if (dueDate || !dueAt) return day;
-  const time = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone: "Asia/Tokyo",
-  }).format(new Date(dueAt));
+  const time = deadlineTimeInput({ dueDate: null, dueAt });
   return `${day} ${time}`;
 }
 export function widgetConfigLabel(slot: WidgetSlot): string {
