@@ -391,6 +391,13 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           for (key in listOf("kind", "projectId", "assignee", "period", "priority")) config.put(key, item.opt(key))
           item.put("config", config).put("available", !item.optBoolean("accessRevoked"))
           item.put("configLabel", "").put("monthLabel", "${month.take(4)}年${month.takeLast(2).toInt()}月")
+          // The read response has no display-only fields; rebuild the deadline labels the app normally adds.
+          val freshTasks = item.optJSONArray("tasks") ?: JSONArray()
+          for (j in 0 until freshTasks.length()) {
+            val task = freshTasks.getJSONObject(j)
+            task.put("dueLabel", widgetDueLabel(if (task.isNull("dueDate")) null else task.optString("dueDate"),
+              if (task.isNull("dueAt")) null else task.optString("dueAt")))
+          }
           if (item.optString("kind") == "calendar") {
             val days = JSONArray()
             for (day in monthDays(month, item.optJSONArray("days") ?: JSONArray())) days.put(JSONObject()
@@ -398,7 +405,10 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
             item.put("days", days)
           }
         }
-        fresh.put("expiresAt", minOf(readSnapshot(context)?.optLong("expiresAt") ?: 0, session.getLong("expiresAt"))).put("updatedLabel", "")
+        val previous = readSnapshot(context)
+        // Keep the app's display theme; the read response does not carry it.
+        fresh.put("expiresAt", minOf(previous?.optLong("expiresAt") ?: 0, session.getLong("expiresAt"))).put("updatedLabel", "")
+          .put("theme", normalizeWidgetTheme(previous?.optString("theme")))
         saveWidgetSnapshot(context, fresh.toString()); reconcileWidgetActions(context, fresh)
         val entries = calendarCache(context).all.toMap()
         for ((key, value) in entries) {

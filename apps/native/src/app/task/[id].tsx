@@ -504,7 +504,9 @@ function TaskEditor({ params }: { params: RouteParams }) {
                     selected: item.id === project.id,
                     disabled: files.length > 0,
                   }}
-                  disabled={!workspace.editable || busy || files.length > 0}
+                  disabled={
+                    !workspace.editable || busy || uploading || files.length > 0
+                  }
                   onPress={() => {
                     if (item.id === project.id) return;
                     setChosenProjectId(item.id);

@@ -38,4 +38,12 @@ class WidgetActionModelTest {
     assertEquals("system", normalizeWidgetTheme(null))
     assertEquals("system", normalizeWidgetTheme("sepia"))
   }
+  @Test fun deadlineLabelsShowTheDateAndTheJapanTimeWhenOneIsSet() {
+    assertEquals("10/24", widgetDueLabel("2026-10-24", null))
+    assertEquals("10/11 00:30", widgetDueLabel(null, "2026-10-10T15:30:00Z"))
+    assertEquals("10/11 00:30", widgetDueLabel(null, "2026-10-10T15:30:00.000Z"))
+    assertEquals("10/10 18:30", widgetDueLabel(null, "2026-10-10T18:30:00+09:00"))
+    assertEquals("", widgetDueLabel(null, null))
+    assertEquals("", widgetDueLabel("", "not a date"))
+  }
 }

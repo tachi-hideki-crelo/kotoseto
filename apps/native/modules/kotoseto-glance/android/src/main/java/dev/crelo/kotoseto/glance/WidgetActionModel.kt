@@ -21,3 +21,15 @@ internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boo
 // A response from a previous login or superseded month request must never replace the current UI.
 internal fun canApplyWidgetResult(owner: String, currentOwner: String?, operation: String, currentOperation: String?): Boolean =
   owner.isNotBlank() && owner == currentOwner && operation.isNotBlank() && operation == currentOperation
+
+// "10/24" for a date-only deadline, "10/24 18:30" when a time is set (JST). Mirrors widgetDueLabel in the app.
+internal fun widgetDueLabel(dueDate: String?, dueAt: String?): String {
+  val date = Regex("(\\d{4})-(\\d{2})-(\\d{2})").matchEntire(dueDate.orEmpty())
+  if (date != null) return "${date.groupValues[2].toInt()}/${date.groupValues[3].toInt()}"
+  if (dueAt.isNullOrEmpty()) return ""
+  for (pattern in listOf("yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX")) {
+    val parsed = try { SimpleDateFormat(pattern, Locale.ROOT).parse(dueAt) } catch (_: Exception) { null } ?: continue
+    return SimpleDateFormat("M/d HH:mm", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("Asia/Tokyo") }.format(parsed)
+  }
+  return ""
+}
