@@ -7,7 +7,7 @@
 - ウィジェット設定に並び順（期限が近い順・優先度が高い順・更新が新しい順。カレンダーは対象外）を追加し、ウィジェット上で最大50件をスクロールして見られるようにした。ウィジェットのタップはホーム（`kotoseto:///?mode=page`）を開き、カレンダーの日付だけはその日のタスクを開く。設定画面のタスク一覧は削除した（PR #20）。サーバー側は `widget_slots.sort` 列（マイグレーション 0019）を本番DBに適用済み。
 - Android `0.1.37` / versionCode `38` を `eas build --local`（EASの認証情報で署名、JDK 17・Android SDK 36）で作成した。Gradleのユニットテストを含むビルドは成功。パッケージ名・versionName・versionCode、署名証明書が配布中の0.1.36と同一（SHA-256 `e74f6219…375d`）、権限とSDK設定が0.1.36と同一、署名はv2であることを確認した。JSバンドルに「並び順」「優先度が高い順」「更新が新しい順」「期限が近い順」「期限未設定」、ネイティブコードに `mode=page` とスクロール一覧（LazyColumn）の処理が含まれる。110,451,038バイト、SHA-256 `a904d016bf0f80c45da1c8666853414f5c1f99ab46f44dd625fd66a63d8ca21f`。
 - ビルド用のAndroid SDKを置いていた `/private/tmp` の一部が自動削除で壊れたため、公式の `sdkmanager` で `~/Library/Android/sdk` に入れ直した（platforms;android-36、build-tools 35.0.0/36.0.0、NDK 27.1.12297006、CMake 3.22.1）。以後のビルドは `ANDROID_HOME=~/Library/Android/sdk` を指定する。
-- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.37-<sha256>.apk` へ登録し、取得し直したファイルのSHA-256が一致することを確認した。`ANDROID_RELEASE` の切り替えはこのPRのマージ後の本番公開で行い、公開後の取得確認結果は続けて記録する。実機でのインストール・ウィジェットの表示は未確認。
+- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.37-<sha256>.apk` へ登録し、取得し直したファイルのSHA-256が一致することを確認した。`ANDROID_RELEASE` の切り替えは[本番公開フロー](https://github.com/tachi-hideki-crelo/kotoseto/actions/runs/39631985495)（PR #21）で行い、成功した。公開先で更新情報（v3は0.1.37 / 38、旧クライアント向けは空）、HEAD 200・長さ110,451,038、先頭と末尾1KiBの範囲取得とローカルの署名済みAPKとの一致、別のハッシュの404、ヘルス200を確認した。APK全体の再取得とSHA-256の照合は公開先では行っていない（R2に登録した時点で取得し直して一致を確認済み）。実機でのインストール・ウィジェットの表示は未確認。
 
 ## Android 0.1.36: タスク作成のプロジェクト選択・時刻入力、ウィジェットの表示改善（2026-10-21。配布設定はPRで反映、実機確認待ち）
 
