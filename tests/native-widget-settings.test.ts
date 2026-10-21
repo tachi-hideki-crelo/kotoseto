@@ -348,3 +348,26 @@ it("retains a rejected completion save error through its deferred successful rel
   expect(renderSetting()).toContain("通知設定を保存できませんでした");
   expect(state.values[0]).toMatchObject({ enabled: false, version: 1 });
 });
+
+it("offers a task order for list widgets but not for calendars, and no longer lists tasks on the settings screen", () => {
+  const task = {
+    id: "task-one",
+    title: "設定画面には出さないタスク",
+    projectId: "project-web",
+    projectColor: "#000000",
+    dueDate: null,
+  };
+  state.values = [
+    { ...data, slots: [{ ...slot, kind: "project", tasks: [task] }] },
+    { 1: { ...slot, kind: "project", sort: "due" } },
+    false,
+    null,
+  ];
+  const html = render();
+  expect(html).toContain("並び順: 期限が近い順");
+  expect(html).not.toContain("設定画面には出さないタスク");
+  state.buttons.get("並び順: 期限が近い順 ›")?.onPress?.();
+  expect(render()).toContain("並び順: 優先度が高い順");
+  state.values = [data, { 1: { ...slot, sort: "due" } }, false, null];
+  expect(render()).not.toContain("並び順");
+});

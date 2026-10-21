@@ -27,7 +27,7 @@ export interface WidgetPayload {
     available: boolean;
     config: Pick<
       WidgetSlot,
-      "kind" | "projectId" | "assignee" | "period" | "priority"
+      "kind" | "projectId" | "assignee" | "period" | "priority" | "sort"
     >;
     tasks: Array<{
       id: string;
@@ -39,6 +39,9 @@ export interface WidgetPayload {
     days: WidgetCalendarDay[];
   }>;
 }
+
+// The widget scrolls through every task the server returns.
+const widgetTaskLimit = 50;
 
 // Monday-first weeks, including only the rows needed to show the whole month.
 export function widgetMonthDays(
@@ -163,15 +166,17 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
         assignee: slot.assignee,
         period: slot.period,
         priority: slot.priority,
+        sort: slot.sort,
       },
-      tasks: (slot.kind === "calendar" ? [] : slot.tasks.slice(0, 8)).map(
-        (task) => ({
-          id: task.id,
-          title: task.title,
-          dueDate: task.dueDate ?? (task.dueAt ? tokyoDate(task.dueAt) : null),
-          dueLabel: widgetDueLabel(task.dueDate, task.dueAt),
-        }),
-      ),
+      tasks: (slot.kind === "calendar"
+        ? []
+        : slot.tasks.slice(0, widgetTaskLimit)
+      ).map((task) => ({
+        id: task.id,
+        title: task.title,
+        dueDate: task.dueDate ?? (task.dueAt ? tokyoDate(task.dueAt) : null),
+        dueLabel: widgetDueLabel(task.dueDate, task.dueAt),
+      })),
       monthLabel,
       days: slot.kind === "calendar" ? widgetMonthDays(slot.days, today) : [],
     })),

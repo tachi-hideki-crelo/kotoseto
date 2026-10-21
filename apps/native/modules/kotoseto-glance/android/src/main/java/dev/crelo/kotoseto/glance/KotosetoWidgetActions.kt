@@ -175,7 +175,7 @@ private fun calendarEntry(context: Context, id: Int): JSONObject? = try {
 } catch (_: Exception) { null }
 internal fun slotFingerprint(slot: JSONObject): String {
   val config = slot.optJSONObject("config") ?: slot
-  return listOf("kind", "projectId", "assignee", "period", "priority").joinToString("|") { config.optString(it) }
+  return listOf("kind", "projectId", "assignee", "period", "priority", "sort").joinToString("|") { config.optString(it) }
 }
 private fun rawSlot(context: Context, slot: Int): JSONObject? {
   val slots = readSnapshot(context)?.optJSONArray("slots") ?: return null
@@ -200,7 +200,7 @@ internal fun withTaskFeedback(context: Context, slot: Int, tasks: List<WidgetTas
     if (index >= 0) result[index] = updated
     else if (item.optString("phase") in setOf("pending", "done")) result.add(0, updated)
   }
-  return result.take(8)
+  return result.take(widgetTaskLimit)
 }
 
 // Ordinary app synchronization must preserve the selected month. Invalidate only changed scopes.
@@ -388,7 +388,7 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
         for (i in 0 until freshSlots.length()) {
           val item = freshSlots.getJSONObject(i)
           val config = JSONObject()
-          for (key in listOf("kind", "projectId", "assignee", "period", "priority")) config.put(key, item.opt(key))
+          for (key in listOf("kind", "projectId", "assignee", "period", "priority", "sort")) config.put(key, item.opt(key))
           item.put("config", config).put("available", !item.optBoolean("accessRevoked"))
           item.put("configLabel", "").put("monthLabel", "${month.take(4)}年${month.takeLast(2).toInt()}月")
           // The read response has no display-only fields; rebuild the deadline labels the app normally adds.

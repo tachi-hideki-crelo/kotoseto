@@ -49,6 +49,7 @@ const calendar: WidgetPayload["slots"][number] = {
     assignee: "all",
     period: "all",
     priority: "all",
+    sort: "due",
   },
   configLabel: "全期間 · 全員 · 未設定",
   monthLabel: "2026年10月",

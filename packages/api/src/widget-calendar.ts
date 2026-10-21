@@ -43,6 +43,7 @@ async function calendarFilter(ctx: Context, slot: number) {
     assignee: "me",
     period: "month",
     priority: "all",
+    sort: "due",
   };
   if (config.kind !== "calendar" || !widgetSlotSchema.safeParse(config).success)
     throw new ORPCError("BAD_REQUEST", {

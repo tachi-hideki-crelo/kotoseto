@@ -36,6 +36,8 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.layout.Alignment
@@ -84,6 +86,8 @@ import java.util.concurrent.TimeUnit
 private const val filename = "kotoseto-widget-snapshot.json"
 internal val snapshotRevision = MutableStateFlow(0L)
 internal val snapshotLock = Mutex()
+// The widget scrolls through up to this many tasks (matches the server limit).
+internal const val widgetTaskLimit = 50
 private const val previewRetryWork = "kotoseto-widget-preview-retry"
 private const val previewExpiryWork = "kotoseto-widget-preview-expiry"
 private const val calendarMetadata = "dev.crelo.kotoseto.CALENDAR_WIDGET"
@@ -113,7 +117,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
       if (!item.optBoolean("available", true)) return WidgetContent.empty(slot)
       val tasks = item.optJSONArray("tasks")
       val titles = ArrayList<WidgetTask>()
-      if (tasks != null) for (taskIndex in 0 until minOf(8, tasks.length())) {
+      if (tasks != null) for (taskIndex in 0 until minOf(widgetTaskLimit, tasks.length())) {
         val task = tasks.optJSONObject(taskIndex) ?: continue
         val id = task.optString("id")
         if (id.matches(Regex("[\\w-]{1,100}"))) titles.add(WidgetTask(id, task.optString("title").take(80), due = task.optString("dueLabel").take(20)))
@@ -245,8 +249,8 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
   val compact = size.width < 200.dp || size.height < 210.dp
   // Keep content clear of the 16dp rounded corners.
   val padding = if (compact) 10.dp else 14.dp
-  val route = if (!content.available) "kotoseto:///" else if (content.calendar)
-    "kotoseto:///?mode=calendar&widget=${content.slot}&month=${content.month}" else "kotoseto:///?mode=list&widget=${content.slot}"
+  // Tapping the widget returns to the app home. Calendar days still open that day's tasks.
+  val route = "kotoseto:///"
   val intent = Intent(Intent.ACTION_VIEW, Uri.parse(route)).setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
   // Nested controls have their own actions; the remaining surface opens the matching app section.
   Column(modifier = GlanceModifier.fillMaxSize()
@@ -300,24 +304,25 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
     } else if (content.calendar) {
       Text("アプリを開いて同期してください", modifier = GlanceModifier.clickable(actionStartActivity(intent)), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     } else {
-      val taskCount = ((size.height.value - 38) / (if (content.tasks.any { it.due.isNotEmpty() }) 44 else 36)).toInt().coerceIn(1, 8)
-      for (task in content.tasks.take(taskCount)) Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val checked = task.phase in setOf("pending", "done")
-        val boxModifier = GlanceModifier.size(32.dp)
-        // A square box on every launcher; the system CheckBox turns round on some device themes.
-        Box(modifier = if (checked) boxModifier else boxModifier.clickable(actionRunCallback<CompleteWidgetTaskAction>(actionParametersOf(widgetSlotKey to content.slot, widgetTaskKey to task.id))),
-          contentAlignment = Alignment.Center) {
-          Image(provider = ImageProvider(if (checked) R.drawable.kotoseto_widget_checkbox_on else R.drawable.kotoseto_widget_checkbox_off),
-            contentDescription = if (checked) "完了済み" else "タスクを完了にする",
-            colorFilter = ColorFilter.tint(if (checked) palette.primary else muted), modifier = GlanceModifier.size(20.dp))
-        }
-        val taskIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///task/${task.id}"))
-          .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
-        Column(modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(taskIntent))) {
-          Text(task.title, style = TextStyle(color = ink, fontSize = 12.sp), maxLines = if (task.phase == "idle") 2 else 1)
-          if (task.due.isNotEmpty()) Text("期限 ${task.due}", style = TextStyle(color = muted, fontSize = 10.sp), maxLines = 1)
-          val label = when (task.phase) { "pending" -> "完了中…"; "done" -> "完了"; "error" -> "再試行してください"; else -> "" }
-          if (label.isNotEmpty()) Text(label, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
+      if (content.tasks.isNotEmpty()) LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+        items(content.tasks, itemId = { it.id.hashCode().toLong() }) { task ->
+          Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val checked = task.phase in setOf("pending", "done")
+            val boxModifier = GlanceModifier.size(32.dp)
+            // A square box on every launcher; the system CheckBox turns round on some device themes.
+            Box(modifier = if (checked) boxModifier else boxModifier.clickable(actionRunCallback<CompleteWidgetTaskAction>(actionParametersOf(widgetSlotKey to content.slot, widgetTaskKey to task.id))),
+              contentAlignment = Alignment.Center) {
+              Image(provider = ImageProvider(if (checked) R.drawable.kotoseto_widget_checkbox_on else R.drawable.kotoseto_widget_checkbox_off),
+                contentDescription = if (checked) "完了済み" else "タスクを完了にする",
+                colorFilter = ColorFilter.tint(if (checked) palette.primary else muted), modifier = GlanceModifier.size(20.dp))
+            }
+            Column(modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(intent))) {
+              Text(task.title, style = TextStyle(color = ink, fontSize = 12.sp), maxLines = if (task.phase == "idle") 2 else 1)
+              if (task.due.isNotEmpty()) Text("期限 ${task.due}", style = TextStyle(color = muted, fontSize = 10.sp), maxLines = 1)
+              val label = when (task.phase) { "pending" -> "完了中…"; "done" -> "完了"; "error" -> "再試行してください"; else -> "" }
+              if (label.isNotEmpty()) Text(label, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
+            }
+          }
         }
       }
       if (content.tasks.isEmpty()) Text("表示するタスクはありません", style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)

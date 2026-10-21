@@ -14,6 +14,7 @@ const config: WidgetSlot = {
   assignee: "me",
   period: "today",
   priority: "high",
+  sort: "due",
 };
 function task(id: string, patch: Partial<Task> = {}): Task {
   return {

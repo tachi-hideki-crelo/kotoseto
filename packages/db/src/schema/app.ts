@@ -467,6 +467,9 @@ export const widgetSlots = sqliteTable(
     priority: text({
       enum: ["all", "none", "low", "medium", "high", "urgent"],
     }).notNull(),
+    sort: text({ enum: ["due", "priority", "updated"] })
+      .notNull()
+      .default("due"),
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.slot] })],

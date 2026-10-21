@@ -24,6 +24,8 @@ export const widgetSlotSchema = z
     // "none" lists only tasks without a deadline.
     period: z.enum(["all", "today", "week", "month", "none"]),
     priority: z.union([prioritySchema, z.literal("all")]),
+    // Task order for list widgets. Older clients omit it and keep the deadline order.
+    sort: z.enum(["due", "priority", "updated"]).default("due"),
   })
   .refine((v) => v.kind !== "calendar" || v.period !== "none", {
     message: "カレンダーでは期限未設定を選択できません",
@@ -115,7 +117,7 @@ export async function saveWidgetSlot(ctx: Context, input: WidgetSlot) {
   if (input.projectId) await member(ctx, input.projectId);
   await sql(
     ctx,
-    "INSERT INTO widget_slots(user_id,slot,kind,project_id,assignee,period,priority,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,assignee=excluded.assignee,period=excluded.period,priority=excluded.priority,updated_at=excluded.updated_at",
+    "INSERT INTO widget_slots(user_id,slot,kind,project_id,assignee,period,priority,sort,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,assignee=excluded.assignee,period=excluded.period,priority=excluded.priority,sort=excluded.sort,updated_at=excluded.updated_at",
     ctx.user.id,
     input.slot,
     input.kind,
@@ -123,11 +125,22 @@ export async function saveWidgetSlot(ctx: Context, input: WidgetSlot) {
     input.assignee,
     input.period,
     input.priority,
+    input.kind === "calendar" ? "due" : input.sort,
     new Date().toISOString(),
   ).run();
   return { success: true };
 }
 
+// The widget scrolls, so it receives up to this many tasks.
+const widgetTaskLimit = 50;
+// A calendar only counts days, so its list stays short.
+const calendarTaskLimit = 20;
+const widgetOrder = {
+  due: "CASE WHEN t.due_date IS NULL AND t.due_at IS NULL THEN 1 ELSE 0 END,COALESCE(t.due_date,t.due_at),t.updated_at DESC",
+  priority:
+    "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,CASE WHEN t.due_date IS NULL AND t.due_at IS NULL THEN 1 ELSE 0 END,COALESCE(t.due_date,t.due_at),t.updated_at DESC",
+  updated: "t.updated_at DESC",
+} as const;
 interface WidgetTask {
   id: string;
   title: string;
@@ -141,7 +154,7 @@ interface WidgetTask {
 export async function readWidgets(ctx: Context) {
   const saved = await rows<WidgetSlot>(
     ctx,
-    "SELECT slot,kind,project_id AS projectId,assignee,period,priority FROM widget_slots WHERE user_id=?",
+    "SELECT slot,kind,project_id AS projectId,assignee,period,priority,sort FROM widget_slots WHERE user_id=?",
     ctx.user.id,
   );
   const today = tokyoDate();
@@ -164,6 +177,7 @@ export async function readWidgets(ctx: Context) {
       assignee: "me",
       period: slot === 2 ? "month" : "week",
       priority: "all",
+      sort: "due",
     };
     const membership = config.projectId
       ? await sql(
@@ -211,10 +225,11 @@ export async function readWidgets(ctx: Context) {
       filters.push("(t.due_date IS NOT NULL OR t.due_at IS NOT NULL)");
     const dueDay =
       "COALESCE(t.due_date,substr(datetime(t.due_at,'+9 hours'),1,10))";
+    const order = widgetOrder[config.kind === "calendar" ? "due" : config.sort];
     const tasks = accessible
       ? await rows<WidgetTask>(
           ctx,
-          `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY CASE WHEN t.due_date IS NULL AND t.due_at IS NULL THEN 1 ELSE 0 END,COALESCE(t.due_date,t.due_at),t.updated_at DESC LIMIT 20`,
+          `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY ${order} LIMIT ${config.kind === "calendar" ? calendarTaskLimit : widgetTaskLimit}`,
           ...values,
         )
       : [];
@@ -235,6 +250,7 @@ export async function readWidgets(ctx: Context) {
       assignee: config.assignee,
       period: config.period,
       priority: config.priority,
+      sort: config.sort,
       title:
         config.kind === "project"
           ? config.projectId
