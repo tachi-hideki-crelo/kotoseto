@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { monthGrid } from "../apps/native/src/lib/calendar";
 import {
@@ -14,6 +15,7 @@ const config: WidgetSlot = {
   assignee: "me",
   period: "today",
   priority: "high",
+  sort: "due",
 };
 function task(id: string, patch: Partial<Task> = {}): Task {
   return {
@@ -116,4 +118,15 @@ it("the app calendar matches Monday-first rows and covers leap years and six-wee
     monthGrid([], "2024-02").find((day) => day.date === "2024-02-29")?.inMonth,
   ).toBe(true);
   expect(monthGrid([], "2026-03")).toHaveLength(42);
+});
+
+it("opens the home from a widget tap even when the app is already showing another screen", () => {
+  expect(parseHomeLink({ mode: "page" })).toEqual({ mode: "page" });
+  // A bare root link is ignored by the running app, so the widget must name the home mode.
+  expect(parseHomeLink({})).toBeNull();
+  const source = readFileSync(
+    "apps/native/modules/kotoseto-glance/android/src/main/java/dev/crelo/kotoseto/glance/KotosetoGlanceModule.kt",
+    "utf8",
+  );
+  expect(source).toContain('val route = "kotoseto:///?mode=page"');
 });

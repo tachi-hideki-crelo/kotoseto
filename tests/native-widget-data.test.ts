@@ -26,6 +26,7 @@ const slot = {
   assignee: "all",
   period: "week",
   priority: "all",
+  sort: "due",
   title: "自分のタスク",
   color: "#9580cf",
   accessRevoked: false,
@@ -246,4 +247,18 @@ it("carries the display theme and the undated period label to the widget", () =>
   expect(widgetConfigLabel({ ...slot, period: "none" })).toBe(
     "期限未設定 · 自分 · 全優先度",
   );
+});
+
+it("sends the chosen order and up to 50 tasks to the scrolling widget", () => {
+  const many = Array.from({ length: 60 }, (_, index) => ({
+    ...task,
+    id: `task-${index}`,
+  }));
+  const payload = widgetPayload({
+    ...data,
+    slots: [{ ...slot, sort: "priority", tasks: many }],
+  });
+  expect(payload.slots[0].config.sort).toBe("priority");
+  expect(payload.slots[0].tasks).toHaveLength(50);
+  expect(payload.slots[0].tasks[0].id).toBe("task-0");
 });

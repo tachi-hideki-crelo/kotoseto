@@ -179,7 +179,12 @@ beforeAll(async () => {
       "utf8",
     )) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0018_message_deletion.sql", "utf8"))
+    (await readFile(
+      "packages/db/migrations/0018_message_deletion.sql",
+      "utf8",
+    )) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile("packages/db/migrations/0019_widget_sort.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -3140,6 +3145,108 @@ describe("mobile authorization and delivery", () => {
         assignee: "me",
         period: "week",
         priority: "all",
+      });
+    }
+  });
+
+  it("orders list widgets by the chosen sort, keeps calendars on deadline order and returns up to 50 tasks", async () => {
+    const now = Date.now();
+    const rows = [
+      // id, priority, due date, updated offset (ms)
+      ["widget-sort-a", "low", "2026-12-01", 3000],
+      ["widget-sort-b", "urgent", "2026-12-20", 1000],
+      ["widget-sort-c", "high", null, 2000],
+    ] as const;
+    for (const [id, priority, due, offset] of rows)
+      await db
+        .prepare(
+          "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,due_date,created_at,updated_at) VALUES(?,?,?,'todo',?,?,?,?,?)",
+        )
+        .bind(
+          id,
+          "project-web",
+          id,
+          priority,
+          "demo-owner",
+          due,
+          new Date(now).toISOString(),
+          new Date(now + offset).toISOString(),
+        )
+        .run();
+    const order = async (sort: "due" | "priority" | "updated") => {
+      await owner.widgets.configure({
+        slot: 3,
+        kind: "project",
+        projectId: "project-web",
+        assignee: "me",
+        period: "all",
+        priority: "all",
+        sort,
+      });
+      const slot = (await owner.widgets.read()).slots[2];
+      expect(slot.sort).toBe(sort);
+      return slot.tasks
+        .map((task) => task.id)
+        .filter((id) => id.startsWith("widget-sort-"));
+    };
+    try {
+      expect(await order("due")).toEqual([
+        "widget-sort-a",
+        "widget-sort-b",
+        "widget-sort-c",
+      ]);
+      expect(await order("priority")).toEqual([
+        "widget-sort-b",
+        "widget-sort-c",
+        "widget-sort-a",
+      ]);
+      expect(await order("updated")).toEqual([
+        "widget-sort-a",
+        "widget-sort-c",
+        "widget-sort-b",
+      ]);
+      // A calendar never stores a list order, even when one is sent.
+      await owner.widgets.configure({
+        slot: 2,
+        kind: "calendar",
+        projectId: null,
+        assignee: "all",
+        period: "month",
+        priority: "all",
+        sort: "priority",
+      });
+      expect((await owner.widgets.read()).slots[1].sort).toBe("due");
+      await db
+        .prepare(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<60) INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,created_at,updated_at) SELECT 'widget-many-' || i,'project-web','Many','todo','medium','demo-owner',?,? FROM n",
+        )
+        .bind(new Date(now).toISOString(), new Date(now).toISOString())
+        .run();
+      const many = (await owner.widgets.read()).slots[2];
+      expect(many.tasks).toHaveLength(50);
+    } finally {
+      await db
+        .prepare(
+          "DELETE FROM tasks WHERE id LIKE 'widget-sort-%' OR id LIKE 'widget-many-%'",
+        )
+        .run();
+      await owner.widgets.configure({
+        slot: 3,
+        kind: "project",
+        projectId: null,
+        assignee: "me",
+        period: "week",
+        priority: "all",
+        sort: "due",
+      });
+      await owner.widgets.configure({
+        slot: 2,
+        kind: "calendar",
+        projectId: null,
+        assignee: "me",
+        period: "month",
+        priority: "all",
+        sort: "due",
       });
     }
   });

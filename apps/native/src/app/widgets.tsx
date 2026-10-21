@@ -31,6 +31,7 @@ const periods: WidgetSlot["period"][] = [
 ];
 // A calendar lists days that have deadlines, so it cannot show undated tasks.
 const calendarPeriods = periods.filter((period) => period !== "none");
+const sorts: WidgetSlot["sort"][] = ["due", "priority", "updated"];
 const assignees: WidgetSlot["assignee"][] = ["me", "all", "unassigned"];
 const priorities: WidgetSlot["priority"][] = [
   "all",
@@ -49,6 +50,9 @@ const labels = {
   month: "今月",
   all: "すべて",
   none: "期限未設定",
+  due: "期限が近い順",
+  priority: "優先度が高い順",
+  updated: "更新が新しい順",
   me: "自分",
   unassigned: "担当なし",
 };
@@ -115,6 +119,7 @@ function WidgetSettings() {
                   assignee: slot.assignee,
                   period: slot.period,
                   priority: slot.priority,
+                  sort: slot.sort,
                 },
           ]),
         ),
@@ -275,9 +280,6 @@ function WidgetSettings() {
             const accessRevoked =
               slot.accessRevoked ||
               Boolean(slot.projectId && !allowedProjects.has(slot.projectId));
-            const visibleTasks = slot.tasks.filter((task) =>
-              allowedProjects.has(task.projectId),
-            );
             const projectIds = [null, ...projectChoices.map((item) => item.id)];
             const projectIndex = projectIds.indexOf(value.projectId);
             return (
@@ -379,6 +381,17 @@ function WidgetSettings() {
                     ›
                   </Text>
                 </Pressable>
+                {value.kind !== "calendar" && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.option}
+                    onPress={() =>
+                      change(slot.slot, { sort: cycle(sorts, value.sort) })
+                    }
+                  >
+                    <Text>並び順: {labels[value.sort]} ›</Text>
+                  </Pressable>
+                )}
                 <Pressable
                   accessibilityRole="button"
                   disabled={!workspace.editable || busy}
@@ -403,31 +416,6 @@ function WidgetSettings() {
                   <Text style={styles.error}>
                     このプロジェクトへの参加権限はありません。設定を変更してください。
                   </Text>
-                )}
-                {visibleTasks.slice(0, 8).map((task) => (
-                  <Pressable
-                    key={task.id}
-                    accessibilityRole="button"
-                    style={styles.task}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/task/[id]",
-                        params: { id: task.id },
-                      })
-                    }
-                  >
-                    <View
-                      style={[
-                        styles.dot,
-                        { backgroundColor: task.projectColor },
-                      ]}
-                    />
-                    <Text style={styles.taskText}>{task.title}</Text>
-                    <Text style={styles.updated}>{task.dueDate ?? ""}</Text>
-                  </Pressable>
-                ))}
-                {!visibleTasks.length && (
-                  <Text style={styles.updated}>表示するタスクはありません</Text>
                 )}
               </View>
             );
@@ -482,13 +470,5 @@ const createStyles = (colors: AppColors) =>
       alignItems: "center",
     },
     addWidgetText: { color: colors.primary, fontWeight: "700" },
-    task: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      paddingVertical: 7,
-    },
-    dot: { width: 8, height: 8, borderRadius: 4 },
-    taskText: { color: colors.foreground, flex: 1 },
     error: { color: colors.destructive, padding: 12 },
   });
