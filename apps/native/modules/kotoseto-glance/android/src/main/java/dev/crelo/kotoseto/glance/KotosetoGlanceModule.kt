@@ -249,8 +249,10 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
   val compact = size.width < 200.dp || size.height < 210.dp
   // Keep content clear of the 16dp rounded corners.
   val padding = if (compact) 10.dp else 14.dp
-  // Tapping the widget returns to the app home. Calendar days still open that day's tasks.
-  val route = "kotoseto:///"
+  // Tapping the widget returns to the app home. A bare root link is ignored by a running app,
+  // so name the home mode to also leave chat, the calendar or a selected project.
+  // Calendar days still open that day's tasks.
+  val route = "kotoseto:///?mode=page"
   val intent = Intent(Intent.ACTION_VIEW, Uri.parse(route)).setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
   // Nested controls have their own actions; the remaining surface opens the matching app section.
   Column(modifier = GlanceModifier.fillMaxSize()
