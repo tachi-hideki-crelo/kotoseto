@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  isForegroundState,
   isNetworkOnline,
   isReadOnlyAfter,
   isTimeoutError,
@@ -48,4 +49,12 @@ it("recognises timeouts, including wrapped ones, and reports them in Japanese", 
   expect(isTimeoutError(null)).toBe(false);
   expect(refreshFailureMessage(wrapped, "x")).toContain("タイムアウト");
   expect(refreshFailureMessage(new Error("boom"), "boom")).toBe("boom");
+});
+
+it("treats only the background state as unable to refresh", () => {
+  expect(isForegroundState("active")).toBe(true);
+  expect(isForegroundState("inactive")).toBe(true);
+  expect(isForegroundState("unknown")).toBe(true);
+  expect(isForegroundState(null)).toBe(true);
+  expect(isForegroundState("background")).toBe(false);
 });

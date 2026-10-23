@@ -48,3 +48,9 @@ export function refreshFailureMessage(cause: unknown, fallback: string) {
     ? "通信がタイムアウトしました。再試行しています"
     : fallback;
 }
+
+// Android はバックグラウンドのアプリの通信を止めることがある。その間の取得は行わず、
+// 失敗しても接続不良として数えない（数えると復帰時に閲覧のみになってしまう）。
+export function isForegroundState(state: string | null | undefined): boolean {
+  return state !== "background";
+}
