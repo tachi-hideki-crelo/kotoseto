@@ -157,6 +157,7 @@ export default function ViewDialog({
               { value: "today", label: "今日" },
               { value: "week", label: "今日から7日間" },
               { value: "overdue", label: "期限超過" },
+              { value: "none", label: "未設定" },
             ]}
             disabled={disabled}
             onChange={(periods) =>

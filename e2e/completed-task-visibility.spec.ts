@@ -265,10 +265,14 @@ test("the personal choice persists on every view and device while other members 
     page.locator(".fc-event-title").filter({ hasText: completedTitle }),
   ).toHaveCount(1);
   await choose(page, "immediate");
-  for (const type of ["list", "board", "calendar"])
+  for (const type of ["list", "board"])
     await expect(
       page.locator(`.view-${type}`).getByText(completedTitle, { exact: true }),
     ).toHaveCount(0);
+  // Calendars keep completed tasks on their dates regardless of the setting.
+  await expect(
+    page.locator(".fc-event-title").filter({ hasText: completedTitle }),
+  ).toHaveCount(1);
   await expect(taskRow(page, pendingTitle)).toHaveCount(1);
   await expect(page.locator(".overview-all strong")).toHaveText("2");
   await expect(page.locator(".overview-completed strong")).toHaveText("1");

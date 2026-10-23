@@ -56,9 +56,13 @@ export function TaskView({
   const tasks = useMemo(
     () =>
       filterTasks(
-        snapshot.tasks.filter((task) =>
-          isTaskVisible(task, snapshot.layout.completedTaskVisibility),
-        ),
+        // Calendars keep completed tasks on their dates regardless of the
+        // completed-task setting.
+        view.type === "calendar"
+          ? snapshot.tasks
+          : snapshot.tasks.filter((task) =>
+              isTaskVisible(task, snapshot.layout.completedTaskVisibility),
+            ),
         view,
         snapshot.user.id,
       ),

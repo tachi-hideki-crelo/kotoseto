@@ -1187,8 +1187,12 @@ export default function App() {
                           }
                         : {}),
                     };
+                    // Calendars keep completed tasks on their dates even when
+                    // the completed-task setting hides them elsewhere.
                     const tasks = filterTasks(
-                      visibleTasks,
+                      effective.type === "calendar"
+                        ? scopedTasks
+                        : visibleTasks,
                       effective,
                       snapshot.user.id,
                       now,

@@ -280,6 +280,34 @@ it("includes exactly seven Tokyo calendar days and detects timed overdue tasks",
   ).toHaveLength(1);
 });
 
+it("selects tasks without a deadline with the unset period", () => {
+  const now = new Date("2026-09-25T03:00:00Z");
+  const timed = { ...task("timed", null), dueAt: "2026-09-26T02:00:00Z" };
+  const tasks = [task("today", "2026-09-25"), task("unset", null), timed];
+  expect(
+    filterTasks(
+      tasks,
+      { ...DEFAULT_LAYOUT.views[0], periods: ["none"] },
+      "u",
+      now,
+    ).map((t) => t.id),
+  ).toEqual(["unset"]);
+  expect(
+    filterTasks(
+      tasks,
+      { ...DEFAULT_LAYOUT.views[0], periods: ["today", "none"] },
+      "u",
+      now,
+    ).map((t) => t.id),
+  ).toEqual(["today", "unset"]);
+  expect(
+    viewSchema.safeParse({
+      ...DEFAULT_LAYOUT.views[0],
+      periods: ["today", "week", "overdue", "none"],
+    }).success,
+  ).toBe(true);
+});
+
 it("keeps Unicode filenames well-formed when trimming", () => {
   const name = safeFileName(`x${"🗒".repeat(100)}.pdf`);
   expect(() => encodeURIComponent(name)).not.toThrow();
