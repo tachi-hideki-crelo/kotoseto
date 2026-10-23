@@ -160,14 +160,20 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           setReachable(true);
           setAuthInvalid(false);
           try {
-            const widgets = await api.widgets.read();
+            const widgets = await api.widgets.read(undefined, {
+              signal: controller.signal,
+            });
             if (currentGeneration === generation.current)
               await publishUserWidgets(
                 userId,
                 widgetDisplayData(widgets, next.projects, next.layout.theme),
               );
           } catch {
-            if (currentGeneration === generation.current)
+            // 復帰時に打ち切っただけなら、表示中のウィジェットは消さない。
+            if (
+              currentGeneration === generation.current &&
+              !controller.signal.aborted
+            )
               await clearUserWidgets().catch(() => undefined);
           }
           setError(
