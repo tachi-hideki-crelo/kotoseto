@@ -41,6 +41,7 @@ function texts(value: unknown): string[] {
 const calendar: WidgetPayload["slots"][number] = {
   slot: 1,
   title: "カレンダー · Web制作",
+  name: "",
   kind: "calendar",
   available: true,
   config: {
@@ -59,6 +60,8 @@ const calendar: WidgetPayload["slots"][number] = {
       title: "タスク本文は表示しない",
       dueDate: "2026-10-09",
       dueLabel: "10/9",
+      priority: "high",
+      priorityLabel: "高",
     },
   ],
   days: widgetMonthDays([{ date: "2026-10-09", count: 100 }], "2026-10-10"),
@@ -100,4 +103,21 @@ it("keeps the task title while omitting configuration from a task preview", () =
 it("shows each task's deadline next to its title", () => {
   const visible = texts(WidgetPreview({ slot: { ...calendar, kind: "mine" } }));
   expect(visible.join(" ")).toContain("10/9");
+});
+
+it("shows a set priority next to the task and a calendar's custom name above the month", () => {
+  const tasks = texts(WidgetPreview({ slot: { ...calendar, kind: "mine" } }));
+  expect(tasks.join(" ")).toContain("優先度 高");
+  const unset = texts(
+    WidgetPreview({
+      slot: {
+        ...calendar,
+        kind: "mine",
+        tasks: [{ ...calendar.tasks[0], priority: "none", priorityLabel: "" }],
+      },
+    }),
+  );
+  expect(unset.join(" ")).not.toContain("優先度");
+  const named = texts(WidgetPreview({ slot: { ...calendar, name: "締切" } }));
+  expect(named.slice(0, 2)).toEqual(["締切", "2026年10月"]);
 });

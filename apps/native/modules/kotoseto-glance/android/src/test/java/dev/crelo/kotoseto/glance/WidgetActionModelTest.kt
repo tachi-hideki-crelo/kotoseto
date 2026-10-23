@@ -23,6 +23,27 @@ class WidgetActionModelTest {
     assertTrue(canBeginTaskAction("pending", 100, 100))
     assertTrue(canBeginTaskAction(null, 0, 100))
   }
+  @Test fun hideOnCompletionDropsCheckedTasksButKeepsFailures() {
+    assertFalse(shouldShowTaskFeedback("pending", true))
+    assertFalse(shouldShowTaskFeedback("done", true))
+    assertTrue(shouldShowTaskFeedback("error", true))
+    assertTrue(shouldShowTaskFeedback("pending", false))
+    assertTrue(shouldShowTaskFeedback("done", false))
+  }
+  @Test fun monthArrowsWidenWithoutSqueezingTheMonthLabel() {
+    // 110dp is the smallest calendar size; the label keeps at least 50dp as before.
+    assertEquals(20f, widgetArrowWidth(110f, 10f), 0.01f)
+    assertTrue(110f - 20f - widgetArrowWidth(110f, 10f) * 2 >= 50f)
+    assertEquals(34f, widgetArrowWidth(140f, 10f), 0.01f)
+    assertEquals(48f, widgetArrowWidth(300f, 14f), 0.01f)
+  }
+  @Test fun prioritiesShowTheAppLabelsAndUnsetShowsNothing() {
+    assertEquals("緊急", widgetPriorityLabel(normalizeWidgetPriority("urgent")))
+    assertEquals("低", widgetPriorityLabel(normalizeWidgetPriority("low")))
+    assertEquals("", widgetPriorityLabel(normalizeWidgetPriority("none")))
+    assertEquals("", widgetPriorityLabel(normalizeWidgetPriority(null)))
+    assertEquals("none", normalizeWidgetPriority("critical"))
+  }
   @Test fun staleResponsesCannotOverwriteANewerMonthOrAccount() {
     assertTrue(canApplyWidgetResult("owner-a", "owner-a", "request-2", "request-2"))
     assertFalse(canApplyWidgetResult("owner-a", "owner-b", "request-2", "request-2"))

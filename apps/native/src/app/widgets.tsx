@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -68,7 +69,7 @@ export default function WidgetsRoute() {
 }
 
 function WidgetSettings() {
-  const { styles } = useThemedStyles(createStyles);
+  const { colors, styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const params = useLocalSearchParams<{ slot?: string }>();
   const [data, setData] = useState<WidgetData | null>(null);
@@ -120,6 +121,7 @@ function WidgetSettings() {
                   period: slot.period,
                   priority: slot.priority,
                   sort: slot.sort,
+                  name: slot.name,
                 },
           ]),
         ),
@@ -176,6 +178,7 @@ function WidgetSettings() {
           outcome.next,
           workspace.data?.projects ?? [],
           workspace.data?.layout?.theme,
+          workspace.data?.layout?.completedTaskVisibility,
         ),
       );
       return mounted.current;
@@ -215,6 +218,7 @@ function WidgetSettings() {
         data,
         workspace.data?.projects ?? [],
         workspace.data?.layout?.theme,
+        workspace.data?.layout?.completedTaskVisibility,
       )
     : null;
   const previews = displayData ? widgetPayload(displayData).slots : [];
@@ -255,7 +259,7 @@ function WidgetSettings() {
       {!data && !error && <ActivityIndicator />}
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.note}>
-          表示枠を設定して保存すると、下のプレビューとホーム画面に反映されます。チェックでタスクを完了でき、カレンダーの矢印で月を切り替えられます。月の見出しを押すとアプリのカレンダーが開きます。
+          表示枠を設定して保存すると、下のプレビューとホーム画面に反映されます。チェックでタスクを完了でき、タスク名を押すとそのタスクの詳細が開きます。カレンダーの矢印で月を切り替えられます。月の見出しを押すとアプリのカレンダーが開きます。
           {Platform.OS === "android" &&
             "「ホーム画面に追加」から、設定した内容を確認して追加できます。"}
         </Text>
@@ -302,6 +306,18 @@ function WidgetSettings() {
                       : "タスク一覧は2×2から追加・サイズ変更できます。"}
                   </Text>
                 )}
+                <View style={styles.option}>
+                  <Text style={styles.label}>名前</Text>
+                  <TextInput
+                    accessibilityLabel={`表示枠${slot.slot}の名前`}
+                    style={styles.input}
+                    value={value.name ?? ""}
+                    maxLength={30}
+                    placeholder="未設定（種類に合わせた名前）"
+                    placeholderTextColor={colors.faded}
+                    onChangeText={(name) => change(slot.slot, { name })}
+                  />
+                </View>
                 <Pressable
                   accessibilityRole="button"
                   style={styles.option}
@@ -453,6 +469,16 @@ const createStyles = (colors: AppColors) =>
       paddingVertical: 10,
       borderBottomWidth: 1,
       borderColor: colors.border,
+    },
+    label: { color: colors.mutedForeground, fontSize: 12 },
+    input: {
+      color: colors.foreground,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      marginTop: 6,
     },
     save: {
       backgroundColor: colors.primary,

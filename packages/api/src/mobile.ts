@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { prioritySchema, tokyoDate } from "@taskroom/shared";
+import { type Priority, prioritySchema, tokyoDate } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context } from "./context";
 import { member, rows, sql } from "./services";
@@ -26,6 +26,13 @@ export const widgetSlotSchema = z
     priority: z.union([prioritySchema, z.literal("all")]),
     // Task order for list widgets. Older clients omit it and keep the deadline order.
     sort: z.enum(["due", "priority", "updated"]).default("due"),
+    // A custom widget title. Blank or omitted keeps the title derived from the kind.
+    name: z
+      .string()
+      .trim()
+      .max(30)
+      .nullish()
+      .transform((value) => value || null),
   })
   .refine((v) => v.kind !== "calendar" || v.period !== "none", {
     message: "カレンダーでは期限未設定を選択できません",
@@ -117,7 +124,7 @@ export async function saveWidgetSlot(ctx: Context, input: WidgetSlot) {
   if (input.projectId) await member(ctx, input.projectId);
   await sql(
     ctx,
-    "INSERT INTO widget_slots(user_id,slot,kind,project_id,assignee,period,priority,sort,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,assignee=excluded.assignee,period=excluded.period,priority=excluded.priority,sort=excluded.sort,updated_at=excluded.updated_at",
+    "INSERT INTO widget_slots(user_id,slot,kind,project_id,assignee,period,priority,sort,name,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,assignee=excluded.assignee,period=excluded.period,priority=excluded.priority,sort=excluded.sort,name=excluded.name,updated_at=excluded.updated_at",
     ctx.user.id,
     input.slot,
     input.kind,
@@ -126,6 +133,7 @@ export async function saveWidgetSlot(ctx: Context, input: WidgetSlot) {
     input.period,
     input.priority,
     input.kind === "calendar" ? "due" : input.sort,
+    input.name,
     new Date().toISOString(),
   ).run();
   return { success: true };
@@ -149,12 +157,12 @@ interface WidgetTask {
   projectColor: string;
   dueDate: string | null;
   dueAt: string | null;
-  priority: string;
+  priority: Priority;
 }
 export async function readWidgets(ctx: Context) {
   const saved = await rows<WidgetSlot>(
     ctx,
-    "SELECT slot,kind,project_id AS projectId,assignee,period,priority,sort FROM widget_slots WHERE user_id=?",
+    "SELECT slot,kind,project_id AS projectId,assignee,period,priority,sort,name FROM widget_slots WHERE user_id=?",
     ctx.user.id,
   );
   const today = tokyoDate();
@@ -178,6 +186,7 @@ export async function readWidgets(ctx: Context) {
       period: slot === 2 ? "month" : "week",
       priority: "all",
       sort: "due",
+      name: null,
     };
     const membership = config.projectId
       ? await sql(
@@ -251,8 +260,10 @@ export async function readWidgets(ctx: Context) {
       period: config.period,
       priority: config.priority,
       sort: config.sort,
-      title:
-        config.kind === "project"
+      name: config.name,
+      title: config.name
+        ? config.name
+        : config.kind === "project"
           ? config.projectId
             ? (membership?.name ?? "プロジェクトを選択")
             : "すべてのプロジェクト"

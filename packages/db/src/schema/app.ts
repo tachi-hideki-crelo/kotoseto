@@ -470,6 +470,8 @@ export const widgetSlots = sqliteTable(
     sort: text({ enum: ["due", "priority", "updated"] })
       .notNull()
       .default("due"),
+    // A user-chosen widget title. Null keeps the title derived from the kind.
+    name: text(),
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.slot] })],

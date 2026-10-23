@@ -17,7 +17,7 @@ const task = {
   projectColor: "#9580cf",
   dueDate: null,
   dueAt: "2026-10-10T15:30:00Z",
-  priority: "high",
+  priority: "high" as const,
 };
 const slot = {
   slot: 1,
@@ -27,6 +27,7 @@ const slot = {
   period: "week",
   priority: "all",
   sort: "due",
+  name: null,
   title: "自分のタスク",
   color: "#9580cf",
   accessRevoked: false,
@@ -261,4 +262,58 @@ it("sends the chosen order and up to 50 tasks to the scrolling widget", () => {
   expect(payload.slots[0].config.sort).toBe("priority");
   expect(payload.slots[0].tasks).toHaveLength(50);
   expect(payload.slots[0].tasks[0].id).toBe("task-0");
+});
+
+it("uses the custom widget name as the title without appending the project", () => {
+  const named = { ...slot, name: "今週やること" };
+  const display = widgetDisplayData({ ...data, slots: [named] }, [
+    { id: "project-one", name: "Web制作" },
+  ]);
+  expect(display.slots[0].title).toBe("自分のタスク");
+  const fromServer = { ...named, title: "今週やること" };
+  const shown = widgetDisplayData({ ...data, slots: [fromServer] }, [
+    { id: "project-one", name: "Web制作" },
+  ]);
+  expect(shown.slots[0].title).toBe("今週やること");
+  expect(widgetPayload(shown).slots[0].name).toBe("今週やること");
+  expect(widgetPayload(data).slots[0].name).toBe("");
+  // A revoked project keeps the custom name so the widget is still recognisable.
+  const revoked = widgetDisplayData({ ...data, slots: [fromServer] }, []);
+  expect(revoked.slots[0].title).toBe("今週やること");
+});
+
+it("sends each task's priority label, leaving unset priorities blank", () => {
+  const payload = widgetPayload({
+    ...data,
+    slots: [
+      {
+        ...slot,
+        tasks: [
+          task,
+          { ...task, id: "task-none", priority: "none" },
+          { ...task, id: "task-urgent", priority: "urgent" },
+        ],
+      },
+    ],
+  });
+  expect(
+    payload.slots[0].tasks.map((item) => [item.priority, item.priorityLabel]),
+  ).toEqual([
+    ["high", "高"],
+    ["none", ""],
+    ["urgent", "緊急"],
+  ]);
+});
+
+it("tells the widget to drop checked tasks only when completed tasks hide immediately", () => {
+  expect(widgetPayload(data).hideCompleted).toBe(false);
+  expect(
+    widgetPayload(widgetDisplayData(data, [], undefined, "immediate"))
+      .hideCompleted,
+  ).toBe(true);
+  for (const visibility of ["keep", "7_days", "1_month", "3_months"] as const)
+    expect(
+      widgetPayload(widgetDisplayData(data, [], undefined, visibility))
+        .hideCompleted,
+    ).toBe(false);
 });

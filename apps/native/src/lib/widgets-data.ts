@@ -1,11 +1,18 @@
 import type { WidgetSlot } from "@taskroom/api/mobile";
-import { PRIORITY_LABELS, type Project, tokyoDate } from "@taskroom/shared";
+import {
+  type CompletedTaskVisibility,
+  PRIORITY_LABELS,
+  type Priority,
+  type Project,
+  tokyoDate,
+} from "@taskroom/shared";
 import type { api } from "./api";
 import { deadlineTimeInput } from "./deadline-input";
 
 export type WidgetTheme = "light" | "dark" | "system";
 export type WidgetRead = Awaited<ReturnType<typeof api.widgets.read>> & {
   theme?: WidgetTheme;
+  hideCompleted?: boolean;
 };
 export interface WidgetCalendarDay {
   date: string;
@@ -17,11 +24,15 @@ export interface WidgetCalendarDay {
 export interface WidgetPayload {
   updatedAt: string;
   theme: WidgetTheme;
+  // "Hide on completion" removes a task from the widget as soon as it is checked.
+  hideCompleted: boolean;
   updatedLabel: string;
   expiresAt: number;
   slots: Array<{
     slot: number;
     title: string;
+    // Set only when the user named the widget.
+    name: string;
     configLabel: string;
     kind: "mine" | "calendar" | "project";
     available: boolean;
@@ -34,6 +45,9 @@ export interface WidgetPayload {
       title: string;
       dueDate: string | null;
       dueLabel: string;
+      priority: Priority;
+      // Empty when no priority is set.
+      priorityLabel: string;
     }>;
     monthLabel: string;
     days: WidgetCalendarDay[];
@@ -97,15 +111,24 @@ export function widgetConfigLabel(slot: WidgetSlot): string {
   ].join(" · ");
 }
 
+export function widgetPriorityLabel(priority: Priority): string {
+  return priority === "none" ? "" : PRIORITY_LABELS[priority];
+}
+
 export function widgetDisplayData(
   data: WidgetRead,
   projects: Pick<Project, "id" | "name">[],
   theme?: WidgetTheme,
+  completedTaskVisibility?: CompletedTaskVisibility,
 ): WidgetRead {
   const allowedProjects = new Set(projects.map((project) => project.id));
   return {
     ...data,
     theme: theme ?? data.theme,
+    hideCompleted:
+      completedTaskVisibility === undefined
+        ? data.hideCompleted
+        : completedTaskVisibility === "immediate",
     slots: data.slots.map((slot) => {
       if (
         slot.accessRevoked ||
@@ -113,8 +136,9 @@ export function widgetDisplayData(
       )
         return {
           ...slot,
-          title:
-            slot.kind === "project"
+          title: slot.name
+            ? slot.name
+            : slot.kind === "project"
               ? "プロジェクトを選択"
               : slot.kind === "mine"
                 ? "自分のタスク"
@@ -127,7 +151,8 @@ export function widgetDisplayData(
         ...slot,
         tasks: slot.tasks.filter((task) => allowedProjects.has(task.projectId)),
       };
-      if (!slot.projectId || slot.kind === "project") return accessible;
+      if (!slot.projectId || slot.kind === "project" || slot.name)
+        return accessible;
       const project = projects.find((item) => item.id === slot.projectId);
       return project
         ? { ...accessible, title: `${slot.title} · ${project.name}` }
@@ -142,6 +167,7 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
   return {
     updatedAt: data.updatedAt,
     theme: data.theme ?? "system",
+    hideCompleted: data.hideCompleted ?? false,
     updatedLabel: new Date(data.updatedAt).toLocaleString("ja-JP", {
       timeZone: "Asia/Tokyo",
       year: "numeric",
@@ -155,6 +181,7 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
     slots: data.slots.map((slot) => ({
       slot: slot.slot,
       title: slot.title,
+      name: slot.name ?? "",
       configLabel: slot.accessRevoked
         ? "プロジェクトを選び直してください"
         : widgetConfigLabel(slot),
@@ -176,6 +203,8 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
         title: task.title,
         dueDate: task.dueDate ?? (task.dueAt ? tokyoDate(task.dueAt) : null),
         dueLabel: widgetDueLabel(task.dueDate, task.dueAt),
+        priority: task.priority,
+        priorityLabel: widgetPriorityLabel(task.priority),
       })),
       monthLabel,
       days: slot.kind === "calendar" ? widgetMonthDays(slot.days, today) : [],
@@ -186,6 +215,7 @@ export function emptyWidgetPayload(): WidgetPayload {
   return {
     updatedAt: "",
     theme: "system",
+    hideCompleted: false,
     updatedLabel: "",
     expiresAt: 0,
     slots: [],

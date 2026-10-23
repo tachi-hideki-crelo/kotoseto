@@ -166,7 +166,12 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
             if (currentGeneration === generation.current)
               await publishUserWidgets(
                 userId,
-                widgetDisplayData(widgets, next.projects, next.layout.theme),
+                widgetDisplayData(
+                  widgets,
+                  next.projects,
+                  next.layout.theme,
+                  next.layout.completedTaskVisibility,
+                ),
               );
           } catch {
             // 復帰時に打ち切っただけなら、表示中のウィジェットは消さない。

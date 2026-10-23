@@ -184,7 +184,9 @@ beforeAll(async () => {
       "utf8",
     )) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0019_widget_sort.sql", "utf8"))
+    (await readFile("packages/db/migrations/0019_widget_sort.sql", "utf8")) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile("packages/db/migrations/0020_widget_name.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -3247,6 +3249,37 @@ describe("mobile authorization and delivery", () => {
         period: "month",
         priority: "all",
         sort: "due",
+      });
+    }
+  });
+
+  it("saves a custom widget name, trims it and falls back to the kind title when cleared", async () => {
+    const base = {
+      slot: 4,
+      kind: "mine" as const,
+      projectId: null,
+      assignee: "me" as const,
+      period: "week" as const,
+      priority: "all" as const,
+      sort: "due" as const,
+    };
+    try {
+      await owner.widgets.configure({ ...base, name: "  今週やること  " });
+      const named = (await owner.widgets.read()).slots[3];
+      expect(named.name).toBe("今週やること");
+      expect(named.title).toBe("今週やること");
+      await expect(
+        owner.widgets.configure({ ...base, name: "あ".repeat(31) }),
+      ).rejects.toThrow();
+      await owner.widgets.configure({ ...base, name: "   " });
+      const cleared = (await owner.widgets.read()).slots[3];
+      expect(cleared.name).toBeNull();
+      expect(cleared.title).toBe("自分のタスク");
+    } finally {
+      await owner.widgets.configure({
+        ...base,
+        kind: "project",
+        name: null,
       });
     }
   });

@@ -187,7 +187,8 @@ private fun writeTaskFeedback(context: Context, id: String, value: JSONObject) {
   val root = feedbackRoot(context); val tasks = root.optJSONObject("tasks") ?: JSONObject()
   tasks.put(id, value); root.put("tasks", tasks); writeAtomic(feedbackFile(context), root.toString())
 }
-internal fun withTaskFeedback(context: Context, slot: Int, tasks: List<WidgetTask>): List<WidgetTask> {
+// With "hide on completion", a checked task leaves the list at once; only a failure brings it back.
+internal fun withTaskFeedback(context: Context, slot: Int, tasks: List<WidgetTask>, hideCompleted: Boolean = false): List<WidgetTask> {
   val root = feedbackRoot(context); val feedback = root.optJSONObject("tasks") ?: return tasks
   val config = rawSlot(context, slot)?.let { slotFingerprint(it) } ?: return tasks
   val result = tasks.toMutableList()
@@ -196,9 +197,11 @@ internal fun withTaskFeedback(context: Context, slot: Int, tasks: List<WidgetTas
     if (item.optString("ownerId") != root.optString("ownerId") || item.optLong("expiresAt") <= System.currentTimeMillis()) continue
     if (item.optJSONObject("slotConfigs")?.optString(slot.toString()) != config) continue
     val index = result.indexOfFirst { it.id == id }
-    val updated = WidgetTask(id, item.optString("title").take(80), item.optString("phase"), result.firstOrNull { it.id == id }?.due ?: "")
-    if (index >= 0) result[index] = updated
-    else if (item.optString("phase") in setOf("pending", "done")) result.add(0, updated)
+    val existing = result.getOrNull(index)
+    val updated = WidgetTask(id, item.optString("title").take(80), item.optString("phase"), existing?.due ?: "", existing?.priority ?: "none")
+    if (!shouldShowTaskFeedback(updated.phase, hideCompleted)) { if (index >= 0) result.removeAt(index) }
+    else if (index >= 0) result[index] = updated
+    else if (updated.phase in setOf("pending", "done")) result.add(0, updated)
   }
   return result.take(widgetTaskLimit)
 }
@@ -391,6 +394,7 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           for (key in listOf("kind", "projectId", "assignee", "period", "priority", "sort")) config.put(key, item.opt(key))
           item.put("config", config).put("available", !item.optBoolean("accessRevoked"))
           item.put("configLabel", "").put("monthLabel", "${month.take(4)}年${month.takeLast(2).toInt()}月")
+            .put("name", if (item.isNull("name")) "" else item.optString("name"))
           // The read response has no display-only fields; rebuild the deadline labels the app normally adds.
           val freshTasks = item.optJSONArray("tasks") ?: JSONArray()
           for (j in 0 until freshTasks.length()) {
@@ -406,9 +410,9 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           }
         }
         val previous = readSnapshot(context)
-        // Keep the app's display theme; the read response does not carry it.
+        // Keep the app's display settings; the read response does not carry them.
         fresh.put("expiresAt", minOf(previous?.optLong("expiresAt") ?: 0, session.getLong("expiresAt"))).put("updatedLabel", "")
-          .put("theme", normalizeWidgetTheme(previous?.optString("theme")))
+          .put("theme", normalizeWidgetTheme(previous?.optString("theme"))).put("hideCompleted", previous?.optBoolean("hideCompleted") ?: false)
         saveWidgetSnapshot(context, fresh.toString()); reconcileWidgetActions(context, fresh)
         val entries = calendarCache(context).all.toMap()
         for ((key, value) in entries) {

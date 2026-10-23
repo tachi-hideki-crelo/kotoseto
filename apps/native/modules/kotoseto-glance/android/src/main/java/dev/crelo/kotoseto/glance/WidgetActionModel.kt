@@ -15,6 +15,16 @@ internal fun shiftedWidgetMonth(month: String, delta: Int): String {
   return next
 }
 
+// A task being completed (or just completed) stays on the widget with its progress label,
+// unless the user hides completed tasks immediately. Failures always stay visible for a retry.
+internal fun shouldShowTaskFeedback(phase: String, hideCompleted: Boolean): Boolean =
+  !hideCompleted || phase !in setOf("pending", "done")
+
+// Month arrows take what the month label leaves, up to 48dp each. The 52dp label room keeps
+// "2026/10" readable at the 110dp minimum width, where arrows fall back to the original 20dp.
+internal fun widgetArrowWidth(widgetWidth: Float, padding: Float): Float =
+  ((widgetWidth - padding * 2 - 52f) / 2).coerceIn(20f, 48f)
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 

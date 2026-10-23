@@ -5,6 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 type Props = {
   children?: ReactNode;
   onPress?: () => void;
+  onChangeText?: (text: string) => void;
+  value?: string;
   accessibilityLabel?: string;
 };
 const state = vi.hoisted(() => ({
@@ -14,6 +16,7 @@ const state = vi.hoisted(() => ({
   refs: [] as Array<{ current: unknown }>,
   effects: [] as Array<() => undefined | (() => void)>,
   buttons: new Map<string, Props>(),
+  inputs: new Map<string, Props>(),
   user: "owner",
   online: true,
   key: "owner" as string | null,
@@ -58,6 +61,10 @@ vi.mock("react-native", () => ({
   View: host,
   Text: host,
   ScrollView: host,
+  TextInput: (props: Props) => {
+    state.inputs.set(props.accessibilityLabel ?? "", props);
+    return null;
+  },
   ActivityIndicator: () => null,
   Alert: { alert: vi.fn() },
   Platform: { OS: "ios" },
@@ -142,6 +149,7 @@ function render() {
   state.index = state.refIndex = 0;
   state.effects = [];
   state.buttons.clear();
+  state.inputs.clear();
   const element = WidgetsRoute();
   if (element.key !== state.key) {
     state.key = element.key;
@@ -370,4 +378,18 @@ it("offers a task order for list widgets but not for calendars, and no longer li
   expect(render()).toContain("並び順: 優先度が高い順");
   state.values = [data, { 1: { ...slot, sort: "due" } }, false, null];
   expect(render()).not.toContain("並び順");
+});
+
+it("lets each widget be named and sends the name with the saved settings", async () => {
+  render();
+  expect(state.inputs.get("表示枠1の名前")?.value).toBe("");
+  state.inputs.get("表示枠1の名前")?.onChangeText?.("締切カレンダー");
+  render();
+  expect(state.inputs.get("表示枠1の名前")?.value).toBe("締切カレンダー");
+  state.buttons.get("保存して反映")?.onPress?.();
+  await vi.waitFor(() =>
+    expect(state.configure).toHaveBeenCalledWith(
+      expect.objectContaining({ slot: 1, name: "締切カレンダー" }),
+    ),
+  );
 });
