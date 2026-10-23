@@ -17,6 +17,7 @@ import { API_ORIGIN, authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
 import { disablePush, syncPush } from "./push";
 import {
+  isForegroundState,
   isNetworkOnline,
   isReadOnlyAfter,
   refreshFailureMessage,
@@ -68,17 +69,24 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   const failures = useRef(0);
   const [authInvalid, setAuthInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [foreground, setForeground] = useState(() =>
+    isForegroundState(AppState.currentState),
+  );
+  const wasBackground = useRef(!isForegroundState(AppState.currentState));
   const generation = useRef(0);
   const refreshing = useRef<{
     generation: number;
     promise: Promise<boolean>;
+    controller: AbortController;
+    superseded: boolean;
   } | null>(null);
   const openingNotification = useRef<string | null>(null);
   const handledNotification = useRef<string | null>(null);
 
   const refresh = useCallback(
     async (afterWrite = false): Promise<boolean> => {
-      if (!userId || !online) return false;
+      if (!userId || !online || !isForegroundState(AppState.currentState))
+        return false;
       const requestedGeneration = generation.current;
       while (refreshing.current?.generation === requestedGeneration) {
         if (!afterWrite) return false;
@@ -106,6 +114,22 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
             );
         } else if (generation.current === invalidGeneration) setError(message);
       };
+      const controller = new AbortController();
+      const entry = {
+        generation: currentGeneration,
+        promise: Promise.resolve(false),
+        controller,
+        superseded: false,
+      };
+      const timeout = setTimeout(
+        () =>
+          controller.abort(
+            Object.assign(new Error("通信がタイムアウトしました"), {
+              name: "TimeoutError",
+            }),
+          ),
+        snapshotTimeoutMs(failures.current),
+      );
       const work = (async (): Promise<boolean> => {
         try {
           const next = await api.snapshot(
@@ -114,9 +138,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
               completedHistory: true,
               summaryCardsVersion: 2,
             },
-            {
-              signal: AbortSignal.timeout(snapshotTimeoutMs(failures.current)),
-            },
+            { signal: controller.signal },
           );
           if (currentGeneration !== generation.current) return false;
           if (next.user.id !== userId) {
@@ -156,6 +178,10 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           return true;
         } catch (cause) {
           if (currentGeneration !== generation.current) return false;
+          // 復帰時に打ち切った取得や、バックグラウンドで通信を止められた取得は、
+          // 接続不良として数えない。
+          if (entry.superseded || !isForegroundState(AppState.currentState))
+            return false;
           if (isUnauthorized(cause)) {
             setReachable(false);
             await invalidate(
@@ -169,18 +195,40 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           setError(refreshFailureMessage(cause, errorMessage(cause)));
           return false;
         } finally {
+          clearTimeout(timeout);
           if (currentGeneration === generation.current) setLoading(false);
         }
       })();
-      const complete = work.finally(() => {
-        if (refreshing.current?.generation === currentGeneration)
-          refreshing.current = null;
+      entry.promise = work.finally(() => {
+        if (refreshing.current === entry) refreshing.current = null;
       });
-      refreshing.current = { generation: currentGeneration, promise: complete };
-      return complete;
+      refreshing.current = entry;
+      return entry.promise;
     },
     [online, userId],
   );
+
+  // バックグラウンドから戻ったときは、裏で止まったままの取得を打ち切り、
+  // 失敗回数も数え直してすぐに取り直す。止まった取得を待つと閲覧のみのまま残る。
+  const resume = useCallback(async (): Promise<boolean> => {
+    failures.current = 0;
+    setFailing(false);
+    const running = refreshing.current;
+    if (running) {
+      running.superseded = true;
+      running.controller.abort();
+      await running.promise;
+    }
+    return refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (!isForegroundState(state)) wasBackground.current = true;
+      setForeground(isForegroundState(state));
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     generation.current += 1;
@@ -238,7 +286,9 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     }, 60_000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        void refresh();
+        const resumed = wasBackground.current;
+        wasBackground.current = false;
+        void (resumed ? resume() : refresh());
         void syncPush(userId).catch(() => {});
       }
     });
@@ -246,18 +296,19 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [online, refresh, userId]);
+  }, [online, refresh, resume, userId]);
 
   useEffect(() => {
     if (!online) setReachable(false);
   }, [online]);
 
   // 他の人や他の端末で変更があったらすぐ反映する。通信が切れた場合は上の定期取得が補う。
+  // バックグラウンドでは閉じ、復帰時に張り直す（裏で切れたまま応答しない接続を残さない）。
   const scopesKey = syncScopes(
     data?.user.id === userId ? data.projects.map((project) => project.id) : [],
   ).join(",");
   useEffect(() => {
-    if (!userId || !online || authInvalid) return;
+    if (!userId || !online || authInvalid || !foreground) return;
     let stopped = false;
     const sockets = new Set<WebSocket>();
     const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -325,10 +376,17 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       for (const timer of timers) clearTimeout(timer);
       for (const socket of sockets) socket.close();
     };
-  }, [authInvalid, online, refresh, scopesKey, userId]);
+  }, [authInvalid, foreground, online, refresh, scopesKey, userId]);
 
   useEffect(() => {
-    if (!userId || !online || (reachable && !failing) || authInvalid) return;
+    if (
+      !userId ||
+      !online ||
+      !foreground ||
+      (reachable && !failing) ||
+      authInvalid
+    )
+      return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
@@ -347,7 +405,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [authInvalid, failing, online, reachable, refresh, userId]);
+  }, [authInvalid, failing, foreground, online, reachable, refresh, userId]);
 
   useEffect(() => {
     const raw =
