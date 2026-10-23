@@ -137,7 +137,7 @@ it("opens a task's details from its title on the widget and keeps home under dee
     "apps/native/modules/kotoseto-glance/android/src/main/java/dev/crelo/kotoseto/glance/KotosetoGlanceModule.kt",
     "utf8",
   );
-  expect(source).toContain('Uri.parse("kotoseto:///task/${task.id}")');
+  expect(source).toContain('Uri.parse("kotoseto:///task/$' + '{task.id}")');
   expect(source).toContain("clickable(actionStartActivity(taskIntent))");
   const layout = readFileSync("apps/native/src/app/_layout.tsx", "utf8");
   expect(layout).toContain(
