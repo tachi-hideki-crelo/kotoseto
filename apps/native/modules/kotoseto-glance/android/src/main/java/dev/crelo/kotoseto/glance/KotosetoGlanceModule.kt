@@ -278,7 +278,7 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       Row(modifier = GlanceModifier.fillMaxWidth().height(headerHeight), verticalAlignment = Alignment.CenterVertically) {
         // Each arrow fills a full-height box wider than the glyph. A bare Text is hit-tested only on
         // its measured glyph, which made taps near the arrow fall through to the widget background.
-        val controlWidth = if (compact) 36.dp else 48.dp
+        val controlWidth = widgetArrowWidth(size.width.value, padding.value).dp
         val parameters = actionParametersOf(widgetSlotKey to content.slot)
         Box(modifier = GlanceModifier.width(controlWidth).fillMaxHeight()
           .clickable(actionRunCallback<PreviousMonthAction>(parameters)), contentAlignment = Alignment.Center) {

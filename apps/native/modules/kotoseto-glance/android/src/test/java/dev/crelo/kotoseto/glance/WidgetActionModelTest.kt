@@ -30,6 +30,13 @@ class WidgetActionModelTest {
     assertTrue(shouldShowTaskFeedback("pending", false))
     assertTrue(shouldShowTaskFeedback("done", false))
   }
+  @Test fun monthArrowsWidenWithoutSqueezingTheMonthLabel() {
+    // 110dp is the smallest calendar size; the label keeps at least 50dp as before.
+    assertEquals(20f, widgetArrowWidth(110f, 10f), 0.01f)
+    assertTrue(110f - 20f - widgetArrowWidth(110f, 10f) * 2 >= 50f)
+    assertEquals(34f, widgetArrowWidth(140f, 10f), 0.01f)
+    assertEquals(48f, widgetArrowWidth(300f, 14f), 0.01f)
+  }
   @Test fun prioritiesShowTheAppLabelsAndUnsetShowsNothing() {
     assertEquals("緊急", widgetPriorityLabel(normalizeWidgetPriority("urgent")))
     assertEquals("低", widgetPriorityLabel(normalizeWidgetPriority("low")))
