@@ -174,7 +174,8 @@ export interface RecurringTask {
   createdAt: string;
   updatedAt: string;
 }
-const periodSchema = z.enum(["today", "week", "overdue"]);
+// "none" selects tasks without a deadline.
+const periodSchema = z.enum(["today", "week", "overdue", "none"]);
 const assigneeSelectionSchema = z.union([
   z.enum(["me", "unassigned"]),
   z.string().regex(/^user:[\w-]{1,100}$/),
@@ -208,7 +209,7 @@ export const viewSchema = z.object({
   statuses: uniqueSelections(statusSchema, 3).optional(),
   assignees: uniqueSelections(assigneeSelectionSchema, 32).optional(),
   priorities: uniqueSelections(prioritySchema, 5).optional(),
-  periods: uniqueSelections(periodSchema, 3).optional(),
+  periods: uniqueSelections(periodSchema, 4).optional(),
 });
 export const SUMMARY_CARD_IDS = [
   "all",
@@ -658,16 +659,19 @@ export function filterTasks(
         (!selected.priorities.length ||
           selected.priorities.includes(t.priority)) &&
         (!selected.periods.length ||
-          (due &&
-            selected.periods.some((period) =>
-              period === "today"
-                ? due === today
-                : period === "week"
-                  ? due >= today && due <= week
-                  : (t.dueAt
-                      ? Date.parse(t.dueAt) < now.getTime()
-                      : due < today) && t.status !== "done",
-            )))
+          selected.periods.some((period) =>
+            period === "none"
+              ? !due
+              : !due
+                ? false
+                : period === "today"
+                  ? due === today
+                  : period === "week"
+                    ? due >= today && due <= week
+                    : (t.dueAt
+                        ? Date.parse(t.dueAt) < now.getTime()
+                        : due < today) && t.status !== "done",
+          ))
       );
     })
     .sort((a, b) =>

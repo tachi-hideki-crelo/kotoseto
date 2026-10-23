@@ -85,6 +85,8 @@ export async function tasksForDay(
             "coalesce(due_date,date(due_at,'+9 hours')) BETWEEN ? AND ?",
           );
           values.push(today, week);
+        } else if (period === "none") {
+          periods.push("due_date IS NULL AND due_at IS NULL");
         } else {
           periods.push(
             "status<>'done' AND ((due_at IS NOT NULL AND julianday(due_at)<julianday(?)) OR (due_at IS NULL AND due_date<?))",

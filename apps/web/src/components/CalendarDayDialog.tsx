@@ -1,11 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import {
-  isTaskVisible,
-  type Snapshot,
-  type Status,
-  type Task,
-  type ViewConfig,
-} from "@taskroom/shared";
+import type { Snapshot, Status, Task, ViewConfig } from "@taskroom/shared";
 import { LoaderCircle, Plus } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { Button, Modal } from "./common";
@@ -52,7 +46,6 @@ export default function CalendarDayDialog({
       mine,
       view,
       query,
-      snapshot.layout.completedTaskVisibility,
     ],
     initialPageParam: null as { updatedAt: string; id: string } | null,
     queryFn: ({ pageParam, signal }) =>
@@ -62,7 +55,6 @@ export default function CalendarDayDialog({
           mine,
           view,
           query,
-          completedTaskVisibility: snapshot.layout.completedTaskVisibility,
           ...(projectId ? { projectId } : {}),
           ...(pageParam ? { cursor: pageParam } : {}),
         },
@@ -81,9 +73,7 @@ export default function CalendarDayDialog({
         task,
       ]),
     ).values(),
-  ].filter((task) =>
-    isTaskVisible(task, snapshot.layout.completedTaskVisibility),
-  );
+  ];
   const label = new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo",
     year: "numeric",

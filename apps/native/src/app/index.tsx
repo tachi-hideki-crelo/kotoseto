@@ -209,9 +209,11 @@ function HomeScreen() {
           mode === "calendar",
         )
       : filterTasks(
-          snapshot.tasks.filter((task) =>
-            isTaskVisible(task, snapshot.layout.completedTaskVisibility),
-          ),
+          view.type === "calendar"
+            ? snapshot.tasks
+            : snapshot.tasks.filter((task) =>
+                isTaskVisible(task, snapshot.layout.completedTaskVisibility),
+              ),
           view,
           snapshot.user.id,
         )
