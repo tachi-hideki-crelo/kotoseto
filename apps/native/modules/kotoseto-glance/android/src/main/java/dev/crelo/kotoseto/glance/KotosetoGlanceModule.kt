@@ -120,7 +120,8 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
       if (tasks != null) for (taskIndex in 0 until minOf(widgetTaskLimit, tasks.length())) {
         val task = tasks.optJSONObject(taskIndex) ?: continue
         val id = task.optString("id")
-        if (id.matches(Regex("[\\w-]{1,100}"))) titles.add(WidgetTask(id, task.optString("title").take(80), due = task.optString("dueLabel").take(20)))
+        if (id.matches(Regex("[\\w-]{1,100}"))) titles.add(WidgetTask(id, task.optString("title").take(80), due = task.optString("dueLabel").take(20),
+          priority = normalizeWidgetPriority(task.optString("priority"))))
       }
       val days = ArrayList<WidgetCalendarDay>()
       val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
@@ -139,9 +140,10 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
       return WidgetContent(
         slot, item.optString("title", "コトセト").take(60),
         item.optString("configLabel", "").take(120), root.optString("updatedLabel", ""),
-        withTaskFeedback(context, slot, titles), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
+        withTaskFeedback(context, slot, titles, root.optBoolean("hideCompleted")), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
         if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
-        month = today.take(7), theme = normalizeWidgetTheme(root.optString("theme"))
+        month = today.take(7), theme = normalizeWidgetTheme(root.optString("theme")),
+        name = if (item.isNull("name")) "" else item.optString("name").take(30)
       )
     }
     WidgetContent.empty(slot)
@@ -171,7 +173,9 @@ internal data class WidgetContent(
   val month: String = "",
   val notice: String = "",
   val loading: Boolean = false,
-  val theme: String = "system"
+  val theme: String = "system",
+  // A user-chosen title; empty keeps the title derived from the widget kind.
+  val name: String = ""
 ) {
   companion object {
     fun empty(slot: Int) = WidgetContent(
@@ -180,14 +184,20 @@ internal data class WidgetContent(
   }
 }
 
-internal data class WidgetTask(val id: String, val title: String, val phase: String = "idle", val due: String = "")
+internal data class WidgetTask(val id: String, val title: String, val phase: String = "idle", val due: String = "", val priority: String = "none")
 
 internal fun normalizeWidgetTheme(raw: String?): String = if (raw == "light" || raw == "dark") raw else "system"
+internal fun normalizeWidgetPriority(raw: String?): String = if (raw in setOf("low", "medium", "high", "urgent")) raw!! else "none"
+// Mirrors PRIORITY_LABELS in the app. An unset priority shows nothing.
+internal fun widgetPriorityLabel(priority: String): String = when (priority) {
+  "urgent" -> "緊急"; "high" -> "高"; "medium" -> "中"; "low" -> "低"; else -> ""
+}
 
 // "system" follows the device's day/night mode; light and dark follow the in-app display setting.
 internal class WidgetPalette(
   val ink: ColorProvider, val muted: ColorProvider, val faded: ColorProvider, val primary: ColorProvider,
   val grid: ColorProvider, val cell: ColorProvider, val outsideCell: ColorProvider,
+  val urgent: ColorProvider, val high: ColorProvider,
   val background: Int, val today: Int, val dot: Int
 )
 
@@ -200,8 +210,10 @@ private fun tone(theme: String, light: Long, dark: Long): ColorProvider = when (
 internal fun widgetPalette(theme: String) = WidgetPalette(
   ink = tone(theme, 0xFF29334F, 0xFFEDF0FF), muted = tone(theme, 0xFF59647E, 0xFFB3BEDB),
   faded = tone(theme, 0xFF9395A9, 0xFF73809D), primary = tone(theme, 0xFF725BD4, 0xFFB4A1FF),
-  grid = tone(theme, 0xFFE3DCF6, 0xFF3A415A), cell = tone(theme, 0xFFFAF8FF, 0xFF252A3C),
-  outsideCell = tone(theme, 0xFFF2EFF8, 0xFF30364D),
+  // The light surface is a muted lavender grey rather than near-white, so it sits calmly on bright wallpapers.
+  grid = tone(theme, 0xFFD6D0E3, 0xFF3A415A), cell = tone(theme, 0xFFF1EFF6, 0xFF252A3C),
+  outsideCell = tone(theme, 0xFFE2DEEA, 0xFF30364D),
+  urgent = tone(theme, 0xFFC0392B, 0xFFFF8A80), high = tone(theme, 0xFFB8620A, 0xFFFFB870),
   background = when (theme) {
     "light" -> R.drawable.kotoseto_widget_background_light
     "dark" -> R.drawable.kotoseto_widget_background_dark
@@ -249,9 +261,11 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
   val compact = size.width < 200.dp || size.height < 210.dp
   // Keep content clear of the 16dp rounded corners.
   val padding = if (compact) 10.dp else 14.dp
+  val headerHeight = if (compact) 30.dp else 40.dp
+  val namedCalendar = content.name.isNotEmpty() && !compact
   // Tapping the widget returns to the app home. A bare root link is ignored by a running app,
   // so name the home mode to also leave chat, the calendar or a selected project.
-  // Calendar days still open that day's tasks.
+  // Task titles open that task and calendar days open that day's tasks.
   val route = "kotoseto:///?mode=page"
   val intent = Intent(Intent.ACTION_VIEW, Uri.parse(route)).setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
   // Nested controls have their own actions; the remaining surface opens the matching app section.
@@ -259,16 +273,24 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
     .background(ImageProvider(palette.background))
     .appWidgetBackground().clickable(actionStartActivity(intent)).padding(padding)) {
     if (content.calendar && content.available) {
-      Row(modifier = GlanceModifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
-        val controlWidth = if (compact) 20.dp else 32.dp
+      if (namedCalendar) Text(content.name, modifier = GlanceModifier.fillMaxWidth().clickable(actionStartActivity(intent)),
+        style = TextStyle(color = muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), maxLines = 1)
+      Row(modifier = GlanceModifier.fillMaxWidth().height(headerHeight), verticalAlignment = Alignment.CenterVertically) {
+        // Each arrow fills a full-height box wider than the glyph. A bare Text is hit-tested only on
+        // its measured glyph, which made taps near the arrow fall through to the widget background.
+        val controlWidth = if (compact) 36.dp else 48.dp
         val parameters = actionParametersOf(widgetSlotKey to content.slot)
-        Text("‹", modifier = GlanceModifier.width(controlWidth).height(if (compact) 24.dp else 32.dp)
-          .clickable(actionRunCallback<PreviousMonthAction>(parameters)), style = TextStyle(color = ink, fontSize = 20.sp, textAlign = TextAlign.Center), maxLines = 1)
+        Box(modifier = GlanceModifier.width(controlWidth).fillMaxHeight()
+          .clickable(actionRunCallback<PreviousMonthAction>(parameters)), contentAlignment = Alignment.Center) {
+          Text("‹", style = TextStyle(color = ink, fontSize = 22.sp, textAlign = TextAlign.Center), maxLines = 1)
+        }
         Text(if (compact) content.monthLabel.replace("年", "/").replace("月", "") else content.monthLabel,
           modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(intent)),
           style = TextStyle(color = ink, fontSize = if (compact) 11.sp else 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), maxLines = 1)
-        Text("›", modifier = GlanceModifier.width(controlWidth).height(if (compact) 24.dp else 32.dp)
-          .clickable(actionRunCallback<NextMonthAction>(parameters)), style = TextStyle(color = ink, fontSize = 20.sp, textAlign = TextAlign.Center), maxLines = 1)
+        Box(modifier = GlanceModifier.width(controlWidth).fillMaxHeight()
+          .clickable(actionRunCallback<NextMonthAction>(parameters)), contentAlignment = Alignment.Center) {
+          Text("›", style = TextStyle(color = ink, fontSize = 22.sp, textAlign = TextAlign.Center), maxLines = 1)
+        }
       }
     } else {
       Text(content.title, modifier = GlanceModifier.padding(start = 2.dp, top = 2.dp, bottom = 6.dp).clickable(actionStartActivity(intent)),
@@ -282,7 +304,9 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
           modifier = GlanceModifier.defaultWeight(), style = TextStyle(color = muted, fontSize = if (compact) 8.sp else 10.sp, textAlign = TextAlign.Center), maxLines = 1)
       }
       val rowCount = (content.days.size / 7).coerceAtLeast(4)
-      val dateSize = ((size.height.value - padding.value * 2 - (if (compact) 38 else 54)) / rowCount - 5).coerceIn(8f, 24f).dp
+      // Reserve the month header, the weekday row and the optional name line.
+      val reserved = headerHeight.value + (if (compact) 14 else 22) + (if (namedCalendar) 16 else 0)
+      val dateSize = ((size.height.value - padding.value * 2 - reserved) / rowCount - 5).coerceIn(8f, 24f).dp
       Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().background(palette.grid).padding(0.5.dp)) {
         for (week in content.days.chunked(7)) Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
           for (day in week) Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(0.5.dp)) {
@@ -318,9 +342,18 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
                 contentDescription = if (checked) "完了済み" else "タスクを完了にする",
                 colorFilter = ColorFilter.tint(if (checked) palette.primary else muted), modifier = GlanceModifier.size(20.dp))
             }
-            Column(modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(intent))) {
+            val taskIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///task/${task.id}"))
+              .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
+            Column(modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(taskIntent))) {
               Text(task.title, style = TextStyle(color = ink, fontSize = 12.sp), maxLines = if (task.phase == "idle") 2 else 1)
-              if (task.due.isNotEmpty()) Text("期限 ${task.due}", style = TextStyle(color = muted, fontSize = 10.sp), maxLines = 1)
+              val priority = widgetPriorityLabel(task.priority)
+              if (priority.isNotEmpty() || task.due.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (priority.isNotEmpty()) Text("優先度 $priority", style = TextStyle(
+                  color = when (task.priority) { "urgent" -> palette.urgent; "high" -> palette.high; else -> muted },
+                  fontSize = 10.sp, fontWeight = if (task.priority in setOf("urgent", "high")) FontWeight.Bold else FontWeight.Normal), maxLines = 1)
+                if (priority.isNotEmpty() && task.due.isNotEmpty()) Spacer(modifier = GlanceModifier.width(6.dp))
+                if (task.due.isNotEmpty()) Text("期限 ${task.due}", style = TextStyle(color = muted, fontSize = 10.sp), maxLines = 1)
+              }
               val label = when (task.phase) { "pending" -> "完了中…"; "done" -> "完了"; "error" -> "再試行してください"; else -> "" }
               if (label.isNotEmpty()) Text(label, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
             }

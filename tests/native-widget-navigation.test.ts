@@ -16,6 +16,7 @@ const config: WidgetSlot = {
   period: "today",
   priority: "high",
   sort: "due",
+  name: null,
 };
 function task(id: string, patch: Partial<Task> = {}): Task {
   return {
@@ -129,4 +130,17 @@ it("opens the home from a widget tap even when the app is already showing anothe
     "utf8",
   );
   expect(source).toContain('val route = "kotoseto:///?mode=page"');
+});
+
+it("opens a task's details from its title on the widget and keeps home under deep links", () => {
+  const source = readFileSync(
+    "apps/native/modules/kotoseto-glance/android/src/main/java/dev/crelo/kotoseto/glance/KotosetoGlanceModule.kt",
+    "utf8",
+  );
+  expect(source).toContain('Uri.parse("kotoseto:///task/${task.id}")');
+  expect(source).toContain("clickable(actionStartActivity(taskIntent))");
+  const layout = readFileSync("apps/native/src/app/_layout.tsx", "utf8");
+  expect(layout).toContain(
+    'export const unstable_settings = { anchor: "index" }',
+  );
 });

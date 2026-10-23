@@ -23,6 +23,20 @@ class WidgetActionModelTest {
     assertTrue(canBeginTaskAction("pending", 100, 100))
     assertTrue(canBeginTaskAction(null, 0, 100))
   }
+  @Test fun hideOnCompletionDropsCheckedTasksButKeepsFailures() {
+    assertFalse(shouldShowTaskFeedback("pending", true))
+    assertFalse(shouldShowTaskFeedback("done", true))
+    assertTrue(shouldShowTaskFeedback("error", true))
+    assertTrue(shouldShowTaskFeedback("pending", false))
+    assertTrue(shouldShowTaskFeedback("done", false))
+  }
+  @Test fun prioritiesShowTheAppLabelsAndUnsetShowsNothing() {
+    assertEquals("緊急", widgetPriorityLabel(normalizeWidgetPriority("urgent")))
+    assertEquals("低", widgetPriorityLabel(normalizeWidgetPriority("low")))
+    assertEquals("", widgetPriorityLabel(normalizeWidgetPriority("none")))
+    assertEquals("", widgetPriorityLabel(normalizeWidgetPriority(null)))
+    assertEquals("none", normalizeWidgetPriority("critical"))
+  }
   @Test fun staleResponsesCannotOverwriteANewerMonthOrAccount() {
     assertTrue(canApplyWidgetResult("owner-a", "owner-a", "request-2", "request-2"))
     assertFalse(canApplyWidgetResult("owner-a", "owner-b", "request-2", "request-2"))

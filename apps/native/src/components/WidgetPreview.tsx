@@ -16,6 +16,11 @@ export function WidgetPreview({
       style={styles.preview}
       accessibilityLabel={`表示枠${slot.slot}の保存済みプレビュー`}
     >
+      {slot.kind === "calendar" && slot.name ? (
+        <Text style={styles.name} numberOfLines={1}>
+          {slot.name}
+        </Text>
+      ) : null}
       <Text style={styles.title}>
         {slot.kind === "calendar" ? slot.monthLabel : slot.title}
       </Text>
@@ -56,6 +61,7 @@ export function WidgetPreview({
           {slot.tasks.slice(0, 3).map((task) => (
             <Text key={task.id} style={styles.task} numberOfLines={1}>
               □ {task.title}
+              {task.priorityLabel ? `  優先度 ${task.priorityLabel}` : ""}
               {task.dueLabel ? `  ${task.dueLabel}` : ""}
             </Text>
           ))}
@@ -79,6 +85,7 @@ const createStyles = (colors: AppColors) =>
       gap: 6,
     },
     title: { color: colors.foreground, fontWeight: "700", fontSize: 16 },
+    name: { color: colors.mutedForeground, fontWeight: "700", fontSize: 12 },
     condition: { color: colors.mutedForeground, fontSize: 11 },
     tasks: { gap: 5, marginTop: 4 },
     task: { color: colors.foreground, fontSize: 13 },

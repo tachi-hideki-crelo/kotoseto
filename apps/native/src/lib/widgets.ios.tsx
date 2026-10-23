@@ -26,6 +26,7 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
       : {
           updatedAt: "",
           theme: "system",
+          hideCompleted: false,
           updatedLabel: "",
           expiresAt: 0,
           slots: [],

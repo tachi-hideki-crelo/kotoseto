@@ -15,6 +15,11 @@ internal fun shiftedWidgetMonth(month: String, delta: Int): String {
   return next
 }
 
+// A task being completed (or just completed) stays on the widget with its progress label,
+// unless the user hides completed tasks immediately. Failures always stay visible for a retry.
+internal fun shouldShowTaskFeedback(phase: String, hideCompleted: Boolean): Boolean =
+  !hideCompleted || phase !in setOf("pending", "done")
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 
