@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.40\",\"versionCode\":41,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.40/bf3970d1ea2fcb83c11ee1df0d9a10adc55e53d885c9ff07ba591d75637ec1da.apk\",\"sha256\":\"bf3970d1ea2fcb83c11ee1df0d9a10adc55e53d885c9ff07ba591d75637ec1da\",\"notes\":\"カレンダーのウィジェットで、開始日と期限のあるタスクを開始日から期限までのバーで表示します。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.41\",\"versionCode\":42,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.41/0702a6ccdb992009a72835a5db242414739df018a47872aa125ddd5185f3799e.apk\",\"sha256\":\"0702a6ccdb992009a72835a5db242414739df018a47872aa125ddd5185f3799e\",\"notes\":\"ウィジェットに「メモ」の表示枠を追加し、自分のメモを一覧で見て開けるようにしました。メモ一覧は2列になり、保存ボタンはキーボード表示中も押しやすい位置に固定し、保存後は画面を閉じます。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
