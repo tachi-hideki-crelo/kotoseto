@@ -337,7 +337,9 @@ function WidgetSettings() {
                     });
                   }}
                 >
-                  <Text>種類: {labels[value.kind]} ›</Text>
+                  <Text style={styles.optionText}>
+                    種類: {labels[value.kind]} ›
+                  </Text>
                 </Pressable>
                 {/* Only the Android widget can hold a button of its own. */}
                 {value.kind === "notes" && Platform.OS === "android" && (
@@ -348,7 +350,7 @@ function WidgetSettings() {
                       change(slot.slot, { addButton: !value.addButton })
                     }
                   >
-                    <Text>
+                    <Text style={styles.optionText}>
                       「メモを追加」ボタン:{" "}
                       {value.addButton ? "表示する" : "表示しない"} ›
                     </Text>
@@ -369,7 +371,7 @@ function WidgetSettings() {
                         });
                       }}
                     >
-                      <Text>
+                      <Text style={styles.optionText}>
                         プロジェクト:{" "}
                         {projectChoices.find(
                           (item) => item.id === value.projectId,
@@ -387,7 +389,9 @@ function WidgetSettings() {
                           })
                         }
                       >
-                        <Text>担当: {labels[value.assignee]} ›</Text>
+                        <Text style={styles.optionText}>
+                          担当: {labels[value.assignee]} ›
+                        </Text>
                       </Pressable>
                     )}
                     <Pressable
@@ -404,7 +408,9 @@ function WidgetSettings() {
                         })
                       }
                     >
-                      <Text>期間: {labels[value.period]} ›</Text>
+                      <Text style={styles.optionText}>
+                        期間: {labels[value.period]} ›
+                      </Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
@@ -415,7 +421,7 @@ function WidgetSettings() {
                         })
                       }
                     >
-                      <Text>
+                      <Text style={styles.optionText}>
                         優先度:{" "}
                         {value.priority === "all"
                           ? "すべて"
@@ -431,7 +437,9 @@ function WidgetSettings() {
                           change(slot.slot, { sort: cycle(sorts, value.sort) })
                         }
                       >
-                        <Text>並び順: {labels[value.sort]} ›</Text>
+                        <Text style={styles.optionText}>
+                          並び順: {labels[value.sort]} ›
+                        </Text>
                       </Pressable>
                     )}
                   </>
@@ -499,6 +507,8 @@ const createStyles = (colors: AppColors) =>
       borderColor: colors.border,
     },
     label: { color: colors.mutedForeground, fontSize: 12 },
+    // Option rows set their color explicitly; the default text color is black in dark mode.
+    optionText: { color: colors.foreground },
     input: {
       color: colors.foreground,
       borderWidth: 1,
