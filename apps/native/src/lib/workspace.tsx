@@ -1,5 +1,4 @@
 import { idSchema, type Snapshot } from "@taskroom/shared";
-import * as Network from "expo-network";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import {
@@ -15,6 +14,7 @@ import { AppState } from "react-native";
 import { api, errorMessage, isUnauthorized } from "./api";
 import { API_ORIGIN, authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
+import { useNetworkState } from "./network-state";
 import { disablePush, syncPush } from "./push";
 import {
   isForegroundState,
@@ -60,7 +60,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   const session = authClient.useSession();
   const authUserId = session.data?.user.id ?? null;
   const userId = confirmedSessionUserId(session.data);
-  const network = Network.useNetworkState();
+  const network = useNetworkState();
   const online = isNetworkOnline(network);
   const [data, setData] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -286,7 +286,11 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!userId || !online) return;
-    void refresh();
+    // 切断と判定されている間に画面へ戻った場合も、接続が戻った時点で復帰として取り直す。
+    const resumed =
+      wasBackground.current && isForegroundState(AppState.currentState);
+    if (resumed) wasBackground.current = false;
+    void (resumed ? resume() : refresh());
     void syncPush(userId).catch(() => {
       // Keep the in-app notification path available during transient push failures.
     });
