@@ -37,6 +37,25 @@ class WidgetActionModelTest {
     assertEquals(34f, widgetArrowWidth(140f, 10f), 0.01f)
     assertEquals(48f, widgetArrowWidth(300f, 14f), 0.01f)
   }
+  @Test fun rangeBarsAreCutPerWeekAndOverlapsTakeNewLanes() {
+    val week = (12..18).map { "2026-10-$it" }
+    val bars = widgetBarSegments(listOf(
+      WidgetRange("2026-10-05", "2026-10-13", false),
+      WidgetRange("2026-10-13", "2026-10-15", true),
+      WidgetRange("2026-10-14", "2026-10-25", false),
+      WidgetRange("2026-10-14", "2026-10-15", false),
+      WidgetRange("2026-10-16", "2026-10-17", false),
+      WidgetRange("2026-11-01", "2026-11-03", false)
+    ), week, 2)
+    assertEquals(listOf(
+      WidgetBarSegment(0, 0, 1, false, true, false),
+      WidgetBarSegment(1, 1, 3, true, true, true),
+      WidgetBarSegment(0, 2, 6, true, false, false),
+      WidgetBarSegment(1, 4, 5, true, true, false)
+    ), bars)
+    assertEquals(1, widgetBarSegments(listOf(WidgetRange("2026-10-12", "2026-10-14", false), WidgetRange("2026-10-12", "2026-10-13", false)), week, 1).size)
+    assertTrue(widgetBarSegments(listOf(WidgetRange("2026-10-12", "2026-10-14", false)), week, 0).isEmpty())
+  }
   @Test fun prioritiesShowTheAppLabelsAndUnsetShowsNothing() {
     assertEquals("緊急", widgetPriorityLabel(normalizeWidgetPriority("urgent")))
     assertEquals("低", widgetPriorityLabel(normalizeWidgetPriority("low")))

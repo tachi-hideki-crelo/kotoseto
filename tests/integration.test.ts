@@ -3528,6 +3528,135 @@ describe("mobile authorization and delivery", () => {
     }
   });
 
+  it("returns start-to-deadline ranges for calendar bars within the widget's scope", async () => {
+    await owner.widgets.configure({
+      slot: 2,
+      kind: "calendar",
+      projectId: "project-web",
+      assignee: "me",
+      period: "today",
+      priority: "all",
+    });
+    const month = tokyoDate().slice(0, 7);
+    const now = new Date().toISOString();
+    const insert = (
+      id: string,
+      project: string,
+      status: string,
+      start: [string | null, string | null],
+      due: [string | null, string | null],
+    ) =>
+      db
+        .prepare(
+          "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,start_date,start_at,due_date,due_at,created_at,updated_at) VALUES(?,?,'Range test',?,'medium','demo-owner',?,?,?,?,?,?)",
+        )
+        .bind(id, project, status, ...start, ...due, now, now);
+    try {
+      await db.batch([
+        insert(
+          "widget-range-span",
+          "project-web",
+          "todo",
+          ["2027-03-05", null],
+          ["2027-03-10", null],
+        ),
+        // A timed start late on the 1st in UTC is the 2nd in Tokyo.
+        insert(
+          "widget-range-timed",
+          "project-web",
+          "done",
+          [null, "2027-03-01T16:00:00Z"],
+          ["2027-03-04", null],
+        ),
+        insert(
+          "widget-range-into",
+          "project-web",
+          "todo",
+          ["2027-02-25", null],
+          ["2027-03-02", null],
+        ),
+        insert(
+          "widget-range-single",
+          "project-web",
+          "todo",
+          ["2027-03-08", null],
+          ["2027-03-08", null],
+        ),
+        insert(
+          "widget-range-foreign",
+          "project-private",
+          "todo",
+          ["2027-03-05", null],
+          ["2027-03-10", null],
+        ),
+        insert(
+          "widget-range-later",
+          "project-web",
+          "todo",
+          ["2027-04-01", null],
+          ["2027-04-03", null],
+        ),
+        insert(
+          "widget-range-now",
+          "project-web",
+          "todo",
+          [`${month}-01`, null],
+          [`${month}-02`, null],
+        ),
+      ]);
+      const response = await mf.dispatchFetch(
+        "http://localhost/api/native/widgets/2/calendar?month=2027-03",
+        { headers: { Cookie: "taskroom_dev=demo-owner" } },
+      );
+      const body = (await response.json()) as {
+        ranges: Array<{
+          id: string;
+          start: string;
+          end: string;
+          done: boolean;
+        }>;
+      };
+      expect(body.ranges).toEqual([
+        {
+          id: "widget-range-into",
+          start: "2027-02-25",
+          end: "2027-03-02",
+          done: false,
+        },
+        {
+          id: "widget-range-timed",
+          start: "2027-03-02",
+          end: "2027-03-04",
+          done: true,
+        },
+        {
+          id: "widget-range-span",
+          start: "2027-03-05",
+          end: "2027-03-10",
+          done: false,
+        },
+      ]);
+      // The current month's bars ignore the slot's deadline period, like month navigation.
+      const calendar = (await owner.widgets.read()).slots[1];
+      expect(calendar.ranges.map((range) => range.id)).toContain(
+        "widget-range-now",
+      );
+      expect((await owner.widgets.read()).slots[0].ranges ?? []).toEqual([]);
+    } finally {
+      await db
+        .prepare("DELETE FROM tasks WHERE id LIKE 'widget-range-%'")
+        .run();
+      await owner.widgets.configure({
+        slot: 2,
+        kind: "calendar",
+        projectId: null,
+        assignee: "me",
+        period: "month",
+        priority: "all",
+      });
+    }
+  });
+
   it("preserves task fields and attachments when the widget sends a completion and rejects a stale version", async () => {
     const created = await owner.tasks.create({
       ...defaults,

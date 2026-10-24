@@ -25,6 +25,32 @@ internal fun shouldShowTaskFeedback(phase: String, hideCompleted: Boolean): Bool
 internal fun widgetArrowWidth(widgetWidth: Float, padding: Float): Float =
   ((widgetWidth - padding * 2 - 52f) / 2).coerceIn(20f, 48f)
 
+internal data class WidgetRange(val start: String, val end: String, val done: Boolean)
+// One week's piece of a range bar, by Monday-first column (0-6) and lane.
+internal data class WidgetBarSegment(val lane: Int, val from: Int, val to: Int, val starts: Boolean, val ends: Boolean, val done: Boolean)
+
+// Lays out each range across one week, giving overlapping bars separate lanes; bars beyond
+// maxLanes are left out. Mirrors widgetBarSegments in the app's widgets-data.ts.
+internal fun widgetBarSegments(ranges: List<WidgetRange>, week: List<String>, maxLanes: Int): List<WidgetBarSegment> {
+  if (week.isEmpty() || maxLanes <= 0) return emptyList()
+  val first = week.first(); val last = week.last()
+  val lanes = ArrayList<Int>()
+  val result = ArrayList<WidgetBarSegment>()
+  val sorted = ranges.filter { it.start <= last && it.end >= first }
+    .sortedWith(compareBy<WidgetRange> { it.start }.thenByDescending { it.end })
+  for (range in sorted) {
+    val from = if (range.start < first) 0 else week.indexOf(range.start)
+    val to = if (range.end > last) week.size - 1 else week.indexOf(range.end)
+    if (from < 0 || to < 0) continue
+    var lane = lanes.indexOfFirst { it < from }
+    if (lane < 0) lane = lanes.size
+    if (lane >= maxLanes) continue
+    if (lane == lanes.size) lanes.add(to) else lanes[lane] = to
+    result.add(WidgetBarSegment(lane, from, to, range.start >= first, range.end <= last, range.done))
+  }
+  return result
+}
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
-import type { WidgetPayload } from "../lib/widgets-data";
+import { type WidgetPayload, widgetBarSegments } from "../lib/widgets-data";
 
 export function WidgetPreview({
   slot,
@@ -51,6 +51,34 @@ export function WidgetPreview({
                     {day.label}
                   </Text>
                   <View style={[styles.dot, day.count === 0 && styles.noDot]} />
+                </View>
+              ))}
+              {/* Drawn after the cells so the bars sit on top of them. */}
+              {widgetBarSegments(
+                slot.ranges,
+                week.map((day) => day.date),
+                2,
+              ).map((bar) => (
+                <View
+                  key={`${bar.lane}-${bar.from}`}
+                  accessibilityLabel="開始から期限までの期間"
+                  style={[
+                    styles.barSlot,
+                    {
+                      left: `${(bar.from / 7) * 100}%`,
+                      width: `${((bar.to - bar.from + 1) / 7) * 100}%`,
+                      bottom: 2 + bar.lane * 5,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.bar,
+                      bar.done && styles.doneBar,
+                      bar.starts && styles.barStart,
+                      bar.ends && styles.barEnd,
+                    ]}
+                  />
                 </View>
               ))}
             </View>
@@ -137,4 +165,17 @@ const createStyles = (colors: AppColors) =>
       backgroundColor: colors.primary,
     },
     noDot: { backgroundColor: "transparent" },
+    barSlot: { position: "absolute", height: 3 },
+    bar: { flex: 1, backgroundColor: colors.primary, opacity: 0.75 },
+    doneBar: { opacity: 0.3 },
+    barStart: {
+      borderTopLeftRadius: 2,
+      borderBottomLeftRadius: 2,
+      marginLeft: 3,
+    },
+    barEnd: {
+      borderTopRightRadius: 2,
+      borderBottomRightRadius: 2,
+      marginRight: 3,
+    },
   });

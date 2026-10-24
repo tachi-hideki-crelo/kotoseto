@@ -65,6 +65,7 @@ const calendar: WidgetPayload["slots"][number] = {
     },
   ],
   days: widgetMonthDays([{ date: "2026-10-09", count: 100 }], "2026-10-10"),
+  ranges: [],
 };
 
 it("previews a full month with weekday headings and no slot, filters, task text or totals", () => {
@@ -120,4 +121,31 @@ it("shows a set priority next to the task and a calendar's custom name above the
   expect(unset.join(" ")).not.toContain("優先度");
   const named = texts(WidgetPreview({ slot: { ...calendar, name: "締切" } }));
   expect(named.slice(0, 2)).toEqual(["締切", "2026年10月"]);
+});
+
+it("draws a bar for each task with a start and a deadline", () => {
+  const labels = (value: unknown): string[] => {
+    if (Array.isArray(value)) return value.flatMap(labels);
+    if (!value || typeof value !== "object") return [];
+    const props = (value as { props?: Record<string, unknown> }).props ?? {};
+    return [
+      ...(typeof props.accessibilityLabel === "string"
+        ? [props.accessibilityLabel]
+        : []),
+      ...labels(props.children),
+    ];
+  };
+  const bars = labels(
+    WidgetPreview({
+      slot: {
+        ...calendar,
+        ranges: [
+          { start: "2026-10-05", end: "2026-10-08", done: false },
+          { start: "2026-10-07", end: "2026-10-13", done: true },
+        ],
+      },
+    }),
+  ).filter((label) => label === "開始から期限までの期間");
+  // The second range crosses a week, so it is drawn in two pieces.
+  expect(bars).toHaveLength(3);
 });

@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { idSchema, type Task } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context } from "./context";
-import { type WidgetSlot, widgetSlotSchema } from "./mobile";
+import { readWidgetRanges, type WidgetSlot, widgetSlotSchema } from "./mobile";
 import { member, rows, taskColumns } from "./services";
 
 export const widgetMonthSchema = z
@@ -94,7 +94,16 @@ export async function readWidgetCalendar(
     start,
     end,
   );
-  return { slot: input.slot, month: input.month, days };
+  const ranges = await readWidgetRanges(
+    ctx,
+    "tasks",
+    "",
+    filters,
+    values,
+    start,
+    end,
+  );
+  return { slot: input.slot, month: input.month, days, ranges };
 }
 
 export async function readWidgetDay(

@@ -21,6 +21,21 @@ export interface WidgetCalendarDay {
   inMonth: boolean;
   isToday: boolean;
 }
+export interface WidgetRange {
+  start: string;
+  end: string;
+  done: boolean;
+}
+// One week's piece of a range bar, by Monday-first column (0-6) and lane.
+export interface WidgetBarSegment {
+  lane: number;
+  from: number;
+  to: number;
+  // True where the range really starts or ends, not where the week cuts it.
+  starts: boolean;
+  ends: boolean;
+  done: boolean;
+}
 export interface WidgetPayload {
   updatedAt: string;
   theme: WidgetTheme;
@@ -51,7 +66,45 @@ export interface WidgetPayload {
     }>;
     monthLabel: string;
     days: WidgetCalendarDay[];
+    // Tasks with both a start and a deadline, drawn as bars on the calendar.
+    ranges: WidgetRange[];
   }>;
+}
+
+// Lays out each range across one week, giving overlapping bars separate lanes.
+// Bars beyond maxLanes are left out. Mirrors widgetBarSegments in the Android widget.
+export function widgetBarSegments(
+  ranges: WidgetRange[],
+  week: string[],
+  maxLanes: number,
+): WidgetBarSegment[] {
+  const first = week[0];
+  const last = week[week.length - 1];
+  const lanes: number[] = [];
+  const result: WidgetBarSegment[] = [];
+  const sorted = ranges
+    .filter((range) => range.start <= last && range.end >= first)
+    .sort(
+      (a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end),
+    );
+  for (const range of sorted) {
+    const from = range.start < first ? 0 : week.indexOf(range.start);
+    const to = range.end > last ? week.length - 1 : week.indexOf(range.end);
+    if (from < 0 || to < 0) continue;
+    let lane = lanes.findIndex((end) => end < from);
+    if (lane < 0) lane = lanes.length;
+    if (lane >= maxLanes) continue;
+    lanes[lane] = to;
+    result.push({
+      lane,
+      from,
+      to,
+      starts: range.start >= first,
+      ends: range.end <= last,
+      done: range.done,
+    });
+  }
+  return result;
 }
 
 // The widget scrolls through every task the server returns.
@@ -208,6 +261,14 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
       })),
       monthLabel,
       days: slot.kind === "calendar" ? widgetMonthDays(slot.days, today) : [],
+      ranges:
+        slot.kind === "calendar"
+          ? (slot.ranges ?? []).map(({ start, end, done }) => ({
+              start,
+              end,
+              done,
+            }))
+          : [],
     })),
   };
 }
