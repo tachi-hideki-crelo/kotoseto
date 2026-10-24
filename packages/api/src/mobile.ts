@@ -149,6 +149,41 @@ const widgetOrder = {
     "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,CASE WHEN t.due_date IS NULL AND t.due_at IS NULL THEN 1 ELSE 0 END,COALESCE(t.due_date,t.due_at),t.updated_at DESC",
   updated: "t.updated_at DESC",
 } as const;
+// A calendar draws a bar for each task that has both a start and a deadline.
+const widgetRangeLimit = 30;
+export interface WidgetRange {
+  id: string;
+  // Tokyo dates, start before end.
+  start: string;
+  end: string;
+  done: boolean;
+}
+// Tasks spanning more than one day that overlap from..to. `prefix` is the tasks table alias ("t." or "").
+export async function readWidgetRanges(
+  ctx: Context,
+  source: string,
+  prefix: string,
+  scope: string[],
+  values: unknown[],
+  from: string,
+  to: string,
+): Promise<WidgetRange[]> {
+  const start = `COALESCE(${prefix}start_date,substr(datetime(${prefix}start_at,'+9 hours'),1,10))`;
+  const end = `COALESCE(${prefix}due_date,substr(datetime(${prefix}due_at,'+9 hours'),1,10))`;
+  const found = await rows<{
+    id: string;
+    start: string;
+    end: string;
+    done: number;
+  }>(
+    ctx,
+    `SELECT ${prefix}id AS id,${start} AS start,${end} AS end,${prefix}status='done' AS done FROM ${source} WHERE ${[...scope, `${start} IS NOT NULL`, `${end} IS NOT NULL`, `${start}<${end}`, `${start}<=?`, `${end}>=?`].join(" AND ")} ORDER BY start,end DESC,${prefix}id LIMIT ${widgetRangeLimit}`,
+    ...values,
+    to,
+    from,
+  );
+  return found.map((range) => ({ ...range, done: Boolean(range.done) }));
+}
 interface WidgetTask {
   id: string;
   title: string;
@@ -214,6 +249,9 @@ export async function readWidgets(ctx: Context) {
       filters.push("t.priority=?");
       values.push(config.priority);
     }
+    // Bars cover the month whatever the deadline period, like month navigation.
+    const scope = [...filters];
+    const scopeValues = [...values];
     if (config.period === "none")
       filters.push("t.due_date IS NULL AND t.due_at IS NULL");
     else if (config.period !== "all") {
@@ -253,6 +291,18 @@ export async function readWidgets(ctx: Context) {
             monthEnd,
           )
         : [];
+    const ranges =
+      accessible && config.kind === "calendar"
+        ? await readWidgetRanges(
+            ctx,
+            "tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=?",
+            "t.",
+            scope,
+            scopeValues,
+            monthStart,
+            monthEnd,
+          )
+        : [];
     result.push({
       slot,
       kind: config.kind,
@@ -275,6 +325,7 @@ export async function readWidgets(ctx: Context) {
       accessRevoked: !accessible,
       tasks,
       days,
+      ranges,
     });
   }
   return { updatedAt: new Date().toISOString(), slots: result };

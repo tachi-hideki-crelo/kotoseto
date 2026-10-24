@@ -158,7 +158,7 @@ internal fun readCalendarContent(context: Context, content: WidgetContent, widge
   val month = cache.optString("month")
   if (!month.matches(Regex("20\\d{2}-(0[1-9]|1[0-2])"))) return content
   return content.copy(month = month, monthLabel = "${month.take(4)}年${month.takeLast(2).toInt()}月",
-    days = monthDays(month, cache.optJSONArray("days") ?: JSONArray()),
+    days = monthDays(month, cache.optJSONArray("days") ?: JSONArray()), ranges = parseWidgetRanges(cache.optJSONArray("ranges")),
     loading = cache.optBoolean("loading"), notice = cache.optString("notice"))
 }
 
@@ -218,7 +218,7 @@ internal fun reconcileWidgetActions(context: Context, snapshot: JSONObject) {
     val slot = cache?.optInt("slot")?.let { valid[it] }
     if (owner == null || cache == null || cache.optString("ownerId") != owner || slot == null || !slot.optBoolean("available", true) || cache.optString("config") != slotFingerprint(slot)) edit.remove(key)
     else if (cache.optString("month") == today().take(7) && !cache.optBoolean("loading")) {
-      cache.put("days", slot.optJSONArray("days") ?: JSONArray())
+      cache.put("days", slot.optJSONArray("days") ?: JSONArray()).put("ranges", slot.optJSONArray("ranges") ?: JSONArray())
       edit.putString(key, cache.toString())
     }
   }
@@ -256,7 +256,7 @@ private fun queueCalendar(context: Context, widgetId: Int, slot: Int, month: Str
   val token = UUID.randomUUID().toString()
   val scope = rawSlot(context, slot) ?: return
   val cache = JSONObject().put("ownerId", session.getString("userId")).put("slot", slot)
-    .put("config", slotFingerprint(scope)).put("month", month).put("days", JSONArray())
+    .put("config", slotFingerprint(scope)).put("month", month).put("days", JSONArray()).put("ranges", JSONArray())
     .put("requestId", token).put("loading", true).put("notice", "読み込み中…").put("expiresAt", session.getLong("expiresAt"))
   calendarCache(context).edit().putString("widget-$widgetId", cache.toString()).commit()
   WorkManager.getInstance(context).enqueueUniqueWork("kotoseto-calendar-$widgetId", ExistingWorkPolicy.REPLACE,
@@ -298,7 +298,8 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
       snapshotLock.withLock {
         if (!current()) return Result.success()
         val cache = calendarEntry(context, widgetId) ?: return Result.success()
-        cache.put("days", result.getJSONArray("days")).put("loading", false).put("notice", "")
+        cache.put("days", result.getJSONArray("days")).put("ranges", result.optJSONArray("ranges") ?: JSONArray())
+          .put("loading", false).put("notice", "")
         calendarCache(context).edit().putString("widget-$widgetId", cache.toString()).commit()
       }
       updateWidgets(context)

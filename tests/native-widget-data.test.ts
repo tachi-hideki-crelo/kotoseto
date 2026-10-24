@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   emptyWidgetPayload,
   type WidgetRead,
+  widgetBarSegments,
   widgetConfigLabel,
   widgetDisplayData,
   widgetDueLabel,
@@ -33,6 +34,7 @@ const slot = {
   accessRevoked: false,
   tasks: [task],
   days: [],
+  ranges: [],
 } as WidgetRead["slots"][number];
 const data: WidgetRead = { updatedAt: "2026-10-10T10:00:00Z", slots: [slot] };
 
@@ -128,6 +130,24 @@ it("filters foreign tasks from an all-project preview and honors confirmed revoc
   );
   expect(revoked.slots[0].tasks).toEqual([]);
   expect(revoked.slots[0].title).toBe("自分のタスク");
+});
+
+it("drops a revoked calendar's start-to-deadline ranges along with its tasks", () => {
+  const calendar = {
+    ...data,
+    slots: [
+      {
+        ...slot,
+        kind: "calendar" as const,
+        ranges: [
+          { id: "range", start: "2026-10-12", end: "2026-10-14", done: false },
+        ],
+      },
+    ],
+  };
+  const revoked = widgetDisplayData(calendar, []);
+  expect(revoked.slots[0].ranges).toEqual([]);
+  expect(widgetPayload(revoked).slots[0].ranges).toEqual([]);
 });
 
 it("keeps independent slots, Tokyo dates, daily totals and the 24-hour snapshot lifetime", () => {
@@ -316,4 +336,43 @@ it("tells the widget to drop checked tasks only when completed tasks hide immedi
       widgetPayload(widgetDisplayData(data, [], undefined, visibility))
         .hideCompleted,
     ).toBe(false);
+});
+
+it("cuts start-to-deadline bars per week and stacks overlapping ones in lanes", () => {
+  const week = Array.from({ length: 7 }, (_, i) => `2026-10-${12 + i}`);
+  expect(
+    widgetBarSegments(
+      [
+        { start: "2026-10-05", end: "2026-10-13", done: false },
+        { start: "2026-10-13", end: "2026-10-15", done: true },
+        { start: "2026-10-14", end: "2026-10-25", done: false },
+        // Overlaps both lanes, so it has no lane left and is left out.
+        { start: "2026-10-14", end: "2026-10-15", done: false },
+        // Starts after the second lane frees up and reuses it.
+        { start: "2026-10-16", end: "2026-10-17", done: false },
+        { start: "2026-11-01", end: "2026-11-03", done: false },
+      ],
+      week,
+      2,
+    ),
+  ).toEqual([
+    { lane: 0, from: 0, to: 1, starts: false, ends: true, done: false },
+    { lane: 1, from: 1, to: 3, starts: true, ends: true, done: true },
+    { lane: 0, from: 2, to: 6, starts: true, ends: false, done: false },
+    { lane: 1, from: 4, to: 5, starts: true, ends: true, done: false },
+  ]);
+  const calendarSlot = {
+    ...slot,
+    kind: "calendar" as const,
+    ranges: [
+      { id: "task-one", start: "2026-10-12", end: "2026-10-14", done: false },
+    ],
+  };
+  expect(
+    widgetPayload({ ...data, slots: [calendarSlot] }).slots[0].ranges,
+  ).toEqual([{ start: "2026-10-12", end: "2026-10-14", done: false }]);
+  expect(
+    widgetPayload({ ...data, slots: [{ ...calendarSlot, kind: "mine" }] })
+      .slots[0].ranges,
+  ).toEqual([]);
 });

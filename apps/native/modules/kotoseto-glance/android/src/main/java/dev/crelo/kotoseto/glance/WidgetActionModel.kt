@@ -25,6 +25,47 @@ internal fun shouldShowTaskFeedback(phase: String, hideCompleted: Boolean): Bool
 internal fun widgetArrowWidth(widgetWidth: Float, padding: Float): Float =
   ((widgetWidth - padding * 2 - 52f) / 2).coerceIn(20f, 48f)
 
+internal data class WidgetRange(val start: String, val end: String, val done: Boolean)
+// One week's piece of a range bar, by Monday-first column (0-6) and lane.
+internal data class WidgetBarSegment(val lane: Int, val from: Int, val to: Int, val starts: Boolean, val ends: Boolean, val done: Boolean)
+
+// Lays out each range across one week, giving overlapping bars separate lanes; bars beyond
+// maxLanes are left out. Mirrors widgetBarSegments in the app's widgets-data.ts.
+internal fun widgetBarSegments(ranges: List<WidgetRange>, week: List<String>, maxLanes: Int): List<WidgetBarSegment> {
+  if (week.isEmpty() || maxLanes <= 0) return emptyList()
+  val first = week.first(); val last = week.last()
+  val lanes = ArrayList<Int>()
+  val result = ArrayList<WidgetBarSegment>()
+  val sorted = ranges.filter { it.start <= last && it.end >= first }
+    .sortedWith(compareBy<WidgetRange> { it.start }.thenByDescending { it.end })
+  for (range in sorted) {
+    val from = if (range.start < first) 0 else week.indexOf(range.start)
+    val to = if (range.end > last) week.size - 1 else week.indexOf(range.end)
+    if (from < 0 || to < 0) continue
+    var lane = lanes.indexOfFirst { it < from }
+    if (lane < 0) lane = lanes.size
+    if (lane >= maxLanes) continue
+    if (lane == lanes.size) lanes.add(to) else lanes[lane] = to
+    result.add(WidgetBarSegment(lane, from, to, range.start >= first, range.end <= last, range.done))
+  }
+  return result
+}
+
+// One piece per bar in a lane: the gap before it and the 3dp end insets are padding inside the piece,
+// so a lane Row never gets more than seven direct children (Glance drops Row children past ten).
+internal data class WidgetBarPiece(val width: Float, val lead: Float, val trail: Float, val done: Boolean)
+
+internal fun widgetBarPieces(segments: List<WidgetBarSegment>, cellWidth: Float): List<WidgetBarPiece> {
+  var cursor = 0
+  return segments.sortedBy { it.from }.map { bar ->
+    val lead = (bar.from - cursor) * cellWidth + if (bar.starts) 3f else 0f
+    val trail = if (bar.ends) 3f else 0f
+    val body = ((bar.to - bar.from + 1) * cellWidth - (if (bar.starts) 3f else 0f) - trail).coerceAtLeast(2f)
+    cursor = bar.to + 1
+    WidgetBarPiece(lead + body + trail, lead, trail, bar.done)
+  }
+}
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 

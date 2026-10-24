@@ -127,6 +127,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
       val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
         timeZone = TimeZone.getTimeZone("Asia/Tokyo")
       }.format(Date())
+      val ranges = parseWidgetRanges(item.optJSONArray("ranges"))
       val calendar = item.optJSONArray("days")
       if (calendar != null) for (dayIndex in 0 until minOf(42, calendar.length())) {
         val day = calendar.optJSONObject(dayIndex) ?: continue
@@ -143,7 +144,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         withTaskFeedback(context, slot, titles, root.optBoolean("hideCompleted")), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
         if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
         month = today.take(7), theme = normalizeWidgetTheme(root.optString("theme")),
-        name = if (item.isNull("name")) "" else item.optString("name").take(30)
+        name = if (item.isNull("name")) "" else item.optString("name").take(30), ranges = ranges
       )
     }
     WidgetContent.empty(slot)
@@ -175,7 +176,9 @@ internal data class WidgetContent(
   val loading: Boolean = false,
   val theme: String = "system",
   // A user-chosen title; empty keeps the title derived from the widget kind.
-  val name: String = ""
+  val name: String = "",
+  // Tasks with both a start and a deadline, drawn as bars across the calendar.
+  val ranges: List<WidgetRange> = emptyList()
 ) {
   companion object {
     fun empty(slot: Int) = WidgetContent(
@@ -205,6 +208,17 @@ private fun tone(theme: String, light: Long, dark: Long): ColorProvider = when (
   "light" -> ColorProvider(Color(light))
   "dark" -> ColorProvider(Color(dark))
   else -> dayNightColor(Color(light), Color(dark))
+}
+
+internal fun parseWidgetRanges(raw: org.json.JSONArray?): List<WidgetRange> {
+  val result = ArrayList<WidgetRange>()
+  if (raw != null) for (index in 0 until minOf(30, raw.length())) {
+    val item = raw.optJSONObject(index) ?: continue
+    val start = item.optString("start"); val end = item.optString("end")
+    val date = Regex("\\d{4}-\\d{2}-\\d{2}")
+    if (start.matches(date) && end.matches(date) && start < end) result.add(WidgetRange(start, end, item.optBoolean("done")))
+  }
+  return result
 }
 
 internal fun widgetPalette(theme: String) = WidgetPalette(
@@ -306,9 +320,14 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       val rowCount = (content.days.size / 7).coerceAtLeast(4)
       // Reserve the month header, the weekday row and the optional name line.
       val reserved = headerHeight.value + (if (compact) 14 else 22) + (if (namedCalendar) 16 else 0)
-      val dateSize = ((size.height.value - padding.value * 2 - reserved) / rowCount - 5).coerceIn(8f, 24f).dp
+      // Up to two bar lanes per week (one when compact) sit along the bottom of each row.
+      val laneCount = if (content.ranges.isEmpty()) 0 else if (compact) 1 else 2
+      val barSpace = laneCount * 5
+      val dateSize = ((size.height.value - padding.value * 2 - reserved) / rowCount - 5 - barSpace).coerceIn(8f, 24f).dp
+      val cellWidth = (size.width.value - padding.value * 2 - 1) / 7
       Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().background(palette.grid).padding(0.5.dp)) {
-        for (week in content.days.chunked(7)) Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+        for (week in content.days.chunked(7)) Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.BottomStart) {
+        Row(modifier = GlanceModifier.fillMaxSize()) {
           for (day in week) Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(0.5.dp)) {
             val dayIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///calendar-day?date=${day.date}&slot=${content.slot}"))
               .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -325,6 +344,21 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
                 modifier = GlanceModifier.width(if (compact) 3.dp else 5.dp).height(if (compact) 3.dp else 5.dp))
             }
           }
+        }
+        // Drawn over the cells' bottom edge. The bars are not clickable, so taps reach the day below.
+        val segments = widgetBarSegments(content.ranges, week.map { it.date }, laneCount)
+        if (segments.isNotEmpty()) Column(modifier = GlanceModifier.fillMaxWidth()) {
+          for (lane in 0 until laneCount) {
+            Row(modifier = GlanceModifier.fillMaxWidth().height(3.dp)) {
+              for (piece in widgetBarPieces(segments.filter { it.lane == lane }, cellWidth)) {
+                Box(modifier = GlanceModifier.width(piece.width.dp).height(3.dp).padding(start = piece.lead.dp, end = piece.trail.dp)) {
+                  Box(modifier = GlanceModifier.fillMaxSize().background(if (piece.done) palette.faded else palette.primary)) {}
+                }
+              }
+            }
+            Spacer(modifier = GlanceModifier.height(2.dp))
+          }
+        }
         }
       }
     } else if (content.calendar) {
