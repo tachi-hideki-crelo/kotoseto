@@ -84,6 +84,24 @@ export function WidgetPreview({
             </View>
           ))}
         </View>
+      ) : slot.kind === "notes" ? (
+        <View style={styles.tasks}>
+          {slot.notes.slice(0, 3).map((note) => (
+            <View key={note.id}>
+              <Text style={styles.task} numberOfLines={1}>
+                {note.title}
+              </Text>
+              {note.preview ? (
+                <Text style={styles.condition} numberOfLines={1}>
+                  {note.preview}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+          {!slot.notes.length && (
+            <Text style={styles.condition}>メモはありません</Text>
+          )}
+        </View>
       ) : (
         <View style={styles.tasks}>
           {slot.tasks.slice(0, 3).map((task) => (

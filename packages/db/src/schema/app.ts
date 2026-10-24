@@ -460,7 +460,7 @@ export const widgetSlots = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     slot: integer().notNull(),
-    kind: text({ enum: ["calendar", "project", "mine"] }).notNull(),
+    kind: text({ enum: ["calendar", "project", "mine", "notes"] }).notNull(),
     projectId: text("project_id").references(() => projects.id),
     assignee: text({ enum: ["all", "me", "unassigned"] }).notNull(),
     period: text({ enum: ["all", "today", "week", "month", "none"] }).notNull(),

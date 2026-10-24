@@ -16,6 +16,8 @@ const destination = z.object({
   project: idSchema.optional(),
   mode: z.enum(HOME_MODES).default("page"),
   message: idSchema.optional(),
+  // A memo to open, from the memo widget.
+  note: idSchema.optional(),
   widget: z.coerce.number().int().min(1).max(4).optional(),
   month: z
     .string()
@@ -24,7 +26,7 @@ const destination = z.object({
 });
 export function parseHomeLink(params: Record<string, unknown>) {
   if (
-    !["project", "mode", "message", "widget", "month"].some(
+    !["project", "mode", "message", "note", "widget", "month"].some(
       (key) => params[key] !== undefined,
     )
   )

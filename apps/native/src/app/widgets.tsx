@@ -22,7 +22,7 @@ import { widgetDisplayData, widgetPayload } from "../lib/widgets-data";
 import { useWorkspace } from "../lib/workspace";
 
 type WidgetData = Awaited<ReturnType<typeof api.widgets.read>>;
-const kinds: WidgetSlot["kind"][] = ["mine", "calendar", "project"];
+const kinds: WidgetSlot["kind"][] = ["mine", "calendar", "project", "notes"];
 const periods: WidgetSlot["period"][] = [
   "today",
   "week",
@@ -46,6 +46,7 @@ const labels = {
   mine: "自分のタスク",
   calendar: "カレンダー",
   project: "プロジェクト",
+  notes: "メモ",
   today: "今日",
   week: "7日間",
   month: "今月",
@@ -303,7 +304,9 @@ function WidgetSettings() {
                   <Text style={styles.note}>
                     {value.kind === "calendar"
                       ? "カレンダーは2×2から追加・サイズ変更できます。タスクのある日は丸印で表示し、日付を押すとその日のタスクを開きます。"
-                      : "タスク一覧は2×2から追加・サイズ変更できます。"}
+                      : value.kind === "notes"
+                        ? "メモ一覧は2×2から追加・サイズ変更できます。更新が新しい順に表示し、メモを押すとそのメモを開きます。"
+                        : "タスク一覧は2×2から追加・サイズ変更できます。"}
                   </Text>
                 )}
                 <View style={styles.option}>
@@ -335,78 +338,87 @@ function WidgetSettings() {
                 >
                   <Text>種類: {labels[value.kind]} ›</Text>
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.option}
-                  onPress={() => {
-                    change(slot.slot, {
-                      projectId:
-                        projectIds[(projectIndex + 1) % projectIds.length] ??
-                        null,
-                    });
-                  }}
-                >
-                  <Text>
-                    プロジェクト:{" "}
-                    {projectChoices.find((item) => item.id === value.projectId)
-                      ?.name ?? "すべて"}{" "}
-                    ›
-                  </Text>
-                </Pressable>
-                {value.kind !== "mine" && (
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.option}
-                    onPress={() =>
-                      change(slot.slot, {
-                        assignee: cycle(assignees, value.assignee),
-                      })
-                    }
-                  >
-                    <Text>担当: {labels[value.assignee]} ›</Text>
-                  </Pressable>
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.option}
-                  onPress={() =>
-                    change(slot.slot, {
-                      period: cycle(
-                        value.kind === "calendar" ? calendarPeriods : periods,
-                        value.period,
-                      ),
-                    })
-                  }
-                >
-                  <Text>期間: {labels[value.period]} ›</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.option}
-                  onPress={() =>
-                    change(slot.slot, {
-                      priority: cycle(priorities, value.priority),
-                    })
-                  }
-                >
-                  <Text>
-                    優先度:{" "}
-                    {value.priority === "all"
-                      ? "すべて"
-                      : PRIORITY_LABELS[value.priority]}{" "}
-                    ›
-                  </Text>
-                </Pressable>
-                {value.kind !== "calendar" && (
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.option}
-                    onPress={() =>
-                      change(slot.slot, { sort: cycle(sorts, value.sort) })
-                    }
-                  >
-                    <Text>並び順: {labels[value.sort]} ›</Text>
-                  </Pressable>
+                {/* Memos are personal, so the task filters do not apply to them. */}
+                {value.kind !== "notes" && (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.option}
+                      onPress={() => {
+                        change(slot.slot, {
+                          projectId:
+                            projectIds[
+                              (projectIndex + 1) % projectIds.length
+                            ] ?? null,
+                        });
+                      }}
+                    >
+                      <Text>
+                        プロジェクト:{" "}
+                        {projectChoices.find(
+                          (item) => item.id === value.projectId,
+                        )?.name ?? "すべて"}{" "}
+                        ›
+                      </Text>
+                    </Pressable>
+                    {value.kind !== "mine" && (
+                      <Pressable
+                        accessibilityRole="button"
+                        style={styles.option}
+                        onPress={() =>
+                          change(slot.slot, {
+                            assignee: cycle(assignees, value.assignee),
+                          })
+                        }
+                      >
+                        <Text>担当: {labels[value.assignee]} ›</Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.option}
+                      onPress={() =>
+                        change(slot.slot, {
+                          period: cycle(
+                            value.kind === "calendar"
+                              ? calendarPeriods
+                              : periods,
+                            value.period,
+                          ),
+                        })
+                      }
+                    >
+                      <Text>期間: {labels[value.period]} ›</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.option}
+                      onPress={() =>
+                        change(slot.slot, {
+                          priority: cycle(priorities, value.priority),
+                        })
+                      }
+                    >
+                      <Text>
+                        優先度:{" "}
+                        {value.priority === "all"
+                          ? "すべて"
+                          : PRIORITY_LABELS[value.priority]}{" "}
+                        ›
+                      </Text>
+                    </Pressable>
+                    {value.kind !== "calendar" && (
+                      <Pressable
+                        accessibilityRole="button"
+                        style={styles.option}
+                        onPress={() =>
+                          change(slot.slot, { sort: cycle(sorts, value.sort) })
+                        }
+                      >
+                        <Text>並び順: {labels[value.sort]} ›</Text>
+                      </Pressable>
+                    )}
+                  </>
                 )}
                 <Pressable
                   accessibilityRole="button"

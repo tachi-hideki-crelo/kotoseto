@@ -129,7 +129,32 @@ it("opens the home from a widget tap even when the app is already showing anothe
     "apps/native/modules/kotoseto-glance/android/src/main/java/dev/crelo/kotoseto/glance/KotosetoGlanceModule.kt",
     "utf8",
   );
-  expect(source).toContain('val route = "kotoseto:///?mode=page"');
+  expect(source).toContain(
+    'val route = if (content.noteList) "kotoseto:///?mode=notes" else "kotoseto:///?mode=page"',
+  );
+});
+
+it("opens the memo list from a memo widget and a memo from its row", () => {
+  expect(parseHomeLink({ mode: "notes", note: "note-1" })).toEqual({
+    mode: "notes",
+    note: "note-1",
+  });
+  expect(() => parseHomeLink({ mode: "notes", note: "../x" })).toThrow();
+  const source = readFileSync(
+    "apps/native/modules/kotoseto-glance/android/src/main/java/dev/crelo/kotoseto/glance/KotosetoGlanceModule.kt",
+    "utf8",
+  );
+  expect(source).toContain(
+    'Uri.parse("kotoseto:///?mode=notes&note=$' + '{note.id}")',
+  );
+  expect(source).toContain("clickable(actionStartActivity(noteIntent))");
+  const home = readFileSync("apps/native/src/app/index.tsx", "utf8");
+  expect(home).toContain("openNoteId={noteTarget}");
+  const notes = readFileSync("apps/native/src/components/Notes.tsx", "utf8");
+  // A widget link never replaces an open editor, and a superseded fetch never clears the next target.
+  expect(notes).toContain("編集中のメモを閉じてから開いてください");
+  expect(notes).toContain("if (current && !editing.current) setEditor(note)");
+  expect(notes).toContain("if (current) noteOpened.current?.()");
 });
 
 it("opens a task's details from its title on the widget and keeps home under deep links", () => {

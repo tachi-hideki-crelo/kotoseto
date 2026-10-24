@@ -38,6 +38,12 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
     const current = snapshot.slots.find((item) => item.slot === number);
     const valid = snapshot.expiresAt > Date.now();
     const calendar = valid && current?.kind === "calendar";
+    // A memo widget lists memo titles where a task widget lists task titles.
+    const memos = current?.kind === "notes";
+    const rows =
+      (memos
+        ? current?.notes?.map((note) => note.title)
+        : current?.tasks.map((task) => task.title)) ?? [];
     const weeks = Array.from(
       { length: (current?.days.length ?? 0) / 7 },
       (_, index) => current?.days.slice(index * 7, index * 7 + 7) ?? [],
@@ -111,23 +117,19 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
             ))}
           </VStack>
         )}
-        {valid && !calendar && current?.tasks[0] && (
-          <Text>{current.tasks[0].title}</Text>
-        )}
-        {valid && !calendar && current?.tasks[1] && (
-          <Text>{current.tasks[1].title}</Text>
-        )}
+        {valid && !calendar && rows[0] && <Text>{rows[0]}</Text>}
+        {valid && !calendar && rows[1] && <Text>{rows[1]}</Text>}
         {valid &&
           !calendar &&
-          current?.tasks[2] &&
-          environment.widgetFamily !== "systemSmall" && (
-            <Text>{current.tasks[2].title}</Text>
-          )}
-        {(!valid || (!calendar && !current?.tasks.length)) && (
+          rows[2] &&
+          environment.widgetFamily !== "systemSmall" && <Text>{rows[2]}</Text>}
+        {(!valid || (!calendar && !rows.length)) && (
           <Text>
-            {valid
-              ? "表示するタスクはありません"
-              : "アプリを開いて同期してください"}
+            {!valid
+              ? "アプリを開いて同期してください"
+              : memos
+                ? "メモはありません"
+                : "表示するタスクはありません"}
           </Text>
         )}
       </VStack>

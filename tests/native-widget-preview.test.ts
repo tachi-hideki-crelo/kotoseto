@@ -66,6 +66,7 @@ const calendar: WidgetPayload["slots"][number] = {
   ],
   days: widgetMonthDays([{ date: "2026-10-09", count: 100 }], "2026-10-10"),
   ranges: [],
+  notes: [],
 };
 
 it("previews a full month with weekday headings and no slot, filters, task text or totals", () => {
@@ -148,4 +149,24 @@ it("draws a bar for each task with a start and a deadline", () => {
   ).filter((label) => label === "開始から期限までの期間");
   // The second range crosses a week, so it is drawn in two pieces.
   expect(bars).toHaveLength(3);
+});
+
+it("lists memo titles and previews in a memo widget preview", () => {
+  const memo = {
+    ...calendar,
+    kind: "notes" as const,
+    tasks: [],
+    notes: [
+      { id: "n1", title: "買い物", preview: "牛乳 卵" },
+      { id: "n2", title: "会議メモ", preview: "" },
+    ],
+  };
+  const visible = texts(WidgetPreview({ slot: memo })).join(" ");
+  expect(visible).toContain("買い物");
+  expect(visible).toContain("牛乳 卵");
+  expect(visible).toContain("会議メモ");
+  expect(visible).not.toContain("2026年10月");
+  expect(
+    texts(WidgetPreview({ slot: { ...memo, notes: [] } })).join(" "),
+  ).toContain("メモはありません");
 });

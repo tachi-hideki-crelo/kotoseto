@@ -164,3 +164,36 @@ it("renders the month and dots in the isolated widget runtime without task text 
     ),
   ).toContain("カレンダーは大きいサイズで追加してください");
 });
+
+it("lists memo titles on an iOS memo widget instead of the empty task message", () => {
+  const render = isolatedWidgetRender();
+  const memo = {
+    slot: 1,
+    title: "メモ",
+    kind: "notes",
+    monthLabel: "",
+    configLabel: "更新が新しい順",
+    tasks: [],
+    days: [],
+    notes: [
+      { id: "n1", title: "買い物", preview: "牛乳" },
+      { id: "n2", title: "会議メモ", preview: "" },
+    ],
+  };
+  const environment = {
+    configuration: { slot: "slotOne" },
+    widgetFamily: "systemMedium",
+  };
+  const text = visibleText(
+    render({ expiresAt: Date.now() + 86400000, slots: [memo] }, environment),
+  );
+  expect(text).toEqual(["メモ", "買い物", "会議メモ"]);
+  expect(
+    visibleText(
+      render(
+        { expiresAt: Date.now() + 86400000, slots: [{ ...memo, notes: [] }] },
+        environment,
+      ),
+    ),
+  ).toContain("メモはありません");
+});

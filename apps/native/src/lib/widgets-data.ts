@@ -49,7 +49,7 @@ export interface WidgetPayload {
     // Set only when the user named the widget.
     name: string;
     configLabel: string;
-    kind: "mine" | "calendar" | "project";
+    kind: WidgetSlot["kind"];
     available: boolean;
     config: Pick<
       WidgetSlot,
@@ -68,6 +68,8 @@ export interface WidgetPayload {
     days: WidgetCalendarDay[];
     // Tasks with both a start and a deadline, drawn as bars on the calendar.
     ranges: WidgetRange[];
+    // The newest memos, for a memo widget only.
+    notes: Array<{ id: string; title: string; preview: string }>;
   }>;
 }
 
@@ -149,6 +151,7 @@ export function widgetDueLabel(
   return `${day} ${time}`;
 }
 export function widgetConfigLabel(slot: WidgetSlot): string {
+  if (slot.kind === "notes") return "更新が新しい順";
   const period = {
     today: "今日",
     week: "今後7日間",
@@ -195,11 +198,14 @@ export function widgetDisplayData(
               ? "プロジェクトを選択"
               : slot.kind === "mine"
                 ? "自分のタスク"
-                : "カレンダー",
+                : slot.kind === "notes"
+                  ? "メモ"
+                  : "カレンダー",
           accessRevoked: true,
           tasks: [],
           days: [],
           ranges: [],
+          notes: [],
         };
       const accessible = {
         ...slot,
@@ -249,7 +255,7 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
         priority: slot.priority,
         sort: slot.sort,
       },
-      tasks: (slot.kind === "calendar"
+      tasks: (slot.kind === "calendar" || slot.kind === "notes"
         ? []
         : slot.tasks.slice(0, widgetTaskLimit)
       ).map((task) => ({
@@ -268,6 +274,14 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
               start,
               end,
               done,
+            }))
+          : [],
+      notes:
+        slot.kind === "notes"
+          ? (slot.notes ?? []).map(({ id, title, preview }) => ({
+              id,
+              title,
+              preview,
             }))
           : [],
     })),

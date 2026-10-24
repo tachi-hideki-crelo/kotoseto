@@ -145,7 +145,10 @@ beforeAll(async () => {
     )
     .run();
   for (const statement of (
-    await readFile("packages/db/migrations/0008_task_start.sql", "utf8")
+    (await readFile("packages/db/migrations/0008_task_start.sql", "utf8")) +
+    "\n--> statement-breakpoint\n" +
+    // Memo widgets read personal notes.
+    (await readFile("packages/db/migrations/0009_personal_notes.sql", "utf8"))
   ).split("--> statement-breakpoint"))
     await db.prepare(statement.trim()).run();
   for (const statement of (
@@ -3281,6 +3284,81 @@ describe("mobile authorization and delivery", () => {
         kind: "project",
         name: null,
       });
+    }
+  });
+
+  it("lists only the user's own memos, newest first, in a memo widget", async () => {
+    const insert = db.prepare(
+      "INSERT INTO personal_notes(id,user_id,title,body,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+    );
+    await db.batch([
+      insert.bind(
+        "widget-note-old",
+        "demo-owner",
+        "古いメモ",
+        "",
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00Z",
+      ),
+      insert.bind(
+        "widget-note-new",
+        "demo-owner",
+        "新しいメモ",
+        "一行目\n二行目",
+        "2026-01-02T00:00:00Z",
+        "2099-01-02T00:00:00Z",
+      ),
+      insert.bind(
+        "widget-note-other",
+        "demo-member",
+        "他人のメモ",
+        "",
+        "2026-01-03T00:00:00Z",
+        "2099-01-03T00:00:00Z",
+      ),
+    ]);
+    try {
+      // Task filters sent with a memo widget are dropped.
+      await owner.widgets.configure({
+        slot: 4,
+        kind: "notes",
+        projectId: "project-web",
+        assignee: "all",
+        period: "today",
+        priority: "high",
+        sort: "due",
+      });
+      const memo = (await owner.widgets.read()).slots[3];
+      expect(memo).toMatchObject({
+        kind: "notes",
+        projectId: null,
+        assignee: "me",
+        period: "all",
+        priority: "all",
+        sort: "updated",
+        title: "メモ",
+        accessRevoked: false,
+        tasks: [],
+      });
+      const ids = memo.notes.map((note) => note.id);
+      expect(ids[0]).toBe("widget-note-new");
+      expect(ids).toContain("widget-note-old");
+      expect(ids).not.toContain("widget-note-other");
+      expect(memo.notes[0].preview).toBe("一行目 二行目");
+      expect((await owner.widgets.read()).slots[2].notes).toEqual([]);
+    } finally {
+      await owner.widgets.configure({
+        slot: 4,
+        kind: "project",
+        projectId: null,
+        assignee: "me",
+        period: "week",
+        priority: "all",
+        sort: "due",
+      });
+      await db
+        .prepare("DELETE FROM personal_notes WHERE id LIKE 'widget-note-%'")
+        .run();
     }
   });
 

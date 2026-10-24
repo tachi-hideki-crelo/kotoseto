@@ -34,12 +34,17 @@ export function Notes({
   enabled,
   editable,
   projectId,
+  openNoteId,
+  onNoteOpened,
   onRefresh,
 }: {
   snapshot: Snapshot;
   enabled: boolean;
   editable: boolean;
   projectId?: string;
+  // A memo to open on arrival, such as one tapped on the widget.
+  openNoteId?: string | null;
+  onNoteOpened?: () => void;
   onRefresh: () => Promise<void>;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
@@ -91,6 +96,36 @@ export function Notes({
     void load();
     return () => request.current?.abort();
   }, [load]);
+  const noteOpened = useRef(onNoteOpened);
+  noteOpened.current = onNoteOpened;
+  const editing = useRef(false);
+  editing.current = editor !== null;
+  useEffect(() => {
+    if (!enabled || !openNoteId) return;
+    // Never replace an open editor: its unsaved text would be lost without the close prompt.
+    if (editing.current) {
+      setError("編集中のメモを閉じてから開いてください");
+      noteOpened.current?.();
+      return;
+    }
+    let current = true;
+    setError("");
+    api.notes
+      .get({ id: openNoteId })
+      .then((note) => {
+        if (current && !editing.current) setEditor(note);
+      })
+      .catch((cause) => {
+        if (current) setError(errorMessage(cause));
+      })
+      .finally(() => {
+        // A superseded request must not clear the memo that replaced it.
+        if (current) noteOpened.current?.();
+      });
+    return () => {
+      current = false;
+    };
+  }, [enabled, openNoteId]);
   async function open(id: string) {
     if (!enabled || busy) return;
     setBusy(true);
