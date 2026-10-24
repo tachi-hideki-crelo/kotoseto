@@ -42,8 +42,9 @@ export function tasksForWidget(
   end.setUTCDate(end.getUTCDate() + 6);
   const last = end.toISOString().slice(0, 10);
   return tasks.filter((task) => {
+    // Calendars keep completed tasks on their dates; lists show unfinished ones.
     if (
-      task.status === "done" ||
+      (task.status === "done" && !calendar) ||
       (config.projectId && task.projectId !== config.projectId)
     )
       return false;

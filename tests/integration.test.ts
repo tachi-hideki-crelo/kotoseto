@@ -3303,7 +3303,7 @@ describe("mobile authorization and delivery", () => {
     }
   });
 
-  it("counts the whole selected month, including its past and final dates, within membership and filters", async () => {
+  it("counts the whole selected month, including its past and final dates and completed tasks, within membership and filters", async () => {
     const today = tokyoDate();
     const month = today.slice(0, 7);
     const [year, number] = month.split("-").map(Number);
@@ -3368,11 +3368,15 @@ describe("mobile authorization and delivery", () => {
         ),
       );
       const after = (await owner.widgets.read()).slots[1];
-      for (const date of [`${month}-01`, last]) {
+      // The final date also counts the completed task.
+      for (const [date, added] of [
+        [`${month}-01`, 1],
+        [last, 2],
+      ] as const) {
         const baseline =
           before.days.find((day) => day.date === date)?.count ?? 0;
         expect(after.days.find((day) => day.date === date)?.count).toBe(
-          baseline + 1,
+          baseline + added,
         );
       }
       expect(after.days.every((day) => day.date.startsWith(month))).toBe(true);
@@ -3427,7 +3431,7 @@ describe("mobile authorization and delivery", () => {
     }
   });
 
-  it("navigates any calendar month and paginates only that day's authorized unfinished tasks", async () => {
+  it("navigates any calendar month and paginates that day's authorized tasks, including completed ones", async () => {
     await owner.widgets.configure({
       slot: 2,
       kind: "calendar",
@@ -3470,7 +3474,7 @@ describe("mobile authorization and delivery", () => {
       expect(calendar.status).toBe(200);
       expect(await calendar.json()).toMatchObject({
         month: "2027-02",
-        days: [{ date, count: 56 }],
+        days: [{ date, count: 57 }],
       });
       const first = (await (await query(`day?date=${date}`)).json()) as {
         tasks: Array<{ id: string }>;
@@ -3481,7 +3485,7 @@ describe("mobile authorization and delivery", () => {
       const second = (await (
         await query(`day?date=${date}&${new URLSearchParams(first.nextCursor)}`)
       ).json()) as { tasks: Array<{ id: string }>; nextCursor: unknown };
-      expect(second.tasks).toHaveLength(6);
+      expect(second.tasks).toHaveLength(7);
       expect(second.nextCursor).toBeNull();
       const offset = {
         ...first.nextCursor,
@@ -3494,12 +3498,10 @@ describe("mobile authorization and delivery", () => {
       expect(await samePage.json()).toEqual(second);
       expect(
         new Set([...first.tasks, ...second.tasks].map((task) => task.id)).size,
-      ).toBe(56);
-      expect(
-        [...first.tasks, ...second.tasks].some((task) =>
-          /foreign|done/.test(task.id),
-        ),
-      ).toBe(false);
+      ).toBe(57);
+      const listed = [...first.tasks, ...second.tasks].map((task) => task.id);
+      expect(listed).toContain("interactive-day-done");
+      expect(listed).not.toContain("interactive-day-foreign");
       expect((await query(`day?date=${date}`, "demo-outsider")).status).toBe(
         200,
       );
