@@ -132,6 +132,24 @@ it("filters foreign tasks from an all-project preview and honors confirmed revoc
   expect(revoked.slots[0].title).toBe("自分のタスク");
 });
 
+it("drops a revoked calendar's start-to-deadline ranges along with its tasks", () => {
+  const calendar = {
+    ...data,
+    slots: [
+      {
+        ...slot,
+        kind: "calendar" as const,
+        ranges: [
+          { id: "range", start: "2026-10-12", end: "2026-10-14", done: false },
+        ],
+      },
+    ],
+  };
+  const revoked = widgetDisplayData(calendar, []);
+  expect(revoked.slots[0].ranges).toEqual([]);
+  expect(widgetPayload(revoked).slots[0].ranges).toEqual([]);
+});
+
 it("keeps independent slots, Tokyo dates, daily totals and the 24-hour snapshot lifetime", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));

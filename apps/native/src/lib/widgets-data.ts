@@ -199,6 +199,7 @@ export function widgetDisplayData(
           accessRevoked: true,
           tasks: [],
           days: [],
+          ranges: [],
         };
       const accessible = {
         ...slot,

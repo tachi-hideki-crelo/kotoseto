@@ -350,16 +350,10 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
         if (segments.isNotEmpty()) Column(modifier = GlanceModifier.fillMaxWidth()) {
           for (lane in 0 until laneCount) {
             Row(modifier = GlanceModifier.fillMaxWidth().height(3.dp)) {
-              var cursor = 0
-              for (bar in segments.filter { it.lane == lane }) {
-                val startInset = if (bar.starts) 3f else 0f
-                val endInset = if (bar.ends) 3f else 0f
-                val gap = (bar.from - cursor) * cellWidth + startInset
-                if (gap > 0) Spacer(modifier = GlanceModifier.width(gap.dp))
-                Box(modifier = GlanceModifier.width(((bar.to - bar.from + 1) * cellWidth - startInset - endInset).coerceAtLeast(2f).dp)
-                  .height(3.dp).background(if (bar.done) palette.faded else palette.primary)) {}
-                if (endInset > 0) Spacer(modifier = GlanceModifier.width(endInset.dp))
-                cursor = bar.to + 1
+              for (piece in widgetBarPieces(segments.filter { it.lane == lane }, cellWidth)) {
+                Box(modifier = GlanceModifier.width(piece.width.dp).height(3.dp).padding(start = piece.lead.dp, end = piece.trail.dp)) {
+                  Box(modifier = GlanceModifier.fillMaxSize().background(if (piece.done) palette.faded else palette.primary)) {}
+                }
               }
             }
             Spacer(modifier = GlanceModifier.height(2.dp))

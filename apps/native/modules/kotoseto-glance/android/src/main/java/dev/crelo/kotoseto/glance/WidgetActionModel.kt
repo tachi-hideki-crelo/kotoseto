@@ -51,6 +51,21 @@ internal fun widgetBarSegments(ranges: List<WidgetRange>, week: List<String>, ma
   return result
 }
 
+// One piece per bar in a lane: the gap before it and the 3dp end insets are padding inside the piece,
+// so a lane Row never gets more than seven direct children (Glance drops Row children past ten).
+internal data class WidgetBarPiece(val width: Float, val lead: Float, val trail: Float, val done: Boolean)
+
+internal fun widgetBarPieces(segments: List<WidgetBarSegment>, cellWidth: Float): List<WidgetBarPiece> {
+  var cursor = 0
+  return segments.sortedBy { it.from }.map { bar ->
+    val lead = (bar.from - cursor) * cellWidth + if (bar.starts) 3f else 0f
+    val trail = if (bar.ends) 3f else 0f
+    val body = ((bar.to - bar.from + 1) * cellWidth - (if (bar.starts) 3f else 0f) - trail).coerceAtLeast(2f)
+    cursor = bar.to + 1
+    WidgetBarPiece(lead + body + trail, lead, trail, bar.done)
+  }
+}
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 
