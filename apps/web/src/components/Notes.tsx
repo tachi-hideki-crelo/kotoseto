@@ -503,6 +503,9 @@ function NoteEditor({
             <Button
               type="submit"
               disabled={disabled || busy || (!dirty && !!base)}
+              // 入力欄からフォーカスを外さずに押させる。スマホではフォーカスが外れると
+              // キーボードが閉じて画面が動き、最初のタップが保存ボタンに届かないため。
+              onPointerDown={(event) => event.preventDefault()}
             >
               {busy ? "保存中…" : "メモを保存"}
             </Button>

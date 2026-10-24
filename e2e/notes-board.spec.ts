@@ -340,3 +340,35 @@ test("the memo tab and editor fit a phone-sized screen", async ({ page }) => {
       .evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBe(true);
 });
+test("on a phone, the memo saves with one tap while the body is focused", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await login(page, "notes");
+  const title = prefix();
+  await page.getByRole("button", { name: "メモを追加", exact: true }).click();
+  await page.getByLabel("メモのタイトル", { exact: true }).fill(title);
+  const body = page.getByLabel("メモの本文", { exact: true });
+  await body.fill("入力中のメモ\n".repeat(30));
+  await body.focus();
+  const save = page.getByRole("button", { name: "メモを保存", exact: true });
+  await expect(save).toBeInViewport();
+  const box = await save.boundingBox();
+  if (!box) throw new Error("Save button is missing");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // 押した瞬間に入力欄のフォーカスが外れない（スマホでキーボードが閉じて画面が動かない）。
+  expect(await page.evaluate(() => document.activeElement?.tagName ?? "")).toBe(
+    "TEXTAREA",
+  );
+  await page.mouse.up();
+  await expect(page.getByLabel("メモのタイトル", { exact: true })).toBeHidden();
+  const note = (await client().notes.list({ query: title })).notes[0];
+  expect(note?.title).toBe(title);
+  if (note)
+    await client().notes.delete({
+      id: note.id,
+      version: 1,
+      operationId: crypto.randomUUID(),
+    });
+});
