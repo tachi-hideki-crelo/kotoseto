@@ -292,6 +292,7 @@ function NoteEditor({
       setBody(note.body);
       toast.success("メモを保存しました");
       await onSaved();
+      onClose();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {

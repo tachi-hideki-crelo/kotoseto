@@ -59,8 +59,13 @@ async function createMemo(
   await page.getByLabel("メモのタイトル", { exact: true }).fill(title);
   await page.getByLabel("メモの本文", { exact: true }).fill(body);
   await page.getByRole("button", { name: "メモを保存", exact: true }).click();
+  await expect(page.getByLabel("メモのタイトル", { exact: true })).toBeHidden();
+  await expect(page.getByText("メモを保存しました")).toBeVisible();
+  const note = (await client().notes.list({ query: title })).notes[0];
+  // 保存するとモーダルが閉じるので、続きの操作のために開き直す。
+  await page.locator(".note-card").filter({ hasText: title }).click();
   await expect(page.getByText("保存済み", { exact: true })).toBeVisible();
-  return (await client().notes.list({ query: title })).notes[0];
+  return note;
 }
 test.beforeEach(async () => {
   original = (await client().snapshot()).layout;
@@ -169,8 +174,7 @@ test("notes save, reload, edit, search and stay private across member accounts",
   );
   await page.getByLabel("メモの本文").fill(`編集後 ${title}\n新しい内容`);
   await page.getByRole("button", { name: "メモを保存", exact: true }).click();
-  await expect(page.getByText("保存済み", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(page.getByLabel("メモのタイトル", { exact: true })).toBeHidden();
   await page.getByLabel("メモを検索", { exact: true }).fill(`編集後 ${title}`);
   await page
     .locator(".notes-search")
