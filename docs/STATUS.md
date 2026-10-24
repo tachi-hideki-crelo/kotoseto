@@ -7,7 +7,7 @@
 - PR #23（バックグラウンドから戻ったときに閲覧のみのまま残らないようにする）、#24（ビューの期限の範囲に「未設定」、カレンダーでは完了タスクを常に表示）、#25（ウィジェットの名前・優先度表示・タスク詳細への遷移、ライトテーマの配色、月切替のタップ範囲、完了時の即時非表示）を含む。
 - Android `0.1.38` / versionCode `39` を `eas build --local`（EASの認証情報で署名、JDK 17・Android SDK 36）で作成した。Gradleのユニットテストを含むビルドは成功。パッケージ名・versionName・versionCode、署名証明書が配布中の0.1.37と同一（SHA-256 `e74f6219…375d`）、署名はv2のみ、権限とSDK設定（minSdk 24・targetSdk 36・compileSdk 36）が0.1.37と同一であることを確認した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソース・更新プロトコルv3の一致を確認した。JSバンドルに「未設定」、ネイティブコードに `kotoseto:///task/` への遷移と完了時の即時非表示・月切替のタップ範囲の処理が含まれ、0.1.37には含まれないことを確認した。110,437,878バイト、SHA-256 `6c443a872e8485117804fce7b4cfe95d41c7d81e4eaaca97c223ea41b21fbaf1`。
 - ビルド用のJDK 17を置いていた `/private/tmp` が自動削除で消えていたため、公式のTemurin 17.0.21（チェックサム一致を確認）を `~/Library/Java/JavaVirtualMachines` に入れ直した。
-- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.38-<sha256>.apk` へ登録する。`ANDROID_RELEASE` の切り替えはこのPRのマージ後の本番公開で行う。実機でのインストール・ウィジェットの表示は未確認。
+- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.38-<sha256>.apk` へ登録し、取得し直したファイル（110,437,878バイト）のSHA-256が一致することを確認した。`ANDROID_RELEASE` の切り替えはこのPRのマージ後の本番公開で行う。実機でのインストール・ウィジェットの表示は未確認。
 
 ## Android 0.1.37: ウィジェットの並び順・スクロール表示・タップでホームへ（2026-10-22。配布設定はPRで反映、実機確認待ち）
 
