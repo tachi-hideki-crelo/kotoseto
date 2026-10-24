@@ -15,7 +15,8 @@ export const pushRegistrationSchema = z.object({
 export const widgetSlotSchema = z
   .object({
     slot: z.number().int().min(1).max(4),
-    kind: z.enum(["calendar", "project", "mine"]),
+    // "notes" lists the user's own memos; the task filters do not apply to it.
+    kind: z.enum(["calendar", "project", "mine", "notes"]),
     projectId: z
       .string()
       .regex(/^[\w-]{1,100}$/)
@@ -120,7 +121,19 @@ export async function unregisterPush(ctx: Context, installationId: string) {
   return { success: true };
 }
 
-export async function saveWidgetSlot(ctx: Context, input: WidgetSlot) {
+export async function saveWidgetSlot(ctx: Context, saved: WidgetSlot) {
+  // Memos are personal, so a memo widget never keeps a project or task filters.
+  const input: WidgetSlot =
+    saved.kind === "notes"
+      ? {
+          ...saved,
+          projectId: null,
+          assignee: "me",
+          period: "all",
+          priority: "all",
+          sort: "updated",
+        }
+      : saved;
   if (input.projectId) await member(ctx, input.projectId);
   await sql(
     ctx,
@@ -183,6 +196,15 @@ export async function readWidgetRanges(
     from,
   );
   return found.map((range) => ({ ...range, done: Boolean(range.done) }));
+}
+// A memo widget lists the newest memos first.
+const widgetNoteLimit = 50;
+export interface WidgetNote {
+  id: string;
+  title: string;
+  // The start of the body with line breaks folded into spaces.
+  preview: string;
+  updatedAt: string;
 }
 interface WidgetTask {
   id: string;
@@ -274,13 +296,15 @@ export async function readWidgets(ctx: Context) {
     const dueDay =
       "COALESCE(t.due_date,substr(datetime(t.due_at,'+9 hours'),1,10))";
     const order = widgetOrder[config.kind === "calendar" ? "due" : config.sort];
-    const tasks = accessible
-      ? await rows<WidgetTask>(
-          ctx,
-          `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY ${order} LIMIT ${config.kind === "calendar" ? calendarTaskLimit : widgetTaskLimit}`,
-          ...values,
-        )
-      : [];
+    const notesKind = config.kind === "notes";
+    const tasks =
+      accessible && !notesKind
+        ? await rows<WidgetTask>(
+            ctx,
+            `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY ${order} LIMIT ${config.kind === "calendar" ? calendarTaskLimit : widgetTaskLimit}`,
+            ...values,
+          )
+        : [];
     const days =
       accessible && config.kind === "calendar"
         ? await rows<{ date: string; count: number }>(
@@ -303,6 +327,14 @@ export async function readWidgets(ctx: Context) {
             monthEnd,
           )
         : [];
+    // Personal memos belong to the user alone, never to a project they might lose.
+    const notes = notesKind
+      ? await rows<WidgetNote>(
+          ctx,
+          `SELECT id,title,trim(replace(replace(substr(body,1,120),char(13),' '),char(10),' ')) AS preview,updated_at AS updatedAt FROM personal_notes WHERE user_id=? ORDER BY updated_at DESC,id DESC LIMIT ${widgetNoteLimit}`,
+          ctx.user.id,
+        )
+      : [];
     result.push({
       slot,
       kind: config.kind,
@@ -320,12 +352,15 @@ export async function readWidgets(ctx: Context) {
             : "すべてのプロジェクト"
           : config.kind === "calendar"
             ? "カレンダー"
-            : "自分のタスク",
+            : notesKind
+              ? "メモ"
+              : "自分のタスク",
       color: membership?.color ?? "#62866b",
       accessRevoked: !accessible,
       tasks,
       days,
       ranges,
+      notes,
     });
   }
   return { updatedAt: new Date().toISOString(), slots: result };

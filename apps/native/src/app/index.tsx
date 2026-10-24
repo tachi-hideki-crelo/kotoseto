@@ -86,6 +86,7 @@ function HomeScreen() {
     project?: string;
     mode?: string;
     message?: string;
+    note?: string;
     widget?: string;
     month?: string;
   }>();
@@ -131,6 +132,8 @@ function HomeScreen() {
     view?: ViewConfig;
   } | null>(null);
   const [widgetConfig, setWidgetConfig] = useState<WidgetSlot | null>(null);
+  // A memo opened from the widget; cleared once the memo list opens it.
+  const [noteTarget, setNoteTarget] = useState<string | null>(null);
   const [widgetTitle, setWidgetTitle] = useState("");
   const [monthResult, setMonthResult] = useState<{
     key: string;
@@ -232,6 +235,7 @@ function HomeScreen() {
         params.project,
         params.mode,
         params.message,
+        params.note,
         params.widget,
         params.month,
       ].some((value) => value !== undefined)
@@ -244,6 +248,7 @@ function HomeScreen() {
           project: params.project,
           mode: params.mode,
           message: params.message,
+          note: params.note,
           widget: params.widget,
           month: params.month,
         });
@@ -286,16 +291,23 @@ function HomeScreen() {
           });
         }
         if (!current) return;
-        setSelectedProject(config?.projectId ?? target.project ?? null);
-        setWidgetConfig(config);
-        setWidgetTitle(title);
-        setMode(
-          config
-            ? config.kind === "calendar"
-              ? "calendar"
-              : "list"
-            : target.mode,
+        // A memo widget opens the memo list rather than a filtered task list.
+        const notesWidget = config?.kind === "notes";
+        setSelectedProject(
+          notesWidget ? null : (config?.projectId ?? target.project ?? null),
         );
+        setWidgetConfig(notesWidget ? null : config);
+        setWidgetTitle(notesWidget ? "" : title);
+        setMode(
+          notesWidget
+            ? "notes"
+            : config
+              ? config.kind === "calendar"
+                ? "calendar"
+                : "list"
+              : target.mode,
+        );
+        setNoteTarget(target.mode === "notes" ? (target.note ?? null) : null);
         if (target.month) setMonth(target.month);
         setSelectedDay(null);
       } catch (cause) {
@@ -306,6 +318,7 @@ function HomeScreen() {
             project: undefined,
             mode: undefined,
             message: undefined,
+            note: undefined,
             widget: undefined,
             month: undefined,
           });
@@ -323,6 +336,7 @@ function HomeScreen() {
     params.project,
     params.mode,
     params.message,
+    params.note,
     params.widget,
     params.month,
   ]);
@@ -663,6 +677,8 @@ function HomeScreen() {
           enabled={focused && workspace.online && !workspace.authInvalid}
           editable={workspace.editable}
           projectId={project?.id}
+          openNoteId={noteTarget}
+          onNoteOpened={() => setNoteTarget(null)}
           onRefresh={async () => {
             await workspace.refresh(true);
           }}

@@ -35,6 +35,7 @@ const slot = {
   tasks: [task],
   days: [],
   ranges: [],
+  notes: [],
 } as WidgetRead["slots"][number];
 const data: WidgetRead = { updatedAt: "2026-10-10T10:00:00Z", slots: [slot] };
 
@@ -130,6 +131,38 @@ it("filters foreign tasks from an all-project preview and honors confirmed revoc
   );
   expect(revoked.slots[0].tasks).toEqual([]);
   expect(revoked.slots[0].title).toBe("自分のタスク");
+});
+
+it("passes a memo widget's memos to the widget without tasks or task filters", () => {
+  const memo = {
+    ...data,
+    slots: [
+      {
+        ...slot,
+        kind: "notes" as const,
+        projectId: null,
+        title: "メモ",
+        notes: [
+          {
+            id: "note-1",
+            title: "買い物",
+            preview: "牛乳",
+            updatedAt: "2026-10-10T09:00:00Z",
+          },
+        ],
+      },
+    ],
+  };
+  const payload = widgetPayload(widgetDisplayData(memo, []));
+  expect(payload.slots[0]).toMatchObject({
+    kind: "notes",
+    available: true,
+    title: "メモ",
+    configLabel: "更新が新しい順",
+    tasks: [],
+    notes: [{ id: "note-1", title: "買い物", preview: "牛乳" }],
+  });
+  expect(widgetPayload(data).slots[0].notes).toEqual([]);
 });
 
 it("drops a revoked calendar's start-to-deadline ranges along with its tasks", () => {

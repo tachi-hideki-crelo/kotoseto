@@ -34,12 +34,17 @@ export function Notes({
   enabled,
   editable,
   projectId,
+  openNoteId,
+  onNoteOpened,
   onRefresh,
 }: {
   snapshot: Snapshot;
   enabled: boolean;
   editable: boolean;
   projectId?: string;
+  // A memo to open on arrival, such as one tapped on the widget.
+  openNoteId?: string | null;
+  onNoteOpened?: () => void;
   onRefresh: () => Promise<void>;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
@@ -91,6 +96,25 @@ export function Notes({
     void load();
     return () => request.current?.abort();
   }, [load]);
+  const noteOpened = useRef(onNoteOpened);
+  noteOpened.current = onNoteOpened;
+  useEffect(() => {
+    if (!enabled || !openNoteId) return;
+    let current = true;
+    setError("");
+    api.notes
+      .get({ id: openNoteId })
+      .then((note) => {
+        if (current) setEditor(note);
+      })
+      .catch((cause) => {
+        if (current) setError(errorMessage(cause));
+      })
+      .finally(() => noteOpened.current?.());
+    return () => {
+      current = false;
+    };
+  }, [enabled, openNoteId]);
   async function open(id: string) {
     if (!enabled || busy) return;
     setBusy(true);

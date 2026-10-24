@@ -88,6 +88,8 @@ internal val snapshotRevision = MutableStateFlow(0L)
 internal val snapshotLock = Mutex()
 // The widget scrolls through up to this many tasks (matches the server limit).
 internal const val widgetTaskLimit = 50
+// A memo widget lists up to this many memos (matches the server limit).
+internal const val widgetNoteLimit = 50
 private const val previewRetryWork = "kotoseto-widget-preview-retry"
 private const val previewExpiryWork = "kotoseto-widget-preview-expiry"
 private const val calendarMetadata = "dev.crelo.kotoseto.CALENDAR_WIDGET"
@@ -128,6 +130,8 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         timeZone = TimeZone.getTimeZone("Asia/Tokyo")
       }.format(Date())
       val ranges = parseWidgetRanges(item.optJSONArray("ranges"))
+      val noteList = item.optString("kind") == "notes"
+      val notes = if (noteList) parseWidgetNotes(item.optJSONArray("notes")) else emptyList()
       val calendar = item.optJSONArray("days")
       if (calendar != null) for (dayIndex in 0 until minOf(42, calendar.length())) {
         val day = calendar.optJSONObject(dayIndex) ?: continue
@@ -144,7 +148,8 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         withTaskFeedback(context, slot, titles, root.optBoolean("hideCompleted")), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
         if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
         month = today.take(7), theme = normalizeWidgetTheme(root.optString("theme")),
-        name = if (item.isNull("name")) "" else item.optString("name").take(30), ranges = ranges
+        name = if (item.isNull("name")) "" else item.optString("name").take(30), ranges = ranges,
+        noteList = noteList, notes = notes
       )
     }
     WidgetContent.empty(slot)
@@ -178,7 +183,10 @@ internal data class WidgetContent(
   // A user-chosen title; empty keeps the title derived from the widget kind.
   val name: String = "",
   // Tasks with both a start and a deadline, drawn as bars across the calendar.
-  val ranges: List<WidgetRange> = emptyList()
+  val ranges: List<WidgetRange> = emptyList(),
+  // A memo widget lists the newest memos instead of tasks.
+  val noteList: Boolean = false,
+  val notes: List<WidgetNote> = emptyList()
 ) {
   companion object {
     fun empty(slot: Int) = WidgetContent(
@@ -186,6 +194,8 @@ internal data class WidgetContent(
     )
   }
 }
+
+internal data class WidgetNote(val id: String, val title: String, val preview: String)
 
 internal data class WidgetTask(val id: String, val title: String, val phase: String = "idle", val due: String = "", val priority: String = "none")
 
@@ -217,6 +227,17 @@ internal fun parseWidgetRanges(raw: org.json.JSONArray?): List<WidgetRange> {
     val start = item.optString("start"); val end = item.optString("end")
     val date = Regex("\\d{4}-\\d{2}-\\d{2}")
     if (start.matches(date) && end.matches(date) && start < end) result.add(WidgetRange(start, end, item.optBoolean("done")))
+  }
+  return result
+}
+
+internal fun parseWidgetNotes(raw: org.json.JSONArray?): List<WidgetNote> {
+  val result = ArrayList<WidgetNote>()
+  if (raw != null) for (index in 0 until minOf(widgetNoteLimit, raw.length())) {
+    val item = raw.optJSONObject(index) ?: continue
+    val id = item.optString("id")
+    if (id.matches(Regex("[\\w-]{1,100}"))) result.add(WidgetNote(id, item.optString("title").take(80),
+      item.optString("preview").replace(Regex("\\s+"), " ").trim().take(120)))
   }
   return result
 }
@@ -280,7 +301,8 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
   // Tapping the widget returns to the app home. A bare root link is ignored by a running app,
   // so name the home mode to also leave chat, the calendar or a selected project.
   // Task titles open that task and calendar days open that day's tasks.
-  val route = "kotoseto:///?mode=page"
+  // A memo widget opens the memo list instead, and each memo opens that memo.
+  val route = if (content.noteList) "kotoseto:///?mode=notes" else "kotoseto:///?mode=page"
   val intent = Intent(Intent.ACTION_VIEW, Uri.parse(route)).setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
   // Nested controls have their own actions; the remaining surface opens the matching app section.
   Column(modifier = GlanceModifier.fillMaxSize()
@@ -363,6 +385,18 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       }
     } else if (content.calendar) {
       Text("アプリを開いて同期してください", modifier = GlanceModifier.clickable(actionStartActivity(intent)), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
+    } else if (content.noteList) {
+      if (content.notes.isNotEmpty()) LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+        items(content.notes, itemId = { it.id.hashCode().toLong() }) { note ->
+          val noteIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///?mode=notes&note=${note.id}"))
+            .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
+          Column(modifier = GlanceModifier.fillMaxWidth().padding(start = 2.dp, top = 2.dp, bottom = 6.dp).clickable(actionStartActivity(noteIntent))) {
+            Text(note.title, style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            if (note.preview.isNotEmpty()) Text(note.preview, style = TextStyle(color = muted, fontSize = 10.sp), maxLines = if (compact) 1 else 2)
+          }
+        }
+      }
+      if (content.notes.isEmpty()) Text("メモはありません", style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     } else {
       if (content.tasks.isNotEmpty()) LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
         items(content.tasks, itemId = { it.id.hashCode().toLong() }) { task ->
