@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.39\",\"versionCode\":40,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.39/1085c5f58490b66fac12e8f076f643f3109529a8aa687a7c8310c3ac4cea8084.apk\",\"sha256\":\"1085c5f58490b66fac12e8f076f643f3109529a8aa687a7c8310c3ac4cea8084\",\"notes\":\"バックグラウンドから戻ったあとも「閲覧のみ（オフライン）」のまま残り、再起動が必要になることがある問題を直しました。ウィジェットのカレンダーでも完了したタスクを表示します。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.40\",\"versionCode\":41,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.40/bf3970d1ea2fcb83c11ee1df0d9a10adc55e53d885c9ff07ba591d75637ec1da.apk\",\"sha256\":\"bf3970d1ea2fcb83c11ee1df0d9a10adc55e53d885c9ff07ba591d75637ec1da\",\"notes\":\"カレンダーのウィジェットで、開始日と期限のあるタスクを開始日から期限までのバーで表示します。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
