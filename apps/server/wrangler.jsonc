@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.38\",\"versionCode\":39,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.38/6c443a872e8485117804fce7b4cfe95d41c7d81e4eaaca97c223ea41b21fbaf1.apk\",\"sha256\":\"6c443a872e8485117804fce7b4cfe95d41c7d81e4eaaca97c223ea41b21fbaf1\",\"notes\":\"ビューの期限の範囲に「未設定」を追加し、カレンダーでは完了タスクも表示します。ウィジェットのタスク名からタスク詳細を開けるようになり、完了したタスクはすぐ消えます。ライトテーマの配色と月切り替えのタップ範囲も改善しました。バックグラウンドから戻ったときに閲覧のみのまま残る問題を直しました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.39\",\"versionCode\":40,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.39/1085c5f58490b66fac12e8f076f643f3109529a8aa687a7c8310c3ac4cea8084.apk\",\"sha256\":\"1085c5f58490b66fac12e8f076f643f3109529a8aa687a7c8310c3ac4cea8084\",\"notes\":\"バックグラウンドから戻ったあとも「閲覧のみ（オフライン）」のまま残り、再起動が必要になることがある問題を直しました。ウィジェットのカレンダーでも完了したタスクを表示します。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
