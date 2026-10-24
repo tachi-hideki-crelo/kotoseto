@@ -150,6 +150,11 @@ it("opens the memo list from a memo widget and a memo from its row", () => {
   expect(source).toContain("clickable(actionStartActivity(noteIntent))");
   const home = readFileSync("apps/native/src/app/index.tsx", "utf8");
   expect(home).toContain("openNoteId={noteTarget}");
+  const notes = readFileSync("apps/native/src/components/Notes.tsx", "utf8");
+  // A widget link never replaces an open editor, and a superseded fetch never clears the next target.
+  expect(notes).toContain("編集中のメモを閉じてから開いてください");
+  expect(notes).toContain("if (current && !editing.current) setEditor(note)");
+  expect(notes).toContain("if (current) noteOpened.current?.()");
 });
 
 it("opens a task's details from its title on the widget and keeps home under deep links", () => {
