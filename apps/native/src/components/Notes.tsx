@@ -16,6 +16,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -51,6 +52,9 @@ export function Notes({
     [error, setError] = useState("");
   const [editor, setEditor] = useState<Note | "new" | null>(null);
   const request = useRef<AbortController | null>(null);
+  // 2カラム表示で奇数件のとき、最後のカードが横幅いっぱいに伸びないよう空きを足す。
+  const cells: (NoteSummary | null)[] =
+    items.length % 2 ? [...items, null] : items;
   const load = useCallback(
     async (next?: Cursor) => {
       if (!enabled) {
@@ -106,9 +110,11 @@ export function Notes({
   return (
     <View style={styles.container}>
       <FlatList
-        data={items}
-        keyExtractor={(item) => item.id}
+        data={cells}
+        numColumns={2}
+        keyExtractor={(item) => item?.id ?? "spacer"}
         contentContainerStyle={styles.content}
+        columnWrapperStyle={styles.columns}
         ListHeaderComponent={
           <View style={styles.header}>
             <View style={styles.row}>
@@ -166,22 +172,33 @@ export function Notes({
             )}
           </View>
         }
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            disabled={!enabled || busy}
-            onPress={() => void open(item.id)}
-            style={styles.card}
-          >
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.preview} numberOfLines={3}>
-              {item.preview || "本文はありません"}
-            </Text>
-            <Text style={styles.hint}>
-              {new Date(item.updatedAt).toLocaleString("ja-JP")}
-            </Text>
-          </Pressable>
-        )}
+        renderItem={({ item }) =>
+          item ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={!enabled || busy}
+              onPress={() => void open(item.id)}
+              style={styles.card}
+            >
+              <Text style={styles.title} numberOfLines={2}>
+                {item.title}
+              </Text>
+              <Text style={styles.preview} numberOfLines={4}>
+                {item.preview || "本文はありません"}
+              </Text>
+              <Text style={styles.hint}>
+                {new Date(item.updatedAt).toLocaleString("ja-JP", {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.spacer} />
+          )
+        }
         ListEmptyComponent={
           !busy && enabled && !error ? (
             <Text style={styles.empty}>
@@ -252,6 +269,7 @@ function NoteEditor({
   );
   const pending = useRef<PendingOperation | null>(null);
   const dirty = title !== (base?.title ?? "") || body !== (base?.body ?? "");
+  const saveDisabled = !editable || busy || !title.trim() || (!dirty && !!base);
   function close() {
     if (busy) return;
     if (dirty)
@@ -263,6 +281,7 @@ function NoteEditor({
   }
   async function save() {
     if (!editable || busy) return;
+    Keyboard.dismiss();
     const parsed = noteFieldsSchema.safeParse({ title, body });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -292,6 +311,7 @@ function NoteEditor({
       setBody(note.body);
       pending.current = null;
       await onSaved();
+      onClose();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -507,21 +527,6 @@ function NoteEditor({
             >
               <Text style={styles.action}>ファイルを出力</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={
-                !editable || busy || !title.trim() || (!dirty && !!base)
-              }
-              onPress={() => void save()}
-              style={[
-                styles.primary,
-                (!editable || busy || (!dirty && !!base)) && styles.disabled,
-              ]}
-            >
-              <Text style={styles.primaryText}>
-                {busy ? "処理中…" : "メモを保存"}
-              </Text>
-            </Pressable>
             {base?.taskId ? (
               <Pressable
                 accessibilityRole="button"
@@ -611,6 +616,21 @@ function NoteEditor({
           </View>
         )}
       </ScrollView>
+      {!converting && (
+        // 保存ボタンはスクロール領域の外に置き、キーボード表示中も見えたまま1回のタップで押せるようにする。
+        <View style={styles.editorFooter}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={saveDisabled}
+            onPress={() => void save()}
+            style={[styles.primary, saveDisabled && styles.disabled]}
+          >
+            <Text style={styles.primaryText}>
+              {busy ? "処理中…" : "メモを保存"}
+            </Text>
+          </Pressable>
+        </View>
+      )}
     </ModalSheet>
   );
 }
@@ -625,9 +645,12 @@ const createStyles = (colors: AppColors) =>
     title: { color: colors.foreground, fontSize: 16, fontWeight: "700" },
     hint: { color: colors.mutedForeground, fontSize: 12, lineHeight: 20 },
     preview: { color: colors.mutedForeground, fontSize: 14, lineHeight: 22 },
+    columns: { gap: 12 },
+    spacer: { flex: 1 },
     card: {
-      padding: 18,
-      gap: 10,
+      flex: 1,
+      padding: 14,
+      gap: 8,
       marginBottom: 12,
       borderRadius: 18,
       borderWidth: 1,
@@ -652,6 +675,12 @@ const createStyles = (colors: AppColors) =>
     body: { minHeight: 220, maxHeight: 360, lineHeight: 24 },
     label: { color: colors.mutedForeground, fontSize: 12, fontWeight: "700" },
     editor: { padding: 20, gap: 14 },
+    editorFooter: {
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      borderTopWidth: 1,
+      borderColor: colors.border,
+    },
     error: { color: colors.destructive, fontSize: 13, lineHeight: 21 },
     empty: {
       textAlign: "center",
