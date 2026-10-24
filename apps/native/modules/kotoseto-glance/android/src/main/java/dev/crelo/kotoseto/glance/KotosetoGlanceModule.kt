@@ -149,7 +149,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
         month = today.take(7), theme = normalizeWidgetTheme(root.optString("theme")),
         name = if (item.isNull("name")) "" else item.optString("name").take(30), ranges = ranges,
-        noteList = noteList, notes = notes
+        noteList = noteList, notes = notes, addButton = noteList && item.optBoolean("addButton")
       )
     }
     WidgetContent.empty(slot)
@@ -186,7 +186,9 @@ internal data class WidgetContent(
   val ranges: List<WidgetRange> = emptyList(),
   // A memo widget lists the newest memos instead of tasks.
   val noteList: Boolean = false,
-  val notes: List<WidgetNote> = emptyList()
+  val notes: List<WidgetNote> = emptyList(),
+  // A memo widget can show an "add memo" button that opens a new memo in the app.
+  val addButton: Boolean = false
 ) {
   companion object {
     fun empty(slot: Int) = WidgetContent(
@@ -386,6 +388,16 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
     } else if (content.calendar) {
       Text("アプリを開いて同期してください", modifier = GlanceModifier.clickable(actionStartActivity(intent)), style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     } else if (content.noteList) {
+      if (content.addButton) {
+        val addIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///?mode=notes&note=new"))
+          .setPackage(context.packageName).addCategory(Intent.CATEGORY_BROWSABLE)
+        // A full-width row so the whole line is a tap target, not just the glyphs.
+        Box(modifier = GlanceModifier.fillMaxWidth().height(32.dp).clickable(actionStartActivity(addIntent)),
+          contentAlignment = Alignment.CenterStart) {
+          Text("＋ メモを追加", modifier = GlanceModifier.padding(start = 2.dp),
+            style = TextStyle(color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        }
+      }
       if (content.notes.isNotEmpty()) LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
         items(content.notes, itemId = { it.id.hashCode().toLong() }) { note ->
           val noteIntent = Intent(Intent.ACTION_VIEW, Uri.parse("kotoseto:///?mode=notes&note=${note.id}"))

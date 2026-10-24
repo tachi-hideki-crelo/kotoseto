@@ -29,6 +29,7 @@ const slot = {
   priority: "all",
   sort: "due",
   name: null,
+  addButton: false,
   title: "自分のタスク",
   color: "#9580cf",
   accessRevoked: false,
@@ -163,6 +164,17 @@ it("passes a memo widget's memos to the widget without tasks or task filters", (
     notes: [{ id: "note-1", title: "買い物", preview: "牛乳" }],
   });
   expect(widgetPayload(data).slots[0].notes).toEqual([]);
+  expect(payload.slots[0].addButton).toBe(false);
+  const withButton = {
+    ...memo,
+    slots: [{ ...memo.slots[0], addButton: true }],
+  };
+  expect(widgetPayload(withButton).slots[0].addButton).toBe(true);
+  // Only a memo widget can carry the add button.
+  expect(
+    widgetPayload({ ...data, slots: [{ ...slot, addButton: true }] }).slots[0]
+      .addButton,
+  ).toBe(false);
 });
 
 it("drops a revoked calendar's start-to-deadline ranges along with its tasks", () => {

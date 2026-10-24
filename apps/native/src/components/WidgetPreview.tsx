@@ -86,6 +86,7 @@ export function WidgetPreview({
         </View>
       ) : slot.kind === "notes" ? (
         <View style={styles.tasks}>
+          {slot.addButton && <Text style={styles.addNote}>＋ メモを追加</Text>}
           {slot.notes.slice(0, 3).map((note) => (
             <View key={note.id}>
               <Text style={styles.task} numberOfLines={1}>
@@ -135,6 +136,7 @@ const createStyles = (colors: AppColors) =>
     condition: { color: colors.mutedForeground, fontSize: 11 },
     tasks: { gap: 5, marginTop: 4 },
     task: { color: colors.foreground, fontSize: 13 },
+    addNote: { color: colors.primary, fontSize: 13, fontWeight: "700" },
     calendar: {
       borderTopWidth: 1,
       borderLeftWidth: 1,

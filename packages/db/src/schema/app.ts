@@ -472,6 +472,10 @@ export const widgetSlots = sqliteTable(
       .default("due"),
     // A user-chosen widget title. Null keeps the title derived from the kind.
     name: text(),
+    // A memo widget shows an "add memo" button when set.
+    addButton: integer("add_button", { mode: "boolean" })
+      .notNull()
+      .default(false),
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.slot] })],

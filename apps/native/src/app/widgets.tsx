@@ -123,6 +123,7 @@ function WidgetSettings() {
                   priority: slot.priority,
                   sort: slot.sort,
                   name: slot.name,
+                  addButton: slot.addButton ?? false,
                 },
           ]),
         ),
@@ -338,6 +339,21 @@ function WidgetSettings() {
                 >
                   <Text>種類: {labels[value.kind]} ›</Text>
                 </Pressable>
+                {/* Only the Android widget can hold a button of its own. */}
+                {value.kind === "notes" && Platform.OS === "android" && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.option}
+                    onPress={() =>
+                      change(slot.slot, { addButton: !value.addButton })
+                    }
+                  >
+                    <Text>
+                      「メモを追加」ボタン:{" "}
+                      {value.addButton ? "表示する" : "表示しない"} ›
+                    </Text>
+                  </Pressable>
+                )}
                 {/* Memos are personal, so the task filters do not apply to them. */}
                 {value.kind !== "notes" && (
                   <>

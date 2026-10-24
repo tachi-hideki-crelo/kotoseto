@@ -17,6 +17,7 @@ const config: WidgetSlot = {
   priority: "high",
   sort: "due",
   name: null,
+  addButton: false,
 };
 function task(id: string, patch: Partial<Task> = {}): Task {
   return {
@@ -155,6 +156,22 @@ it("opens the memo list from a memo widget and a memo from its row", () => {
   expect(notes).toContain("編集中のメモを閉じてから開いてください");
   expect(notes).toContain("if (current && !editing.current) setEditor(note)");
   expect(notes).toContain("if (current) noteOpened.current?.()");
+});
+
+it("opens an empty memo from the memo widget's add button", () => {
+  expect(parseHomeLink({ mode: "notes", note: "new" })).toEqual({
+    mode: "notes",
+    note: "new",
+  });
+  const source = readFileSync(
+    "apps/native/modules/kotoseto-glance/android/src/main/java/dev/crelo/kotoseto/glance/KotosetoGlanceModule.kt",
+    "utf8",
+  );
+  expect(source).toContain('Uri.parse("kotoseto:///?mode=notes&note=new")');
+  expect(source).toContain("if (content.addButton)");
+  const notes = readFileSync("apps/native/src/components/Notes.tsx", "utf8");
+  expect(notes).toContain("if (openNoteId === NEW_NOTE_LINK)");
+  expect(notes).toContain('if (editable) setEditor("new")');
 });
 
 it("opens a task's details from its title on the widget and keeps home under deep links", () => {

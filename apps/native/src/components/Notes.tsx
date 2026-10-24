@@ -25,6 +25,7 @@ import {
   View,
 } from "react-native";
 import { api, errorMessage } from "../lib/api";
+import { NEW_NOTE_LINK } from "../lib/home-link";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { ModalSheet } from "./ModalSheet";
@@ -112,6 +113,13 @@ export function Notes({
       noteOpened.current?.();
       return;
     }
+    // "new" comes from the widget's add button and opens an empty memo.
+    if (openNoteId === NEW_NOTE_LINK) {
+      if (editable) setEditor("new");
+      else setError("接続してからメモを追加してください");
+      noteOpened.current?.();
+      return;
+    }
     let current = true;
     setError("");
     api.notes
@@ -129,7 +137,7 @@ export function Notes({
     return () => {
       current = false;
     };
-  }, [enabled, openNoteId]);
+  }, [enabled, openNoteId, editable]);
   async function open(id: string) {
     if (!enabled || busy) return;
     setBusy(true);
