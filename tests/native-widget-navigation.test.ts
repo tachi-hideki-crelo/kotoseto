@@ -171,7 +171,11 @@ it("opens an empty memo from the memo widget's add button", () => {
   expect(source).toContain("if (content.addButton)");
   const notes = readFileSync("apps/native/src/components/Notes.tsx", "utf8");
   expect(notes).toContain("if (openNoteId === NEW_NOTE_LINK)");
-  expect(notes).toContain('if (editable) setEditor("new")');
+  // Waiting for the first sync keeps the request instead of dropping it.
+  expect(notes).toContain(
+    'setError("接続すると新しいメモを開きます");\n        return;',
+  );
+  expect(notes).toContain('setEditor("new");\n      noteOpened.current?.();');
 });
 
 it("opens a task's details from its title on the widget and keeps home under deep links", () => {

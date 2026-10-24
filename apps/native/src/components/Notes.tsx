@@ -115,8 +115,13 @@ export function Notes({
     }
     // "new" comes from the widget's add button and opens an empty memo.
     if (openNoteId === NEW_NOTE_LINK) {
-      if (editable) setEditor("new");
-      else setError("接続してからメモを追加してください");
+      // Keep the request until the first sync makes the list editable, then open it once.
+      if (!editable) {
+        setError("接続すると新しいメモを開きます");
+        return;
+      }
+      setError("");
+      setEditor("new");
       noteOpened.current?.();
       return;
     }
