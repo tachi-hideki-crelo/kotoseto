@@ -1544,6 +1544,14 @@ h1 {
 }
 .note-actions {
   flex-wrap: wrap;
+  /* 入力中にキーボードが出ていても保存ボタンが見えるよう、メモ編集の下端に固定する。 */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -24px -24px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
 }
 .note-sharing-hint {
   background: var(--muted);
