@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.42\",\"versionCode\":43,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.42/7521b56ba0df66e20acaa1ee15a445b624a8cf898934b4a19094baacbeb4fdd5.apk\",\"sha256\":\"7521b56ba0df66e20acaa1ee15a445b624a8cf898934b4a19094baacbeb4fdd5\",\"notes\":\"メモのウィジェットに「メモを追加」ボタンを表示できるようにしました（ウィジェット設定でオン・オフ）。ボタンから新しいメモをすぐ書き始められます。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.43\",\"versionCode\":44,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.43/2fa9fb1384c06b0a7842a79947a0343ff4bc4b1070aa834bbe538d03915e74a0.apk\",\"sha256\":\"2fa9fb1384c06b0a7842a79947a0343ff4bc4b1070aa834bbe538d03915e74a0\",\"notes\":\"ウィジェット設定の各項目が、ダークテーマでも読みやすい文字色で表示されるようにしました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [

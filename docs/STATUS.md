@@ -2,6 +2,12 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## Android 0.1.43: ウィジェット設定のダークテーマ文字色（2026-10-24。配布設定はPRで反映、実機確認待ち）
+
+- PR #38（ウィジェット設定画面の選択肢の文字色をテーマの前景色にし、ダークテーマで黒文字にならないようにする）を含む。
+- Android `0.1.43` / versionCode `44` を `eas build --local`（EASの認証情報で署名、JDK 17・Android SDK 36）で作成した。`:kotoseto-glance:testReleaseUnitTest` は18件すべて合格した。パッケージ名・versionName・versionCode、署名証明書が配布中の0.1.42と同一（SHA-256 `e74f6219…375d`）、署名はv2のみ、`aapt2 dump badging` の出力がバージョン行以外0.1.42と一致することを確認した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソース・更新プロトコルv3の一致を確認した。同梱ソースの `widgets.tsx` に `style={styles.optionText}`（7か所）と `optionText: { color: colors.foreground }` が含まれ、0.1.42には含まれないことを確認した。110,444,194バイト、SHA-256 `2fa9fb1384c06b0a7842a79947a0343ff4bc4b1070aa834bbe538d03915e74a0`。
+- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.43-<sha256>.apk` へ登録し、取得し直したファイルのSHA-256が一致することを確認した。`ANDROID_RELEASE` の切り替えはこのPRのマージ後の本番公開で行う。実機でのインストール・ダークテーマでの表示は未確認。
+
 ## Android 0.1.42: メモウィジェットの「メモを追加」ボタン（2026-10-24。配布設定はPRで反映、実機確認待ち）
 
 - PR #36（メモの表示枠に「メモを追加」ボタンを表示する設定と、ボタンから新規メモを開くリンク。本番D1に `0021_widget_add_button` 適用済み）、#35（WEB版のメモ保存の修正、Web側）を含む。
