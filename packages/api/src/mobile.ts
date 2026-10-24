@@ -199,7 +199,8 @@ export async function readWidgets(ctx: Context) {
     // A revoked project never contributes tasks or metadata to the widget response.
     const accessible = !config.projectId || Boolean(membership);
     const values: unknown[] = [ctx.user.id];
-    const filters = ["t.status!='done'"];
+    // Calendars keep completed tasks on their dates, like the app's calendar views.
+    const filters = config.kind === "calendar" ? [] : ["t.status!='done'"];
     if (config.projectId) {
       filters.push("t.project_id=?");
       values.push(config.projectId);

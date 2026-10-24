@@ -63,7 +63,7 @@ it("opens the requested app sections and preserves the month and widget scope", 
   ])
     expect(() => parseHomeLink(invalid)).toThrow();
 });
-it("calendar navigation overrides the time period but keeps the saved project, owner, priority and unfinished scope", () => {
+it("calendar navigation overrides the time period, keeps the saved project, owner and priority, and keeps completed tasks only on calendars", () => {
   const data = [
     task("next-month", { dueDate: "2026-11-01" }),
     task("today"),
@@ -76,7 +76,7 @@ it("calendar navigation overrides the time period but keeps the saved project, o
     tasksForWidget(data, config, "owner", true, "2026-10-10").map(
       (item) => item.id,
     ),
-  ).toEqual(["next-month", "today"]);
+  ).toEqual(["next-month", "today", "completed"]);
   expect(
     tasksForWidget(data, config, "owner", false, "2026-10-10").map(
       (item) => item.id,

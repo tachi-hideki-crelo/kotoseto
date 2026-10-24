@@ -51,8 +51,8 @@ async function calendarFilter(ctx: Context, slot: number) {
       message: "カレンダーの表示枠を選択してください",
     });
   if (config.projectId) await member(ctx, config.projectId);
+  // Calendars keep completed tasks on their dates, like the app's calendar views.
   const filters = [
-    "status!='done'",
     "EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=tasks.project_id AND m.user_id=?)",
   ];
   const values: unknown[] = [ctx.user.id];
