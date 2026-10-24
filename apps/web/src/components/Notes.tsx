@@ -254,6 +254,9 @@ function NoteEditor({
     [converting, setConverting] = useState(false);
   const [format, setFormat] = useState<NoteExportFormat>("txt");
   const operation = useOperation();
+  const form = useRef<HTMLFormElement>(null);
+  const saveReleasedAt = useRef(0),
+    savedOnPress = useRef(false);
   const dirty = title !== (base?.title ?? "") || body !== (base?.body ?? "");
   const conflict = !!error;
   function close() {
@@ -385,7 +388,7 @@ function NoteEditor({
   return (
     <>
       <Modal title={base ? "メモの編集" : "新しいメモ"} drawer onClose={close}>
-        <form className="note-editor" onSubmit={save}>
+        <form ref={form} className="note-editor" onSubmit={save}>
           <p className="note-private">
             <LockKeyhole size={14} />
             自分だけのメモ
@@ -503,9 +506,29 @@ function NoteEditor({
             <Button
               type="submit"
               disabled={disabled || busy || (!dirty && !!base)}
-              // 入力欄からフォーカスを外さずに押させる。スマホではフォーカスが外れると
-              // キーボードが閉じて画面が動き、最初のタップが保存ボタンに届かないため。
-              onPointerDown={(event) => event.preventDefault()}
+              onPointerDown={(event) => {
+                // 入力欄からフォーカスを外さずに押させる。スマホではフォーカスが外れると
+                // キーボードが閉じて画面が動き、最初のタップが保存ボタンに届かないため。
+                event.preventDefault();
+                savedOnPress.current = false;
+                // MacのSafariは日本語入力中にトラックパッドのタップで押すと、
+                // pointerup が pointerdown より先に届き click が起きない（WebKit bug 219670）。
+                // 離した直後に押下が届いたら、その場で保存する。
+                if (performance.now() - saveReleasedAt.current < 1000) {
+                  saveReleasedAt.current = 0;
+                  savedOnPress.current = true;
+                  form.current?.requestSubmit();
+                }
+              }}
+              onPointerUp={() => {
+                saveReleasedAt.current = performance.now();
+              }}
+              onClick={(event) => {
+                saveReleasedAt.current = 0;
+                // 押下で保存済みなら、遅れて届いた click で二重に保存しない。
+                if (savedOnPress.current) event.preventDefault();
+                savedOnPress.current = false;
+              }}
             >
               {busy ? "保存中…" : "メモを保存"}
             </Button>
