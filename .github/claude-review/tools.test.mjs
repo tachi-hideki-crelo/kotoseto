@@ -2,7 +2,13 @@
 // 実行: node --test .github/claude-review/tools.test.mjs（npm ci --prefix .github/claude-review の後）
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -69,6 +75,18 @@ test("search はシンボリックリンクをたどらず、外側の内容を�
   );
   // 正規表現としては解釈しない
   assert.equal(readers.search({ text: "(a+)+$" }), "一致なし");
+});
+
+test("search は親ディレクトリがリンクに差し替えられても外側を読まない", () => {
+  const { readers, root, base } = fixture();
+  // Git 管理のパス src/a.js のうち、親の src を外側のディレクトリへのリンクに差し替える
+  const outsideDir = path.join(base, "outside-dir");
+  mkdirSync(outsideDir);
+  writeFileSync(path.join(outsideDir, "a.js"), "SECRET-IN-PARENT-LINK\n");
+  rmSync(path.join(root, "src"), { recursive: true });
+  symlinkSync(outsideDir, path.join(root, "src"));
+  assert.equal(readers.search({ text: "SECRET-IN-PARENT-LINK" }), "一致なし");
+  assert.throws(() => readers.readFile({ path: "src/a.js" }), /読めるのは/);
 });
 
 test("list_files は Git 管理のファイルだけを返し、glob で絞れる", () => {

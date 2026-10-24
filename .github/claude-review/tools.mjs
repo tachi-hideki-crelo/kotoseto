@@ -99,7 +99,15 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
       for (const file of trackedFiles()) {
         if (glob && !path.matchesGlob(file, glob)) continue;
         const full = path.join(root, file);
-        // シンボリックリンクはたどらない（外側のファイルを指していることがある）
+        // シンボリックリンクはたどらない（外側のファイルを指していることがある）。
+        // 親ディレクトリがリンクの場合もあるので、実体のパスが元のパスと同じで、root の中にあるものだけを読む。
+        let real;
+        try {
+          real = realpathSync(full);
+        } catch {
+          continue;
+        }
+        if (real !== full || !real.startsWith(root + path.sep)) continue;
         const info = lstatSync(full, { throwIfNoEntry: false });
         if (
           !info?.isFile() ||
