@@ -416,3 +416,46 @@ test("the memo saves once even when Safari delivers the release before the press
       operationId: crypto.randomUUID(),
     });
 });
+test("right clicks never save, and a keyboard retry after an empty title saves at once", async ({
+  page,
+}) => {
+  await login(page, "notes");
+  await page.getByRole("button", { name: "メモを追加", exact: true }).click();
+  const save = page.getByRole("button", { name: "メモを保存", exact: true });
+  const box = await save.boundingBox();
+  if (!box) throw new Error("Save button is missing");
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const send = (
+    type: "mousePressed" | "mouseReleased",
+    button: "left" | "right",
+  ) =>
+    cdp.send("Input.dispatchMouseEvent", { type, x, y, button, clickCount: 1 });
+  const title = page.getByLabel("メモのタイトル", { exact: true });
+  await title.fill(prefix());
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  for (let i = 0; i < 2; i++) {
+    await send("mousePressed", "right");
+    await send("mouseReleased", "right");
+  }
+  await expect(title).toBeVisible();
+  // タイトルが空のまま逆順で押すと入力エラーになり、直したあとのキーボード操作は1回で保存できる。
+  await title.fill("");
+  await send("mouseReleased", "left");
+  await send("mousePressed", "left");
+  await expect(title).toBeVisible();
+  const name = prefix();
+  await title.fill(name);
+  await save.focus();
+  await page.keyboard.press("Enter");
+  await expect(title).toBeHidden();
+  const notes = (await client().notes.list({ query: name })).notes;
+  expect(notes).toHaveLength(1);
+  for (const note of notes)
+    await client().notes.delete({
+      id: note.id,
+      version: 1,
+      operationId: crypto.randomUUID(),
+    });
+});

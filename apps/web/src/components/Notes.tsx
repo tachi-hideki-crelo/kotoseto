@@ -514,19 +514,27 @@ function NoteEditor({
                 // MacのSafariは日本語入力中にトラックパッドのタップで押すと、
                 // pointerup が pointerdown より先に届き click が起きない（WebKit bug 219670）。
                 // 離した直後に押下が届いたら、その場で保存する。
-                if (performance.now() - saveReleasedAt.current < 1000) {
+                if (
+                  event.isPrimary &&
+                  event.button === 0 &&
+                  performance.now() - saveReleasedAt.current < 1000
+                ) {
                   saveReleasedAt.current = 0;
-                  savedOnPress.current = true;
+                  // 入力エラーで送信されないときは、次の保存操作を止めない。
+                  savedOnPress.current = !!form.current?.checkValidity();
                   form.current?.requestSubmit();
                 }
               }}
-              onPointerUp={() => {
-                saveReleasedAt.current = performance.now();
+              onPointerUp={(event) => {
+                if (event.isPrimary && event.button === 0)
+                  saveReleasedAt.current = performance.now();
               }}
               onClick={(event) => {
                 saveReleasedAt.current = 0;
-                // 押下で保存済みなら、遅れて届いた click で二重に保存しない。
-                if (savedOnPress.current) event.preventDefault();
+                // 押下で保存済みなら、同じ操作で遅れて届いた click で二重に保存しない。
+                // キーボードでの操作（detail が 0）は別の操作なので止めない。
+                if (savedOnPress.current && event.detail > 0)
+                  event.preventDefault();
                 savedOnPress.current = false;
               }}
             >
