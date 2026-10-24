@@ -70,6 +70,8 @@ export interface WidgetPayload {
     ranges: WidgetRange[];
     // The newest memos, for a memo widget only.
     notes: Array<{ id: string; title: string; preview: string }>;
+    // A memo widget shows an "add memo" button.
+    addButton: boolean;
   }>;
 }
 
@@ -276,6 +278,7 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
               done,
             }))
           : [],
+      addButton: slot.kind === "notes" && (slot.addButton ?? false),
       notes:
         slot.kind === "notes"
           ? (slot.notes ?? []).map(({ id, title, preview }) => ({

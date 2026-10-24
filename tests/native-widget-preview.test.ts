@@ -67,6 +67,7 @@ const calendar: WidgetPayload["slots"][number] = {
   days: widgetMonthDays([{ date: "2026-10-09", count: 100 }], "2026-10-10"),
   ranges: [],
   notes: [],
+  addButton: false,
 };
 
 it("previews a full month with weekday headings and no slot, filters, task text or totals", () => {
@@ -169,4 +170,8 @@ it("lists memo titles and previews in a memo widget preview", () => {
   expect(
     texts(WidgetPreview({ slot: { ...memo, notes: [] } })).join(" "),
   ).toContain("メモはありません");
+  expect(visible).not.toContain("メモを追加");
+  expect(
+    texts(WidgetPreview({ slot: { ...memo, addButton: true } })),
+  ).toContain("＋ メモを追加");
 });

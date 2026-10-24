@@ -34,6 +34,8 @@ export const widgetSlotSchema = z
       .max(30)
       .nullish()
       .transform((value) => value || null),
+    // A memo widget's "add memo" button. Older clients omit it and keep it hidden.
+    addButton: z.boolean().default(false),
   })
   .refine((v) => v.kind !== "calendar" || v.period !== "none", {
     message: "カレンダーでは期限未設定を選択できません",
@@ -133,11 +135,11 @@ export async function saveWidgetSlot(ctx: Context, saved: WidgetSlot) {
           priority: "all",
           sort: "updated",
         }
-      : saved;
+      : { ...saved, addButton: false };
   if (input.projectId) await member(ctx, input.projectId);
   await sql(
     ctx,
-    "INSERT INTO widget_slots(user_id,slot,kind,project_id,assignee,period,priority,sort,name,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,assignee=excluded.assignee,period=excluded.period,priority=excluded.priority,sort=excluded.sort,name=excluded.name,updated_at=excluded.updated_at",
+    "INSERT INTO widget_slots(user_id,slot,kind,project_id,assignee,period,priority,sort,name,add_button,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET kind=excluded.kind,project_id=excluded.project_id,assignee=excluded.assignee,period=excluded.period,priority=excluded.priority,sort=excluded.sort,name=excluded.name,add_button=excluded.add_button,updated_at=excluded.updated_at",
     ctx.user.id,
     input.slot,
     input.kind,
@@ -147,6 +149,7 @@ export async function saveWidgetSlot(ctx: Context, saved: WidgetSlot) {
     input.priority,
     input.kind === "calendar" ? "due" : input.sort,
     input.name,
+    input.addButton ? 1 : 0,
     new Date().toISOString(),
   ).run();
   return { success: true };
@@ -217,11 +220,13 @@ interface WidgetTask {
   priority: Priority;
 }
 export async function readWidgets(ctx: Context) {
-  const saved = await rows<WidgetSlot>(
-    ctx,
-    "SELECT slot,kind,project_id AS projectId,assignee,period,priority,sort,name FROM widget_slots WHERE user_id=?",
-    ctx.user.id,
-  );
+  const saved = (
+    await rows<Omit<WidgetSlot, "addButton"> & { addButton: number }>(
+      ctx,
+      "SELECT slot,kind,project_id AS projectId,assignee,period,priority,sort,name,add_button AS addButton FROM widget_slots WHERE user_id=?",
+      ctx.user.id,
+    )
+  ).map((item) => ({ ...item, addButton: Boolean(item.addButton) }));
   const today = tokyoDate();
   const todayUtc = new Date(`${today}T00:00:00Z`);
   const weekEnd = new Date(todayUtc.getTime() + 6 * 86400000)
@@ -244,6 +249,7 @@ export async function readWidgets(ctx: Context) {
       priority: "all",
       sort: "due",
       name: null,
+      addButton: false,
     };
     const membership = config.projectId
       ? await sql(
@@ -344,6 +350,7 @@ export async function readWidgets(ctx: Context) {
       priority: config.priority,
       sort: config.sort,
       name: config.name,
+      addButton: config.addButton,
       title: config.name
         ? config.name
         : config.kind === "project"

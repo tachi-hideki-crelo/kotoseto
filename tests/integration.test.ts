@@ -189,7 +189,12 @@ beforeAll(async () => {
     "\n--> statement-breakpoint\n" +
     (await readFile("packages/db/migrations/0019_widget_sort.sql", "utf8")) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0020_widget_name.sql", "utf8"))
+    (await readFile("packages/db/migrations/0020_widget_name.sql", "utf8")) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile(
+      "packages/db/migrations/0021_widget_add_button.sql",
+      "utf8",
+    ))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -3339,6 +3344,7 @@ describe("mobile authorization and delivery", () => {
         title: "メモ",
         accessRevoked: false,
         tasks: [],
+        addButton: false,
       });
       const ids = memo.notes.map((note) => note.id);
       expect(ids[0]).toBe("widget-note-new");
@@ -3346,6 +3352,24 @@ describe("mobile authorization and delivery", () => {
       expect(ids).not.toContain("widget-note-other");
       expect(memo.notes[0].preview).toBe("一行目 二行目");
       expect((await owner.widgets.read()).slots[2].notes).toEqual([]);
+      const memoBase = {
+        slot: 4,
+        kind: "notes" as const,
+        projectId: null,
+        assignee: "me" as const,
+        period: "all" as const,
+        priority: "all" as const,
+        sort: "updated" as const,
+      };
+      await owner.widgets.configure({ ...memoBase, addButton: true });
+      expect((await owner.widgets.read()).slots[3].addButton).toBe(true);
+      // The add button belongs to memo widgets only.
+      await owner.widgets.configure({
+        ...memoBase,
+        kind: "mine",
+        addButton: true,
+      });
+      expect((await owner.widgets.read()).slots[3].addButton).toBe(false);
     } finally {
       await owner.widgets.configure({
         slot: 4,

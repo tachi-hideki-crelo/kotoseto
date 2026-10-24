@@ -12,6 +12,8 @@ export const HOME_MODES = [
   "notes",
 ] as const;
 export type HomeMode = (typeof HOME_MODES)[number];
+// The memo widget's add button links here to open an empty memo.
+export const NEW_NOTE_LINK = "new";
 const destination = z.object({
   project: idSchema.optional(),
   mode: z.enum(HOME_MODES).default("page"),
