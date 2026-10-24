@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.41\",\"versionCode\":42,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.41/0702a6ccdb992009a72835a5db242414739df018a47872aa125ddd5185f3799e.apk\",\"sha256\":\"0702a6ccdb992009a72835a5db242414739df018a47872aa125ddd5185f3799e\",\"notes\":\"ウィジェットに「メモ」の表示枠を追加し、自分のメモを一覧で見て開けるようにしました。メモ一覧は2列になり、保存ボタンはキーボード表示中も押しやすい位置に固定し、保存後は画面を閉じます。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.42\",\"versionCode\":43,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.42/7521b56ba0df66e20acaa1ee15a445b624a8cf898934b4a19094baacbeb4fdd5.apk\",\"sha256\":\"7521b56ba0df66e20acaa1ee15a445b624a8cf898934b4a19094baacbeb4fdd5\",\"notes\":\"メモのウィジェットに「メモを追加」ボタンを表示できるようにしました（ウィジェット設定でオン・オフ）。ボタンから新しいメモをすぐ書き始められます。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
