@@ -197,3 +197,10 @@ it("lists memo titles on an iOS memo widget instead of the empty task message", 
     ),
   ).toContain("メモはありません");
 });
+
+it("gives every widget setting row a theme text color so it stays readable in dark mode", () => {
+  const source = readFileSync("apps/native/src/app/widgets.tsx", "utf8");
+  // A bare Text falls back to black, which disappears on the dark background.
+  expect(source).not.toContain("<Text>");
+  expect(source).toContain("optionText: { color: colors.foreground }");
+});
