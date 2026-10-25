@@ -14,7 +14,8 @@
 1. **Claude レビュー**（GitHub Actions `.github/workflows/claude-review.yml`）
    - PR の作成時と push のたびに、自動でレビューし、PR にコメントする。
    - 最終行の `<!-- claude-review-verdict: PASS|FAIL -->` で判定する。
-   - 下書き・fork・Dependabot の PR では動かない（Secrets が渡らないため）。このときは、Claude レビュー無しで進めてよいか、持ち主に確認する。
+   - 下書きの PR では動かない（下書きを外すと動く）。fork と Dependabot の PR では、Secrets が渡らないため動かない。
+     fork と Dependabot の PR は、Claude レビュー無しで進めてよいか、持ち主に確認する。持ち主が認めたことは PR コメントに残す。
 2. **Pullfrog**（`.github/workflows/pullfrog.yml`、投稿者は `pullfrog[bot]`）
    - PR の作成時に、自動でレビューする。push 後の自動の再レビューはオフにしている。
    - `pullfrog.yml` の起動条件は `workflow_dispatch` だけだが、それで正しい。Pullfrog の GitHub アプリが、PR の作成時と `@pullfrog` のコメントのときに、このワークフローを起動する。ファイルだけを見て「PR では起動しない」と判断しない。
@@ -44,6 +45,7 @@
 
 ### 合格条件とマージ
 - Claude レビューが PASS で、Pullfrog と Gemini（試行中は Codex も）に、未対応の重大な指摘が無いこと。
+  fork や Dependabot の PR のように、レビュー役が動かない PR は、持ち主が「そのレビュー役無しで進めてよい」と認めたら、そのレビュー役の条件を外す（認めたことを PR コメントに残す）。
 - CI（テストなど）が通っていること。
 - **マージは、持ち主が確認してから。** 持ち主が明示しない限り、自動でマージしない。
 - Gemini の判定が出るまでマージしない。持ち主が「Gemini 無しでマージして」などと明示したときだけ、例外にする。
