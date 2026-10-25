@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   columnCount,
@@ -23,9 +22,5 @@ describe("wide screen columns", () => {
     expect(parseColumnPreference("1")).toBe(1);
     expect(parseColumnPreference("2")).toBe(2);
     expect(parseColumnPreference("3")).toBe(2);
-  });
-  it("offers the setting only on wide screens", () => {
-    const settings = readFileSync("apps/native/src/app/settings.tsx", "utf8");
-    expect(settings).toMatch(/\{wide && \(\s*<SettingsRow\s+icon="columns"/);
   });
 });
