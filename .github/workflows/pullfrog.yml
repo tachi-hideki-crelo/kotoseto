@@ -17,6 +17,8 @@ permissions:
 jobs:
   pullfrog:
     runs-on: ubuntu-latest
+    # 止まったときに Actions の利用枠を使い切らないよう、上限を付ける（普段は数分、長くても 20 分ほどで終わる）
+    timeout-minutes: 30
     permissions:
       id-token: write
       contents: read
