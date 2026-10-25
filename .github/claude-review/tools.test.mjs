@@ -89,6 +89,35 @@ test("search は親ディレクトリがリンクに差し替えられても外�
   assert.throws(() => readers.readFile({ path: "src/a.js" }), /読めるのは/);
 });
 
+test("長い行は黙って切らず、col_offset で続きを読める。search は一致箇所の前後を返す", () => {
+  const { readers, root } = fixture();
+  const long = `${"a".repeat(2500)}NEEDLE${"b".repeat(10)}`;
+  writeFileSync(path.join(root, "src", "long.js"), `${long}\n`);
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  assert.match(readers.readFile({ path: "src/long.js" }), /全 2516 文字/);
+  assert.match(
+    readers.readFile({ path: "src/long.js", col_offset: 2400 }),
+    /NEEDLE/,
+  );
+  assert.match(
+    readers.search({ text: "NEEDLE" }),
+    /src\/long\.js:1: \[2400 文字目から\] a+NEEDLE/,
+  );
+  // 短い行には注記を付けない
+  assert.doesNotMatch(
+    readers.readFile({ path: "src/a.js", col_offset: 100 }),
+    /全 \d+ 文字/,
+  );
+  // 出力全体の上限を超える分は省略し、その旨を示す
+  writeFileSync(
+    path.join(root, "src", "big.js"),
+    `${"x".repeat(19000)}\n`.repeat(20),
+  );
+  const big = readers.readFile({ path: "src/big.js", col_limit: 20000 });
+  assert.ok(big.length < 210_000);
+  assert.match(big, /出力が長すぎるため/);
+});
+
 test("list_files は Git 管理のファイルだけを返し、glob で絞れる", () => {
   const { readers } = fixture();
   assert.equal(readers.listFiles({ glob: "src/**/*.js" }), "src/a.js");

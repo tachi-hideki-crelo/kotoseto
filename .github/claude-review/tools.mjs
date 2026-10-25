@@ -19,6 +19,9 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_SEARCH_FILE_BYTES = 1024 * 1024;
 const MAX_MATCHES = 300;
 const MAX_LISTED = 2000;
+const DEFAULT_COLUMNS = 2000;
+// 1 回の read_file で返す文字数の上限（大きすぎるとレビューの文脈や予算を使い切る）
+const MAX_OUTPUT_CHARS = 200_000;
 
 // ツールの中身。テストから直接呼べるよう、MCP サーバーとは分けておく。失敗は例外で返す。
 export function createRepoReaders({ root: rootDir, diffPath }) {
@@ -60,7 +63,14 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
   }
 
   return {
-    readFile({ path: requested, offset = 1, limit = 2000 }) {
+    // 長い行（圧縮された JS など）は黙って切らず、何文字中のどこまでかを示し、col_offset で続きを読めるようにする
+    readFile({
+      path: requested,
+      offset = 1,
+      limit = 2000,
+      col_offset: colOffset = 0,
+      col_limit: colLimit = DEFAULT_COLUMNS,
+    }) {
       const file = resolveInside(requested);
       const info = statSync(file);
       if (!info.isFile())
@@ -70,12 +80,29 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
       const lines = readFileSync(file, "utf8").split("\n");
       const slice = lines
         .slice(offset - 1, offset - 1 + limit)
-        .map((line, i) => `${offset + i}\t${line.slice(0, 2000)}`);
-      const rest = lines.length - (offset - 1 + slice.length);
-      return (
-        slice.join("\n") +
-        (rest > 0 ? `\n…（残り ${rest} 行。offset を進めて読む）` : "")
-      );
+        .map((line, i) => {
+          const part = line.slice(colOffset, colOffset + colLimit);
+          // 表示した範囲の外に文字がある行だけに注記を付ける（短い行には付けない）
+          const cut =
+            line.length > colOffset + colLimit ||
+            (colOffset > 0 && line.length > colOffset);
+          return `${offset + i}\t${part}${cut ? ` …（この行は全 ${line.length} 文字。${colOffset} 文字目から ${part.length} 文字を表示。col_offset で続きを読む）` : ""}`;
+        });
+      let shown = 0;
+      let size = 0;
+      while (
+        shown < slice.length &&
+        size + slice[shown].length + 1 <= MAX_OUTPUT_CHARS
+      )
+        size += slice[shown++].length + 1;
+      const rest = lines.length - (offset - 1 + shown);
+      const note =
+        shown < slice.length
+          ? `\n…（出力が長すぎるため ${offset + shown} 行目以降は省略。offset や limit / col_limit を小さくして読む）`
+          : rest > 0
+            ? `\n…（残り ${rest} 行。offset を進めて読む）`
+            : "";
+      return slice.slice(0, shown).join("\n") + note;
     },
 
     listFiles({ glob } = {}) {
@@ -118,8 +145,14 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
         const lines = readFileSync(full, "utf8").split("\n");
         for (let i = 0; i < lines.length && matches.length < MAX_MATCHES; i++) {
           const line = ignoreCase ? lines[i].toLowerCase() : lines[i];
-          if (line.includes(wanted))
-            matches.push(`${file}:${i + 1}: ${lines[i].slice(0, 300)}`);
+          const at = line.indexOf(wanted);
+          if (at === -1) continue;
+          // 一致した位置の前後を返す（長い行でも、一致箇所が切り捨てで消えないようにする）
+          const start = Math.max(0, at - 100);
+          const snippet = lines[i].slice(start, start + 300);
+          matches.push(
+            `${file}:${i + 1}:${start > 0 || lines[i].length > start + 300 ? ` [${start} 文字目から]` : ""} ${snippet}`,
+          );
         }
         if (matches.length >= MAX_MATCHES) break;
       }
@@ -147,11 +180,13 @@ export function createRepoTools(options) {
     tools: [
       tool(
         "read_file",
-        "PR のチェックアウト内のファイル、または差分ファイルを、行番号付きで読む。path はチェックアウトからの相対パスか、指示にある差分ファイルの絶対パス。",
+        "PR のチェックアウト内のファイル、または差分ファイルを、行番号付きで読む。path はチェックアウトからの相対パスか、指示にある差分ファイルの絶対パス。長い行は col_offset / col_limit（文字位置）で続きを読める。",
         {
           path: z.string(),
           offset: z.number().int().min(1).optional(),
           limit: z.number().int().min(1).max(2000).optional(),
+          col_offset: z.number().int().min(0).optional(),
+          col_limit: z.number().int().min(1).max(20000).optional(),
         },
         run((args) => readers.readFile(args)),
       ),
