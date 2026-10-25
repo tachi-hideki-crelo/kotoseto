@@ -82,11 +82,15 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
         .slice(offset - 1, offset - 1 + limit)
         .map((line, i) => {
           const part = line.slice(colOffset, colOffset + colLimit);
-          // 表示した範囲の外に文字がある行だけに注記を付ける（短い行には付けない）
-          const cut =
-            line.length > colOffset + colLimit ||
-            (colOffset > 0 && line.length > colOffset);
-          return `${offset + i}\t${part}${cut ? ` …（この行は全 ${line.length} 文字。${colOffset} 文字目から ${part.length} 文字を表示。col_offset で続きを読む）` : ""}`;
+          // 続きがある行だけに「続きを読む」と書く。col_offset で途中から行末まで読んだ行は、そう分かるようにする。
+          // col_offset より短い行には注記を付けない（短い行が注記だらけにならないように）。
+          let note = "";
+          if (line.length > colOffset + colLimit) {
+            note = ` …（この行は全 ${line.length} 文字。${colOffset} 文字目から ${part.length} 文字を表示。col_offset で続きを読む）`;
+          } else if (colOffset > 0 && line.length > colOffset) {
+            note = ` （この行は全 ${line.length} 文字。${colOffset} 文字目から行末まで表示）`;
+          }
+          return `${offset + i}\t${part}${note}`;
         });
       let shown = 0;
       let size = 0;
@@ -121,7 +125,12 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
     // 正規表現は使わない（重い正規表現でレビューを止められないよう、ただの文字列一致にする）
     search({ text: needle, glob, ignore_case: ignoreCase }) {
       if (!needle) throw new Error("検索する文字列が空です");
-      const wanted = ignoreCase ? needle.toLowerCase() : needle;
+      // 文字列は正規表現の記号をすべてエスケープして、ただの文字列一致として探す（重い正規表現にはならない）。
+      // 大文字・小文字を区別しない場合も、元の行の上で位置を求める（小文字化で文字数が変わる文字があってもずれない）。
+      const pattern = new RegExp(
+        needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        ignoreCase ? "iu" : "u",
+      );
       const matches = [];
       for (const file of trackedFiles()) {
         if (glob && !path.matchesGlob(file, glob)) continue;
@@ -144,15 +153,14 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
           continue;
         const lines = readFileSync(full, "utf8").split("\n");
         for (let i = 0; i < lines.length && matches.length < MAX_MATCHES; i++) {
-          const line = ignoreCase ? lines[i].toLowerCase() : lines[i];
-          const at = line.indexOf(wanted);
+          const at = lines[i].search(pattern);
           if (at === -1) continue;
           // 一致した位置の前後を返す（長い行でも、一致箇所が切り捨てで消えないようにする）
           const start = Math.max(0, at - 100);
           const snippet = lines[i].slice(start, start + 300);
-          matches.push(
-            `${file}:${i + 1}:${start > 0 || lines[i].length > start + 300 ? ` [${start} 文字目から]` : ""} ${snippet}`,
-          );
+          const head = start > 0 ? ` [${start} 文字目から]` : "";
+          const tail = lines[i].length > start + 300 ? " …" : "";
+          matches.push(`${file}:${i + 1}:${head} ${snippet}${tail}`);
         }
         if (matches.length >= MAX_MATCHES) break;
       }

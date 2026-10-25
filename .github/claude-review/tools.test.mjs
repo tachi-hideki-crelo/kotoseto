@@ -103,6 +103,35 @@ test("長い行は黙って切らず、col_offset で続きを読める。search
     readers.search({ text: "NEEDLE" }),
     /src\/long\.js:1: \[2400 文字目から\] a+NEEDLE/,
   );
+  // 途中から行末まで読んだときは「続きを読む」と書かない
+  const tailPart = readers.readFile({ path: "src/long.js", col_offset: 2500 });
+  assert.match(tailPart, /2500 文字目から行末まで表示/);
+  assert.doesNotMatch(tailPart, /続きを読む/);
+  // 一致箇所が先頭近くなら「0 文字目から」とは書かない
+  writeFileSync(
+    path.join(root, "src", "head.js"),
+    `HEADNEEDLE${"c".repeat(500)}\n`,
+  );
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  const headHit = readers.search({ text: "HEADNEEDLE" });
+  assert.doesNotMatch(headHit, /0 文字目から/);
+  assert.match(headHit, /src\/head\.js:1: HEADNEEDLEc+ …$/);
+  // 小文字化で文字数が変わる文字（İ）が前にあっても、一致箇所を含む抜粋を返す
+  writeFileSync(
+    path.join(root, "src", "turkish.js"),
+    `${"İ".repeat(150)}NEEDLE\n`,
+  );
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  assert.match(
+    readers.search({
+      text: "needle",
+      ignore_case: true,
+      glob: "src/turkish.js",
+    }),
+    /NEEDLE/,
+  );
+  // 正規表現の記号は、ただの文字として探す
+  assert.equal(readers.search({ text: "a.b" }), "一致なし");
   // 短い行には注記を付けない
   assert.doesNotMatch(
     readers.readFile({ path: "src/a.js", col_offset: 100 }),
