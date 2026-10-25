@@ -89,6 +89,75 @@ test("search は親ディレクトリがリンクに差し替えられても外�
   assert.throws(() => readers.readFile({ path: "src/a.js" }), /読めるのは/);
 });
 
+test("長い行は黙って切らず、col_offset で続きを読める。search は一致箇所の前後を返す", () => {
+  const { readers, root } = fixture();
+  const long = `${"a".repeat(2500)}NEEDLE${"b".repeat(10)}`;
+  writeFileSync(path.join(root, "src", "long.js"), `${long}\n`);
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  assert.match(readers.readFile({ path: "src/long.js" }), /全 2516 文字/);
+  assert.match(
+    readers.readFile({ path: "src/long.js", col_offset: 2400 }),
+    /NEEDLE/,
+  );
+  assert.match(
+    readers.search({ text: "NEEDLE" }),
+    /src\/long\.js:1: \[2400 文字目から\] a+NEEDLE/,
+  );
+  // 途中から行末まで読んだときは「続きを読む」と書かない
+  const tailPart = readers.readFile({ path: "src/long.js", col_offset: 2500 });
+  assert.match(tailPart, /2500 文字目から行末まで表示/);
+  assert.doesNotMatch(tailPart, /続きを読む/);
+  // 一致箇所が先頭近くなら「0 文字目から」とは書かない
+  writeFileSync(
+    path.join(root, "src", "head.js"),
+    `HEADNEEDLE${"c".repeat(500)}\n`,
+  );
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  const headHit = readers.search({ text: "HEADNEEDLE" });
+  assert.doesNotMatch(headHit, /0 文字目から/);
+  assert.match(headHit, /src\/head\.js:1: HEADNEEDLEc+ …$/);
+  // 小文字化で文字数が変わる文字（İ）が前にあっても、一致箇所を含む抜粋を返す
+  writeFileSync(
+    path.join(root, "src", "turkish.js"),
+    `${"İ".repeat(150)}NEEDLE\n`,
+  );
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  assert.match(
+    readers.search({
+      text: "needle",
+      ignore_case: true,
+      glob: "src/turkish.js",
+    }),
+    /NEEDLE/,
+  );
+  // 正規表現の記号は、ただの文字として探す
+  assert.equal(readers.search({ text: "a.b" }), "一致なし");
+  // col_offset より短い行は、空にせず全文を注記なしで表示する
+  const shortLines = readers.readFile({ path: "src/a.js", col_offset: 100 });
+  assert.match(shortLines, /^1\tconst token = 1;$/m);
+  assert.doesNotMatch(shortLines, /全 \d+ 文字/);
+  // 区切りが絵文字（サロゲートペア）の途中に来ても、文字を壊さない
+  writeFileSync(
+    path.join(root, "src", "emoji.js"),
+    `${"a".repeat(1999)}😀${"b".repeat(10)}\n`,
+  );
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  const firstChunk = readers.readFile({ path: "src/emoji.js" });
+  assert.doesNotMatch(firstChunk, /[\ud800-\udbff](?![\udc00-\udfff])/);
+  assert.match(
+    readers.readFile({ path: "src/emoji.js", col_offset: 1999 }),
+    /^1\t😀b+/,
+  );
+  // 出力全体の上限を超える分は省略し、その旨を示す
+  writeFileSync(
+    path.join(root, "src", "big.js"),
+    `${"x".repeat(19000)}\n`.repeat(20),
+  );
+  const big = readers.readFile({ path: "src/big.js", col_limit: 20000 });
+  assert.ok(big.length < 210_000);
+  assert.match(big, /出力が長すぎるため/);
+});
+
 test("list_files は Git 管理のファイルだけを返し、glob で絞れる", () => {
   const { readers } = fixture();
   assert.equal(readers.listFiles({ glob: "src/**/*.js" }), "src/a.js");
