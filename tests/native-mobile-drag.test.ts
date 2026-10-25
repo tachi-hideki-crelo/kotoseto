@@ -87,6 +87,10 @@ describe("mobile long-press drag targets", () => {
     expect(dropPlacement("view", rect, { x: 100, y: 30 })).toBe("before");
     expect(dropPlacement("view", rect, { x: 20, y: 90 })).toBe("after");
   });
+  it("uses horizontal insertion for view panels laid out in two columns", () => {
+    expect(dropPlacement("view", rect, { x: 100, y: 30 }, true)).toBe("after");
+    expect(dropPlacement("view", rect, { x: 20, y: 90 }, true)).toBe("before");
+  });
 });
 
 describe("mobile layout insertion and conflict retry", () => {

@@ -57,6 +57,15 @@ vi.mock("../apps/native/src/lib/workspace", () => ({
     refresh: vi.fn(),
   }),
 }));
+vi.mock("../apps/native/src/lib/columns-context", () => ({
+  ColumnProvider: ({ children }: { children: ReactNode }) => children,
+  useColumns: () => ({
+    wide: false,
+    columns: 1,
+    preference: 2,
+    setPreference: () => {},
+  }),
+}));
 vi.mock("../apps/native/src/lib/api", () => ({
   errorMessage: (cause: unknown) =>
     cause instanceof Error ? cause.message : "通信できませんでした",

@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { KeyboardAvoidingView } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppUpdateNotice } from "../components/AppUpdateNotice";
+import { ColumnProvider } from "../lib/columns-context";
 import { AppThemeProvider, darkColors, useAppColors } from "../lib/theme";
 import { useWorkspace, WorkspaceProvider } from "../lib/workspace";
 
@@ -13,9 +14,11 @@ export const unstable_settings = { anchor: "index" };
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <WorkspaceProvider>
-        <WorkspaceTheme />
-      </WorkspaceProvider>
+      <ColumnProvider>
+        <WorkspaceProvider>
+          <WorkspaceTheme />
+        </WorkspaceProvider>
+      </ColumnProvider>
     </SafeAreaProvider>
   );
 }

@@ -4,12 +4,14 @@ import { ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsHeader, SettingsRow } from "../components/SettingsMenu";
 import { installedAppVersion } from "../lib/app-updates";
+import { useColumns } from "../lib/columns-context";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 
 export default function SettingsRoute() {
   const { styles } = useThemedStyles(createStyles);
   const { data, error, authInvalid } = useWorkspace();
+  const { wide } = useColumns();
   const [version, setVersion] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
@@ -69,6 +71,19 @@ export default function SettingsRoute() {
                 })
               }
             />
+            {wide && (
+              <SettingsRow
+                icon="columns"
+                title="広い画面のカラム数"
+                description="折りたたみを開いたときや横向きで1カラム・2カラムを選びます"
+                onPress={() =>
+                  router.push({
+                    pathname: "/display-settings",
+                    params: { section: "columns" },
+                  })
+                }
+              />
+            )}
             <SettingsRow
               icon="completed"
               title="完了したタスクの表示"
