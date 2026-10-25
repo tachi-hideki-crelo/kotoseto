@@ -23,6 +23,17 @@ const DEFAULT_COLUMNS = 2000;
 // 1 回の read_file で返す文字数の上限（大きすぎるとレビューの文脈や予算を使い切る）
 const MAX_OUTPUT_CHARS = 200_000;
 
+// 文字列を [start, end) で切る。絵文字などのサロゲートペアの途中で切らないよう、境界を前にずらす。
+function sliceSafe(text, start, end) {
+  const isLow = (i) =>
+    i > 0 && i < text.length && (text.charCodeAt(i) & 0xfc00) === 0xdc00;
+  let s = Math.max(0, start);
+  let e = Math.min(text.length, end);
+  if (isLow(s)) s -= 1;
+  if (isLow(e)) e -= 1;
+  return { text: text.slice(s, e), start: s, end: e };
+}
+
 // ツールの中身。テストから直接呼べるよう、MCP サーバーとは分けておく。失敗は例外で返す。
 export function createRepoReaders({ root: rootDir, diffPath }) {
   const root = realpathSync(rootDir);
@@ -81,16 +92,17 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
       const slice = lines
         .slice(offset - 1, offset - 1 + limit)
         .map((line, i) => {
-          const part = line.slice(colOffset, colOffset + colLimit);
-          // 続きがある行だけに「続きを読む」と書く。col_offset で途中から行末まで読んだ行は、そう分かるようにする。
-          // col_offset より短い行には注記を付けない（短い行が注記だらけにならないように）。
+          // col_offset は長い行の続きを読むためのもの。その位置に届かない短い行は、空にせず全文を表示する。
+          const from = line.length > colOffset ? colOffset : 0;
+          const part = sliceSafe(line, from, from + colLimit);
+          // 続きがある行だけに「続きを読む」と書く。途中から行末まで読んだ行は、そう分かるようにする。
           let note = "";
-          if (line.length > colOffset + colLimit) {
-            note = ` …（この行は全 ${line.length} 文字。${colOffset} 文字目から ${part.length} 文字を表示。col_offset で続きを読む）`;
-          } else if (colOffset > 0 && line.length > colOffset) {
-            note = ` （この行は全 ${line.length} 文字。${colOffset} 文字目から行末まで表示）`;
+          if (line.length > part.end) {
+            note = ` …（この行は全 ${line.length} 文字。${part.start} 文字目から ${part.text.length} 文字を表示。col_offset で続きを読む）`;
+          } else if (part.start > 0) {
+            note = ` （この行は全 ${line.length} 文字。${part.start} 文字目から行末まで表示）`;
           }
-          return `${offset + i}\t${part}${note}`;
+          return `${offset + i}\t${part.text}${note}`;
         });
       let shown = 0;
       let size = 0;
@@ -156,11 +168,11 @@ export function createRepoReaders({ root: rootDir, diffPath }) {
           const at = lines[i].search(pattern);
           if (at === -1) continue;
           // 一致した位置の前後を返す（長い行でも、一致箇所が切り捨てで消えないようにする）
-          const start = Math.max(0, at - 100);
-          const snippet = lines[i].slice(start, start + 300);
-          const head = start > 0 ? ` [${start} 文字目から]` : "";
-          const tail = lines[i].length > start + 300 ? " …" : "";
-          matches.push(`${file}:${i + 1}:${head} ${snippet}${tail}`);
+          const snippet = sliceSafe(lines[i], at - 100, at + 200);
+          const head =
+            snippet.start > 0 ? ` [${snippet.start} 文字目から]` : "";
+          const tail = lines[i].length > snippet.end ? " …" : "";
+          matches.push(`${file}:${i + 1}:${head} ${snippet.text}${tail}`);
         }
         if (matches.length >= MAX_MATCHES) break;
       }

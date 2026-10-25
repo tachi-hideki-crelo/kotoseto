@@ -132,10 +132,21 @@ test("長い行は黙って切らず、col_offset で続きを読める。search
   );
   // 正規表現の記号は、ただの文字として探す
   assert.equal(readers.search({ text: "a.b" }), "一致なし");
-  // 短い行には注記を付けない
-  assert.doesNotMatch(
-    readers.readFile({ path: "src/a.js", col_offset: 100 }),
-    /全 \d+ 文字/,
+  // col_offset より短い行は、空にせず全文を注記なしで表示する
+  const shortLines = readers.readFile({ path: "src/a.js", col_offset: 100 });
+  assert.match(shortLines, /^1\tconst token = 1;$/m);
+  assert.doesNotMatch(shortLines, /全 \d+ 文字/);
+  // 区切りが絵文字（サロゲートペア）の途中に来ても、文字を壊さない
+  writeFileSync(
+    path.join(root, "src", "emoji.js"),
+    `${"a".repeat(1999)}😀${"b".repeat(10)}\n`,
+  );
+  execFileSync("git", ["add", "-A"], { cwd: root });
+  const firstChunk = readers.readFile({ path: "src/emoji.js" });
+  assert.doesNotMatch(firstChunk, /[\ud800-\udbff](?![\udc00-\udfff])/);
+  assert.match(
+    readers.readFile({ path: "src/emoji.js", col_offset: 1999 }),
+    /^1\t😀b+/,
   );
   // 出力全体の上限を超える分は省略し、その旨を示す
   writeFileSync(
