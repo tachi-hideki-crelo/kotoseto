@@ -14,8 +14,10 @@
 1. **Claude レビュー**（GitHub Actions `.github/workflows/claude-review.yml`）
    - PR の作成時と push のたびに、自動でレビューし、PR にコメントする。
    - 最終行の `<!-- claude-review-verdict: PASS|FAIL -->` で判定する。
+   - 下書き・fork・Dependabot の PR では動かない（Secrets が渡らないため）。このときは、Claude レビュー無しで進めてよいか、持ち主に確認する。
 2. **Pullfrog**（`.github/workflows/pullfrog.yml`、投稿者は `pullfrog[bot]`）
    - PR の作成時に、自動でレビューする。push 後の自動の再レビューはオフにしている。
+   - `pullfrog.yml` の起動条件は `workflow_dispatch` だけだが、それで正しい。Pullfrog の GitHub アプリが、PR の作成時と `@pullfrog` のコメントのときに、このワークフローを起動する。ファイルだけを見て「PR では起動しない」と判断しない。
    - 再レビューを頼むときは、依頼の文を付ける。`@pullfrog` だけだと、レビューされないことがある。
      ```bash
      gh pr comment <PR番号> --body "@pullfrog この PR の最新コミットまでの変更をレビューしてください"
@@ -25,13 +27,14 @@
    - 持ち主の Mac が、開いている PR を 1 分ごとに見回り、まだレビューが無い PR を自動でレビューして、PR にコメントする。
    - 最終行の `<!-- gemini-review-verdict: PASS|FAIL -->`（試行中は `<!-- codex-review-verdict: ... -->` も）で判定する。
    - クラウドのセッションからは実行できない。Mac が閉じている間は付かないので、付くまで待つ。
+   - 下書き・fork・Dependabot の PR はレビューしない。下書きを外すと、レビューが付く。
    - 再レビューを頼むときは、PR に `/local-review` とだけコメントする。
      ```bash
      gh pr comment <PR番号> --body "/local-review"
      ```
 
 ### 流れ
-1. **PR を作る:** 3 つのレビュー（Claude・Pullfrog・Gemini）が揃うまで待つ。
+1. **PR を作る:** 3 つのレビュー（Claude・Pullfrog・Gemini）が揃うまで待つ（対象外のレビュー役は待たない）。
 2. **直す:** 指摘（blocker / major、および妥当な minor）を直して push する。この間は、Claude レビューだけを待つ。
    妥当でない指摘は、理由を PR コメントに残して対応しない。
 3. **最後の確認:** Claude レビューが PASS になり、ほかの指摘にも対応し終えたら、次の 2 つを 1 回だけ頼む。
