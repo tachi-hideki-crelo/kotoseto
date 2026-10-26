@@ -2,6 +2,12 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## Android 0.1.44: 折りたたみ・横画面で1カラム/2カラムの切り替え（2026-10-26。配布設定はPRで反映、実機確認待ち）
+
+- PR #44（画面幅600dp以上のときだけ、ホームのビュー・一覧/カード・過去のタスクを2カラム表示にし、設定「広い画面のカラム数」で1カラムにも切り替えられるようにする。`app.json` の `orientation` を `default` にして横向きを許可）を含む。
+- Android `0.1.44` / versionCode `45` を `eas build --local`（EASの認証情報で署名、JDK 17・Android SDK 36）で作成した。`:kotoseto-glance:testReleaseUnitTest` は18件すべて合格した。パッケージ名・versionName・versionCode、署名証明書が配布中の0.1.43と同一（SHA-256 `e74f6219…375d`）、署名はv2のみであることを確認した。`aapt2 dump badging` の出力は、バージョン行と、縦向き固定をやめたことで消えた `uses-feature android.hardware.screen.portrait`（とそのimplied-feature）以外0.1.43と一致した。MainActivityの `screenOrientation` は `portrait` から `unspecified` になった。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソース・更新プロトコルv3の一致を確認した。同梱ソースに `columns-context.tsx` と `WIDE_SCREEN_MIN_WIDTH = 600`、バンドルに `kotoseto.columns` が含まれ、0.1.43には含まれないことを確認した。110,448,050バイト、SHA-256 `ac4fa1dbaae7ecca2064551f0e2cdedfa563a01142a29694a91dc3f41f6869b1`。
+- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.44-<sha256>.apk` へ登録し、取得し直したファイルのSHA-256が一致することを確認した。`ANDROID_RELEASE` の切り替えはこのPRのマージ後の本番公開で行う。実機でのインストール・横向きや折りたたみを開いた状態での表示は未確認。
+
 ## Android 0.1.43: ウィジェット設定のダークテーマ文字色（2026-10-24。配布設定はPRで反映、実機確認待ち）
 
 - PR #38（ウィジェット設定画面の選択肢の文字色をテーマの前景色にし、ダークテーマで黒文字にならないようにする）を含む。
