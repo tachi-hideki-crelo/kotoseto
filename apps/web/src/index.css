@@ -1611,7 +1611,7 @@ h1 {
 }
 .task-card-draggable {
   cursor: grab;
-  touch-action: none;
+  touch-action: auto;
   user-select: none;
 }
 .description-mark {
@@ -4082,12 +4082,13 @@ dialog::backdrop {
     gap: 10px;
   }
   .content-tabs > button {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
     justify-content: center;
     font-size: 12px;
     line-height: 1.4;
     gap: 4px;
+    white-space: nowrap;
   }
   .content-tabs > button > svg,
   .content-tabs > .tab-spacer {
@@ -4223,6 +4224,15 @@ dialog::backdrop {
   align-items: center;
   gap: 12px;
   margin-bottom: 14px;
+}
+@media (max-width: 340px) {
+  .content-tabs {
+    gap: 4px;
+  }
+  .content-tabs > button {
+    font-size: 11px;
+    gap: 2px;
+  }
 }
 @media (max-width: 600px) {
   .chat-project-picker {
