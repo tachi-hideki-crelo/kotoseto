@@ -5,6 +5,7 @@ import {
   parseColumnPreference,
   parseViewColumns,
   viewColumnCount,
+  viewColumnOverride,
   withViewColumns,
 } from "../apps/native/src/lib/columns";
 
@@ -53,5 +54,17 @@ describe("per-view columns", () => {
     expect(withViewColumns({ a: 1 }, "b", 2)).toEqual({ a: 1, b: 2 });
     expect(withViewColumns({ a: 1, b: 2 }, "a", 2)).toEqual({ a: 2, b: 2 });
     expect(withViewColumns({ a: 1, b: 2 }, "a", null)).toEqual({ b: 2 });
+  });
+  it("treats ids like constructor and __proto__ as ordinary keys", () => {
+    expect(viewColumnCount(690, 2, {}, "constructor")).toBe(2);
+    expect(viewColumnOverride({}, "toString")).toBeUndefined();
+    const stored = parseViewColumns('{"__proto__":1,"constructor":2}');
+    expect(viewColumnOverride(stored, "__proto__")).toBe(1);
+    expect(viewColumnCount(690, 2, stored, "__proto__")).toBe(1);
+    expect(viewColumnCount(690, 1, stored, "constructor")).toBe(2);
+    const updated = withViewColumns(stored, "__proto__", null);
+    expect(viewColumnOverride(updated, "__proto__")).toBeUndefined();
+    expect(viewColumnOverride(updated, "constructor")).toBe(2);
+    expect(Object.getPrototypeOf(updated)).toBe(Object.prototype);
   });
 });

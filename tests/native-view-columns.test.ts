@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   wide: false,
   viewColumns: {} as Record<string, 1 | 2>,
   setViewColumns: vi.fn(),
+  alert: vi.fn(),
+  save: vi.fn(async () => ({})),
 }));
 function textOf(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return `${node}`;
@@ -23,7 +25,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
 vi.mock("react-native", () => ({
-  Alert: { alert: vi.fn() },
+  Alert: { alert: state.alert },
   Pressable: (props: { children?: ReactNode; onPress: () => void }) => {
     state.buttons.set(textOf(props.children).replace(/^✓ /, ""), props.onPress);
     return createElement("button", { type: "button" }, props.children);
@@ -43,7 +45,7 @@ vi.mock("react-native-safe-area-context", () => ({
     createElement("div", {}, children),
 }));
 vi.mock("../apps/native/src/lib/api", () => ({
-  api: {},
+  api: { layout: { save: state.save } },
   errorMessage: (cause: unknown) => String(cause),
 }));
 vi.mock("../apps/native/src/lib/workspace", () => ({
@@ -59,6 +61,18 @@ vi.mock("../apps/native/src/lib/workspace", () => ({
           {
             id: "view-a",
             title: "ビューA",
+            type: "list",
+            width: 1,
+            projectId: null,
+            status: "all",
+            assignee: "all",
+            priority: "all",
+            sort: "due",
+            period: "all",
+          },
+          {
+            id: "view-b",
+            title: "ビューB",
             type: "list",
             width: 1,
             projectId: null,
@@ -101,6 +115,8 @@ beforeEach(() => {
   state.wide = false;
   state.viewColumns = {};
   state.setViewColumns.mockClear();
+  state.alert.mockClear();
+  state.save.mockClear();
 });
 
 describe("per-view width in the view editor", () => {
@@ -122,5 +138,34 @@ describe("per-view width in the view editor", () => {
     state.viewColumns = { "view-a": 2 };
     expect(render()).toContain("半幅（2カラム）");
     expect(render()).toContain("全体の設定に従う");
+  });
+  it("drops the stored width once the view is deleted", async () => {
+    render();
+    state.buttons.get("ビューを削除")?.();
+    const buttons = state.alert.mock.calls[0]?.[2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    buttons.find((button) => button.text === "削除")?.onPress?.();
+    await vi.waitFor(() =>
+      expect(state.setViewColumns).toHaveBeenCalledExactlyOnceWith(
+        "view-a",
+        null,
+      ),
+    );
+    expect(state.save).toHaveBeenCalledOnce();
+  });
+  it("keeps the stored width when deleting the view fails", async () => {
+    state.save.mockRejectedValueOnce(new Error("offline"));
+    render();
+    state.buttons.get("ビューを削除")?.();
+    const buttons = state.alert.mock.calls[0]?.[2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    buttons.find((button) => button.text === "削除")?.onPress?.();
+    await vi.waitFor(() => expect(state.save).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(state.setViewColumns).not.toHaveBeenCalled();
   });
 });

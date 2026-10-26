@@ -30,12 +30,26 @@ export function parseViewColumns(raw: string | null): ViewColumns {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       return {};
     const result: ViewColumns = {};
+    // defineProperty keeps ids such as "__proto__" as plain own keys.
     for (const [id, value] of Object.entries(parsed))
-      if (value === 1 || value === 2) result[id] = value;
+      if (value === 1 || value === 2)
+        Object.defineProperty(result, id, {
+          value,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
     return result;
   } catch {
     return {};
   }
+}
+// Only own keys count: an id like "constructor" must not read inherited members.
+export function viewColumnOverride(
+  overrides: ViewColumns,
+  viewId: string,
+): ColumnPreference | undefined {
+  return Object.hasOwn(overrides, viewId) ? overrides[viewId] : undefined;
 }
 // A view spans the full width (1) or half of it (2) on wide screens.
 export function viewColumnCount(
@@ -44,7 +58,10 @@ export function viewColumnCount(
   overrides: ViewColumns,
   viewId: string,
 ): ColumnPreference {
-  return columnCount(width, overrides[viewId] ?? preference);
+  return columnCount(
+    width,
+    viewColumnOverride(overrides, viewId) ?? preference,
+  );
 }
 export function withViewColumns(
   overrides: ViewColumns,

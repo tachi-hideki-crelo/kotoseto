@@ -26,6 +26,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../../lib/api";
+import { viewColumnOverride } from "../../lib/columns";
 import { useColumns } from "../../lib/columns-context";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
@@ -404,6 +405,8 @@ function ViewEditor({
         operationId: pendingDelete.current.id,
       });
       pendingDelete.current = null;
+      // The view is gone, so drop its device-only width as well.
+      setViewColumns(id, null);
       await workspace.refresh(true);
       router.back();
     } catch (cause) {
@@ -568,7 +571,7 @@ function ViewEditor({
           <>
             <Choice
               label="広い画面での幅（この端末のみ）"
-              value={viewColumns[id] ?? null}
+              value={viewColumnOverride(viewColumns, id) ?? null}
               options={[
                 { value: null, label: "全体の設定に従う" },
                 { value: 1, label: "全幅（1カラム）" },
