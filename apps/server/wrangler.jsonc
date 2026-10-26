@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.44\",\"versionCode\":45,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.44/ac4fa1dbaae7ecca2064551f0e2cdedfa563a01142a29694a91dc3f41f6869b1.apk\",\"sha256\":\"ac4fa1dbaae7ecca2064551f0e2cdedfa563a01142a29694a91dc3f41f6869b1\",\"notes\":\"折りたたみスマホを開いたときや横向きにしたとき、ホームのビューやタスク一覧を2カラムで表示できるようにしました（設定で1カラムにも切り替えられます）。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.45\",\"versionCode\":46,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.45/499c1a17723e2f8f7a80d631768e290bbad7fd5587821b069bed4daa52e112dc.apk\",\"sha256\":\"499c1a17723e2f8f7a80d631768e290bbad7fd5587821b069bed4daa52e112dc\",\"notes\":\"折りたたみスマホを開いたときや横向きにしたとき、ビューごとに全幅（1カラム）か半幅（2カラム）かを選べるようにしました。ビューの編集画面から設定できます（この端末だけに保存されます）。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
