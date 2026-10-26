@@ -21,6 +21,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { useSingleTapSubmit } from "../lib/use-single-tap-submit";
 import { useOperation } from "../lib/workspace";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import {
@@ -132,6 +133,7 @@ export default function TaskDialog({
     [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useSingleTapSubmit();
   useEffect(() => {
     if (!confirmDelete) return;
     return () => deleteButton.current?.focus();
@@ -685,6 +687,7 @@ export default function TaskDialog({
             type="submit"
             className="primary-button"
             disabled={disabled || busy || uploading || !project}
+            {...saveButton}
           >
             {busy && <LoaderCircle size={15} className="spin" />}
             {task ? "変更を保存" : "タスクを作成"}

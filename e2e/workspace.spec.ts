@@ -597,6 +597,51 @@ test("production shell reloads offline and expires task cache after 24 hours", a
   await context.setOffline(false);
 });
 
+test("the task saves once even when Safari delivers the release before the press", async ({
+  page,
+}) => {
+  // MacのSafariは日本語入力中にトラックパッドのタップで押すと、
+  // pointerup が pointerdown より先に届き click が起きない（WebKit bug 219670）。
+  await login(page);
+  const title = prefix();
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .click();
+  const name = page.getByLabel("タスク名", { exact: true });
+  await name.fill(title);
+  const create = page.getByRole("button", {
+    name: "タスクを作成",
+    exact: true,
+  });
+  await create.scrollIntoViewIfNeeded();
+  // 入力中のまま押す（フォーカスで画面が戻らないようにする）。
+  await name.evaluate((input: HTMLInputElement) =>
+    input.focus({ preventScroll: true }),
+  );
+  const box = await create.boundingBox();
+  if (!box) throw new Error("Create button is missing");
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "mousePressed" | "mouseReleased") =>
+    cdp.send("Input.dispatchMouseEvent", {
+      type,
+      x,
+      y,
+      button: "left",
+      clickCount: 1,
+    });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await send("mouseReleased");
+  await send("mousePressed");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await send("mouseReleased");
+  await page.getByLabel("タスクを検索", { exact: true }).fill(title);
+  await expect(
+    page.locator(".task-row").filter({ hasText: title }),
+  ).toHaveCount(1);
+});
 test.afterAll(async () => {
   if (!process.env.E2E_BASE_URL) {
     const logs = await readFile("test-results/server-errors.log", "utf8");
