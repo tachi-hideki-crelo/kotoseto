@@ -4,9 +4,10 @@ import {
   DragOverlay,
   type KeyboardCoordinateGetter,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
   pointerWithin,
   rectIntersection,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -109,15 +110,19 @@ function TaskCard({
     <article
       ref={drag.setNodeRef}
       className={`task-card task-open-surface ${task.status === "done" ? "task-done" : ""} ${draggable && !disabled ? "task-card-draggable" : ""} ${drag.isDragging ? "dragging" : ""}`}
-      onPointerDown={
+      onMouseDown={
         draggable && !disabled
           ? (event) => {
-              if (
-                event.target instanceof Element &&
-                event.target.closest(".task-check")
-              )
-                return;
-              drag.listeners?.onPointerDown?.(event);
+              if (!startsDrag(event)) return;
+              drag.listeners?.onMouseDown?.(event);
+            }
+          : undefined
+      }
+      onTouchStart={
+        draggable && !disabled
+          ? (event) => {
+              if (!startsDrag(event)) return;
+              drag.listeners?.onTouchStart?.(event);
             }
           : undefined
       }
@@ -147,6 +152,9 @@ function TaskCard({
     </article>
   );
 }
+const startsDrag = (event: { target: EventTarget }) =>
+  !(event.target instanceof Element && event.target.closest(".task-check"));
+
 function TaskCardContent({
   task,
   snapshot,
@@ -303,7 +311,11 @@ function BoardView({
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeTask = tasks.find((task) => task.id === activeId);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Touch drags need a long press so vertical scrolling is never hijacked.
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 250, tolerance: 6 },
+    }),
     useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
   );
   return (
