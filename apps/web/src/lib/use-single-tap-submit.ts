@@ -18,6 +18,7 @@ export function useSingleTapSubmit() {
       if (
         event.isPrimary &&
         event.button === 0 &&
+        releasedAt.current > 0 &&
         performance.now() - releasedAt.current < 1000
       ) {
         releasedAt.current = 0;

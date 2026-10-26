@@ -635,8 +635,9 @@ test("the task saves once even when Safari delivers the release before the press
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   await send("mouseReleased");
   await send("mousePressed");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // 同じ操作の離す動作で遅れて届く click では、二重に作成しない。
   await send("mouseReleased");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByLabel("タスクを検索", { exact: true }).fill(title);
   await expect(
     page.locator(".task-row").filter({ hasText: title }),
