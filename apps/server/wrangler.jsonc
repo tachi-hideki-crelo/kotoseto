@@ -20,7 +20,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.43\",\"versionCode\":44,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.43/2fa9fb1384c06b0a7842a79947a0343ff4bc4b1070aa834bbe538d03915e74a0.apk\",\"sha256\":\"2fa9fb1384c06b0a7842a79947a0343ff4bc4b1070aa834bbe538d03915e74a0\",\"notes\":\"ウィジェット設定の各項目が、ダークテーマでも読みやすい文字色で表示されるようにしました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.44\",\"versionCode\":45,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.44/ac4fa1dbaae7ecca2064551f0e2cdedfa563a01142a29694a91dc3f41f6869b1.apk\",\"sha256\":\"ac4fa1dbaae7ecca2064551f0e2cdedfa563a01142a29694a91dc3f41f6869b1\",\"notes\":\"折りたたみスマホを開いたときや横向きにしたとき、ホームのビューやタスク一覧を2カラムで表示できるようにしました（設定で1カラムにも切り替えられます）。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true"
   },
   "d1_databases": [
