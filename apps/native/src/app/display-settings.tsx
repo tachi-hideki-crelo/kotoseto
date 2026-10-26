@@ -240,7 +240,7 @@ function DisplaySettings({
           <>
             <Text style={styles.heading}>広い画面のカラム数</Text>
             <Text style={styles.hint}>
-              折りたたみスマホを開いたときや横向きにしたときの表示です。通常のスマホ画面では常に1カラムで表示します。この端末だけに保存され、すぐに反映されます。
+              折りたたみスマホを開いたときや横向きにしたときの表示です。通常のスマホ画面では常に1カラムで表示します。ビューの設定画面で幅を指定したビューは、そちらが優先されます。この端末だけに保存され、すぐに反映されます。
             </Text>
             <View style={styles.options}>
               {columnOptions.map((item) => (

@@ -26,6 +26,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../../lib/api";
+import { viewColumnOverride } from "../../lib/columns";
+import { useColumns } from "../../lib/columns-context";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
 import { ViewSave } from "../../lib/view-save";
@@ -212,6 +214,7 @@ function ViewEditor({
 }) {
   const { styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
+  const { wide, viewColumns, setViewColumns } = useColumns();
   const snapshot = workspace.data;
   const [draft, setDraft] = useState<ViewConfig>(
     () =>
@@ -402,6 +405,8 @@ function ViewEditor({
         operationId: pendingDelete.current.id,
       });
       pendingDelete.current = null;
+      // The view is gone, so drop its device-only width as well.
+      setViewColumns(id, null);
       await workspace.refresh(true);
       router.back();
     } catch (cause) {
@@ -562,6 +567,24 @@ function ViewEditor({
           onChange={(value) => change("sort", value)}
           disabled={!workspace.editable || busy || conflict || awaitingRefresh}
         />
+        {wide && id !== "new" && (
+          <>
+            <Choice
+              label="広い画面での幅（この端末のみ）"
+              value={viewColumnOverride(viewColumns, id) ?? null}
+              options={[
+                { value: null, label: "全体の設定に従う" },
+                { value: 1, label: "全幅（1カラム）" },
+                { value: 2, label: "半幅（2カラム）" },
+              ]}
+              onChange={(value) => setViewColumns(id, value)}
+              disabled={false}
+            />
+            <Text style={styles.note}>
+              この設定は保存ボタンを押さなくてもすぐ反映され、この端末にだけ保存されます。
+            </Text>
+          </>
+        )}
         <Text style={styles.note}>
           ビューの並びと設定はスマホ専用です。PCの設定には反映されません。スマホでは縦に並びます。
         </Text>
