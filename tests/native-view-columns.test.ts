@@ -117,7 +117,7 @@ describe("per-view width in the view editor", () => {
     state.buttons.get("全体の設定に従う")?.();
     expect(state.setViewColumns).toHaveBeenLastCalledWith("view-a", null);
   });
-  it("marks the current override as selected", () => {
+  it("still lists every width option when a view has an override", () => {
     state.wide = true;
     state.viewColumns = { "view-a": 2 };
     expect(render()).toContain("半幅（2カラム）");
