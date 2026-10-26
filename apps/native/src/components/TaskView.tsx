@@ -59,7 +59,7 @@ export function TaskView({
   style?: StyleProp<ViewStyle>;
 }) {
   const { styles } = useThemedStyles(createStyles);
-  const { columns } = useColumns();
+  const { columnsForView } = useColumns();
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(COLLAPSED_LIMIT);
@@ -107,7 +107,12 @@ export function TaskView({
           kind: "view",
           id: item.id,
           targetId: view.id,
-          placement: dropPlacement("view", target.rect, point, columns === 2),
+          placement: dropPlacement(
+            "view",
+            target.rect,
+            point,
+            columnsForView(view.id) === 2,
+          ),
         })
       }
     >

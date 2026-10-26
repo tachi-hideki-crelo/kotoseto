@@ -81,7 +81,7 @@ export default function HomeRoute() {
 
 function HomeScreen() {
   const { colors, styles } = useThemedStyles(createStyles);
-  const { columns } = useColumns();
+  const { columns, wide, columnsForView } = useColumns();
   const keyboardVisible = useKeyboardVisible();
   const workspace = useWorkspace();
   const params = useLocalSearchParams<{
@@ -875,11 +875,16 @@ function HomeScreen() {
                   タスクの取得上限に達しています。Web版で全件を確認してください。
                 </Text>
               )}
-              <View style={columns === 2 && styles.grid}>
+              <View style={wide && styles.grid}>
                 {snapshot.layout.views.map((layoutView, index) => (
                   <TaskView
                     key={layoutView.id}
-                    style={columns === 2 && styles.gridItem}
+                    style={
+                      wide &&
+                      (columnsForView(layoutView.id) === 2
+                        ? styles.gridItem
+                        : styles.gridFull)
+                    }
                     view={viewForScope(layoutView, {
                       projectId: project?.id,
                       mine: widgetConfig?.kind === "mine",
@@ -1195,6 +1200,7 @@ const createStyles = (colors: AppColors) =>
       alignItems: "flex-start",
     },
     gridItem: { width: "48.8%" },
+    gridFull: { width: "100%" },
     overviewCard: { borderRadius: 18, padding: 16, gap: 5 },
     overviewLabel: { color: colors.foreground, fontSize: 11 },
     overviewValue: {

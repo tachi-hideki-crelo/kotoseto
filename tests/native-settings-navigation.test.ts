@@ -65,6 +65,9 @@ vi.mock("../apps/native/src/lib/columns-context", () => ({
     columns: 1,
     preference: 2,
     setPreference: () => {},
+    viewColumns: {},
+    columnsForView: () => 1,
+    setViewColumns: () => {},
   }),
 }));
 vi.mock("../apps/native/src/lib/api", () => ({

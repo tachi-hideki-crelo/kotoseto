@@ -75,7 +75,7 @@ export default function SettingsRoute() {
               <SettingsRow
                 icon="columns"
                 title="広い画面のカラム数"
-                description="折りたたみを開いたときや横向きで1カラム・2カラムを選びます"
+                description="折りたたみを開いたときや横向きの初期の幅を選びます。ビューごとの設定が優先されます"
                 onPress={() =>
                   router.push({
                     pathname: "/display-settings",
