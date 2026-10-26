@@ -83,12 +83,13 @@ export function dropPlacement(
   kind: DragKind,
   rect: DragRect,
   point: DragPoint,
+  grid = kind === "summary",
 ): "before" | "after" {
-  // Summary cards form a two-column grid; view panels form a vertical list.
-  const after =
-    kind === "summary"
-      ? point.x >= rect.x + rect.width / 2
-      : point.y >= rect.y + rect.height / 2;
+  // Summary cards always form a grid; view panels form a vertical list unless
+  // a wide screen lays them out in two columns.
+  const after = grid
+    ? point.x >= rect.x + rect.width / 2
+    : point.y >= rect.y + rect.height / 2;
   return after ? "after" : "before";
 }
 

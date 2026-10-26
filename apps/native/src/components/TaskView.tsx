@@ -10,7 +10,15 @@ import {
   type ViewConfig,
 } from "@taskroom/shared";
 import { type ReactNode, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { useColumns } from "../lib/columns-context";
 import {
   type DragItem,
   dropPlacement,
@@ -35,6 +43,7 @@ export function TaskView({
   onStatusMove,
   renderTask,
   onDay,
+  style,
 }: {
   view: ViewConfig;
   snapshot: Snapshot;
@@ -47,8 +56,10 @@ export function TaskView({
   onStatusMove: (task: Task, status: Status) => void;
   renderTask: (task: Task, card: boolean, dragItem?: DragItem) => ReactNode;
   onDay: (date: string, view: ViewConfig) => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { styles } = useThemedStyles(createStyles);
+  const { columns } = useColumns();
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(COLLAPSED_LIMIT);
@@ -82,7 +93,7 @@ export function TaskView({
   }[view.type];
   return (
     <DragTargetView
-      style={styles.panel}
+      style={[styles.panel, style]}
       testID={`mobile-view:${view.id}`}
       target={{
         key: `view:${view.id}`,
@@ -96,7 +107,7 @@ export function TaskView({
           kind: "view",
           id: item.id,
           targetId: view.id,
-          placement: dropPlacement("view", target.rect, point),
+          placement: dropPlacement("view", target.rect, point, columns === 2),
         })
       }
     >

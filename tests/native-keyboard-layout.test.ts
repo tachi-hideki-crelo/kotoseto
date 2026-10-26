@@ -42,6 +42,15 @@ vi.mock("../apps/native/src/lib/workspace", () => ({
     data: { layout: { theme: "light" } },
   }),
 }));
+vi.mock("../apps/native/src/lib/columns-context", () => ({
+  ColumnProvider: ({ children }: { children: ReactNode }) => children,
+  useColumns: () => ({
+    wide: false,
+    columns: 1,
+    preference: 2,
+    setPreference: () => {},
+  }),
+}));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("expo-router", () => ({
   Stack: () =>

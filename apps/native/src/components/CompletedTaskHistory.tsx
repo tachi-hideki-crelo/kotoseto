@@ -19,11 +19,13 @@ export function CompletedTaskHistory({
   projectId,
   enabled,
   renderTask,
+  columns = 1,
 }: {
   snapshot: Snapshot;
   projectId: string | null;
   enabled: boolean;
   renderTask: (task: Task) => ReactNode;
+  columns?: 1 | 2;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const [search, setSearch] = useState("");
@@ -107,6 +109,10 @@ export function CompletedTaskHistory({
   }
   return (
     <FlatList
+      // FlatList cannot change numColumns in place, so remount on a change.
+      key={columns}
+      numColumns={columns}
+      columnWrapperStyle={columns === 2 ? styles.columns : undefined}
       data={
         enabled
           ? tasks.filter(
@@ -119,7 +125,11 @@ export function CompletedTaskHistory({
           : []
       }
       keyExtractor={(task) => task.id}
-      renderItem={({ item }) => <View>{renderTask(item)}</View>}
+      renderItem={({ item }) => (
+        <View style={columns === 2 ? styles.column : undefined}>
+          {renderTask(item)}
+        </View>
+      )}
       contentContainerStyle={styles.content}
       onEndReached={() => {
         if (!error) void next();
@@ -190,6 +200,8 @@ const createStyles = (colors: AppColors) =>
   StyleSheet.create({
     content: { padding: 20, paddingBottom: 90 },
     header: { gap: 12, marginBottom: 16 },
+    columns: { justifyContent: "space-between" },
+    column: { width: "48.8%" },
     title: { color: colors.foreground, fontSize: 18, fontWeight: "700" },
     notice: {
       color: colors.foreground,

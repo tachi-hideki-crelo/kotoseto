@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   snapshot: null as Snapshot | null,
   logout: vi.fn(async () => {}),
   profile: null as { onLogout: () => Promise<void> } | null,
+  wide: false,
 }));
 vi.mock("expo-router", () => ({
   router: state.router,
@@ -55,6 +56,15 @@ vi.mock("../apps/native/src/lib/workspace", () => ({
     authInvalid: !state.snapshot,
     logout: state.logout,
     refresh: vi.fn(),
+  }),
+}));
+vi.mock("../apps/native/src/lib/columns-context", () => ({
+  ColumnProvider: ({ children }: { children: ReactNode }) => children,
+  useColumns: () => ({
+    wide: state.wide,
+    columns: 1,
+    preference: 2,
+    setPreference: () => {},
   }),
 }));
 vi.mock("../apps/native/src/lib/api", () => ({
@@ -98,6 +108,7 @@ beforeEach(() => {
   state.buttons.clear();
   state.params = {};
   state.profile = null;
+  state.wide = false;
   vi.clearAllMocks();
   state.router.canGoBack.mockReturnValue(true);
   state.snapshot = {
@@ -139,6 +150,17 @@ describe("native settings and my page navigation", () => {
     expect(html).toContain("このスマホへのお知らせをオン・オフにします");
     expect(html).not.toContain("プロフィールを保存");
     expect(state.buttons.has("ログアウト")).toBe(false);
+    expect(html).not.toContain("広い画面のカラム数");
+  });
+  it("offers the column setting only on wide screens", () => {
+    state.wide = true;
+    const html = render(SettingsRoute);
+    expect(html).toContain("広い画面のカラム数");
+    state.buttons.get("広い画面のカラム数")?.onPress();
+    expect(state.router.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/display-settings",
+      params: { section: "columns" },
+    });
   });
   it("opens widgets and history from my page, with the joined project context", () => {
     state.params = { project: "joined-project" };

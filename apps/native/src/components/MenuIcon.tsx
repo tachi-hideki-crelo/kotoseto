@@ -11,7 +11,8 @@ export type MenuIconName =
   | "notifications"
   | "widgets"
   | "history"
-  | "summary";
+  | "summary"
+  | "columns";
 export function MenuIcon({
   kind,
   color,
@@ -90,6 +91,10 @@ export function MenuIcon({
           <View style={[icons.archive, border]} />
           <View style={[icons.archiveLine, fill]} />
         </>
+      ) : kind === "columns" ? (
+        [0, 1].map((i) => (
+          <View key={i} style={[icons.column, border, { left: i ? 15 : 2 }]} />
+        ))
       ) : (
         [0, 1, 2, 3].map((i) => (
           <View
@@ -108,6 +113,14 @@ export function MenuIcon({
 
 const icons = StyleSheet.create({
   frame: { width: 26, height: 26 },
+  column: {
+    position: "absolute",
+    top: 3,
+    width: 9,
+    height: 20,
+    borderWidth: 2,
+    borderRadius: 2,
+  },
   absolute: { position: "absolute" },
   tooth: {
     position: "absolute",

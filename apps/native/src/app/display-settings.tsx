@@ -16,6 +16,7 @@ import {
   SUMMARY_LABELS,
 } from "../components/TaskCollectionSheet";
 import { api, errorMessage } from "../lib/api";
+import { useColumns } from "../lib/columns-context";
 import {
   moveSummaryCard,
   summarySettingsOrder,
@@ -30,6 +31,10 @@ const themes = [
   { value: "light", label: "ライト" },
   { value: "dark", label: "ダーク" },
 ] as const;
+const columnOptions = [
+  { value: 1, label: "1カラム" },
+  { value: 2, label: "2カラム" },
+] as const;
 const completedOptions = [
   { value: "keep", label: "そのまま表示する" },
   { value: "immediate", label: "完了したら非表示" },
@@ -43,7 +48,8 @@ export default function DisplaySettingsRoute() {
   const section =
     requested === "theme" ||
     requested === "completed" ||
-    requested === "summary"
+    requested === "summary" ||
+    requested === "columns"
       ? requested
       : "all";
   const { data, userId, error, authInvalid } = useWorkspace();
@@ -83,11 +89,12 @@ function DisplaySettings({
 }: {
   initial: Layout;
   initialVersion: number;
-  section: "theme" | "completed" | "summary" | "all";
+  section: "theme" | "completed" | "summary" | "columns" | "all";
 }) {
   const workspace = useWorkspace(),
     snapshot = workspace.data;
   const { colors, styles } = useThemedStyles(createStyles);
+  const columnLayout = useColumns();
   const [draft, setDraft] = useState(initial);
   const [version, setVersion] = useState(initialVersion);
   const [busy, setBusy] = useState(false),
@@ -217,13 +224,52 @@ function DisplaySettings({
               ? "完了したタスクの表示"
               : section === "summary"
                 ? "タスクの概要カード"
-                : "スマホの表示設定"}
+                : section === "columns"
+                  ? "広い画面のカラム数"
+                  : "スマホの表示設定"}
         </Text>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.hint}>
-          スマホ専用の表示設定です。PCのビューや概要カードには反映されません。
-        </Text>
+        {section !== "columns" && (
+          <Text style={styles.hint}>
+            スマホ専用の表示設定です。PCのビューや概要カードには反映されません。
+          </Text>
+        )}
+        {(section === "columns" ||
+          (section === "all" && columnLayout.wide)) && (
+          <>
+            <Text style={styles.heading}>広い画面のカラム数</Text>
+            <Text style={styles.hint}>
+              折りたたみスマホを開いたときや横向きにしたときの表示です。通常のスマホ画面では常に1カラムで表示します。この端末だけに保存され、すぐに反映されます。
+            </Text>
+            <View style={styles.options}>
+              {columnOptions.map((item) => (
+                <Pressable
+                  key={item.value}
+                  accessibilityRole="radio"
+                  accessibilityState={{
+                    checked: columnLayout.preference === item.value,
+                  }}
+                  onPress={() => columnLayout.setPreference(item.value)}
+                  style={[
+                    styles.option,
+                    columnLayout.preference === item.value && styles.selected,
+                  ]}
+                >
+                  <Text style={styles.text}>
+                    {columnLayout.preference === item.value ? "✓ " : ""}
+                    {item.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {!columnLayout.wide && (
+              <Text style={styles.hint}>
+                いまの画面幅では1カラムで表示しています。
+              </Text>
+            )}
+          </>
+        )}
         {(section === "theme" || section === "all") && (
           <>
             <Text style={styles.heading}>表示テーマ</Text>
@@ -391,20 +437,22 @@ function DisplaySettings({
             <Text style={styles.link}>最新の設定を読み込む</Text>
           </Pressable>
         )}
-        <Pressable
-          accessibilityRole="button"
-          disabled={disabled || saved}
-          onPress={() => void save()}
-          style={[styles.save, (disabled || saved) && styles.disabled]}
-        >
-          {busy ? (
-            <ActivityIndicator color={colors.primaryForeground} />
-          ) : (
-            <Text style={styles.saveText}>
-              {saved ? "保存しました" : "設定を保存"}
-            </Text>
-          )}
-        </Pressable>
+        {section !== "columns" && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled || saved}
+            onPress={() => void save()}
+            style={[styles.save, (disabled || saved) && styles.disabled]}
+          >
+            {busy ? (
+              <ActivityIndicator color={colors.primaryForeground} />
+            ) : (
+              <Text style={styles.saveText}>
+                {saved ? "保存しました" : "設定を保存"}
+              </Text>
+            )}
+          </Pressable>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

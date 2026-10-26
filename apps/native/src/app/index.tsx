@@ -56,6 +56,7 @@ import {
   ThreadChat,
 } from "../components/ThreadChat";
 import { api, errorMessage } from "../lib/api";
+import { useColumns } from "../lib/columns-context";
 import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
 import {
   applyLayoutMove,
@@ -80,6 +81,7 @@ export default function HomeRoute() {
 
 function HomeScreen() {
   const { colors, styles } = useThemedStyles(createStyles);
+  const { columns } = useColumns();
   const keyboardVisible = useKeyboardVisible();
   const workspace = useWorkspace();
   const params = useLocalSearchParams<{
@@ -691,6 +693,7 @@ function HomeScreen() {
             .join(",")}:${project?.id ?? ""}`}
           snapshot={snapshot}
           projectId={project?.id ?? null}
+          columns={columns}
           enabled={focused && workspace.online && !workspace.authInvalid}
           renderTask={(task) => (
             <TaskRow
@@ -768,7 +771,10 @@ function HomeScreen() {
                 {snapshot.layout.summaryCards.map((card) => (
                   <DragTargetView
                     key={card}
-                    style={styles.overviewSlot}
+                    style={[
+                      styles.overviewSlot,
+                      columns === 2 && styles.overviewSlotWide,
+                    ]}
                     target={{
                       key: `summary:${card}`,
                       kind: "summary",
@@ -869,49 +875,52 @@ function HomeScreen() {
                   タスクの取得上限に達しています。Web版で全件を確認してください。
                 </Text>
               )}
-              {snapshot.layout.views.map((layoutView, index) => (
-                <TaskView
-                  key={layoutView.id}
-                  view={viewForScope(layoutView, {
-                    projectId: project?.id,
-                    mine: widgetConfig?.kind === "mine",
-                  })}
-                  snapshot={snapshot}
-                  index={index}
-                  count={snapshot.layout.views.length}
-                  editable={workspace.editable && !layoutBusy}
-                  onConfigure={() =>
-                    router.push({
-                      pathname: "/view/[id]",
-                      params: {
-                        id: layoutView.id,
-                        projectId: project?.id,
-                        mine:
-                          widgetConfig?.kind === "mine" ? "true" : undefined,
-                      },
-                    })
-                  }
-                  onMove={(offset) => moveView(index, offset)}
-                  onReorder={reorderLayout}
-                  onStatusMove={(task, status) =>
-                    void moveBoardTask(task, status)
-                  }
-                  onDay={(date, view) => setCalendarDay({ date, view })}
-                  renderTask={(task, card, dragItem) => (
-                    <TaskRow
-                      task={task}
-                      card={card}
-                      dragItem={dragItem}
-                      interactionDisabled={movingTasks.has(task.id)}
-                      projectColor={
-                        snapshot.projects.find(
-                          (project) => project.id === task.projectId,
-                        )?.color ?? colors.foreground
-                      }
-                    />
-                  )}
-                />
-              ))}
+              <View style={columns === 2 && styles.grid}>
+                {snapshot.layout.views.map((layoutView, index) => (
+                  <TaskView
+                    key={layoutView.id}
+                    style={columns === 2 && styles.gridItem}
+                    view={viewForScope(layoutView, {
+                      projectId: project?.id,
+                      mine: widgetConfig?.kind === "mine",
+                    })}
+                    snapshot={snapshot}
+                    index={index}
+                    count={snapshot.layout.views.length}
+                    editable={workspace.editable && !layoutBusy}
+                    onConfigure={() =>
+                      router.push({
+                        pathname: "/view/[id]",
+                        params: {
+                          id: layoutView.id,
+                          projectId: project?.id,
+                          mine:
+                            widgetConfig?.kind === "mine" ? "true" : undefined,
+                        },
+                      })
+                    }
+                    onMove={(offset) => moveView(index, offset)}
+                    onReorder={reorderLayout}
+                    onStatusMove={(task, status) =>
+                      void moveBoardTask(task, status)
+                    }
+                    onDay={(date, view) => setCalendarDay({ date, view })}
+                    renderTask={(task, card, dragItem) => (
+                      <TaskRow
+                        task={task}
+                        card={card}
+                        dragItem={dragItem}
+                        interactionDisabled={movingTasks.has(task.id)}
+                        projectColor={
+                          snapshot.projects.find(
+                            (project) => project.id === task.projectId,
+                          )?.color ?? colors.foreground
+                        }
+                      />
+                    )}
+                  />
+                ))}
+              </View>
             </>
           )}
           {mode === "calendar" && (
@@ -955,17 +964,20 @@ function HomeScreen() {
               {tasks.length === 0 && (
                 <Text style={styles.empty}>表示するタスクはありません。</Text>
               )}
-              {tasks.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  projectColor={
-                    snapshot.projects.find((p) => p.id === task.projectId)
-                      ?.color ?? colors.foreground
-                  }
-                  card={mode === "cards"}
-                />
-              ))}
+              <View style={columns === 2 && styles.grid}>
+                {tasks.map((task) => (
+                  <View key={task.id} style={columns === 2 && styles.gridItem}>
+                    <TaskRow
+                      task={task}
+                      projectColor={
+                        snapshot.projects.find((p) => p.id === task.projectId)
+                          ?.color ?? colors.foreground
+                      }
+                      card={mode === "cards"}
+                    />
+                  </View>
+                ))}
+              </View>
             </>
           )}
           {mode === "chat" && !visibleProject && (
@@ -1174,6 +1186,15 @@ const createStyles = (colors: AppColors) =>
       marginBottom: 12,
     },
     overviewSlot: { width: "48%" },
+    // Four summary cards per row when a wide screen uses two columns.
+    overviewSlotWide: { width: "23.5%" },
+    grid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+    },
+    gridItem: { width: "48.8%" },
     overviewCard: { borderRadius: 18, padding: 16, gap: 5 },
     overviewLabel: { color: colors.foreground, fontSize: 11 },
     overviewValue: {
