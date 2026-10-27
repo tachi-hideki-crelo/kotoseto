@@ -63,11 +63,15 @@ export function containsPoint(rect: DragRect, point: DragPoint) {
   );
 }
 
+// `visibleTop` is where the list comes out from under a header laid over it.
+// Targets above it cannot be seen, so a point there accepts no drop.
 export function dragTargetAt(
   item: DragItem,
   point: DragPoint,
   targets: readonly DragTarget[],
+  visibleTop = Number.NEGATIVE_INFINITY,
 ): DragTarget | null {
+  if (point.y < visibleTop) return null;
   return (
     targets.find(
       (target) =>

@@ -14,6 +14,8 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 
+const CONTENT_PADDING = 20;
+
 type Cursor = { completedAt: string; id: string };
 export function CompletedTaskHistory({
   snapshot,
@@ -140,7 +142,7 @@ export function CompletedTaskHistory({
       )}
       contentContainerStyle={[
         styles.content,
-        { paddingTop: styles.content.padding + insetTop },
+        { paddingTop: CONTENT_PADDING + insetTop },
       ]}
       onScroll={onScroll}
       onContentSizeChange={onContentSizeChange}
@@ -212,7 +214,7 @@ export function CompletedTaskHistory({
 }
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
-    content: { padding: 20, paddingBottom: 90 },
+    content: { padding: CONTENT_PADDING, paddingBottom: 90 },
     header: { gap: 12, marginBottom: 16 },
     columns: { justifyContent: "space-between" },
     column: { width: "48.8%" },

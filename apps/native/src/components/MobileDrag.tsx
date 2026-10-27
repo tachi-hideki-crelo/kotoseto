@@ -80,13 +80,16 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     width: number;
   } | null>(null);
 
-  // Targets scrolled under a header laid over the list cannot be seen, so the
-  // part of the screen above the list's visible top accepts no drop.
-  const targetAt = useCallback((current: DragSession) => {
-    const control = scrollControl.current;
-    if (control && current.point.y < control.rect.y) return null;
-    return dragTargetAt(current.item, current.point, current.targets);
-  }, []);
+  const targetAt = useCallback(
+    (current: DragSession) =>
+      dragTargetAt(
+        current.item,
+        current.point,
+        current.targets,
+        scrollControl.current?.rect.y,
+      ),
+    [],
+  );
   const updateTarget = useCallback(() => {
     const current = session.current;
     setTargetKey(current?.ready ? (targetAt(current)?.key ?? null) : null);
