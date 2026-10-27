@@ -31,6 +31,8 @@ import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { ModalSheet } from "./ModalSheet";
 
+const CONTENT_PADDING = 16;
+
 type Cursor = { updatedAt: string; id: string };
 export function Notes({
   snapshot,
@@ -42,6 +44,7 @@ export function Notes({
   onRefresh,
   onScroll,
   onContentSizeChange,
+  insetTop = 0,
 }: {
   snapshot: Snapshot;
   enabled: boolean;
@@ -53,6 +56,8 @@ export function Notes({
   onRefresh: () => Promise<void>;
   onScroll?: FlatListProps<NoteSummary | null>["onScroll"];
   onContentSizeChange?: (width: number, height: number) => void;
+  // Room kept above the list for a header laid over it.
+  insetTop?: number;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const [items, setItems] = useState<NoteSummary[]>([]);
@@ -166,7 +171,10 @@ export function Notes({
         data={cells}
         numColumns={2}
         keyExtractor={(item) => item?.id ?? "spacer"}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: CONTENT_PADDING + insetTop },
+        ]}
         columnWrapperStyle={styles.columns}
         onScroll={onScroll}
         onContentSizeChange={onContentSizeChange}
@@ -693,7 +701,7 @@ function NoteEditor({
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
     container: { flex: 1 },
-    content: { padding: 16, paddingBottom: 40 },
+    content: { padding: CONTENT_PADDING, paddingBottom: 40 },
     header: { gap: 16, marginBottom: 18 },
     row: { flexDirection: "row", alignItems: "center", gap: 12 },
     grow: { flex: 1 },

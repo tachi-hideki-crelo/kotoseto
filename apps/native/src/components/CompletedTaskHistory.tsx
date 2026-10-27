@@ -14,6 +14,8 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 
+const CONTENT_PADDING = 20;
+
 type Cursor = { completedAt: string; id: string };
 export function CompletedTaskHistory({
   snapshot,
@@ -23,6 +25,7 @@ export function CompletedTaskHistory({
   columns = 1,
   onScroll,
   onContentSizeChange,
+  insetTop = 0,
 }: {
   snapshot: Snapshot;
   projectId: string | null;
@@ -31,6 +34,8 @@ export function CompletedTaskHistory({
   columns?: 1 | 2;
   onScroll?: FlatListProps<Task>["onScroll"];
   onContentSizeChange?: (width: number, height: number) => void;
+  // Room kept above the list for a header laid over it.
+  insetTop?: number;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const [search, setSearch] = useState("");
@@ -135,7 +140,10 @@ export function CompletedTaskHistory({
           {renderTask(item)}
         </View>
       )}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: CONTENT_PADDING + insetTop },
+      ]}
       onScroll={onScroll}
       onContentSizeChange={onContentSizeChange}
       scrollEventThrottle={16}
@@ -206,7 +214,7 @@ export function CompletedTaskHistory({
 }
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
-    content: { padding: 20, paddingBottom: 90 },
+    content: { padding: CONTENT_PADDING, paddingBottom: 90 },
     header: { gap: 12, marginBottom: 16 },
     columns: { justifyContent: "space-between" },
     column: { width: "48.8%" },

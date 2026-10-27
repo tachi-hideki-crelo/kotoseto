@@ -80,32 +80,40 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     width: number;
   } | null>(null);
 
+  const targetAt = useCallback(
+    (current: DragSession) =>
+      dragTargetAt(
+        current.item,
+        current.point,
+        current.targets,
+        scrollControl.current?.rect.y,
+      ),
+    [],
+  );
   const updateTarget = useCallback(() => {
     const current = session.current;
-    setTargetKey(
-      current?.ready
-        ? (dragTargetAt(current.item, current.point, current.targets)?.key ??
-            null)
-        : null,
-    );
-  }, []);
-  const finish = useCallback((commit: boolean) => {
-    const current = session.current;
-    session.current = null;
-    setSourceKey(null);
-    setTargetKey(null);
-    setPreview(null);
-    if (
-      !commit ||
-      !current?.ready ||
-      !movedEnough(current.start, current.point)
-    )
-      return;
-    const target = dragTargetAt(current.item, current.point, current.targets);
-    const registration = target && targets.current.get(target.key);
-    if (target && registration?.enabled())
-      registration.onDrop(current.item, current.point, target);
-  }, []);
+    setTargetKey(current?.ready ? (targetAt(current)?.key ?? null) : null);
+  }, [targetAt]);
+  const finish = useCallback(
+    (commit: boolean) => {
+      const current = session.current;
+      session.current = null;
+      setSourceKey(null);
+      setTargetKey(null);
+      setPreview(null);
+      if (
+        !commit ||
+        !current?.ready ||
+        !movedEnough(current.start, current.point)
+      )
+        return;
+      const target = targetAt(current);
+      const registration = target && targets.current.get(target.key);
+      if (target && registration?.enabled())
+        registration.onDrop(current.item, current.point, target);
+    },
+    [targetAt],
+  );
   const cancel = useCallback(() => finish(false), [finish]);
   const move = useCallback(
     (point: DragPoint) => {
@@ -419,8 +427,15 @@ export function DragTargetView({
   );
 }
 
-export function DragScrollView(props: ScrollViewProps) {
+// `insetTop` is the height of a header laid over the top of the list, which
+// hides that part of it while a task is dragged.
+export function DragScrollView({
+  insetTop = 0,
+  ...props
+}: ScrollViewProps & { insetTop?: number }) {
   const drag = useContext(DragContext);
+  const inset = useRef(insetTop);
+  inset.current = insetTop;
   const node = useRef<ScrollView>(null);
   const control = useRef<ScrollControl | null>(null);
   const contentHeight = useRef(0);
@@ -433,9 +448,10 @@ export function DragScrollView(props: ScrollViewProps) {
     if (!nativeNode) return;
     void measureDragRect(nativeNode).then((rect) => {
       if (node.current !== currentNode) return;
+      const top = Math.max(0, Math.min(inset.current, rect.height));
       control.current = {
         node: currentNode,
-        rect,
+        rect: { ...rect, y: rect.y + top, height: rect.height - top },
         offset: offset.current,
         max: Math.max(0, contentHeight.current - rect.height),
       };
@@ -443,6 +459,8 @@ export function DragScrollView(props: ScrollViewProps) {
     });
   }, [scroll]);
   useEffect(() => () => scroll?.(null), [scroll]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the visible top moves when the header over the list changes height.
+  useEffect(() => update(), [update, insetTop]);
   return (
     <ScrollView
       {...props}

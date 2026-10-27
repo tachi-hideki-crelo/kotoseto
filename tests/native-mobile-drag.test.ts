@@ -40,6 +40,10 @@ describe("mobile long-press drag targets", () => {
     );
     expect(dragTargetAt(item, { x: 20, y: 30 }, [nestedTarget])).toBeNull();
   });
+  it("accepts no drop above where the list comes out from under the header", () => {
+    expect(dragTargetAt(item, { x: 50, y: 50 }, [target], 40)).toBe(target);
+    expect(dragTargetAt(item, { x: 50, y: 30 }, [target], 40)).toBeNull();
+  });
   it("drops a task only into a matching board, never into another view or summary card", () => {
     expect(dragTargetAt(item, { x: 50, y: 50 }, [target])).toBe(target);
     expect(

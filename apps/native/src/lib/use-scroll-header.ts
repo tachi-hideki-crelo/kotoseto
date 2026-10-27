@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useState } from "react";
-import type {
-  LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import {
+  Animated,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { createScrollHeader } from "./scroll-header";
 
@@ -11,7 +12,20 @@ import { createScrollHeader } from "./scroll-header";
 export function useScrollHeader(frozen: boolean) {
   const [hidden, setHidden] = useState(false);
   const [header] = useState(() => createScrollHeader(setHidden));
+  // Height of the part that slides away, and of everything laid over the list.
+  const [height, setHeight] = useState(0);
+  const [inset, setInset] = useState(0);
+  const [offset] = useState(() => new Animated.Value(0));
   useLayoutEffect(() => header.freeze(frozen), [header, frozen]);
+  useEffect(() => {
+    const slide = Animated.timing(offset, {
+      toValue: hidden ? -height : 0,
+      duration: 160,
+      useNativeDriver: true,
+    });
+    slide.start();
+    return () => slide.stop();
+  }, [offset, hidden, height]);
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } =
@@ -29,12 +43,30 @@ export function useScrollHeader(frozen: boolean) {
       header.contentHeight(contentHeight),
     [header],
   );
-  // Measured on the inner view, which keeps its size while the header is hidden.
   const onLayout = useCallback(
-    (event: LayoutChangeEvent) =>
-      header.measure(event.nativeEvent.layout.height),
+    (event: LayoutChangeEvent) => {
+      const measured = event.nativeEvent.layout.height;
+      header.measure(measured);
+      if (measured > 0) setHeight(measured);
+    },
     [header],
   );
+  const onOverlayLayout = useCallback((event: LayoutChangeEvent) => {
+    // Ignore a zero from a passing layout, which would drop the list's room.
+    const measured = event.nativeEvent.layout.height;
+    if (measured > 0) setInset(measured);
+  }, []);
   const show = useCallback(() => header.show(), [header]);
-  return { hidden, onScroll, onContentSizeChange, onLayout, show };
+  return {
+    hidden,
+    offset,
+    inset,
+    // The part of `inset` that covers the list at the moment.
+    covered: Math.max(0, inset - (hidden ? height : 0)),
+    onScroll,
+    onContentSizeChange,
+    onLayout,
+    onOverlayLayout,
+    show,
+  };
 }
