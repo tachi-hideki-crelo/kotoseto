@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import {
+  initialScrollHeader,
+  nextScrollHeader,
+  type ScrollHeaderState,
+} from "../apps/native/src/lib/scroll-header";
+
+const HEADER = 100;
+const page = { contentHeight: 2000, viewportHeight: 600 };
+
+function scrollThrough(ys: number[], start = initialScrollHeader) {
+  return ys.reduce<ScrollHeaderState>(
+    (state, y) => nextScrollHeader(state, { ...page, y }, HEADER),
+    start,
+  );
+}
+
+describe("native scroll header", () => {
+  it("hides the header after scrolling down and shows it on the way back up", () => {
+    const hidden = scrollThrough([0, 10, 20, 30, 40]);
+    expect(hidden.hidden).toBe(true);
+    expect(scrollThrough([60, 80, 90], hidden).hidden).toBe(true);
+    expect(
+      scrollThrough([80, 70, 60], scrollThrough([90], hidden)).hidden,
+    ).toBe(false);
+  });
+
+  it("ignores small movements in either direction", () => {
+    expect(scrollThrough([0, 10, 20]).hidden).toBe(false);
+    const hidden = scrollThrough([0, 40, 300]);
+    expect(scrollThrough([290, 280], hidden).hidden).toBe(true);
+  });
+
+  it("always shows the header at the top, including the pull-down bounce", () => {
+    const hidden = scrollThrough([0, 300]);
+    expect(scrollThrough([0], hidden).hidden).toBe(false);
+    expect(scrollThrough([-40], hidden).hidden).toBe(false);
+  });
+
+  it("measures from the first offset after a section change", () => {
+    // A list kept at 800 across a section change must not hide on a small move.
+    expect(scrollThrough([800, 790]).hidden).toBe(false);
+    expect(scrollThrough([800, 830]).hidden).toBe(true);
+  });
+
+  it("shows a hidden header once the list is too short to scroll", () => {
+    const hidden = scrollThrough([0, 300]);
+    const shrunk = nextScrollHeader(
+      hidden,
+      { y: 300, contentHeight: 650, viewportHeight: 600 },
+      HEADER,
+    );
+    expect(shrunk.hidden).toBe(false);
+  });
+
+  it("does not treat the bounce past the end as scrolling up", () => {
+    const hidden = scrollThrough([0, 300, 1400]);
+    expect(scrollThrough([1460, 1400], hidden).hidden).toBe(true);
+  });
+
+  it("keeps the header near the end, where hiding it would pull the list back", () => {
+    // max offset is 1400; hiding at 1350 would leave the list only 1300 to scroll.
+    const nearEnd = { hidden: false, anchor: 1320 };
+    expect(scrollThrough([1350], nearEnd).hidden).toBe(false);
+    expect(
+      nextScrollHeader(
+        initialScrollHeader,
+        { contentHeight: 650, viewportHeight: 600, y: 50 },
+        HEADER,
+      ).hidden,
+    ).toBe(false);
+  });
+});

@@ -125,7 +125,7 @@ export function BottomNavigation({
             >
               <View style={[styles.icon, active && styles.activeIcon]}>
                 {section.mode === "profile" && person ? (
-                  <Avatar person={person} size={26} />
+                  <Avatar person={person} size={24} />
                 ) : (
                   <SectionIcon section={section.mode} color={color} />
                 )}
@@ -238,32 +238,32 @@ function createStyles(colors: AppColors) {
     item: {
       flex: 1,
       minWidth: 0,
-      minHeight: 68,
-      paddingVertical: 7,
+      minHeight: 52,
+      paddingVertical: 4,
       paddingHorizontal: 2,
       alignItems: "center",
       justifyContent: "center",
-      gap: 3,
+      gap: 1,
     },
     icon: {
       alignItems: "center",
       justifyContent: "center",
-      width: 42,
-      height: 30,
+      width: 40,
+      height: 28,
       borderRadius: 12,
     },
     activeIcon: { backgroundColor: colors.secondary },
-    label: { fontSize: 11, fontWeight: "600", textAlign: "center" },
+    label: { fontSize: 10, fontWeight: "600", textAlign: "center" },
     addCircle: {
       alignItems: "center",
       justifyContent: "center",
-      width: 46,
-      height: 46,
-      borderRadius: 23,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
       backgroundColor: colors.primary,
     },
     plusHorizontal: {
-      width: 22,
+      width: 20,
       height: 2,
       borderRadius: 1,
       backgroundColor: colors.primaryForeground,
@@ -271,7 +271,7 @@ function createStyles(colors: AppColors) {
     plusVertical: {
       position: "absolute",
       width: 2,
-      height: 22,
+      height: 20,
       borderRadius: 1,
       backgroundColor: colors.primaryForeground,
     },

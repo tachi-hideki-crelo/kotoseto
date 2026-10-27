@@ -16,6 +16,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  type FlatListProps,
   Keyboard,
   Pressable,
   ScrollView,
@@ -39,6 +40,8 @@ export function Notes({
   openNoteId,
   onNoteOpened,
   onRefresh,
+  onScroll,
+  onContentSizeChange,
 }: {
   snapshot: Snapshot;
   enabled: boolean;
@@ -48,6 +51,8 @@ export function Notes({
   openNoteId?: string | null;
   onNoteOpened?: () => void;
   onRefresh: () => Promise<void>;
+  onScroll?: FlatListProps<NoteSummary | null>["onScroll"];
+  onContentSizeChange?: (width: number, height: number) => void;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const [items, setItems] = useState<NoteSummary[]>([]);
@@ -163,6 +168,9 @@ export function Notes({
         keyExtractor={(item) => item?.id ?? "spacer"}
         contentContainerStyle={styles.content}
         columnWrapperStyle={styles.columns}
+        onScroll={onScroll}
+        onContentSizeChange={onContentSizeChange}
+        scrollEventThrottle={16}
         ListHeaderComponent={
           <View style={styles.header}>
             <View style={styles.row}>
