@@ -610,7 +610,7 @@ function HomeScreen() {
       {!conversationOpen && (
         <View>
           <View
-            style={scrollHeader.hidden && styles.hiddenHeader}
+            style={scrollHeader.hidden ? styles.hiddenHeader : undefined}
             accessibilityElementsHidden={scrollHeader.hidden}
             importantForAccessibility={
               scrollHeader.hidden ? "no-hide-descendants" : "auto"

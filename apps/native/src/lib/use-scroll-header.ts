@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import type {
   LayoutChangeEvent,
   NativeScrollEvent,
@@ -11,7 +11,7 @@ import { createScrollHeader } from "./scroll-header";
 export function useScrollHeader(frozen: boolean) {
   const [hidden, setHidden] = useState(false);
   const [header] = useState(() => createScrollHeader(setHidden));
-  header.freeze(frozen);
+  useLayoutEffect(() => header.freeze(frozen), [header, frozen]);
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } =
