@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  type FlatListProps,
   Pressable,
   StyleSheet,
   Text,
@@ -20,12 +21,16 @@ export function CompletedTaskHistory({
   enabled,
   renderTask,
   columns = 1,
+  onScroll,
+  onContentSizeChange,
 }: {
   snapshot: Snapshot;
   projectId: string | null;
   enabled: boolean;
   renderTask: (task: Task) => ReactNode;
   columns?: 1 | 2;
+  onScroll?: FlatListProps<Task>["onScroll"];
+  onContentSizeChange?: (width: number, height: number) => void;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const [search, setSearch] = useState("");
@@ -131,6 +136,9 @@ export function CompletedTaskHistory({
         </View>
       )}
       contentContainerStyle={styles.content}
+      onScroll={onScroll}
+      onContentSizeChange={onContentSizeChange}
+      scrollEventThrottle={16}
       onEndReached={() => {
         if (!error) void next();
       }}

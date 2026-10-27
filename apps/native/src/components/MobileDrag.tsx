@@ -62,6 +62,8 @@ interface DragContextValue {
   scrollOffset: (offset: number) => void;
 }
 const DragContext = createContext<DragContextValue | null>(null);
+// Separate from DragContext, which changes on every hovered target.
+const DragActiveContext = createContext(false);
 export function MobileDragProvider({ children }: PropsWithChildren) {
   const colors = useAppColors();
   const root = useRef<View>(null);
@@ -254,47 +256,56 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   );
   return (
     <DragContext.Provider value={context}>
-      <View
-        ref={root}
-        style={styles.root}
-        {...responder.panHandlers}
-        onTouchStart={(event) => {
-          if (event.nativeEvent.touches?.length > 1) cancel();
-        }}
-        onTouchEnd={() => finish(true)}
-        onTouchCancel={cancel}
-      >
-        {children}
-        {preview && (
-          <Animated.View
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            testID="mobile-drag-preview"
-            style={[
-              styles.preview,
-              {
-                left: preview.x,
-                top: preview.y,
-                width: preview.width,
-                backgroundColor: colors.card,
-                borderColor: colors.primary,
-                transform: offset.getTranslateTransform(),
-              },
-            ]}
-          >
-            <Text
-              numberOfLines={2}
-              style={{ color: colors.foreground, fontWeight: "700" }}
+      <DragActiveContext.Provider value={sourceKey !== null}>
+        <View
+          ref={root}
+          style={styles.root}
+          {...responder.panHandlers}
+          onTouchStart={(event) => {
+            if (event.nativeEvent.touches?.length > 1) cancel();
+          }}
+          onTouchEnd={() => finish(true)}
+          onTouchCancel={cancel}
+        >
+          {children}
+          {preview && (
+            <Animated.View
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              testID="mobile-drag-preview"
+              style={[
+                styles.preview,
+                {
+                  left: preview.x,
+                  top: preview.y,
+                  width: preview.width,
+                  backgroundColor: colors.card,
+                  borderColor: colors.primary,
+                  transform: offset.getTranslateTransform(),
+                },
+              ]}
             >
-              {preview.label}
-            </Text>
-            <Text style={{ color: colors.primary, fontSize: 11 }}>移動中</Text>
-          </Animated.View>
-        )}
-      </View>
+              <Text
+                numberOfLines={2}
+                style={{ color: colors.foreground, fontWeight: "700" }}
+              >
+                {preview.label}
+              </Text>
+              <Text style={{ color: colors.primary, fontSize: 11 }}>
+                移動中
+              </Text>
+            </Animated.View>
+          )}
+        </View>
+      </DragActiveContext.Provider>
     </DragContext.Provider>
   );
+}
+
+// True while a task is being dragged, so the screen around it can hold still.
+export function useDragActive() {
+  return useContext(DragActiveContext);
 }
 
 export function DragHandle({

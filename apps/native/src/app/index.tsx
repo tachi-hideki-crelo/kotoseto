@@ -38,6 +38,7 @@ import {
   DragScrollView,
   DragTargetView,
   MobileDragProvider,
+  useDragActive,
 } from "../components/MobileDrag";
 import { ModalSheet } from "../components/ModalSheet";
 import { MonthCalendar } from "../components/MonthCalendar";
@@ -66,6 +67,7 @@ import {
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useKeyboardVisible } from "../lib/use-keyboard-visible";
+import { useScrollHeader } from "../lib/use-scroll-header";
 import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
 
@@ -143,6 +145,7 @@ function HomeScreen() {
   } | null>(null);
   const [monthError, setMonthError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("page");
+  const scrollHeader = useScrollHeader(useDragActive());
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [chatDrafts, setChatDrafts] = useState<Record<string, ChatDraft>>({});
@@ -182,6 +185,18 @@ function HomeScreen() {
   const visibleProject =
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
   const conversationOpen = mode === "chat" && Boolean(visibleProject);
+  const showScrollHeader = scrollHeader.show;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new section, project, widget scope or column count replaces the list, so it starts with the header in view.
+  useEffect(() => {
+    showScrollHeader();
+  }, [
+    mode,
+    conversationOpen,
+    project?.id,
+    widgetConfig,
+    columns,
+    showScrollHeader,
+  ]);
   const chatUnread =
     snapshot?.projects.reduce(
       (count, item) => count + (snapshot.chatStates?.[item.id]?.unread ?? 0),
@@ -594,34 +609,88 @@ function HomeScreen() {
     <SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
       {!conversationOpen && (
         <View>
-          <View style={styles.header}>
-            <View>
-              <Image
-                accessible
-                source={require("../../assets/icon.png")}
-                accessibilityLabel="コトセト"
-                style={{ width: 44, height: 44, borderRadius: 12 }}
-              />
-              <Text style={styles.muted}>{snapshot.user.name} さん</Text>
-            </View>
-            <Pressable
-              onPress={() => router.push("/settings")}
-              accessibilityRole="button"
-              accessibilityLabel="設定を開く"
-              style={styles.accountButton}
-            >
-              <MenuIcon kind="settings" color={colors.foreground} />
-            </Pressable>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setShowNotifications(true)}
-            style={styles.notificationTrigger}
+          <View
+            style={scrollHeader.hidden ? styles.hiddenHeader : undefined}
+            pointerEvents={scrollHeader.hidden ? "none" : "auto"}
+            accessibilityElementsHidden={scrollHeader.hidden}
+            importantForAccessibility={
+              scrollHeader.hidden ? "no-hide-descendants" : "auto"
+            }
           >
-            <Text style={styles.link}>
-              通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
-            </Text>
-          </Pressable>
+            <View onLayout={scrollHeader.onLayout}>
+              <View style={styles.header}>
+                <View style={styles.headerBrand}>
+                  <Image
+                    accessible
+                    source={require("../../assets/icon.png")}
+                    accessibilityLabel="コトセト"
+                    style={{ width: 32, height: 32, borderRadius: 9 }}
+                  />
+                  <Text style={styles.muted} numberOfLines={1}>
+                    {snapshot.user.name} さん
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => router.push("/settings")}
+                  accessibilityRole="button"
+                  accessibilityLabel="設定を開く"
+                  style={styles.accountButton}
+                >
+                  <MenuIcon kind="settings" color={colors.foreground} />
+                </Pressable>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setShowNotifications(true)}
+                style={styles.notificationTrigger}
+              >
+                <Text style={styles.link}>
+                  通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
+                </Text>
+              </Pressable>
+              <ProjectSelector
+                mode={mode}
+                projects={snapshot.projects}
+                selectedId={project?.id ?? null}
+                disabled={uploading}
+                canCreate={workspace.editable}
+                onSelect={(id) => {
+                  setSelectedProject(id);
+                  setWidgetConfig(null);
+                  setWidgetTitle("");
+                  setMonthResult(null);
+                  setMonthError(null);
+                  setSelectedDay(null);
+                }}
+                onCreate={() =>
+                  router.push({
+                    pathname: "/project/[id]",
+                    params: { id: "new" },
+                  })
+                }
+              />
+              {project && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/project/[id]",
+                      params: { id: project.id },
+                    })
+                  }
+                  style={styles.notificationTrigger}
+                >
+                  <Text style={styles.link}>プロジェクトの設定 ›</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+          <InvitationNotice
+            key={snapshot.user.id}
+            userId={snapshot.user.id}
+            serverTime={snapshot.serverTime}
+            enabled={workspace.editable}
+          />
           {!workspace.editable && !(workspace.loading && !workspace.error) && (
             <View style={[styles.sync, styles.offline]}>
               <Text style={styles.syncText}>
@@ -631,44 +700,6 @@ function HomeScreen() {
           )}
           {workspace.error && (
             <Text style={styles.error}>{workspace.error}</Text>
-          )}
-          <InvitationNotice
-            key={snapshot.user.id}
-            userId={snapshot.user.id}
-            serverTime={snapshot.serverTime}
-            enabled={workspace.editable}
-          />
-          <ProjectSelector
-            mode={mode}
-            projects={snapshot.projects}
-            selectedId={project?.id ?? null}
-            disabled={uploading}
-            canCreate={workspace.editable}
-            onSelect={(id) => {
-              setSelectedProject(id);
-              setWidgetConfig(null);
-              setWidgetTitle("");
-              setMonthResult(null);
-              setMonthError(null);
-              setSelectedDay(null);
-            }}
-            onCreate={() =>
-              router.push({ pathname: "/project/[id]", params: { id: "new" } })
-            }
-          />
-          {project && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                router.push({
-                  pathname: "/project/[id]",
-                  params: { id: project.id },
-                })
-              }
-              style={styles.notificationTrigger}
-            >
-              <Text style={styles.link}>プロジェクトの設定 ›</Text>
-            </Pressable>
           )}
         </View>
       )}
@@ -681,6 +712,8 @@ function HomeScreen() {
           projectId={project?.id}
           openNoteId={noteTarget}
           onNoteOpened={() => setNoteTarget(null)}
+          onScroll={scrollHeader.onScroll}
+          onContentSizeChange={scrollHeader.onContentSizeChange}
           onRefresh={async () => {
             await workspace.refresh(true);
           }}
@@ -694,6 +727,8 @@ function HomeScreen() {
           snapshot={snapshot}
           projectId={project?.id ?? null}
           columns={columns}
+          onScroll={scrollHeader.onScroll}
+          onContentSizeChange={scrollHeader.onContentSizeChange}
           enabled={focused && workspace.online && !workspace.authInvalid}
           renderTask={(task) => (
             <TaskRow
@@ -735,6 +770,8 @@ function HomeScreen() {
         <DragScrollView
           style={styles.content}
           contentContainerStyle={{ paddingBottom: 20 }}
+          onScroll={scrollHeader.onScroll}
+          onContentSizeChange={scrollHeader.onContentSizeChange}
           refreshControl={
             <RefreshControl
               refreshing={pulling}
@@ -1256,11 +1293,19 @@ const createStyles = (colors: AppColors) =>
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 4,
       backgroundColor: colors.sidebar,
     },
+    headerBrand: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      flexShrink: 1,
+    },
+    // Kept mounted and laid out while hidden, so the project chips keep their
+    // scroll position and the header's height stays measurable.
+    hiddenHeader: { height: 0, overflow: "hidden" },
     notificationTrigger: { paddingHorizontal: 20, paddingBottom: 8 },
     notificationContent: { flexShrink: 1 },
     accountButton: {
