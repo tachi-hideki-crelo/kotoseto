@@ -71,3 +71,57 @@ export function replayScrollSample(
     viewportHeight: sample.viewportHeight + grown,
   };
 }
+
+// The scroll handling behind useScrollHeader, kept apart from React so the
+// order of scroll, re-measure and show calls can be tested as the app sends them.
+export function createScrollHeader(onHidden: (hidden: boolean) => void) {
+  let state = initialScrollHeader;
+  let headerHeight = 0;
+  let frozen = false;
+  // The latest sample and whether the header was hidden when it was taken.
+  let last: { sample: ScrollSample; hidden: boolean } | null = null;
+  function update(sample: ScrollSample) {
+    last = { sample, hidden: state.hidden };
+    if (frozen) {
+      // Follow the list without changing the header.
+      state = { hidden: state.hidden, anchor: sample.y };
+      return;
+    }
+    const changed = nextScrollHeader(state, sample, headerHeight);
+    const wasHidden = state.hidden;
+    state = changed;
+    if (changed.hidden !== wasHidden) onHidden(changed.hidden);
+  }
+  return {
+    scroll: update,
+    // A list that shrinks (a search with few results) may no longer scroll, and
+    // so never sends the scroll that would bring a hidden header back.
+    contentHeight(contentHeight: number) {
+      if (!last) return;
+      update(
+        replayScrollSample(
+          last.sample,
+          last.hidden,
+          state.hidden,
+          headerHeight,
+          contentHeight,
+        ),
+      );
+    },
+    measure(height: number) {
+      headerHeight = height;
+    },
+    freeze(value: boolean) {
+      frozen = value;
+    },
+    show() {
+      const wasHidden = state.hidden;
+      state = initialScrollHeader;
+      last = null;
+      if (wasHidden) onHidden(false);
+    },
+    get hidden() {
+      return state.hidden;
+    },
+  };
+}

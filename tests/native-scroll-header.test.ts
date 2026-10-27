@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createScrollHeader,
   initialScrollHeader,
   nextScrollHeader,
   replayScrollSample,
@@ -111,5 +112,69 @@ describe("native scroll header", () => {
       2000,
     );
     expect(nextScrollHeader(shown, replayed, HEADER).hidden).toBe(false);
+  });
+
+  describe("in the order the app sends events", () => {
+    function setup() {
+      const changes: boolean[] = [];
+      const header = createScrollHeader((hidden) => changes.push(hidden));
+      header.measure(HEADER);
+      return { header, changes };
+    }
+    const at = (y: number, viewportHeight = 600) => ({
+      y,
+      contentHeight: 2000,
+      viewportHeight,
+    });
+
+    it("keeps a just-shown header through repeated re-measures", () => {
+      const { header, changes } = setup();
+      header.scroll(at(0));
+      header.scroll(at(300));
+      // Hidden, so the list is taller by the header's height.
+      header.scroll(at(500, 700));
+      header.scroll(at(450, 700));
+      expect(changes).toEqual([true, false]);
+      header.contentHeight(2000);
+      header.contentHeight(2010);
+      header.contentHeight(2000);
+      expect(header.hidden).toBe(false);
+      expect(changes).toEqual([true, false]);
+    });
+
+    it("shows a hidden header when the list shrinks without scrolling", () => {
+      const { header, changes } = setup();
+      header.scroll(at(0));
+      header.scroll(at(300));
+      header.contentHeight(650);
+      expect(header.hidden).toBe(false);
+      expect(changes).toEqual([true, false]);
+    });
+
+    it("holds the header while frozen, then measures from where the list is", () => {
+      const { header, changes } = setup();
+      header.scroll(at(0));
+      header.freeze(true);
+      header.scroll(at(400));
+      header.scroll(at(800));
+      expect(changes).toEqual([]);
+      header.freeze(false);
+      header.scroll(at(810));
+      expect(header.hidden).toBe(false);
+      header.scroll(at(840));
+      expect(header.hidden).toBe(true);
+    });
+
+    it("show() starts over from the next sample", () => {
+      const { header, changes } = setup();
+      header.scroll(at(0));
+      header.scroll(at(300));
+      header.show();
+      header.contentHeight(650);
+      header.scroll(at(800, 600));
+      header.scroll(at(790, 600));
+      expect(header.hidden).toBe(false);
+      expect(changes).toEqual([true, false]);
+    });
   });
 });
