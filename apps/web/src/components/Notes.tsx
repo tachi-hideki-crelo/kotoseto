@@ -22,6 +22,7 @@ import {
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { useSingleTapSubmit } from "../lib/use-single-tap-submit";
 import { useOperation } from "../lib/workspace";
 import { Button, Field, Modal } from "./common";
 import TaskDialog from "./TaskDialog";
@@ -254,9 +255,7 @@ function NoteEditor({
     [converting, setConverting] = useState(false);
   const [format, setFormat] = useState<NoteExportFormat>("txt");
   const operation = useOperation();
-  const form = useRef<HTMLFormElement>(null);
-  const saveReleasedAt = useRef(0),
-    savedOnPress = useRef(false);
+  const saveButton = useSingleTapSubmit();
   const dirty = title !== (base?.title ?? "") || body !== (base?.body ?? "");
   const conflict = !!error;
   function close() {
@@ -388,7 +387,7 @@ function NoteEditor({
   return (
     <>
       <Modal title={base ? "メモの編集" : "新しいメモ"} drawer onClose={close}>
-        <form ref={form} className="note-editor" onSubmit={save}>
+        <form className="note-editor" onSubmit={save}>
           <p className="note-private">
             <LockKeyhole size={14} />
             自分だけのメモ
@@ -506,37 +505,7 @@ function NoteEditor({
             <Button
               type="submit"
               disabled={disabled || busy || (!dirty && !!base)}
-              onPointerDown={(event) => {
-                // 入力欄からフォーカスを外さずに押させる。スマホではフォーカスが外れると
-                // キーボードが閉じて画面が動き、最初のタップが保存ボタンに届かないため。
-                event.preventDefault();
-                savedOnPress.current = false;
-                // MacのSafariは日本語入力中にトラックパッドのタップで押すと、
-                // pointerup が pointerdown より先に届き click が起きない（WebKit bug 219670）。
-                // 離した直後に押下が届いたら、その場で保存する。
-                if (
-                  event.isPrimary &&
-                  event.button === 0 &&
-                  performance.now() - saveReleasedAt.current < 1000
-                ) {
-                  saveReleasedAt.current = 0;
-                  // 入力エラーで送信されないときは、次の保存操作を止めない。
-                  savedOnPress.current = !!form.current?.checkValidity();
-                  form.current?.requestSubmit();
-                }
-              }}
-              onPointerUp={(event) => {
-                if (event.isPrimary && event.button === 0)
-                  saveReleasedAt.current = performance.now();
-              }}
-              onClick={(event) => {
-                saveReleasedAt.current = 0;
-                // 押下で保存済みなら、同じ操作で遅れて届いた click で二重に保存しない。
-                // キーボードでの操作（detail が 0）は別の操作なので止めない。
-                if (savedOnPress.current && event.detail > 0)
-                  event.preventDefault();
-                savedOnPress.current = false;
-              }}
+              {...saveButton}
             >
               {busy ? "保存中…" : "メモを保存"}
             </Button>
