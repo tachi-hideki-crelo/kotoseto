@@ -65,10 +65,14 @@ export function replayScrollSample(
 ): ScrollSample {
   const grown =
     sampledHidden === hidden ? 0 : hidden ? headerHeight : -headerHeight;
+  const viewportHeight = sample.viewportHeight + grown;
+  // A shorter list pulls the offset back, and it stays there when the list
+  // grows again, so a later replay must not start from the old offset.
+  const max = Math.max(0, contentHeight - viewportHeight);
   return {
-    ...sample,
+    y: Math.min(sample.y, max),
     contentHeight,
-    viewportHeight: sample.viewportHeight + grown,
+    viewportHeight,
   };
 }
 
@@ -109,7 +113,8 @@ export function createScrollHeader(onHidden: (hidden: boolean) => void) {
       );
     },
     measure(height: number) {
-      headerHeight = height;
+      // Ignore a zero from a passing layout, which would stop the header hiding.
+      if (height > 0) headerHeight = height;
     },
     freeze(value: boolean) {
       const released = frozen && !value;

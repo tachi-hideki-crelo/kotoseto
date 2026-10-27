@@ -611,6 +611,7 @@ function HomeScreen() {
         <View>
           <View
             style={scrollHeader.hidden ? styles.hiddenHeader : undefined}
+            pointerEvents={scrollHeader.hidden ? "none" : "auto"}
             accessibilityElementsHidden={scrollHeader.hidden}
             importantForAccessibility={
               scrollHeader.hidden ? "no-hide-descendants" : "auto"

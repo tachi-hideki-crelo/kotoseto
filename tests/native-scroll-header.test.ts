@@ -96,10 +96,23 @@ describe("native scroll header", () => {
     ).toBe(false);
   });
 
+  it("keeps a replayed offset within a shortened list", () => {
+    expect(
+      replayScrollSample(
+        { y: 300, contentHeight: 2000, viewportHeight: 600 },
+        false,
+        false,
+        HEADER,
+        700,
+      ).y,
+    ).toBe(100);
+  });
+
   it("matches a replayed sample to the header as it is now", () => {
     const sample = { y: 300, contentHeight: 2000, viewportHeight: 600 };
     expect(replayScrollSample(sample, false, true, HEADER, 900)).toEqual({
-      y: 300,
+      // 900 - 700 leaves 200 to scroll.
+      y: 200,
       contentHeight: 900,
       viewportHeight: 700,
     });
@@ -205,6 +218,27 @@ describe("native scroll header", () => {
       header.freeze(false);
       expect(header.hidden).toBe(false);
       expect(changes).toEqual([true, false]);
+    });
+
+    it("does not hide the header when a shortened list grows back", () => {
+      const { header, changes } = setup();
+      header.scroll(at(0));
+      header.scroll(at(300));
+      // A search leaves too little to scroll; the list snaps to the top.
+      header.contentHeight(600);
+      expect(header.hidden).toBe(false);
+      // Clearing the search restores the list without any scrolling.
+      header.contentHeight(2000);
+      expect(header.hidden).toBe(false);
+      expect(changes).toEqual([true, false]);
+    });
+
+    it("keeps the measured height when a layout reports zero", () => {
+      const { header } = setup();
+      header.measure(0);
+      header.scroll(at(0));
+      header.scroll(at(300));
+      expect(header.hidden).toBe(true);
     });
   });
 });
