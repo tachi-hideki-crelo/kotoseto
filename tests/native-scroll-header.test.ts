@@ -176,5 +176,19 @@ describe("native scroll header", () => {
       expect(header.hidden).toBe(false);
       expect(changes).toEqual([true, false]);
     });
+
+    it("shows the header after a drag that auto-scrolled to the top", () => {
+      const { header, changes } = setup();
+      header.scroll(at(0));
+      header.scroll(at(300));
+      header.scroll(at(500, 700));
+      expect(header.hidden).toBe(true);
+      header.freeze(true);
+      header.scroll(at(0, 700));
+      expect(header.hidden).toBe(true);
+      header.freeze(false);
+      expect(header.hidden).toBe(false);
+      expect(changes).toEqual([true, false]);
+    });
   });
 });

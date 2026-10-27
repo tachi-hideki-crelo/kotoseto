@@ -112,7 +112,11 @@ export function createScrollHeader(onHidden: (hidden: boolean) => void) {
       headerHeight = height;
     },
     freeze(value: boolean) {
+      const released = frozen && !value;
       frozen = value;
+      // The drag may have auto-scrolled to the top with no scroll to follow,
+      // so judge the last position it reached.
+      if (released && last) update(last.sample);
     },
     show() {
       const wasHidden = state.hidden;
