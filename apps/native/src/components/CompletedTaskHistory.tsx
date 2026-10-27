@@ -23,6 +23,7 @@ export function CompletedTaskHistory({
   columns = 1,
   onScroll,
   onContentSizeChange,
+  insetTop = 0,
 }: {
   snapshot: Snapshot;
   projectId: string | null;
@@ -31,6 +32,8 @@ export function CompletedTaskHistory({
   columns?: 1 | 2;
   onScroll?: FlatListProps<Task>["onScroll"];
   onContentSizeChange?: (width: number, height: number) => void;
+  // Room kept above the list for a header laid over it.
+  insetTop?: number;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const [search, setSearch] = useState("");
@@ -135,7 +138,10 @@ export function CompletedTaskHistory({
           {renderTask(item)}
         </View>
       )}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: styles.content.padding + insetTop },
+      ]}
       onScroll={onScroll}
       onContentSizeChange={onContentSizeChange}
       scrollEventThrottle={16}

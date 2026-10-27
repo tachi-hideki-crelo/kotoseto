@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Image,
   Pressable,
   RefreshControl,
@@ -186,6 +187,8 @@ function HomeScreen() {
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
   const conversationOpen = mode === "chat" && Boolean(visibleProject);
   const showScrollHeader = scrollHeader.show;
+  // The header is laid over the list, which keeps this much room above it.
+  const listInset = scrollHeader.inset;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new section, project, widget scope or column count replaces the list, so it starts with the header in view.
   useEffect(() => {
     showScrollHeader();
@@ -607,467 +610,492 @@ function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
-      {!conversationOpen && (
-        <View>
-          <View
-            style={scrollHeader.hidden ? styles.hiddenHeader : undefined}
-            pointerEvents={scrollHeader.hidden ? "none" : "auto"}
-            accessibilityElementsHidden={scrollHeader.hidden}
-            importantForAccessibility={
-              scrollHeader.hidden ? "no-hide-descendants" : "auto"
-            }
+      <View style={styles.body}>
+        {!conversationOpen && (
+          <Animated.View
+            onLayout={scrollHeader.onOverlayLayout}
+            style={[
+              styles.overlay,
+              { transform: [{ translateY: scrollHeader.offset }] },
+            ]}
           >
-            <View onLayout={scrollHeader.onLayout}>
-              <View style={styles.header}>
-                <View style={styles.headerBrand}>
-                  <Image
-                    accessible
-                    source={require("../../assets/icon.png")}
-                    accessibilityLabel="コトセト"
-                    style={{ width: 32, height: 32, borderRadius: 9 }}
-                  />
-                  <Text style={styles.muted} numberOfLines={1}>
-                    {snapshot.user.name} さん
-                  </Text>
+            <View
+              pointerEvents={scrollHeader.hidden ? "none" : "auto"}
+              accessibilityElementsHidden={scrollHeader.hidden}
+              importantForAccessibility={
+                scrollHeader.hidden ? "no-hide-descendants" : "auto"
+              }
+            >
+              <View onLayout={scrollHeader.onLayout}>
+                <View style={styles.header}>
+                  <View style={styles.headerBrand}>
+                    <Image
+                      accessible
+                      source={require("../../assets/icon.png")}
+                      accessibilityLabel="コトセト"
+                      style={{ width: 32, height: 32, borderRadius: 9 }}
+                    />
+                    <Text style={styles.muted} numberOfLines={1}>
+                      {snapshot.user.name} さん
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => router.push("/settings")}
+                    accessibilityRole="button"
+                    accessibilityLabel="設定を開く"
+                    style={styles.accountButton}
+                  >
+                    <MenuIcon kind="settings" color={colors.foreground} />
+                  </Pressable>
                 </View>
                 <Pressable
-                  onPress={() => router.push("/settings")}
                   accessibilityRole="button"
-                  accessibilityLabel="設定を開く"
-                  style={styles.accountButton}
-                >
-                  <MenuIcon kind="settings" color={colors.foreground} />
-                </Pressable>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setShowNotifications(true)}
-                style={styles.notificationTrigger}
-              >
-                <Text style={styles.link}>
-                  通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
-                </Text>
-              </Pressable>
-              <ProjectSelector
-                mode={mode}
-                projects={snapshot.projects}
-                selectedId={project?.id ?? null}
-                disabled={uploading}
-                canCreate={workspace.editable}
-                onSelect={(id) => {
-                  setSelectedProject(id);
-                  setWidgetConfig(null);
-                  setWidgetTitle("");
-                  setMonthResult(null);
-                  setMonthError(null);
-                  setSelectedDay(null);
-                }}
-                onCreate={() =>
-                  router.push({
-                    pathname: "/project/[id]",
-                    params: { id: "new" },
-                  })
-                }
-              />
-              {project && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/project/[id]",
-                      params: { id: project.id },
-                    })
-                  }
+                  onPress={() => setShowNotifications(true)}
                   style={styles.notificationTrigger}
                 >
-                  <Text style={styles.link}>プロジェクトの設定 ›</Text>
+                  <Text style={styles.link}>
+                    通知 {unreadCount ? `● ${unreadCount}件` : "0件"}
+                  </Text>
                 </Pressable>
-              )}
-            </View>
-          </View>
-          <InvitationNotice
-            key={snapshot.user.id}
-            userId={snapshot.user.id}
-            serverTime={snapshot.serverTime}
-            enabled={workspace.editable}
-          />
-          {!workspace.editable && !(workspace.loading && !workspace.error) && (
-            <View style={[styles.sync, styles.offline]}>
-              <Text style={styles.syncText}>
-                閲覧のみ · オフラインか接続できない状態です
-              </Text>
-            </View>
-          )}
-          {workspace.error && (
-            <Text style={styles.error}>{workspace.error}</Text>
-          )}
-        </View>
-      )}
-      {mode === "notes" ? (
-        <Notes
-          key={snapshot.user.id}
-          snapshot={snapshot}
-          enabled={focused && workspace.online && !workspace.authInvalid}
-          editable={workspace.editable}
-          projectId={project?.id}
-          openNoteId={noteTarget}
-          onNoteOpened={() => setNoteTarget(null)}
-          onScroll={scrollHeader.onScroll}
-          onContentSizeChange={scrollHeader.onContentSizeChange}
-          onRefresh={async () => {
-            await workspace.refresh(true);
-          }}
-        />
-      ) : mode === "history" ? (
-        <CompletedTaskHistory
-          key={`${snapshot.user.id}:${snapshot.projects
-            .map((p) => p.id)
-            .sort()
-            .join(",")}:${project?.id ?? ""}`}
-          snapshot={snapshot}
-          projectId={project?.id ?? null}
-          columns={columns}
-          onScroll={scrollHeader.onScroll}
-          onContentSizeChange={scrollHeader.onContentSizeChange}
-          enabled={focused && workspace.online && !workspace.authInvalid}
-          renderTask={(task) => (
-            <TaskRow
-              task={task}
-              projectColor={
-                snapshot.projects.find((p) => p.id === task.projectId)?.color ??
-                colors.primary
-              }
-              card={false}
-            />
-          )}
-        />
-      ) : mode === "chat" && visibleProject ? (
-        <ThreadChat
-          key={`${snapshot.user.id}:${visibleProject.id}`}
-          snapshot={snapshot}
-          project={visibleProject}
-          keyboardVisible={keyboardVisible}
-          connectionError={workspace.error}
-          enabled={
-            focused &&
-            workspace.online &&
-            !workspace.authInvalid &&
-            !showNotifications
-          }
-          editable={workspace.editable}
-          channelDraft={chatDraft}
-          onChannelDraft={(update) =>
-            updateChatDraft(visibleProject.id, update)
-          }
-          pendingMessages={pendingMessages}
-          requestedMessage={chatMessageTarget}
-          onRequestHandled={() => setChatMessageTarget(null)}
-          onRefresh={() => workspace.refresh(true)}
-          onBack={() => setSelectedProject(null)}
-          onBusy={setUploading}
-        />
-      ) : (
-        <DragScrollView
-          style={styles.content}
-          contentContainerStyle={{ paddingBottom: 20 }}
-          onScroll={scrollHeader.onScroll}
-          onContentSizeChange={scrollHeader.onContentSizeChange}
-          refreshControl={
-            <RefreshControl
-              refreshing={pulling}
-              onRefresh={() => {
-                setPulling(true);
-                void workspace.refresh(true).finally(() => setPulling(false));
-              }}
-            />
-          }
-        >
-          {widgetConfig && (
-            <View style={styles.widgetScope}>
-              <Text style={styles.sectionTitle}>{widgetTitle}</Text>
-              <Text style={styles.muted}>ウィジェットと同じ条件のタスク</Text>
-            </View>
-          )}
-          {mode === "page" && (
-            <>
-              <View style={styles.pageHeading}>
-                <Text style={styles.sectionTitle}>タスクの概要</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
+                <ProjectSelector
+                  mode={mode}
+                  projects={snapshot.projects}
+                  selectedId={project?.id ?? null}
+                  disabled={uploading}
+                  canCreate={workspace.editable}
+                  onSelect={(id) => {
+                    setSelectedProject(id);
+                    setWidgetConfig(null);
+                    setWidgetTitle("");
+                    setMonthResult(null);
+                    setMonthError(null);
+                    setSelectedDay(null);
+                  }}
+                  onCreate={() =>
                     router.push({
-                      pathname: "/display-settings",
-                      params: { section: "summary" },
+                      pathname: "/project/[id]",
+                      params: { id: "new" },
                     })
                   }
-                >
-                  <Text style={styles.link}>カードの設定</Text>
-                </Pressable>
+                />
+                {project && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/project/[id]",
+                        params: { id: project.id },
+                      })
+                    }
+                    style={styles.notificationTrigger}
+                  >
+                    <Text style={styles.link}>プロジェクトの設定 ›</Text>
+                  </Pressable>
+                )}
               </View>
-              <View style={styles.overview}>
-                {snapshot.layout.summaryCards.map((card) => (
-                  <DragTargetView
-                    key={card}
-                    style={[
-                      styles.overviewSlot,
-                      columns === 2 && styles.overviewSlotWide,
-                    ]}
-                    target={{
-                      key: `summary:${card}`,
-                      kind: "summary",
-                      scope: "overview",
-                      id: card,
-                    }}
-                    enabled={workspace.editable && !layoutBusy}
-                    onDrop={(item, point, target) =>
-                      reorderLayout({
-                        kind: "summary",
-                        id: item.id,
-                        targetId: card,
-                        placement: dropPlacement("summary", target.rect, point),
+            </View>
+            <InvitationNotice
+              key={snapshot.user.id}
+              userId={snapshot.user.id}
+              serverTime={snapshot.serverTime}
+              enabled={workspace.editable}
+            />
+            {!workspace.editable &&
+              !(workspace.loading && !workspace.error) && (
+                <View style={[styles.sync, styles.offline]}>
+                  <Text style={styles.syncText}>
+                    閲覧のみ · オフラインか接続できない状態です
+                  </Text>
+                </View>
+              )}
+            {workspace.error && (
+              <Text style={styles.error}>{workspace.error}</Text>
+            )}
+          </Animated.View>
+        )}
+        {mode === "notes" ? (
+          <Notes
+            key={snapshot.user.id}
+            snapshot={snapshot}
+            enabled={focused && workspace.online && !workspace.authInvalid}
+            editable={workspace.editable}
+            projectId={project?.id}
+            openNoteId={noteTarget}
+            onNoteOpened={() => setNoteTarget(null)}
+            onScroll={scrollHeader.onScroll}
+            onContentSizeChange={scrollHeader.onContentSizeChange}
+            insetTop={listInset}
+            onRefresh={async () => {
+              await workspace.refresh(true);
+            }}
+          />
+        ) : mode === "history" ? (
+          <CompletedTaskHistory
+            key={`${snapshot.user.id}:${snapshot.projects
+              .map((p) => p.id)
+              .sort()
+              .join(",")}:${project?.id ?? ""}`}
+            snapshot={snapshot}
+            projectId={project?.id ?? null}
+            columns={columns}
+            onScroll={scrollHeader.onScroll}
+            onContentSizeChange={scrollHeader.onContentSizeChange}
+            insetTop={listInset}
+            enabled={focused && workspace.online && !workspace.authInvalid}
+            renderTask={(task) => (
+              <TaskRow
+                task={task}
+                projectColor={
+                  snapshot.projects.find((p) => p.id === task.projectId)
+                    ?.color ?? colors.primary
+                }
+                card={false}
+              />
+            )}
+          />
+        ) : mode === "chat" && visibleProject ? (
+          <ThreadChat
+            key={`${snapshot.user.id}:${visibleProject.id}`}
+            snapshot={snapshot}
+            project={visibleProject}
+            keyboardVisible={keyboardVisible}
+            connectionError={workspace.error}
+            enabled={
+              focused &&
+              workspace.online &&
+              !workspace.authInvalid &&
+              !showNotifications
+            }
+            editable={workspace.editable}
+            channelDraft={chatDraft}
+            onChannelDraft={(update) =>
+              updateChatDraft(visibleProject.id, update)
+            }
+            pendingMessages={pendingMessages}
+            requestedMessage={chatMessageTarget}
+            onRequestHandled={() => setChatMessageTarget(null)}
+            onRefresh={() => workspace.refresh(true)}
+            onBack={() => setSelectedProject(null)}
+            onBusy={setUploading}
+          />
+        ) : (
+          <DragScrollView
+            style={styles.content}
+            insetTop={scrollHeader.covered}
+            contentContainerStyle={{ paddingBottom: 20, paddingTop: listInset }}
+            onScroll={scrollHeader.onScroll}
+            onContentSizeChange={scrollHeader.onContentSizeChange}
+            refreshControl={
+              <RefreshControl
+                progressViewOffset={listInset}
+                refreshing={pulling}
+                onRefresh={() => {
+                  setPulling(true);
+                  void workspace.refresh(true).finally(() => setPulling(false));
+                }}
+              />
+            }
+          >
+            {widgetConfig && (
+              <View style={styles.widgetScope}>
+                <Text style={styles.sectionTitle}>{widgetTitle}</Text>
+                <Text style={styles.muted}>ウィジェットと同じ条件のタスク</Text>
+              </View>
+            )}
+            {mode === "page" && (
+              <>
+                <View style={styles.pageHeading}>
+                  <Text style={styles.sectionTitle}>タスクの概要</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/display-settings",
+                        params: { section: "summary" },
                       })
                     }
                   >
-                    <DragHandle
-                      item={{
+                    <Text style={styles.link}>カードの設定</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.overview}>
+                  {snapshot.layout.summaryCards.map((card) => (
+                    <DragTargetView
+                      key={card}
+                      style={[
+                        styles.overviewSlot,
+                        columns === 2 && styles.overviewSlotWide,
+                      ]}
+                      target={{
                         key: `summary:${card}`,
                         kind: "summary",
                         scope: "overview",
                         id: card,
-                        label: SUMMARY_LABELS[card],
                       }}
                       enabled={workspace.editable && !layoutBusy}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${SUMMARY_LABELS[card]}の詳細を見る`}
-                      onPress={() => setSummaryCard(card)}
-                      style={[
-                        styles.overviewCard,
-                        {
-                          backgroundColor: {
-                            all: colors.sky,
-                            today: colors.peach,
-                            completed: colors.mint,
-                            progress: colors.lemon,
-                            todo: colors.secondary,
-                            in_progress: colors.lemon,
-                            upcoming: colors.secondary,
-                            overdue: colors.peach,
-                          }[card],
-                        },
-                      ]}
+                      onDrop={(item, point, target) =>
+                        reorderLayout({
+                          kind: "summary",
+                          id: item.id,
+                          targetId: card,
+                          placement: dropPlacement(
+                            "summary",
+                            target.rect,
+                            point,
+                          ),
+                        })
+                      }
                     >
-                      <Text style={styles.overviewLabel}>
-                        {SUMMARY_LABELS[card]}
+                      <DragHandle
+                        item={{
+                          key: `summary:${card}`,
+                          kind: "summary",
+                          scope: "overview",
+                          id: card,
+                          label: SUMMARY_LABELS[card],
+                        }}
+                        enabled={workspace.editable && !layoutBusy}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${SUMMARY_LABELS[card]}の詳細を見る`}
+                        onPress={() => setSummaryCard(card)}
+                        style={[
+                          styles.overviewCard,
+                          {
+                            backgroundColor: {
+                              all: colors.sky,
+                              today: colors.peach,
+                              completed: colors.mint,
+                              progress: colors.lemon,
+                              todo: colors.secondary,
+                              in_progress: colors.lemon,
+                              upcoming: colors.secondary,
+                              overdue: colors.peach,
+                            }[card],
+                          },
+                        ]}
+                      >
+                        <Text style={styles.overviewLabel}>
+                          {SUMMARY_LABELS[card]}
+                        </Text>
+                        <Text style={styles.overviewValue}>
+                          {summary[card]}
+                        </Text>
+                      </DragHandle>
+                    </DragTargetView>
+                  ))}
+                </View>
+              </>
+            )}
+            {mode === "page" && (
+              <>
+                <View style={styles.pageHeading}>
+                  <Text style={styles.sectionTitle}>あなたのページ</Text>
+                  {snapshot.layout.views.length < 12 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={!workspace.editable}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/view/[id]",
+                          params: {
+                            id: "new",
+                            projectId: project?.id,
+                            mine:
+                              widgetConfig?.kind === "mine"
+                                ? "true"
+                                : undefined,
+                          },
+                        })
+                      }
+                    >
+                      <Text
+                        style={[
+                          styles.link,
+                          !workspace.editable && styles.disabled,
+                        ]}
+                      >
+                        ＋ ビューを追加
                       </Text>
-                      <Text style={styles.overviewValue}>{summary[card]}</Text>
-                    </DragHandle>
-                  </DragTargetView>
-                ))}
-              </View>
-            </>
-          )}
-          {mode === "page" && (
-            <>
-              <View style={styles.pageHeading}>
-                <Text style={styles.sectionTitle}>あなたのページ</Text>
-                {snapshot.layout.views.length < 12 && (
+                    </Pressable>
+                  )}
+                </View>
+                {pendingMove && (
                   <Pressable
                     accessibilityRole="button"
-                    disabled={!workspace.editable}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/view/[id]",
-                        params: {
-                          id: "new",
-                          projectId: project?.id,
-                          mine:
-                            widgetConfig?.kind === "mine" ? "true" : undefined,
-                        },
-                      })
-                    }
+                    disabled={!workspace.editable || layoutBusy}
+                    onPress={retryMove}
+                    style={styles.retryMove}
                   >
-                    <Text
-                      style={[
-                        styles.link,
-                        !workspace.editable && styles.disabled,
-                      ]}
-                    >
-                      ＋ ビューを追加
-                    </Text>
+                    <Text style={styles.link}>並び替えを再適用</Text>
                   </Pressable>
                 )}
-              </View>
-              {pendingMove && (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!workspace.editable || layoutBusy}
-                  onPress={retryMove}
-                  style={styles.retryMove}
-                >
-                  <Text style={styles.link}>並び替えを再適用</Text>
-                </Pressable>
-              )}
-              {snapshot.truncated && (
-                <Text style={styles.error}>
-                  タスクの取得上限に達しています。Web版で全件を確認してください。
-                </Text>
-              )}
-              <View style={wide && styles.grid}>
-                {snapshot.layout.views.map((layoutView, index) => (
-                  <TaskView
-                    key={layoutView.id}
-                    style={
-                      wide &&
-                      (columnsForView(layoutView.id) === 2
-                        ? styles.gridItem
-                        : styles.gridFull)
-                    }
-                    view={viewForScope(layoutView, {
-                      projectId: project?.id,
-                      mine: widgetConfig?.kind === "mine",
-                    })}
-                    snapshot={snapshot}
-                    index={index}
-                    count={snapshot.layout.views.length}
-                    editable={workspace.editable && !layoutBusy}
-                    onConfigure={() =>
+                {snapshot.truncated && (
+                  <Text style={styles.error}>
+                    タスクの取得上限に達しています。Web版で全件を確認してください。
+                  </Text>
+                )}
+                <View style={wide && styles.grid}>
+                  {snapshot.layout.views.map((layoutView, index) => (
+                    <TaskView
+                      key={layoutView.id}
+                      style={
+                        wide &&
+                        (columnsForView(layoutView.id) === 2
+                          ? styles.gridItem
+                          : styles.gridFull)
+                      }
+                      view={viewForScope(layoutView, {
+                        projectId: project?.id,
+                        mine: widgetConfig?.kind === "mine",
+                      })}
+                      snapshot={snapshot}
+                      index={index}
+                      count={snapshot.layout.views.length}
+                      editable={workspace.editable && !layoutBusy}
+                      onConfigure={() =>
+                        router.push({
+                          pathname: "/view/[id]",
+                          params: {
+                            id: layoutView.id,
+                            projectId: project?.id,
+                            mine:
+                              widgetConfig?.kind === "mine"
+                                ? "true"
+                                : undefined,
+                          },
+                        })
+                      }
+                      onMove={(offset) => moveView(index, offset)}
+                      onReorder={reorderLayout}
+                      onStatusMove={(task, status) =>
+                        void moveBoardTask(task, status)
+                      }
+                      onDay={(date, view) => setCalendarDay({ date, view })}
+                      renderTask={(task, card, dragItem) => (
+                        <TaskRow
+                          task={task}
+                          card={card}
+                          dragItem={dragItem}
+                          interactionDisabled={movingTasks.has(task.id)}
+                          projectColor={
+                            snapshot.projects.find(
+                              (project) => project.id === task.projectId,
+                            )?.color ?? colors.foreground
+                          }
+                        />
+                      )}
+                    />
+                  ))}
+                </View>
+              </>
+            )}
+            {mode === "calendar" && (
+              <View style={styles.calendar}>
+                {monthError && <Text style={styles.error}>{monthError}</Text>}
+                <MonthCalendar
+                  tasks={tasks}
+                  projects={snapshot.projects}
+                  month={month}
+                  selectedDay={selectedDay}
+                  counts={
+                    monthResult?.key ===
+                    `${workspace.userId}:${widgetConfig?.slot}:${month}`
+                      ? monthResult.counts
+                      : undefined
+                  }
+                  onMonth={(next) => {
+                    setMonth(next);
+                    setSelectedDay(null);
+                  }}
+                  onDay={(date) => {
+                    if (widgetConfig?.kind === "calendar")
                       router.push({
-                        pathname: "/view/[id]",
-                        params: {
-                          id: layoutView.id,
-                          projectId: project?.id,
-                          mine:
-                            widgetConfig?.kind === "mine" ? "true" : undefined,
-                        },
-                      })
+                        pathname: "/calendar-day",
+                        params: { date, slot: String(widgetConfig.slot) },
+                      });
+                    else {
+                      setSelectedDay(date);
+                      setCalendarDay({ date, view });
                     }
-                    onMove={(offset) => moveView(index, offset)}
-                    onReorder={reorderLayout}
-                    onStatusMove={(task, status) =>
-                      void moveBoardTask(task, status)
-                    }
-                    onDay={(date, view) => setCalendarDay({ date, view })}
-                    renderTask={(task, card, dragItem) => (
+                  }}
+                />
+              </View>
+            )}
+            {(mode === "list" || mode === "cards") && (
+              <>
+                <Text style={styles.sectionTitle}>
+                  {project?.name ?? "すべてのタスク"}{" "}
+                  <Text style={styles.muted}>{tasks.length}</Text>
+                </Text>
+                {tasks.length === 0 && (
+                  <Text style={styles.empty}>表示するタスクはありません。</Text>
+                )}
+                <View style={columns === 2 && styles.grid}>
+                  {tasks.map((task) => (
+                    <View
+                      key={task.id}
+                      style={columns === 2 && styles.gridItem}
+                    >
                       <TaskRow
                         task={task}
-                        card={card}
-                        dragItem={dragItem}
-                        interactionDisabled={movingTasks.has(task.id)}
                         projectColor={
-                          snapshot.projects.find(
-                            (project) => project.id === task.projectId,
-                          )?.color ?? colors.foreground
+                          snapshot.projects.find((p) => p.id === task.projectId)
+                            ?.color ?? colors.foreground
                         }
+                        card={mode === "cards"}
                       />
-                    )}
-                  />
-                ))}
-              </View>
-            </>
-          )}
-          {mode === "calendar" && (
-            <View style={styles.calendar}>
-              {monthError && <Text style={styles.error}>{monthError}</Text>}
-              <MonthCalendar
-                tasks={tasks}
-                projects={snapshot.projects}
-                month={month}
-                selectedDay={selectedDay}
-                counts={
-                  monthResult?.key ===
-                  `${workspace.userId}:${widgetConfig?.slot}:${month}`
-                    ? monthResult.counts
-                    : undefined
-                }
-                onMonth={(next) => {
-                  setMonth(next);
-                  setSelectedDay(null);
-                }}
-                onDay={(date) => {
-                  if (widgetConfig?.kind === "calendar")
-                    router.push({
-                      pathname: "/calendar-day",
-                      params: { date, slot: String(widgetConfig.slot) },
-                    });
-                  else {
-                    setSelectedDay(date);
-                    setCalendarDay({ date, view });
-                  }
-                }}
-              />
-            </View>
-          )}
-          {(mode === "list" || mode === "cards") && (
-            <>
-              <Text style={styles.sectionTitle}>
-                {project?.name ?? "すべてのタスク"}{" "}
-                <Text style={styles.muted}>{tasks.length}</Text>
-              </Text>
-              {tasks.length === 0 && (
-                <Text style={styles.empty}>表示するタスクはありません。</Text>
-              )}
-              <View style={columns === 2 && styles.grid}>
-                {tasks.map((task) => (
-                  <View key={task.id} style={columns === 2 && styles.gridItem}>
-                    <TaskRow
-                      task={task}
-                      projectColor={
-                        snapshot.projects.find((p) => p.id === task.projectId)
-                          ?.color ?? colors.foreground
-                      }
-                      card={mode === "cards"}
-                    />
-                  </View>
-                ))}
-              </View>
-            </>
-          )}
-          {mode === "chat" && !visibleProject && (
-            <View style={styles.chatPicker}>
-              <Text style={styles.sectionTitle}>プロジェクトのチャット</Text>
-              <Text style={styles.muted}>
-                会話を開くプロジェクトを選んでください。
-              </Text>
-              {!snapshot.projects.length && (
-                <Text style={styles.empty}>
-                  参加しているプロジェクトはありません。
-                </Text>
-              )}
-              {snapshot.projects.map((item) => {
-                const unread = snapshot.chatStates?.[item.id]?.unread ?? 0;
-                return (
-                  <Pressable
-                    key={item.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.name}のチャット${unread ? `、未読${unread}件` : ""}`}
-                    style={styles.chatProject}
-                    onPress={() => setSelectedProject(item.id)}
-                  >
-                    <View
-                      style={[styles.dot, { backgroundColor: item.color }]}
-                    />
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={styles.taskTitle}>
-                        {item.emoji ? `${item.emoji} ` : ""}
-                        {item.name}
-                      </Text>
-                      {Boolean(item.description) && (
-                        <Text style={styles.muted} numberOfLines={2}>
-                          {item.description}
-                        </Text>
-                      )}
                     </View>
-                    {unread > 0 && (
-                      <Text style={styles.unreadBadge}>{unread}</Text>
-                    )}
-                    <Text style={styles.chevron}>›</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-        </DragScrollView>
-      )}
+                  ))}
+                </View>
+              </>
+            )}
+            {mode === "chat" && !visibleProject && (
+              <View style={styles.chatPicker}>
+                <Text style={styles.sectionTitle}>プロジェクトのチャット</Text>
+                <Text style={styles.muted}>
+                  会話を開くプロジェクトを選んでください。
+                </Text>
+                {!snapshot.projects.length && (
+                  <Text style={styles.empty}>
+                    参加しているプロジェクトはありません。
+                  </Text>
+                )}
+                {snapshot.projects.map((item) => {
+                  const unread = snapshot.chatStates?.[item.id]?.unread ?? 0;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.name}のチャット${unread ? `、未読${unread}件` : ""}`}
+                      style={styles.chatProject}
+                      onPress={() => setSelectedProject(item.id)}
+                    >
+                      <View
+                        style={[styles.dot, { backgroundColor: item.color }]}
+                      />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={styles.taskTitle}>
+                          {item.emoji ? `${item.emoji} ` : ""}
+                          {item.name}
+                        </Text>
+                        {Boolean(item.description) && (
+                          <Text style={styles.muted} numberOfLines={2}>
+                            {item.description}
+                          </Text>
+                        )}
+                      </View>
+                      {unread > 0 && (
+                        <Text style={styles.unreadBadge}>{unread}</Text>
+                      )}
+                      <Text style={styles.chevron}>›</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </DragScrollView>
+        )}
+      </View>
       {!conversationOpen && (
         <BottomNavigation
           mode={mode}
@@ -1305,7 +1333,16 @@ const createStyles = (colors: AppColors) =>
     },
     // Kept mounted and laid out while hidden, so the project chips keep their
     // scroll position and the header's height stays measurable.
-    hiddenHeader: { height: 0, overflow: "hidden" },
+    // Clips the header as it slides up, so it does not cover the status bar.
+    body: { flex: 1, overflow: "hidden" },
+    overlay: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      zIndex: 1,
+      backgroundColor: colors.background,
+    },
     notificationTrigger: { paddingHorizontal: 20, paddingBottom: 8 },
     notificationContent: { flexShrink: 1 },
     accountButton: {

@@ -42,6 +42,7 @@ export function Notes({
   onRefresh,
   onScroll,
   onContentSizeChange,
+  insetTop = 0,
 }: {
   snapshot: Snapshot;
   enabled: boolean;
@@ -53,6 +54,8 @@ export function Notes({
   onRefresh: () => Promise<void>;
   onScroll?: FlatListProps<NoteSummary | null>["onScroll"];
   onContentSizeChange?: (width: number, height: number) => void;
+  // Room kept above the list for a header laid over it.
+  insetTop?: number;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const [items, setItems] = useState<NoteSummary[]>([]);
@@ -166,7 +169,10 @@ export function Notes({
         data={cells}
         numColumns={2}
         keyExtractor={(item) => item?.id ?? "spacer"}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: styles.content.padding + insetTop },
+        ]}
         columnWrapperStyle={styles.columns}
         onScroll={onScroll}
         onContentSizeChange={onContentSizeChange}

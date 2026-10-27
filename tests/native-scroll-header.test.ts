@@ -19,11 +19,11 @@ function scrollThrough(ys: number[], start = initialScrollHeader) {
 
 describe("native scroll header", () => {
   it("hides the header after scrolling down and shows it on the way back up", () => {
-    const hidden = scrollThrough([0, 10, 20, 30, 40]);
+    const hidden = scrollThrough([0, 110, 120, 130, 140]);
     expect(hidden.hidden).toBe(true);
-    expect(scrollThrough([60, 80, 90], hidden).hidden).toBe(true);
+    expect(scrollThrough([160, 180, 190], hidden).hidden).toBe(true);
     expect(
-      scrollThrough([80, 70, 60], scrollThrough([90], hidden)).hidden,
+      scrollThrough([180, 170, 160], scrollThrough([190], hidden)).hidden,
     ).toBe(false);
   });
 
@@ -44,22 +44,6 @@ describe("native scroll header", () => {
       nextScrollHeader({ hidden: false, anchor: 0 }, { ...page, y: 300 }, 0)
         .hidden,
     ).toBe(false);
-  });
-
-  it("does not flip back when hiding leaves the list less than a header to scroll", () => {
-    // Shown, the list scrolls 150; hidden, the viewport grows by 100 and it scrolls 50.
-    const hidden = nextScrollHeader(
-      { hidden: false, anchor: 0 },
-      { y: 30, contentHeight: 750, viewportHeight: 600 },
-      HEADER,
-    );
-    expect(hidden.hidden).toBe(true);
-    const next = nextScrollHeader(
-      hidden,
-      { y: 40, contentHeight: 750, viewportHeight: 700 },
-      HEADER,
-    );
-    expect(next.hidden).toBe(true);
   });
 
   it("measures from the first offset after a section change", () => {
@@ -83,64 +67,30 @@ describe("native scroll header", () => {
     expect(scrollThrough([1460, 1400], hidden).hidden).toBe(true);
   });
 
-  it("keeps the header near the end, where hiding it would pull the list back", () => {
-    // max offset is 1400; hiding at 1350 would leave the list only 1300 to scroll.
-    const nearEnd = { hidden: false, anchor: 1320 };
-    expect(scrollThrough([1350], nearEnd).hidden).toBe(false);
-    expect(
-      nextScrollHeader(
-        initialScrollHeader,
-        { contentHeight: 650, viewportHeight: 600, y: 50 },
-        HEADER,
-      ).hidden,
-    ).toBe(false);
+  it("keeps the header until the list has scrolled past it", () => {
+    // The list starts below the header, so hiding it earlier leaves a blank band.
+    expect(scrollThrough([0, 60]).hidden).toBe(false);
+    expect(scrollThrough([0, 60, 100]).hidden).toBe(true);
+  });
+
+  it("shows a hidden header once the list is back above where it starts", () => {
+    const hidden = scrollThrough([0, 120]);
+    expect(hidden.hidden).toBe(true);
+    // Less than a step back, but the header's place would otherwise be blank.
+    expect(scrollThrough([110, 99], hidden).hidden).toBe(false);
+  });
+
+  it("hides the header right up to the end of the list", () => {
+    expect(scrollThrough([1300, 1400]).hidden).toBe(true);
   });
 
   it("keeps a replayed offset within a shortened list", () => {
     expect(
       replayScrollSample(
         { y: 300, contentHeight: 2000, viewportHeight: 600 },
-        false,
-        false,
-        HEADER,
         700,
-      ).y,
-    ).toBe(100);
-  });
-
-  it("matches a replayed sample to the header as it is now", () => {
-    const sample = { y: 300, contentHeight: 2000, viewportHeight: 600 };
-    expect(replayScrollSample(sample, false, true, HEADER, 900)).toEqual({
-      // 900 - 700 leaves 200 to scroll.
-      y: 200,
-      contentHeight: 900,
-      viewportHeight: 700,
-    });
-    expect(
-      replayScrollSample(
-        { ...sample, viewportHeight: 700 },
-        true,
-        false,
-        HEADER,
-        2000,
-      ).viewportHeight,
-    ).toBe(600);
-    expect(replayScrollSample(sample, true, true, HEADER, 2000)).toEqual(
-      sample,
-    );
-  });
-
-  it("does not hide a just-shown header when its content changes", () => {
-    // Shown again after scrolling up; the list then re-measures its content.
-    const shown = { hidden: false, anchor: 500 };
-    const replayed = replayScrollSample(
-      { y: 500, contentHeight: 2000, viewportHeight: 700 },
-      true,
-      false,
-      HEADER,
-      2000,
-    );
-    expect(nextScrollHeader(shown, replayed, HEADER).hidden).toBe(false);
+      ),
+    ).toEqual({ y: 100, contentHeight: 700, viewportHeight: 600 });
   });
 
   describe("in the order the app sends events", () => {
@@ -150,19 +100,18 @@ describe("native scroll header", () => {
       header.measure(HEADER);
       return { header, changes };
     }
-    const at = (y: number, viewportHeight = 600) => ({
+    const at = (y: number) => ({
       y,
       contentHeight: 2000,
-      viewportHeight,
+      viewportHeight: 600,
     });
 
     it("keeps a just-shown header through repeated re-measures", () => {
       const { header, changes } = setup();
       header.scroll(at(0));
       header.scroll(at(300));
-      // Hidden, so the list is taller by the header's height.
-      header.scroll(at(500, 700));
-      header.scroll(at(450, 700));
+      header.scroll(at(500));
+      header.scroll(at(450));
       expect(changes).toEqual([true, false]);
       header.contentHeight(2000);
       header.contentHeight(2010);
@@ -200,23 +149,25 @@ describe("native scroll header", () => {
       header.scroll(at(300));
       header.show();
       header.contentHeight(650);
-      header.scroll(at(800, 600));
-      header.scroll(at(790, 600));
+      header.scroll(at(800));
+      header.scroll(at(790));
       expect(header.hidden).toBe(false);
       expect(changes).toEqual([true, false]);
     });
 
-    it("shows the header after a drag that auto-scrolled to the top", () => {
+    it("shows the header when a drag auto-scrolls to the top", () => {
       const { header, changes } = setup();
       header.scroll(at(0));
       header.scroll(at(300));
-      header.scroll(at(500, 700));
+      header.scroll(at(500));
       expect(header.hidden).toBe(true);
       header.freeze(true);
-      header.scroll(at(0, 700));
+      header.scroll(at(250));
       expect(header.hidden).toBe(true);
-      header.freeze(false);
+      // At the top the header returns at once, leaving no blank band.
+      header.scroll(at(0));
       expect(header.hidden).toBe(false);
+      header.freeze(false);
       expect(changes).toEqual([true, false]);
     });
 
