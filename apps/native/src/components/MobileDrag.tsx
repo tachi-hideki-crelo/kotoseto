@@ -448,7 +448,7 @@ export function DragScrollView({
     if (!nativeNode) return;
     void measureDragRect(nativeNode).then((rect) => {
       if (node.current !== currentNode) return;
-      const top = Math.min(inset.current, rect.height);
+      const top = Math.max(0, Math.min(inset.current, rect.height));
       control.current = {
         node: currentNode,
         rect: { ...rect, y: rect.y + top, height: rect.height - top },

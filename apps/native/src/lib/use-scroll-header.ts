@@ -51,17 +51,18 @@ export function useScrollHeader(frozen: boolean) {
     },
     [header],
   );
-  const onOverlayLayout = useCallback(
-    (event: LayoutChangeEvent) => setInset(event.nativeEvent.layout.height),
-    [],
-  );
+  const onOverlayLayout = useCallback((event: LayoutChangeEvent) => {
+    // Ignore a zero from a passing layout, which would drop the list's room.
+    const measured = event.nativeEvent.layout.height;
+    if (measured > 0) setInset(measured);
+  }, []);
   const show = useCallback(() => header.show(), [header]);
   return {
     hidden,
     offset,
     inset,
     // The part of `inset` that covers the list at the moment.
-    covered: inset - (hidden ? height : 0),
+    covered: Math.max(0, inset - (hidden ? height : 0)),
     onScroll,
     onContentSizeChange,
     onLayout,

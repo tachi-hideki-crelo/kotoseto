@@ -782,7 +782,10 @@ function HomeScreen() {
           <DragScrollView
             style={styles.content}
             insetTop={scrollHeader.covered}
-            contentContainerStyle={{ paddingBottom: 20, paddingTop: listInset }}
+            contentContainerStyle={{
+              paddingBottom: 20,
+              paddingTop: listInset + 14,
+            }}
             onScroll={scrollHeader.onScroll}
             onContentSizeChange={scrollHeader.onContentSizeChange}
             refreshControl={
@@ -1340,7 +1343,9 @@ const createStyles = (colors: AppColors) =>
       top: 0,
       left: 0,
       right: 0,
+      // Android orders drawing and touches by elevation, not only zIndex.
       zIndex: 1,
+      elevation: 2,
       backgroundColor: colors.background,
     },
     notificationTrigger: { paddingHorizontal: 20, paddingBottom: 8 },
@@ -1389,7 +1394,7 @@ const createStyles = (colors: AppColors) =>
     offline: { backgroundColor: colors.lemon },
     syncText: { color: colors.foreground, fontSize: 11, flex: 1 },
     dot: { width: 9, height: 9, borderRadius: 5 },
-    content: { flex: 1, paddingHorizontal: 16, paddingTop: 14 },
+    content: { flex: 1, paddingHorizontal: 16 },
     pageHeading: {
       flexDirection: "row",
       alignItems: "center",
