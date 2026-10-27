@@ -46,6 +46,22 @@ describe("native scroll header", () => {
     ).toBe(false);
   });
 
+  it("does not flip back when hiding leaves the list less than a header to scroll", () => {
+    // Shown, the list scrolls 150; hidden, the viewport grows by 100 and it scrolls 50.
+    const hidden = nextScrollHeader(
+      { hidden: false, anchor: 0 },
+      { y: 30, contentHeight: 750, viewportHeight: 600 },
+      HEADER,
+    );
+    expect(hidden.hidden).toBe(true);
+    const next = nextScrollHeader(
+      hidden,
+      { y: 40, contentHeight: 750, viewportHeight: 700 },
+      HEADER,
+    );
+    expect(next.hidden).toBe(true);
+  });
+
   it("measures from the first offset after a section change", () => {
     // A list kept at 800 across a section change must not hide on a small move.
     expect(scrollThrough([800, 790]).hidden).toBe(false);
@@ -56,7 +72,7 @@ describe("native scroll header", () => {
     const hidden = scrollThrough([0, 300]);
     const shrunk = nextScrollHeader(
       hidden,
-      { y: 300, contentHeight: 650, viewportHeight: 600 },
+      { y: 300, contentHeight: 600, viewportHeight: 600 },
       HEADER,
     );
     expect(shrunk.hidden).toBe(false);
@@ -146,7 +162,7 @@ describe("native scroll header", () => {
       const { header, changes } = setup();
       header.scroll(at(0));
       header.scroll(at(300));
-      header.contentHeight(650);
+      header.contentHeight(600);
       expect(header.hidden).toBe(false);
       expect(changes).toEqual([true, false]);
     });

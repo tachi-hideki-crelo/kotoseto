@@ -31,9 +31,9 @@ export function nextScrollHeader(
   const max = Math.max(0, sample.contentHeight - sample.viewportHeight);
   // Ignore the bounce past either end, which would read as a reversal.
   const y = Math.min(Math.max(sample.y, 0), max);
-  // At the top, or once the list is too short to scroll it back into view.
-  if (y <= 0 || (state.hidden && max < headerHeight))
-    return { hidden: false, anchor: y };
+  // At the top, which also covers a list too short to scroll at all. A list
+  // that can still scroll a little reaches the top by scrolling up.
+  if (y <= 0) return { hidden: false, anchor: y };
   if (state.hidden) {
     const anchor = Math.max(state.anchor, y);
     return anchor - y > SCROLL_HEADER_STEP
