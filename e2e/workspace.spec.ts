@@ -643,6 +643,40 @@ test("the task saves once even when Safari delivers the release before the press
     page.locator(".task-row").filter({ hasText: title }),
   ).toHaveCount(1);
 });
+test("on a touch phone, the task saves with one tap while the name is focused", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await login(page);
+  const title = prefix();
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .tap();
+  const name = page.getByLabel("タスク名", { exact: true });
+  await name.fill(title);
+  const create = page.getByRole("button", {
+    name: "タスクを作成",
+    exact: true,
+  });
+  await create.scrollIntoViewIfNeeded();
+  await name.evaluate((input: HTMLInputElement) =>
+    input.focus({ preventScroll: true }),
+  );
+  // 押下で preventDefault しても、タップ1回で click が届いて作成される。
+  await create.tap();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByLabel("タスクを検索", { exact: true }).fill(title);
+  await expect(
+    page.locator(".task-row").filter({ hasText: title }),
+  ).toHaveCount(1);
+  await context.close();
+});
 test.afterAll(async () => {
   if (!process.env.E2E_BASE_URL) {
     const logs = await readFile("test-results/server-errors.log", "utf8");

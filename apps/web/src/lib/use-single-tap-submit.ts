@@ -22,10 +22,10 @@ export function useSingleTapSubmit() {
         performance.now() - releasedAt.current < 1000
       ) {
         releasedAt.current = 0;
-        const form = event.currentTarget.form;
+        const button = event.currentTarget;
         // 入力エラーで送信されないときは、次の送信操作を止めない。
-        submittedOnPress.current = !!form?.checkValidity();
-        form?.requestSubmit();
+        submittedOnPress.current = !!button.form?.checkValidity();
+        button.form?.requestSubmit(button);
       }
     },
     onPointerUp(event: PointerEvent<HTMLButtonElement>) {
