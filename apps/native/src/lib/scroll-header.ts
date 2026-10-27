@@ -52,3 +52,22 @@ export function nextScrollHeader(
     return { hidden: true, anchor: y };
   return { hidden: false, anchor };
 }
+
+// Replays an earlier sample against new content, as the list does not scroll
+// when only its content changes. The list is taller by the header's height
+// while the header is hidden, so match its height to the header as it is now.
+export function replayScrollSample(
+  sample: ScrollSample,
+  sampledHidden: boolean,
+  hidden: boolean,
+  headerHeight: number,
+  contentHeight: number,
+): ScrollSample {
+  const grown =
+    sampledHidden === hidden ? 0 : hidden ? headerHeight : -headerHeight;
+  return {
+    ...sample,
+    contentHeight,
+    viewportHeight: sample.viewportHeight + grown,
+  };
+}

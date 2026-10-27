@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   initialScrollHeader,
   nextScrollHeader,
+  replayScrollSample,
   type ScrollHeaderState,
 } from "../apps/native/src/lib/scroll-header";
 
@@ -76,5 +77,39 @@ describe("native scroll header", () => {
         HEADER,
       ).hidden,
     ).toBe(false);
+  });
+
+  it("matches a replayed sample to the header as it is now", () => {
+    const sample = { y: 300, contentHeight: 2000, viewportHeight: 600 };
+    expect(replayScrollSample(sample, false, true, HEADER, 900)).toEqual({
+      y: 300,
+      contentHeight: 900,
+      viewportHeight: 700,
+    });
+    expect(
+      replayScrollSample(
+        { ...sample, viewportHeight: 700 },
+        true,
+        false,
+        HEADER,
+        2000,
+      ).viewportHeight,
+    ).toBe(600);
+    expect(replayScrollSample(sample, true, true, HEADER, 2000)).toEqual(
+      sample,
+    );
+  });
+
+  it("does not hide a just-shown header when its content changes", () => {
+    // Shown again after scrolling up; the list then re-measures its content.
+    const shown = { hidden: false, anchor: 500 };
+    const replayed = replayScrollSample(
+      { y: 500, contentHeight: 2000, viewportHeight: 700 },
+      true,
+      false,
+      HEADER,
+      2000,
+    );
+    expect(nextScrollHeader(shown, replayed, HEADER).hidden).toBe(false);
   });
 });

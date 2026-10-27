@@ -7,6 +7,7 @@ import type {
 import {
   initialScrollHeader,
   nextScrollHeader,
+  replayScrollSample,
   type ScrollSample,
 } from "./scroll-header";
 
@@ -48,14 +49,15 @@ export function useScrollHeader(frozen: boolean) {
   const onContentSizeChange = useCallback(
     (_width: number, contentHeight: number) => {
       if (!last.current) return;
-      const { sample, hidden: wasHidden } = last.current;
-      // Hiding the header since that sample made the list taller by its height.
-      const grown = state.current.hidden && !wasHidden ? height.current : 0;
-      update({
-        ...sample,
-        contentHeight,
-        viewportHeight: sample.viewportHeight + grown,
-      });
+      update(
+        replayScrollSample(
+          last.current.sample,
+          last.current.hidden,
+          state.current.hidden,
+          height.current,
+          contentHeight,
+        ),
+      );
     },
     [update],
   );
