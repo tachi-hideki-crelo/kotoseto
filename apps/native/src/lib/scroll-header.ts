@@ -43,7 +43,12 @@ export function nextScrollHeader(
   const anchor = Math.min(state.anchor, y);
   // Hiding the header makes the list taller. Near the end that would pull the
   // offset back by the header's height and show it again, so keep it there.
-  if (y - anchor > SCROLL_HEADER_STEP && y + headerHeight <= max)
+  // Before the header is measured that distance is unknown, so keep it too.
+  if (
+    headerHeight > 0 &&
+    y - anchor > SCROLL_HEADER_STEP &&
+    y + headerHeight <= max
+  )
     return { hidden: true, anchor: y };
   return { hidden: false, anchor };
 }

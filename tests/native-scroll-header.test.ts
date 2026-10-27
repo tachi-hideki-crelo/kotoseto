@@ -37,6 +37,13 @@ describe("native scroll header", () => {
     expect(scrollThrough([-40], hidden).hidden).toBe(false);
   });
 
+  it("keeps the header until its height is measured", () => {
+    expect(
+      nextScrollHeader({ hidden: false, anchor: 0 }, { ...page, y: 300 }, 0)
+        .hidden,
+    ).toBe(false);
+  });
+
   it("measures from the first offset after a section change", () => {
     // A list kept at 800 across a section change must not hide on a small move.
     expect(scrollThrough([800, 790]).hidden).toBe(false);
