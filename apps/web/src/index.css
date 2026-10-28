@@ -1380,6 +1380,41 @@ h1 {
   height: 28px;
   font-size: 11px;
 }
+/* A list panel can be narrow on a wide screen (two or three panels side by
+   side), where the fixed columns squeeze the title to a couple of characters.
+   Stack the row by the list's own width, matching the phone layout. */
+.task-table {
+  container: task-table / inline-size;
+}
+@container task-table (max-width: 479px) {
+  .table-head {
+    display: none;
+  }
+  .task-row {
+    grid-template-columns: minmax(0, 1fr) 32px 76px;
+    padding: 14px;
+    gap: 8px;
+    min-height: 94px;
+  }
+  .task-row .task-name-cell {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .task-row .task-check {
+    margin-top: 4px;
+  }
+  .task-row .task-name {
+    padding: 0;
+  }
+  .task-row > .priority {
+    margin-left: 34px;
+  }
+  .task-row .due {
+    font-size: 11px;
+    white-space: normal;
+  }
+}
 .add-row {
   display: flex;
   align-items: center;
