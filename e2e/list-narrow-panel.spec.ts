@@ -92,15 +92,24 @@ test.beforeEach(async () => {
   created.push(task.id);
 });
 test.afterEach(async () => {
-  for (const id of created) {
-    const { task } = await client().tasks.get({ id });
-    await client().tasks.delete({
-      id,
-      version: task.version,
-      operationId: crypto.randomUUID(),
-    });
+  try {
+    for (const id of created) {
+      const { task } = await client().tasks.get({ id });
+      await client().tasks.delete({
+        id,
+        version: task.version,
+        operationId: crypto.randomUUID(),
+      });
+    }
+  } finally {
+    await saveLayout(original);
   }
-  await saveLayout(original);
+});
+test.afterAll(async () => {
+  await client().projects.delete({
+    id: projectId,
+    operationId: crypto.randomUUID(),
+  });
 });
 
 test("a narrow list panel on a wide screen stacks the row so the title keeps its width", async ({
