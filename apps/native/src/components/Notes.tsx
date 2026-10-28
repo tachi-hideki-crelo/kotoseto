@@ -347,7 +347,7 @@ function NoteEditor({
   const saveDisabled =
     !editable || busy || (!title.trim() && !body) || (!dirty && !!base);
   // タスクのタイトルは必須。無題のメモは変換時に入力してもらう。
-  const [taskTitle, setTaskTitle] = useState(initial?.title ?? "");
+  const [taskTitle, setTaskTitle] = useState("");
   function close() {
     if (busy) return;
     if (dirty)
