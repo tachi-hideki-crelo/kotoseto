@@ -508,7 +508,7 @@ function NoteEditor({
                 disabled ||
                 busy ||
                 (!dirty && !!base) ||
-                (!title.trim() && !body)
+                (!title.trim() && !body.trim())
               }
               {...saveButton}
             >

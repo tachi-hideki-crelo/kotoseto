@@ -345,7 +345,7 @@ function NoteEditor({
   const pending = useRef<PendingOperation | null>(null);
   const dirty = title !== (base?.title ?? "") || body !== (base?.body ?? "");
   const saveDisabled =
-    !editable || busy || (!title.trim() && !body) || (!dirty && !!base);
+    !editable || busy || (!title.trim() && !body.trim()) || (!dirty && !!base);
   // タスクのタイトルは必須。無題のメモは変換時に入力してもらう。
   const [taskTitle, setTaskTitle] = useState("");
   function close() {

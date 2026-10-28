@@ -125,6 +125,7 @@ describe("personal notes authorization and writes", () => {
     for (const invalid of [
       { title: "x".repeat(201), body: "" },
       { title: "x", body: "x".repeat(10001) },
+      { title: "  ", body: " \n" },
     ])
       await expect(
         owner.notes.create({ ...invalid, operationId: op() }),

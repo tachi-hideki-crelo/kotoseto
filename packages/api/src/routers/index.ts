@@ -256,13 +256,13 @@ export const appRouter = {
         runService("note.get", context, () => readNote(context, input.id)),
       ),
     create: p
-      .input(noteFieldsSchema.extend({ operationId: z.uuid() }))
+      .input(noteFieldsSchema.safeExtend({ operationId: z.uuid() }))
       .handler(({ context, input }) =>
         runService("note.create", context, () => createNote(context, input)),
       ),
     update: p
       .input(
-        noteFieldsSchema.extend({
+        noteFieldsSchema.safeExtend({
           id: idSchema,
           version: z.number().int().positive(),
           operationId: z.uuid(),
