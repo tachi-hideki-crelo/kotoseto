@@ -2,9 +2,11 @@ import { z } from "zod";
 
 export const NOTE_PAGE_SIZE = 50;
 export const noteFieldsSchema = z.object({
-  title: z.string().trim().min(1, "メモのタイトルを入力してください").max(200),
+  // タイトルは空でもよい（タスクに変換するときだけ必要）。
+  title: z.string().trim().max(200),
   body: z.string().max(10000, "メモは10,000文字までです").default(""),
 });
+export const UNTITLED_NOTE = "無題のメモ";
 export type NoteFields = z.infer<typeof noteFieldsSchema>;
 export interface NoteSummary {
   id: string;

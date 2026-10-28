@@ -53,6 +53,14 @@ export function TaskItem({
   const project = workspace.data?.projects.find(
     (item) => item.id === task.projectId,
   );
+  // 未着手・優先度なし・期限なしは表示しない。設定されているものだけを並べる。
+  const meta = [
+    latest.status !== "todo" ? STATUS_LABELS[latest.status] : "",
+    task.dueDate || task.dueAt
+      ? `期限 ${task.dueDate ?? tokyoDate(task.dueAt ?? "")}`
+      : "",
+    task.priority !== "none" ? `優先度 ${PRIORITY_LABELS[task.priority]}` : "",
+  ].filter(Boolean);
   async function toggle() {
     if (!workspace.editable || busy || interactionDisabled) return;
     const status: Status = latest.status === "done" ? "todo" : "done";
@@ -167,12 +175,9 @@ export function TaskItem({
               {task.description}
             </Text>
           )}
-          <Text style={styles.meta}>
-            {STATUS_LABELS[latest.status]} · {PRIORITY_LABELS[task.priority]}
-            {task.dueDate || task.dueAt
-              ? ` · ${task.dueDate ?? tokyoDate(task.dueAt ?? "")}`
-              : ""}
-          </Text>
+          {meta.length > 0 && (
+            <Text style={styles.meta}>{meta.join(" · ")}</Text>
+          )}
           {error && (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}

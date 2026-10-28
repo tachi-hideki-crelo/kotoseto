@@ -123,7 +123,6 @@ describe("personal notes authorization and writes", () => {
   });
   it("validates blank titles, maximum lengths and versions", async () => {
     for (const invalid of [
-      { title: "   ", body: "" },
       { title: "x".repeat(201), body: "" },
       { title: "x", body: "x".repeat(10001) },
     ])
@@ -137,6 +136,13 @@ describe("personal notes authorization and writes", () => {
     });
     expect(note.title).toBe("x");
     expect(note.body.length).toBe(10000);
+    // タイトルが空でもメモは作れる。
+    const untitled = await owner.notes.create({
+      title: "   ",
+      body: "本文だけ",
+      operationId: op(),
+    });
+    expect(untitled.title).toBe("");
     await expect(
       owner.notes.update({
         ...fields,
