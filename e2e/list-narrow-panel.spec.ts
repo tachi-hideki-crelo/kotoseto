@@ -43,7 +43,12 @@ async function open(page: Page, width: ViewConfig["width"]) {
         title: "タスク",
         width,
       },
-      { ...DEFAULT_LAYOUT.views[0], id: "other-list", title: "別の一覧" },
+      {
+        ...DEFAULT_LAYOUT.views[0],
+        id: "other-list",
+        title: "別の一覧",
+        width: 1,
+      },
     ],
   });
   await page.context().addCookies([
