@@ -112,10 +112,12 @@ test("a narrow list panel on a wide screen stacks the row so the title keeps its
   const panel = await view.boundingBox();
   expect(panel?.width).toBeLessThan(480);
   await expect(view.locator(".table-head")).toBeHidden();
-  const name = await row.locator(".task-name > span").first().boundingBox();
+  // Measure the cell, not the text: the title button shrinks to its text, whose
+  // width depends on the installed fonts.
+  const name = await row.locator(".task-name-cell").boundingBox();
   const priority = await row.locator(".priority").boundingBox();
-  // The title spans the row and the metadata moves to a line below it.
-  expect(name?.width).toBeGreaterThan((panel?.width ?? 0) * 0.6);
+  // The title cell spans the row and the metadata moves to a line below it.
+  expect(name?.width).toBeGreaterThan((panel?.width ?? 0) * 0.8);
   expect(priority?.y).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0));
   await page.screenshot({ path: `${screenshots}/narrow-panel.png` });
 });
