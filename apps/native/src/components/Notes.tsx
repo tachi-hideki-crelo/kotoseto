@@ -6,6 +6,7 @@ import {
   noteExport,
   noteFieldsSchema,
   type Snapshot,
+  UNTITLED_NOTE,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { File, Paths } from "expo-file-system";
@@ -23,9 +24,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { api, errorMessage } from "../lib/api";
+import { isWideScreen } from "../lib/columns";
 import { NEW_NOTE_LINK } from "../lib/home-link";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -68,9 +71,15 @@ export function Notes({
     [error, setError] = useState("");
   const [editor, setEditor] = useState<Note | "new" | null>(null);
   const request = useRef<AbortController | null>(null);
-  // 2カラム表示で奇数件のとき、最後のカードが横幅いっぱいに伸びないよう空きを足す。
-  const cells: (NoteSummary | null)[] =
-    items.length % 2 ? [...items, null] : items;
+  // 横向き・ワイド画面では4列、縦向きのスマホでは2列。
+  const columns = isWideScreen(useWindowDimensions().width) ? 4 : 2;
+  // 最後の行が埋まらないとき、カードが横幅いっぱいに伸びないよう空きを足す。
+  const cells: (NoteSummary | null)[] = [
+    ...items,
+    ...Array.from<null>({
+      length: (columns - (items.length % columns)) % columns,
+    }).fill(null),
+  ];
   const load = useCallback(
     async (next?: Cursor) => {
       if (!enabled) {
@@ -169,8 +178,10 @@ export function Notes({
     <View style={styles.container}>
       <FlatList
         data={cells}
-        numColumns={2}
-        keyExtractor={(item) => item?.id ?? "spacer"}
+        // FlatList cannot change numColumns in place, so remount on a change.
+        key={columns}
+        numColumns={columns}
+        keyExtractor={(item, index) => item?.id ?? `spacer-${index}`}
         contentContainerStyle={[
           styles.content,
           { paddingTop: CONTENT_PADDING + insetTop },
@@ -245,7 +256,7 @@ export function Notes({
               style={styles.card}
             >
               <Text style={styles.title} numberOfLines={2}>
-                {item.title}
+                {item.title || UNTITLED_NOTE}
               </Text>
               <Text style={styles.preview} numberOfLines={4}>
                 {item.preview || "本文はありません"}
@@ -333,7 +344,10 @@ function NoteEditor({
   );
   const pending = useRef<PendingOperation | null>(null);
   const dirty = title !== (base?.title ?? "") || body !== (base?.body ?? "");
-  const saveDisabled = !editable || busy || !title.trim() || (!dirty && !!base);
+  const saveDisabled =
+    !editable || busy || (!title.trim() && !body.trim()) || (!dirty && !!base);
+  // タスクのタイトルは必須。無題のメモは変換時に入力してもらう。
+  const [taskTitle, setTaskTitle] = useState("");
   function close() {
     if (busy) return;
     if (dirty)
@@ -424,7 +438,7 @@ function NoteEditor({
         throw new Error("この端末ではファイルを出力できません");
       const exported = noteExport(
         {
-          title: title.trim() || "無題のメモ",
+          title: title.trim() || UNTITLED_NOTE,
           body,
           createdAt: base?.createdAt ?? "",
           updatedAt: base?.updatedAt ?? "",
@@ -450,7 +464,15 @@ function NoteEditor({
     }
   }
   async function convert() {
-    if (!base || !destination || !editable || busy || dirty) return;
+    if (
+      !base ||
+      !destination ||
+      !taskTitle.trim() ||
+      !editable ||
+      busy ||
+      dirty
+    )
+      return;
     setBusy(true);
     setError("");
     try {
@@ -458,7 +480,7 @@ function NoteEditor({
         noteId: base.id,
         noteVersion: base.version,
         projectId: destination,
-        title: base.title,
+        title: taskTitle.trim(),
         description: base.body,
         status: "todo" as const,
         priority: "none" as const,
@@ -498,7 +520,17 @@ function NoteEditor({
       >
         {converting ? (
           <>
-            <Text style={styles.title}>{base?.title}</Text>
+            <Text style={styles.label}>タスクのタイトル</Text>
+            <TextInput
+              accessibilityLabel="タスクのタイトル"
+              style={styles.input}
+              placeholder="タイトルを入力"
+              placeholderTextColor={colors.mutedForeground}
+              value={taskTitle}
+              onChangeText={setTaskTitle}
+              maxLength={200}
+              editable={editable && !busy}
+            />
             <Text style={styles.hint}>
               作成したタスクは、選択したプロジェクトのメンバーに共有されます。元のメモは自分だけのメモとして残ります。
             </Text>
@@ -524,7 +556,7 @@ function NoteEditor({
             ))}
             <Pressable
               accessibilityRole="button"
-              disabled={!editable || busy || !destination}
+              disabled={!editable || busy || !destination || !taskTitle.trim()}
               onPress={() => void convert()}
               style={styles.primary}
             >
@@ -540,7 +572,7 @@ function NoteEditor({
             <TextInput
               accessibilityLabel="メモのタイトル"
               style={styles.input}
-              placeholder="タイトルを入力"
+              placeholder="タイトル（未入力でも保存できます）"
               placeholderTextColor={colors.mutedForeground}
               value={title}
               onChangeText={setTitle}
@@ -615,7 +647,10 @@ function NoteEditor({
                   !base ||
                   !snapshot.projects.length
                 }
-                onPress={() => setConverting(true)}
+                onPress={() => {
+                  setTaskTitle(base?.title ?? "");
+                  setConverting(true);
+                }}
               >
                 <Text
                   style={[

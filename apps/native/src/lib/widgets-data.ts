@@ -5,6 +5,7 @@ import {
   type Priority,
   type Project,
   tokyoDate,
+  UNTITLED_NOTE,
 } from "@taskroom/shared";
 import type { api } from "./api";
 import { deadlineTimeInput } from "./deadline-input";
@@ -283,7 +284,7 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
         slot.kind === "notes"
           ? (slot.notes ?? []).map(({ id, title, preview }) => ({
               id,
-              title,
+              title: title || UNTITLED_NOTE,
               preview,
             }))
           : [],

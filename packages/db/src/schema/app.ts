@@ -206,7 +206,7 @@ export const personalNotes = sqliteTable(
   },
   (t) => [
     index("note_user_updated_idx").on(t.userId, t.updatedAt, t.id),
-    check("note_title", sql`length(${t.title}) BETWEEN 1 AND 200`),
+    check("note_title", sql`length(${t.title}) BETWEEN 0 AND 200`),
     check("note_body", sql`length(${t.body})<=10000`),
     check("note_version", sql`${t.version}>0`),
   ],

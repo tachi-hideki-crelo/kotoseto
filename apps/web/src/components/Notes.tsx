@@ -7,6 +7,7 @@ import {
   noteFieldsSchema,
   type Snapshot,
   type Task,
+  UNTITLED_NOTE,
 } from "@taskroom/shared";
 import {
   ArrowUpRight,
@@ -173,7 +174,7 @@ export default function Notes({
             <span className="note-card-icon">
               <FileText size={18} />
             </span>
-            <strong>{note.title}</strong>
+            <strong>{note.title || UNTITLED_NOTE}</strong>
             <p>{note.preview || "本文はありません"}</p>
             <small>
               {loading === note.id
@@ -336,7 +337,7 @@ function NoteEditor({
   function download() {
     const file = noteExport(
       {
-        title: title.trim() || "無題のメモ",
+        title: title.trim() || UNTITLED_NOTE,
         body,
         createdAt: base?.createdAt ?? "",
         updatedAt: base?.updatedAt ?? "",
@@ -396,10 +397,9 @@ function NoteEditor({
             <input
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              required
               maxLength={200}
               disabled={disabled || busy}
-              placeholder="タイトルを入力"
+              placeholder="タイトル（未入力でも保存できます）"
             />
           </Field>
           <Field label="メモの本文">
@@ -504,7 +504,12 @@ function NoteEditor({
             )}
             <Button
               type="submit"
-              disabled={disabled || busy || (!dirty && !!base)}
+              disabled={
+                disabled ||
+                busy ||
+                (!dirty && !!base) ||
+                (!title.trim() && !body.trim())
+              }
               {...saveButton}
             >
               {busy ? "保存中…" : "メモを保存"}
