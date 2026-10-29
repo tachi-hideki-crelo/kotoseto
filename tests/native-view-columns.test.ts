@@ -44,6 +44,10 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) =>
     createElement("div", {}, children),
 }));
+vi.mock("../apps/native/src/lib/keyboard-safe-area", () => ({
+  useKeyboardSafeEdges: () => undefined,
+  useRevealFocusedInput: () => {},
+}));
 vi.mock("../apps/native/src/lib/api", () => ({
   api: { layout: { save: state.save } },
   errorMessage: (cause: unknown) => String(cause),

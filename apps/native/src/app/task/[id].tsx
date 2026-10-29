@@ -36,6 +36,10 @@ import {
   deadlineInput,
   deadlineTimeInput,
 } from "../../lib/deadline-input";
+import {
+  useKeyboardSafeEdges,
+  useRevealFocusedInput,
+} from "../../lib/keyboard-safe-area";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { editorProjectId, projectChoices } from "../../lib/task-project";
 import {
@@ -173,6 +177,9 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
   const pendingStatus = useRef<PendingOperation | null>(null);
+  const form = useRef<ScrollView>(null);
+  const safeEdges = useKeyboardSafeEdges();
+  useRevealFocusedInput(form);
   const initialized = useRef(
     Boolean(
       task || (!editing && snapshot && (!params.sourceMessageId || source)),
@@ -478,7 +485,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
     (person) => person.projectId === project.id,
   );
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView style={styles.page} edges={safeEdges}>
       <View style={styles.header}>
         <Pressable onPress={() => router.back()}>
           <Text style={styles.link}>‹ 戻る</Text>
@@ -488,7 +495,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
         </Text>
         <View style={{ width: 35 }} />
       </View>
-      <ScrollView contentContainerStyle={styles.form}>
+      <ScrollView ref={form} contentContainerStyle={styles.form}>
         {editing || source || params.sourceMessageId ? (
           <Text style={styles.project}>{project.name}</Text>
         ) : (

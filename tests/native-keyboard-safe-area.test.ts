@@ -1,0 +1,53 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ os: "ios" }));
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return state.os;
+    },
+  },
+  Keyboard: { addListener: () => ({ remove() {} }), isVisible: () => false },
+  TextInput: { State: { currentlyFocusedInput: () => null } },
+}));
+
+const { keyboardSafeEdges, revealOffset } = await import(
+  "../apps/native/src/lib/keyboard-safe-area"
+);
+
+beforeEach(() => {
+  state.os = "ios";
+});
+
+describe("native keyboard safe area", () => {
+  it("drops the bottom inset on iOS only while the keyboard is up", () => {
+    expect(keyboardSafeEdges(true)).toEqual(["top", "left", "right"]);
+    expect(keyboardSafeEdges(false)).toBeUndefined();
+  });
+
+  it("keeps every inset on Android", () => {
+    state.os = "android";
+    expect(keyboardSafeEdges(true)).toBeUndefined();
+    expect(keyboardSafeEdges(false)).toBeUndefined();
+  });
+
+  it("scrolls a field hidden below the visible area just into view", () => {
+    // Viewport 500pt tall ending at 600 in the window; the field's bottom is at
+    // 640, so it needs to come up by 40pt plus the margin.
+    expect(
+      revealOffset(
+        { contentY: 900, height: 48, windowBottom: 640 },
+        { height: 500, windowBottom: 600 },
+      ),
+    ).toBe(900 + 48 + 16 - 500);
+  });
+
+  it("leaves a visible field where it is", () => {
+    expect(
+      revealOffset(
+        { contentY: 300, height: 48, windowBottom: 400 },
+        { height: 500, windowBottom: 600 },
+      ),
+    ).toBeNull();
+  });
+});

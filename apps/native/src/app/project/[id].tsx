@@ -23,6 +23,10 @@ import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { ModalSheet } from "../../components/ModalSheet";
 import { ProjectInvitation } from "../../components/ProjectInvitation";
 import { api, errorMessage } from "../../lib/api";
+import {
+  useKeyboardSafeEdges,
+  useRevealFocusedInput,
+} from "../../lib/keyboard-safe-area";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
 import { useWorkspace } from "../../lib/workspace";
@@ -76,6 +80,9 @@ function ProjectEditor({ project }: { project?: Project }) {
   const pending = useRef<PendingOperation | null>(null);
   const lock = useRef(false),
     savedId = useRef<string | null>(null);
+  const form = useRef<ScrollView>(null);
+  const safeEdges = useKeyboardSafeEdges();
+  useRevealFocusedInput(form);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -246,7 +253,7 @@ function ProjectEditor({ project }: { project?: Project }) {
     }
   }
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView style={styles.page} edges={safeEdges}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -259,7 +266,7 @@ function ProjectEditor({ project }: { project?: Project }) {
           {project ? "プロジェクトの設定" : "新しいプロジェクト"}
         </Text>
       </View>
-      <ScrollView contentContainerStyle={styles.form}>
+      <ScrollView ref={form} contentContainerStyle={styles.form}>
         <Text style={styles.label}>プロジェクト名</Text>
         <View style={styles.nameRow}>
           <TextInput

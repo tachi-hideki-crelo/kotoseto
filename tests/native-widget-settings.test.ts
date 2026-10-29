@@ -82,6 +82,10 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: host }));
+vi.mock("../apps/native/src/lib/keyboard-safe-area", () => ({
+  useKeyboardSafeEdges: () => undefined,
+  useRevealFocusedInput: () => {},
+}));
 vi.mock("expo-router", () => ({
   router: {},
   useLocalSearchParams: () => ({}),

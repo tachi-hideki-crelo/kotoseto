@@ -16,6 +16,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WidgetPreview } from "../components/WidgetPreview";
 import { api, errorMessage } from "../lib/api";
+import {
+  useKeyboardSafeEdges,
+  useRevealFocusedInput,
+} from "../lib/keyboard-safe-area";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { widgetGuide, widgetKindNote } from "../lib/widget-guide";
 import { publishUserWidgets, requestAddWidget } from "../lib/widgets";
@@ -81,6 +85,9 @@ function WidgetSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loadGeneration = useRef(0);
+  const scroll = useRef<ScrollView>(null);
+  const safeEdges = useKeyboardSafeEdges();
+  useRevealFocusedInput(scroll);
   const latestRead = useRef<{
     generation: number;
     promise: Promise<WidgetData>;
@@ -245,7 +252,7 @@ function WidgetSettings() {
     );
 
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView style={styles.page} edges={safeEdges}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -262,11 +269,9 @@ function WidgetSettings() {
       </View>
       {error && <Text style={styles.error}>{error}</Text>}
       {!data && !error && <ActivityIndicator />}
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView ref={scroll} contentContainerStyle={styles.content}>
         <Text style={styles.note}>{guide.intro}</Text>
-        {guide.placement && (
-          <Text style={styles.note}>{guide.placement}</Text>
-        )}
+        {guide.placement && <Text style={styles.note}>{guide.placement}</Text>}
         {displayData?.slots
           .slice()
           .sort(
