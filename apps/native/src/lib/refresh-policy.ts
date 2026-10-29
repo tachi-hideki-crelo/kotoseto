@@ -29,35 +29,38 @@ export function isReadOnlyAfter(failures: number): boolean {
   return failures >= READ_ONLY_AFTER_FAILURES;
 }
 
-export function isTimeoutError(cause: unknown): boolean {
+// Errors are often wrapped (oRPC, fetch); look a few causes deep, which also
+// stops on a circular cause.
+function someCause(
+  cause: unknown,
+  match: (error: object & { name?: unknown; message?: unknown }) => boolean,
+): boolean {
   let current: unknown = cause;
   for (let depth = 0; depth < 5 && current; depth++) {
     if (typeof current !== "object") return false;
-    if (
-      "name" in current &&
-      (current.name === "TimeoutError" || current.name === "AbortError")
-    )
-      return true;
+    if (match(current)) return true;
     current = "cause" in current ? current.cause : null;
   }
   return false;
 }
 
+export function isTimeoutError(cause: unknown): boolean {
+  return someCause(
+    cause,
+    (error) => error.name === "TimeoutError" || error.name === "AbortError",
+  );
+}
+
 // expo/fetch は接続できないとき "fetch failed: ..." の英語の文を投げ、React Native の
 // fetch は "Network request failed" を投げる。どちらも画面にはそのまま出さない。
 export function isUnreachableError(cause: unknown): boolean {
-  let current: unknown = cause;
-  for (let depth = 0; depth < 5 && current; depth++) {
-    if (typeof current !== "object") return false;
-    const message = "message" in current ? String(current.message) : "";
-    if (
+  return someCause(cause, (error) => {
+    const message = String(error.message ?? "");
+    return (
       message.startsWith("fetch failed:") ||
       message === "Network request failed"
-    )
-      return true;
-    current = "cause" in current ? current.cause : null;
-  }
-  return false;
+    );
+  });
 }
 
 export function refreshFailureMessage(cause: unknown, fallback: string) {
