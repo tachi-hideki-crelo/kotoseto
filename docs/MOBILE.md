@@ -82,6 +82,12 @@ cd apps/server
 bunx wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --command "CREATE TRIGGER IF NOT EXISTS local_sim_autoconfirm AFTER INSERT ON session BEGIN UPDATE session SET email_confirmed=1 WHERE id=NEW.id; END;"
 ```
 
+このトリガーがあるローカルのDBでは、ログイン時のメール確認の流れを確かめられません。確認の流れを試すときや、確認が終わったら、トリガーを外します。
+
+```sh
+bunx wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --command "DROP TRIGGER IF EXISTS local_sim_autoconfirm;"
+```
+
 テスト用データの `demo-owner`（`owner@example.test`）にはパスワードが無いため、`better-auth/crypto` の `hashPassword` で作ったハッシュを、ローカルのD1の `account` に `provider_id='credential'` で追加してからログインします。ログインすると、テスト用ワークスペース「Crelo チーム」のプロジェクトとタスクが表示されます。
 
 ## Android実機で確認すること
