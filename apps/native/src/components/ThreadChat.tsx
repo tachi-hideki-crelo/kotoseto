@@ -42,7 +42,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { useChatRead } from "../lib/chat-read";
-import { chatVisiblePosition } from "../lib/chat-scroll";
+import { chatEndOffset, shouldPinChatTop } from "../lib/chat-scroll";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
@@ -170,13 +170,13 @@ export function ThreadChat({
     scrollTarget = useRef<string | null>(null),
     scrollAfterSend = useRef(false),
     initialScroll = useRef(true),
+    listHeight = useRef(0),
     followingLatest = useRef(true),
     scrollFailures = useRef(0),
     displayedMessages = useRef<ThreadMessage[]>([]),
     scrollRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [availableHeight, setAvailableHeight] = useState(0),
     [suggestionsHeight, setSuggestionsHeight] = useState(0);
-  const [loadingOlder, setLoadingOlder] = useState(false);
   const compactInputHeight = Math.max(
     44,
     Math.min(110, availableHeight * 0.35),
@@ -307,11 +307,6 @@ export function ThreadChat({
     [enabled, project.id],
   );
   replayLoad.current = load;
-  // Cleared in a later commit: the last older page also drops nextBefore, and
-  // iOS must still keep the position while placing it.
-  useEffect(() => {
-    if (!loading) setLoadingOlder(false);
-  }, [loading]);
   useEffect(() => {
     if (!enabled) {
       setLoading(false);
@@ -828,9 +823,7 @@ export function ThreadChat({
         renderItem={({ item, index }) => messageRow(item, index)}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        maintainVisibleContentPosition={chatVisiblePosition(
-          Boolean(nextBefore) || loadingOlder,
-        )}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         onScrollBeginDrag={() => {
           initialScroll.current = false;
         }}
@@ -841,9 +834,20 @@ export function ThreadChat({
               nativeEvent.layoutMeasurement.height <
             80;
           followingLatest.current = nearEnd;
+          if (
+            shouldPinChatTop({
+              contentHeight: nativeEvent.contentSize.height,
+              viewportHeight: nativeEvent.layoutMeasurement.height,
+              offsetY: nativeEvent.contentOffset.y,
+            })
+          )
+            list.current?.scrollToOffset({ offset: 0, animated: false });
         }}
         scrollEventThrottle={16}
-        onContentSizeChange={() => {
+        onLayout={({ nativeEvent }) => {
+          listHeight.current = nativeEvent.layout.height;
+        }}
+        onContentSizeChange={(_width, height) => {
           if (scrollAfterSend.current) {
             scrollAfterSend.current = false;
             list.current?.scrollToEnd({ animated: true });
@@ -872,7 +876,9 @@ export function ThreadChat({
             messages.length &&
             (initialScroll.current || followingLatest.current)
           ) {
-            list.current?.scrollToEnd({ animated: false });
+            const offset = chatEndOffset(height, listHeight.current);
+            if (offset === null) list.current?.scrollToEnd({ animated: false });
+            else list.current?.scrollToOffset({ offset, animated: false });
           }
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -941,7 +947,6 @@ export function ThreadChat({
                 onPress={() => {
                   initialScroll.current = false;
                   followingLatest.current = false;
-                  setLoadingOlder(true);
                   void load(threadId, nextBefore);
                 }}
               >
