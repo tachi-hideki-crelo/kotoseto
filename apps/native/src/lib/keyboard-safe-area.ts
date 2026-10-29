@@ -37,19 +37,41 @@ export function sheetTopPadding(insetTop: number) {
   return Platform.OS === "ios" ? insetTop + 8 : 16;
 }
 
-// Scroll offset that brings a field's bottom into view, or null when it shows.
+interface ContentBox {
+  contentY: number;
+  height: number;
+}
+
+// Scroll offset that brings a field (and what follows it, such as a submit
+// button, as far as the field stays on screen) into view, or null when no
+// scrolling is needed.
 export function revealOffset(
-  field: { contentY: number; height: number; windowBottom: number },
+  field: ContentBox & { windowBottom: number },
   viewport: { height: number; windowBottom: number },
+  follow?: ContentBox,
 ) {
-  if (field.windowBottom + REVEAL_MARGIN <= viewport.windowBottom) return null;
-  return field.contentY + field.height + REVEAL_MARGIN - viewport.height;
+  const current =
+    field.contentY -
+    (field.windowBottom - field.height) +
+    (viewport.windowBottom - viewport.height);
+  const bottom = Math.max(
+    field.contentY + field.height,
+    follow ? follow.contentY + follow.height : 0,
+  );
+  const target = Math.min(
+    bottom + REVEAL_MARGIN - viewport.height,
+    field.contentY - REVEAL_MARGIN,
+  );
+  return target > current ? target : null;
 }
 
 // iOS scrolls a focused field into view before the screen shrinks for the
 // keyboard, so a low field ends up under it the first time. Check again once
 // the keyboard is up.
-export function useRevealFocusedInput(scroll: RefObject<ScrollView | null>) {
+export function useRevealFocusedInput(
+  scroll: RefObject<ScrollView | null>,
+  follow?: RefObject<View | null>,
+) {
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     const listener = Keyboard.addListener("keyboardDidShow", () => {
@@ -61,21 +83,30 @@ export function useRevealFocusedInput(scroll: RefObject<ScrollView | null>) {
       const content = view?.getInnerViewRef?.();
       const input = TextInput.State.currentlyFocusedInput();
       if (!view || !frame || !content || !input) return;
-      input.measureLayout(
+      const reveal = (after?: ContentBox) =>
+        input.measureLayout(
+          content,
+          (_x, contentY, _width, height) =>
+            input.measureInWindow((_fx, fieldY, _fw, fieldHeight) =>
+              frame.measureInWindow((_vx, viewY, _vw, viewHeight) => {
+                const y = revealOffset(
+                  { contentY, height, windowBottom: fieldY + fieldHeight },
+                  { height: viewHeight, windowBottom: viewY + viewHeight },
+                  after,
+                );
+                if (y !== null) view.scrollTo({ y, animated: true });
+              }),
+            ),
+          () => {},
+        );
+      const below = follow?.current;
+      if (!below) return reveal();
+      below.measureLayout(
         content,
-        (_x, contentY, _width, height) =>
-          input.measureInWindow((_fx, fieldY, _fw, fieldHeight) =>
-            frame.measureInWindow((_vx, viewY, _vw, viewHeight) => {
-              const y = revealOffset(
-                { contentY, height, windowBottom: fieldY + fieldHeight },
-                { height: viewHeight, windowBottom: viewY + viewHeight },
-              );
-              if (y !== null) view.scrollTo({ y, animated: true });
-            }),
-          ),
-        () => {},
+        (_x, contentY, _width, height) => reveal({ contentY, height }),
+        () => reveal(),
       );
     });
     return () => listener.remove();
-  }, [scroll]);
+  }, [scroll, follow]);
 }

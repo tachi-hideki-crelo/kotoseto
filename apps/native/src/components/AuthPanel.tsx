@@ -14,6 +14,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API_ORIGIN, authClient } from "../lib/auth";
+import {
+  useKeyboardSafeEdges,
+  useRevealFocusedInput,
+} from "../lib/keyboard-safe-area";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 
@@ -64,6 +68,11 @@ export function AuthPanel() {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(0);
+  const scroll = useRef<ScrollView>(null);
+  const submitButton = useRef<View>(null);
+  const safeEdges = useKeyboardSafeEdges();
+  // Bring the login button up with the field so the form can be sent at once.
+  useRevealFocusedInput(scroll, submitButton);
   useEffect(() => {
     let active = true;
     void fetch(`${API_ORIGIN}/api/config`)
@@ -98,12 +107,13 @@ export function AuthPanel() {
     else void flow.credentials(email, password, name);
   }
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView style={styles.page} edges={safeEdges}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          ref={scroll}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
         >
@@ -240,6 +250,7 @@ export function AuthPanel() {
             )}
             {(confirming || config?.emailReady) && (
               <Pressable
+                ref={submitButton}
                 accessibilityRole="button"
                 disabled={disabled || (confirming && code.length !== 6)}
                 onPress={submit}

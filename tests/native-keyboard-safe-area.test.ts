@@ -54,6 +54,19 @@ describe("native keyboard safe area", () => {
     ).toBe(900 + 48 + 16 - 500);
   });
 
+  it("also brings up what follows the field while the field stays visible", () => {
+    // The field shows (offset 48); the login button below it ends at 750.
+    const field = { contentY: 300, height: 48, windowBottom: 400 };
+    const viewport = { height: 500, windowBottom: 600 };
+    expect(revealOffset(field, viewport, { contentY: 700, height: 50 })).toBe(
+      750 + 16 - 500,
+    );
+    // Too far below: stop where the field reaches the top.
+    expect(revealOffset(field, viewport, { contentY: 900, height: 50 })).toBe(
+      300 - 16,
+    );
+  });
+
   it("leaves a visible field where it is", () => {
     expect(
       revealOffset(
