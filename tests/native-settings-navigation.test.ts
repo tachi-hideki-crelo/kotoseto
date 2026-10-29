@@ -48,6 +48,9 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) =>
     createElement("div", {}, children),
 }));
+vi.mock("../apps/native/src/lib/use-keyboard-visible", () => ({
+  useKeyboardVisible: () => false,
+}));
 vi.mock("../apps/native/src/lib/workspace", () => ({
   useWorkspace: () => ({
     data: state.snapshot,

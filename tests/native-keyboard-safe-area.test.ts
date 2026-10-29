@@ -11,7 +11,7 @@ vi.mock("react-native", () => ({
   TextInput: { State: { currentlyFocusedInput: () => null } },
 }));
 
-const { keyboardSafeEdges, revealOffset } = await import(
+const { keyboardSafeEdges, navigationHidden, revealOffset } = await import(
   "../apps/native/src/lib/keyboard-safe-area"
 );
 
@@ -29,6 +29,13 @@ describe("native keyboard safe area", () => {
     state.os = "android";
     expect(keyboardSafeEdges(true)).toBeUndefined();
     expect(keyboardSafeEdges(false)).toBeUndefined();
+  });
+
+  it("hides the bottom navigation over the keyboard on iOS only", () => {
+    expect(navigationHidden(true)).toBe(true);
+    expect(navigationHidden(false)).toBe(false);
+    state.os = "android";
+    expect(navigationHidden(true)).toBe(false);
   });
 
   it("scrolls a field hidden below the visible area just into view", () => {

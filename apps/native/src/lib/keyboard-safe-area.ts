@@ -26,6 +26,11 @@ export function useKeyboardSafeEdges() {
   return keyboardSafeEdges(useKeyboardVisible());
 }
 
+// The same lift would carry the bottom navigation up over the form on iOS.
+export function navigationHidden(keyboardVisible: boolean) {
+  return Platform.OS === "ios" && keyboardVisible;
+}
+
 // Scroll offset that brings a field's bottom into view, or null when it shows.
 export function revealOffset(
   field: { contentY: number; height: number; windowBottom: number },
