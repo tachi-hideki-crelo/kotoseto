@@ -43,10 +43,29 @@ export function isTimeoutError(cause: unknown): boolean {
   return false;
 }
 
+// expo/fetch は接続できないとき "fetch failed: ..." の英語の文を投げ、React Native の
+// fetch は "Network request failed" を投げる。どちらも画面にはそのまま出さない。
+export function isUnreachableError(cause: unknown): boolean {
+  let current: unknown = cause;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (typeof current !== "object") return false;
+    const message = "message" in current ? String(current.message) : "";
+    if (
+      message.startsWith("fetch failed:") ||
+      message === "Network request failed"
+    )
+      return true;
+    current = "cause" in current ? current.cause : null;
+  }
+  return false;
+}
+
 export function refreshFailureMessage(cause: unknown, fallback: string) {
-  return isTimeoutError(cause)
-    ? "通信がタイムアウトしました。再試行しています"
-    : fallback;
+  if (isTimeoutError(cause))
+    return "通信がタイムアウトしました。再試行しています";
+  if (isUnreachableError(cause))
+    return "サーバーに接続できません。再試行しています";
+  return fallback;
 }
 
 // Android はバックグラウンドのアプリの通信を止めることがある。その間の取得は行わず、
