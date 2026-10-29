@@ -25,6 +25,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
   Alert: { alert: state.alert },
   Pressable: (props: { children?: ReactNode; onPress: () => void }) => {
     state.buttons.set(textOf(props.children).replace(/^✓ /, ""), props.onPress);
