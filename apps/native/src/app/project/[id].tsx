@@ -23,6 +23,7 @@ import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { ModalSheet } from "../../components/ModalSheet";
 import { ProjectInvitation } from "../../components/ProjectInvitation";
 import { api, errorMessage } from "../../lib/api";
+import { ipadContentWidth } from "../../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
@@ -266,7 +267,10 @@ function ProjectEditor({ project }: { project?: Project }) {
           {project ? "プロジェクトの設定" : "新しいプロジェクト"}
         </Text>
       </View>
-      <ScrollView ref={form} contentContainerStyle={styles.form}>
+      <ScrollView
+        ref={form}
+        contentContainerStyle={[styles.form, ipadContentWidth(720)]}
+      >
         <Text style={styles.label}>プロジェクト名</Text>
         <View style={styles.nameRow}>
           <TextInput

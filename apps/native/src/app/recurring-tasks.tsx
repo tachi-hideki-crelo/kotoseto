@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ConfirmActionSheet } from "../components/ConfirmActionSheet";
 import { api, errorMessage, isUnauthorized } from "../lib/api";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -35,7 +36,9 @@ export default function RecurringTasksRoute() {
         </Pressable>
         <Text style={styles.title}>定期タスクの管理</Text>
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[styles.content, ipadContentWidth(720)]}
+      >
         <Text style={styles.hint}>
           初回はすぐに作成し、2回目以降は期限の指定日数前に自動追加します。停止しても作成済みのタスクは残ります。再開時は期限が過ぎた回を飛ばします。
         </Text>

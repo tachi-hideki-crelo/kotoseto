@@ -28,6 +28,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../../lib/api";
 import { viewColumnOverride } from "../../lib/columns";
 import { useColumns } from "../../lib/columns-context";
+import { ipadContentWidth } from "../../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
@@ -453,7 +454,10 @@ function ViewEditor({
         </Text>
         <View style={{ width: 35 }} />
       </View>
-      <ScrollView ref={form} contentContainerStyle={styles.form}>
+      <ScrollView
+        ref={form}
+        contentContainerStyle={[styles.form, ipadContentWidth(720)]}
+      >
         {conflict && (
           <Pressable
             style={styles.conflictButton}

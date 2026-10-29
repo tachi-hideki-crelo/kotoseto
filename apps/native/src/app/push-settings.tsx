@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MenuIcon, SettingsHeader } from "../components/SettingsMenu";
 import { errorMessage } from "../lib/api";
-import { onIpad } from "../lib/ipad-layout";
+import { ipadContentWidth, onIpad } from "../lib/ipad-layout";
 import { disablePush, enablePush, isPushEnabled } from "../lib/push";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -86,7 +86,9 @@ export default function PushSettingsRoute() {
   return (
     <SafeAreaView style={styles.page}>
       <SettingsHeader title="プッシュ通知" fallback="/settings" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[styles.content, ipadContentWidth(720)]}
+      >
         <View style={styles.intro}>
           <MenuIcon kind="notifications" color={colors.primary} />
           <Text style={styles.heading}>

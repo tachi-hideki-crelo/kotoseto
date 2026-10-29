@@ -17,6 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsHeader } from "../components/SettingsMenu";
 import { api, errorMessage } from "../lib/api";
 import { authClient } from "../lib/auth";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 export default function GoogleCalendarRoute() {
@@ -150,7 +151,7 @@ function CalendarForm({
     </Pressable>
   );
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={[styles.content, ipadContentWidth(720)]}>
       <Text style={styles.hint}>
         コトセト専用カレンダーに、選んだ期限付きタスクを予定として自動反映します。Google側での編集はコトセトには反映されません。
       </Text>
