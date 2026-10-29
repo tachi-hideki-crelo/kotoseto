@@ -35,6 +35,7 @@ vi.mock("@expo/ui/swift-ui", () => ({
 vi.mock("@expo/ui/swift-ui/modifiers", () => ({
   background: () => ({}),
   clipShape: () => ({}),
+  containerBackground: () => ({}),
   font: () => ({}),
   foregroundStyle: () => ({}),
   frame: () => ({}),
@@ -153,19 +154,22 @@ function isolatedWidgetRender() {
   expect(functionSource).toBeTypeOf("string");
   if (!functionSource) throw new Error("Widget function not transformed");
   const element = (type: unknown, props: unknown) => ({ type, props });
-  const modifier = () => ({});
+  const modifiers = [
+    "background",
+    "clipShape",
+    "containerBackground",
+    "font",
+    "foregroundStyle",
+    "frame",
+    "widgetURL",
+  ];
   return new Function(
     "_jsx",
     "_jsxs",
     "VStack",
     "Text",
     "HStack",
-    "background",
-    "clipShape",
-    "font",
-    "foregroundStyle",
-    "frame",
-    "widgetURL",
+    ...modifiers,
     `return (${functionSource});`,
   )(
     element,
@@ -173,12 +177,7 @@ function isolatedWidgetRender() {
     "VStack",
     "Text",
     "HStack",
-    modifier,
-    modifier,
-    modifier,
-    modifier,
-    modifier,
-    modifier,
+    ...modifiers.map((name) => (...args: unknown[]) => ({ name, args })),
   ) as (props: unknown, environment: unknown) => unknown;
 }
 
@@ -237,6 +236,48 @@ it("renders the month and dots in the isolated widget runtime without task text 
       }),
     ),
   ).toContain("カレンダーは大きいサイズで追加してください");
+});
+
+function modifierArgs(value: unknown, name: string): unknown[] {
+  if (Array.isArray(value))
+    return value.flatMap((item) => modifierArgs(item, name));
+  if (!value || typeof value !== "object") return [];
+  const node = value as {
+    props?: {
+      modifiers?: { name: string; args: unknown[] }[];
+      children?: unknown;
+    };
+  };
+  return [
+    ...(node.props?.modifiers ?? [])
+      .filter((item) => item.name === name)
+      .map((item) => item.args[0]),
+    ...modifierArgs(node.props?.children, name),
+  ];
+}
+
+it("colors the iOS widget like the Android widget for the app theme and system scheme", () => {
+  const render = isolatedWidgetRender();
+  const colors = (theme: string, colorScheme: string) => {
+    const layout = render(
+      { theme, expiresAt: Date.now() + 86400000, slots: [] },
+      {
+        configuration: { slot: "slotOne" },
+        widgetFamily: "systemSmall",
+        colorScheme,
+      },
+    );
+    return {
+      title: modifierArgs(layout, "foregroundStyle")[0],
+      background: modifierArgs(layout, "containerBackground")[0],
+    };
+  };
+  const light = { title: "#29334f", background: "#e9e6f0" };
+  const dark = { title: "#edf0ff", background: "#252a3c" };
+  expect(colors("system", "light")).toEqual(light);
+  expect(colors("system", "dark")).toEqual(dark);
+  expect(colors("light", "dark")).toEqual(light);
+  expect(colors("dark", "light")).toEqual(dark);
 });
 
 it("lists memo titles on an iOS memo widget instead of the empty task message", () => {

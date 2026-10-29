@@ -2,6 +2,7 @@ import { HStack, Text, VStack } from "@expo/ui/swift-ui";
 import {
   background,
   clipShape,
+  containerBackground,
   font,
   foregroundStyle,
   frame,
@@ -44,6 +45,30 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
       (memos
         ? current?.notes?.map((note) => note.title)
         : current?.tasks.map((task) => task.title)) ?? [];
+    // Same palette as the Android widget (KotosetoGlanceModule.widgetPalette):
+    // the app theme wins, and "system" follows the home screen's scheme.
+    const dark =
+      snapshot.theme === "dark" ||
+      (snapshot.theme !== "light" && environment.colorScheme === "dark");
+    const colors = dark
+      ? {
+          ink: "#edf0ff",
+          muted: "#b3bedb",
+          faded: "#73809d",
+          primary: "#b4a1ff",
+          cell: "#252a3c",
+          today: "#6b559e",
+          background: "#252a3c",
+        }
+      : {
+          ink: "#29334f",
+          muted: "#59647e",
+          faded: "#9395a9",
+          primary: "#725bd4",
+          cell: "#f1eff6",
+          today: "#d8c8ff",
+          background: "#e9e6f0",
+        };
     const weeks = Array.from(
       { length: (current?.days.length ?? 0) / 7 },
       (_, index) => current?.days.slice(index * 7, index * 7 + 7) ?? [],
@@ -51,12 +76,15 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
     return (
       <VStack
         spacing={7}
-        modifiers={[widgetURL(`kotoseto:///widgets?slot=${number}`)]}
+        modifiers={[
+          widgetURL(`kotoseto:///widgets?slot=${number}`),
+          containerBackground(colors.background, "widget"),
+        ]}
       >
         <Text
           modifiers={[
             font({ weight: "bold", size: 16 }),
-            foregroundStyle("#30473d"),
+            foregroundStyle(colors.ink),
           ]}
         >
           {calendar
@@ -66,7 +94,9 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
               : "コトセト"}
         </Text>
         {calendar && environment.widgetFamily !== "systemLarge" && (
-          <Text>カレンダーは大きいサイズで追加してください</Text>
+          <Text modifiers={[foregroundStyle(colors.ink)]}>
+            カレンダーは大きいサイズで追加してください
+          </Text>
         )}
         {calendar && environment.widgetFamily === "systemLarge" && (
           <VStack spacing={3}>
@@ -77,7 +107,7 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
                   modifiers={[
                     frame({ width: 38, height: 20 }),
                     font({ size: 10 }),
-                    foregroundStyle("#59647e"),
+                    foregroundStyle(colors.muted),
                   ]}
                 >
                   {label}
@@ -96,8 +126,10 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
                       modifiers={[
                         frame({ width: 24, height: 24 }),
                         font({ size: 12 }),
-                        foregroundStyle(day.inMonth ? "#29334f" : "#9395a9"),
-                        background(day.isToday ? "#d8c8ff" : "#faf8ff"),
+                        foregroundStyle(
+                          day.inMonth ? colors.ink : colors.faded,
+                        ),
+                        background(day.isToday ? colors.today : colors.cell),
                         clipShape("circle"),
                       ]}
                     >
@@ -106,7 +138,7 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
                     <Text
                       modifiers={[
                         font({ size: 7 }),
-                        foregroundStyle("#7558cf"),
+                        foregroundStyle(colors.primary),
                       ]}
                     >
                       {day.count > 0 ? "●" : " "}
@@ -117,14 +149,20 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
             ))}
           </VStack>
         )}
-        {valid && !calendar && rows[0] && <Text>{rows[0]}</Text>}
-        {valid && !calendar && rows[1] && <Text>{rows[1]}</Text>}
+        {valid && !calendar && rows[0] && (
+          <Text modifiers={[foregroundStyle(colors.ink)]}>{rows[0]}</Text>
+        )}
+        {valid && !calendar && rows[1] && (
+          <Text modifiers={[foregroundStyle(colors.ink)]}>{rows[1]}</Text>
+        )}
         {valid &&
           !calendar &&
           rows[2] &&
-          environment.widgetFamily !== "systemSmall" && <Text>{rows[2]}</Text>}
+          environment.widgetFamily !== "systemSmall" && (
+            <Text modifiers={[foregroundStyle(colors.ink)]}>{rows[2]}</Text>
+          )}
         {(!valid || (!calendar && !rows.length)) && (
-          <Text>
+          <Text modifiers={[foregroundStyle(colors.muted)]}>
             {!valid
               ? "アプリを開いて同期してください"
               : memos
