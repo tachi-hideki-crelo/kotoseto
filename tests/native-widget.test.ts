@@ -53,7 +53,7 @@ it("renders the iOS widget placeholder before any timeline exists", async () => 
 });
 
 function nullPaths(value: unknown, path = "props"): string[] {
-  if (value === null) return [path];
+  if (value === null || value === undefined) return [path];
   if (Array.isArray(value))
     return value.flatMap((item, index) => nullPaths(item, `${path}[${index}]`));
   if (typeof value === "object")
@@ -77,10 +77,11 @@ it("stores widget props without null, which iOS UserDefaults rejects", async () 
         assignee: "me",
         period: "week",
         priority: "all",
-        sort: "due",
         name: null,
         addButton: false,
         title: "自分のタスク",
+        // An older cached read can lack a field entirely.
+        sort: undefined,
         color: "#9580cf",
         accessRevoked: false,
         tasks: [
@@ -272,6 +273,25 @@ it("colors the iOS widget like the Android widget for the app theme and system s
       background: modifierArgs(layout, "containerBackground")[0],
     };
   };
+  // Dark day cells must stand out from the widget background, as on Android.
+  const darkCalendar = render(
+    {
+      theme: "dark",
+      expiresAt: Date.now() + 86400000,
+      slots: [
+        {
+          slot: 1,
+          title: "カレンダー",
+          kind: "calendar",
+          monthLabel: "2026年10月",
+          tasks: [],
+          days: widgetMonthDays([], "2026-10-10"),
+        },
+      ],
+    },
+    { configuration: { slot: "slotOne" }, widgetFamily: "systemLarge" },
+  );
+  expect(modifierArgs(darkCalendar, "background")).not.toContain("#252a3c");
   const light = { title: "#29334f", background: "#e9e6f0" };
   const dark = { title: "#edf0ff", background: "#252a3c" };
   expect(colors("system", "light")).toEqual(light);
