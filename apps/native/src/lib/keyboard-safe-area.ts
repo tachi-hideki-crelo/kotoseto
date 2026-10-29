@@ -31,6 +31,12 @@ export function navigationHidden(keyboardVisible: boolean) {
   return Platform.OS === "ios" && keyboardVisible;
 }
 
+// A modal covers the status bar on iOS, so a sheet pushed up by the keyboard
+// would reach the Dynamic Island. Android starts the modal below it.
+export function sheetTopPadding(insetTop: number) {
+  return Platform.OS === "ios" ? insetTop + 8 : 16;
+}
+
 // Scroll offset that brings a field's bottom into view, or null when it shows.
 export function revealOffset(
   field: { contentY: number; height: number; windowBottom: number },
