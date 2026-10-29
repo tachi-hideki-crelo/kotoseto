@@ -38,9 +38,11 @@ describe("native keyboard safe area", () => {
   });
 
   it("keeps a lifted sheet below the status bar on iOS only", () => {
-    expect(sheetTopPadding(62)).toBe(70);
+    expect(sheetTopPadding(62, true)).toBe(70);
+    // Without the keyboard the sheet stays centred, as before.
+    expect(sheetTopPadding(62, false)).toBe(16);
     state.os = "android";
-    expect(sheetTopPadding(24)).toBe(16);
+    expect(sheetTopPadding(24, true)).toBe(16);
   });
 
   it("scrolls a field hidden below the visible area just into view", () => {

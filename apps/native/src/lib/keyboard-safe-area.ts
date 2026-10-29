@@ -32,9 +32,10 @@ export function navigationHidden(keyboardVisible: boolean) {
 }
 
 // A modal covers the status bar on iOS, so a sheet pushed up by the keyboard
-// would reach the Dynamic Island. Android starts the modal below it.
-export function sheetTopPadding(insetTop: number) {
-  return Platform.OS === "ios" ? insetTop + 8 : 16;
+// would reach the Dynamic Island. Android starts the modal below it. Without
+// the keyboard the sheet keeps the even padding that centres it.
+export function sheetTopPadding(insetTop: number, keyboardVisible: boolean) {
+  return Platform.OS === "ios" && keyboardVisible ? insetTop + 8 : 16;
 }
 
 interface ContentBox {
