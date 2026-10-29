@@ -10,8 +10,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { sheetTopPadding } from "../lib/keyboard-safe-area";
-import { useKeyboardVisible } from "../lib/use-keyboard-visible";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { useKeyboardVisible } from "../lib/use-keyboard-visible";
 export function ModalSheet({
   title,
   visible,
@@ -34,7 +34,10 @@ export function ModalSheet({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        style={[styles.overlay, { paddingTop: sheetTopPadding(insets.top, keyboardVisible) }]}
+        style={[
+          styles.overlay,
+          { paddingTop: sheetTopPadding(insets.top, keyboardVisible) },
+        ]}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <Pressable

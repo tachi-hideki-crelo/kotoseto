@@ -11,7 +11,9 @@ it("shows every screen's unreachable-server error in Japanese, not the raw fetch
   const raw = new Error(
     "fetch failed: UnexpectedException: Could not connect to the server. (at ExpoModulesCore/Promise.swift:56)",
   );
-  expect(errorMessage(raw)).toBe("サーバーに接続できません。再試行してください。");
+  expect(errorMessage(raw)).toBe(
+    "サーバーに接続できません。再試行してください。",
+  );
   expect(errorMessage(new TypeError("Network request failed"))).toBe(
     "サーバーに接続できません。再試行してください。",
   );
