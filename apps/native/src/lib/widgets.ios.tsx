@@ -178,6 +178,8 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
 // expo-widgets stores props in App Group UserDefaults, which cannot hold null:
 // one null makes the whole timeline write throw and the widget stays empty.
 // Drop null and undefined fields; the widget reads a missing field the same way.
+// The payload is JSON-like (plain objects, arrays, strings, numbers, booleans)
+// and has no null array items, so only object fields need dropping.
 function withoutNulls<T>(value: T): T {
   if (Array.isArray(value)) return value.map(withoutNulls) as T;
   if (value && typeof value === "object")

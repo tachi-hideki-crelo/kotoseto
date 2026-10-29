@@ -72,6 +72,11 @@ bunx expo prebuild --platform ios --clean
 EXPO_PUBLIC_API_ORIGIN=http://127.0.0.1:8787 bunx expo run:ios --device "iPhone 17"
 ```
 
+Expo・React Native・CocoaPodsを更新したときは、次の2つが今も働くかをシミュレーターで確かめます。どちらも型に無い内部の仕組みに頼っており、働かなくなっても落ちずに何もしなくなるだけなので、気づきにくいためです。
+
+- `apps/native/scripts/cocoapods-utf8.rb`: `Pod::Executable` の読み込みを待って補正を差し込む。日本語のパスで `pod install` が通るか。
+- `apps/native/src/lib/keyboard-safe-area.ts` の `useRevealFocusedInput`: `getNativeScrollRef` と `getInnerViewRef` を使う。タスクの編集画面で一番下の入力欄を押したとき、キーボードの上に見えるか。
+
 アプリはWeb版と違い、ローカルでもログインが必要です。ローカルのAPIは初期状態でGoogleとメールのログインが無効なので、確認用に次のローカル専用の設定を加えます。どちらもコミットせず、本番には使いません。
 
 - `apps/server/.dev.vars` に `AUTH_EMAIL_ENABLED=true`、ダミーの `RESEND_API_KEY`、`AUTH_MAIL_FROM=noreply@example.test` を書き、メールでのログインを表示する。
