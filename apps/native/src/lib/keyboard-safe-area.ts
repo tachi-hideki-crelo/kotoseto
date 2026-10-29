@@ -82,7 +82,14 @@ export function useRevealFocusedInput(
       const frame = view?.getNativeScrollRef();
       const content = contentRef.current;
       const input = TextInput.State.currentlyFocusedInput();
-      if (!view || !frame || !content || !input) return;
+      if (
+        !view ||
+        !frame ||
+        !content ||
+        typeof input?.measureLayout !== "function" ||
+        typeof input.measureInWindow !== "function"
+      )
+        return;
       const reveal = (after?: ContentBox) =>
         input.measureLayout(
           content,
