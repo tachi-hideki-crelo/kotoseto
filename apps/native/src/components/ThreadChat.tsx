@@ -848,9 +848,14 @@ export function ThreadChat({
           listHeight.current = nativeEvent.layout.height;
         }}
         onContentSizeChange={(_width, height) => {
+          const scrollToLatest = (animated: boolean) => {
+            const offset = chatEndOffset(height, listHeight.current);
+            if (offset === null) list.current?.scrollToEnd({ animated });
+            else list.current?.scrollToOffset({ offset, animated });
+          };
           if (scrollAfterSend.current) {
             scrollAfterSend.current = false;
-            list.current?.scrollToEnd({ animated: true });
+            scrollToLatest(true);
           } else if (scrollTarget.current) {
             const index = messages.findIndex(
               (message) => message.id === scrollTarget.current,
@@ -876,9 +881,7 @@ export function ThreadChat({
             messages.length &&
             (initialScroll.current || followingLatest.current)
           ) {
-            const offset = chatEndOffset(height, listHeight.current);
-            if (offset === null) list.current?.scrollToEnd({ animated: false });
-            else list.current?.scrollToOffset({ offset, animated: false });
+            scrollToLatest(false);
           }
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
