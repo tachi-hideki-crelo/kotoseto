@@ -36,6 +36,7 @@ import {
   deadlineInput,
   deadlineTimeInput,
 } from "../../lib/deadline-input";
+import { ipadContentWidth } from "../../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
@@ -495,7 +496,10 @@ function TaskEditor({ params }: { params: RouteParams }) {
         </Text>
         <View style={{ width: 35 }} />
       </View>
-      <ScrollView ref={form} contentContainerStyle={styles.form}>
+      <ScrollView
+        ref={form}
+        contentContainerStyle={[styles.form, ipadContentWidth(720)]}
+      >
         {editing || source || params.sourceMessageId ? (
           <Text style={styles.project}>{project.name}</Text>
         ) : (

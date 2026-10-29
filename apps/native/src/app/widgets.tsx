@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WidgetPreview } from "../components/WidgetPreview";
 import { api, errorMessage } from "../lib/api";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
@@ -269,7 +270,10 @@ function WidgetSettings() {
       </View>
       {error && <Text style={styles.error}>{error}</Text>}
       {!data && !error && <ActivityIndicator />}
-      <ScrollView ref={scroll} contentContainerStyle={styles.content}>
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={[styles.content, ipadContentWidth(720)]}
+      >
         <Text style={styles.note}>{guide.intro}</Text>
         {guide.placement && <Text style={styles.note}>{guide.placement}</Text>}
         {displayData?.slots

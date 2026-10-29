@@ -43,6 +43,7 @@ import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { useChatRead } from "../lib/chat-read";
 import { chatVisiblePosition } from "../lib/chat-scroll";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import { mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -894,7 +895,7 @@ export function ThreadChat({
                 });
             }, 100);
         }}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, ipadContentWidth(840)]}
         ListEmptyComponent={
           !loading ? (
             <Text style={styles.empty}>
@@ -964,7 +965,10 @@ export function ThreadChat({
             onLayout={revealComposer}
             onContentSizeChange={revealComposer}
           >
-            <View style={styles.composer} testID="chat-composer">
+            <View
+              style={[styles.composer, ipadContentWidth(840)]}
+              testID="chat-composer"
+            >
               {query && editable && !sending && (
                 <ScrollView
                   style={[

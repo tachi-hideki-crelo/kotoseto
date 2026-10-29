@@ -22,6 +22,7 @@ import {
 } from "react-native";
 import { api, errorMessage } from "../lib/api";
 import { API_ORIGIN, authClient } from "../lib/auth";
+import { ipadContentWidth, onIpad } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { Avatar } from "./Avatar";
@@ -209,7 +210,7 @@ export function ProfileSettings({
   }
   return (
     <ScrollView
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, ipadContentWidth(720)]}
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.row}>
@@ -230,7 +231,9 @@ export function ProfileSettings({
         </View>
       </View>
       <Text style={styles.hint}>
-        名前とアイコンの変更はPC・スマホの両方に反映されます。
+        {onIpad()
+          ? "名前とアイコンの変更はPC・スマホ・タブレットのすべてに反映されます。"
+          : "名前とアイコンの変更はPC・スマホの両方に反映されます。"}
       </Text>
       <Text style={styles.label}>表示する名前</Text>
       <TextInput

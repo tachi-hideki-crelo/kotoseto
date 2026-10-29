@@ -60,6 +60,7 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { useColumns } from "../lib/columns-context";
 import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import {
   applyLayoutMove,
   dropPlacement,
@@ -1053,7 +1054,7 @@ function HomeScreen() {
               </>
             )}
             {mode === "chat" && !visibleProject && (
-              <View style={styles.chatPicker}>
+              <View style={[styles.chatPicker, ipadContentWidth(840)]}>
                 <Text style={styles.sectionTitle}>プロジェクトのチャット</Text>
                 <Text style={styles.muted}>
                   会話を開くプロジェクトを選んでください。

@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API_ORIGIN, authClient } from "../lib/auth";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
@@ -117,7 +118,7 @@ export function AuthPanel() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
         >
-          <View style={styles.card}>
+          <View style={[styles.card, ipadContentWidth(480)]}>
             <Image
               source={require("../../assets/icon.png")}
               style={styles.icon}
