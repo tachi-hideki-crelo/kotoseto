@@ -2,11 +2,14 @@
 # CocoaPods returns command output as binary (ASCII-8BIT). When the repository
 # path contains non-ASCII characters (e.g. Japanese), React Native's podspecs
 # join that output with UTF-8 strings and fail with
-# "incompatible character encodings". Tag the output as UTF-8 instead.
+# "incompatible character encodings". Tag valid UTF-8 output as UTF-8 instead.
 utf8_output = Module.new do
   def execute_command(*args, **kwargs)
     output = super
-    output.is_a?(String) ? output.dup.force_encoding(Encoding::UTF_8) : output
+    return output unless output.is_a?(String)
+    # Keep output that is not valid UTF-8 (binary tools) as it was.
+    utf8 = output.dup.force_encoding(Encoding::UTF_8)
+    utf8.valid_encoding? ? utf8 : output
   end
 end
 
