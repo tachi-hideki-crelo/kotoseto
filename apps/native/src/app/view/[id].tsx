@@ -249,7 +249,7 @@ function ViewEditor({
   const pendingDelete = useRef<PendingOperation | null>(null);
   const form = useRef<ScrollView>(null);
   const safeEdges = useKeyboardSafeEdges();
-  useRevealFocusedInput(form);
+  const formContent = useRevealFocusedInput(form);
 
   function change<K extends keyof ViewConfig>(key: K, value: ViewConfig[K]) {
     setDraft((current) => ({
@@ -456,6 +456,7 @@ function ViewEditor({
       </View>
       <ScrollView
         ref={form}
+        innerViewRef={formContent}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
         {conflict && (

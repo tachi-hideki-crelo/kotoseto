@@ -73,7 +73,7 @@ export function AuthPanel() {
   const submitButton = useRef<View>(null);
   const safeEdges = useKeyboardSafeEdges();
   // Bring the login button up with the field so the form can be sent at once.
-  useRevealFocusedInput(scroll, submitButton);
+  const scrollContent = useRevealFocusedInput(scroll, submitButton);
   useEffect(() => {
     let active = true;
     void fetch(`${API_ORIGIN}/api/config`)
@@ -115,6 +115,7 @@ export function AuthPanel() {
       >
         <ScrollView
           ref={scroll}
+          innerViewRef={scrollContent}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
         >

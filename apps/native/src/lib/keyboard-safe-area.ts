@@ -1,4 +1,4 @@
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import {
   Keyboard,
   Platform,
@@ -68,20 +68,19 @@ export function revealOffset(
 
 // iOS scrolls a focused field into view before the screen shrinks for the
 // keyboard, so a low field ends up under it the first time. Check again once
-// the keyboard is up.
+// the keyboard is up. Pass the returned ref to the ScrollView's innerViewRef.
 export function useRevealFocusedInput(
   scroll: RefObject<ScrollView | null>,
   follow?: RefObject<View | null>,
 ) {
+  // ScrollView's innerViewRef type leaves out null, which an unmounted ref holds.
+  const contentRef = useRef<View>(null) as RefObject<View>;
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     const listener = Keyboard.addListener("keyboardDidShow", () => {
-      // getInnerViewRef is public at runtime but missing from the types.
-      const view = scroll.current as
-        | (ScrollView & { getInnerViewRef?: () => View | null })
-        | null;
+      const view = scroll.current;
       const frame = view?.getNativeScrollRef();
-      const content = view?.getInnerViewRef?.();
+      const content = contentRef.current;
       const input = TextInput.State.currentlyFocusedInput();
       if (!view || !frame || !content || !input) return;
       const reveal = (after?: ContentBox) =>
@@ -110,4 +109,5 @@ export function useRevealFocusedInput(
     });
     return () => listener.remove();
   }, [scroll, follow]);
+  return contentRef;
 }

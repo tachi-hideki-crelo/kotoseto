@@ -88,7 +88,7 @@ function WidgetSettings() {
   const loadGeneration = useRef(0);
   const scroll = useRef<ScrollView>(null);
   const safeEdges = useKeyboardSafeEdges();
-  useRevealFocusedInput(scroll);
+  const scrollContent = useRevealFocusedInput(scroll);
   const latestRead = useRef<{
     generation: number;
     promise: Promise<WidgetData>;
@@ -272,6 +272,7 @@ function WidgetSettings() {
       {!data && !error && <ActivityIndicator />}
       <ScrollView
         ref={scroll}
+        innerViewRef={scrollContent}
         contentContainerStyle={[styles.content, ipadContentWidth(720)]}
       >
         <Text style={styles.note}>{guide.intro}</Text>

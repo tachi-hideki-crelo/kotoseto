@@ -83,7 +83,7 @@ function ProjectEditor({ project }: { project?: Project }) {
     savedId = useRef<string | null>(null);
   const form = useRef<ScrollView>(null);
   const safeEdges = useKeyboardSafeEdges();
-  useRevealFocusedInput(form);
+  const formContent = useRevealFocusedInput(form);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -269,6 +269,7 @@ function ProjectEditor({ project }: { project?: Project }) {
       </View>
       <ScrollView
         ref={form}
+        innerViewRef={formContent}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
         <Text style={styles.label}>プロジェクト名</Text>

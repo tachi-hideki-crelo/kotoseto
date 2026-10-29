@@ -180,7 +180,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const pendingStatus = useRef<PendingOperation | null>(null);
   const form = useRef<ScrollView>(null);
   const safeEdges = useKeyboardSafeEdges();
-  useRevealFocusedInput(form);
+  const formContent = useRevealFocusedInput(form);
   const initialized = useRef(
     Boolean(
       task || (!editing && snapshot && (!params.sourceMessageId || source)),
@@ -498,6 +498,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       </View>
       <ScrollView
         ref={form}
+        innerViewRef={formContent}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
         {editing || source || params.sourceMessageId ? (
