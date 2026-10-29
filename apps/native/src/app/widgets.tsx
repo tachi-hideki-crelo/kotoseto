@@ -17,12 +17,15 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { WidgetPreview } from "../components/WidgetPreview";
 import { api, errorMessage } from "../lib/api";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { widgetGuide, widgetKindNote } from "../lib/widget-guide";
 import { publishUserWidgets, requestAddWidget } from "../lib/widgets";
 import { widgetDisplayData, widgetPayload } from "../lib/widgets-data";
 import { useWorkspace } from "../lib/workspace";
 
 type WidgetData = Awaited<ReturnType<typeof api.widgets.read>>;
 const kinds: WidgetSlot["kind"][] = ["mine", "calendar", "project", "notes"];
+const guidePlatform = Platform.OS === "ios" ? "ios" : "android";
+const guide = widgetGuide(guidePlatform);
 const periods: WidgetSlot["period"][] = [
   "today",
   "week",
@@ -260,15 +263,9 @@ function WidgetSettings() {
       {error && <Text style={styles.error}>{error}</Text>}
       {!data && !error && <ActivityIndicator />}
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.note}>
-          表示枠を設定して保存すると、下のプレビューとホーム画面に反映されます。チェックでタスクを完了でき、タスク名を押すとそのタスクの詳細が開きます。カレンダーの矢印で月を切り替えられます。月の見出しを押すとアプリのカレンダーが開きます。
-          {Platform.OS === "android" &&
-            "「ホーム画面に追加」から、設定した内容を確認して追加できます。"}
-        </Text>
-        {Platform.OS === "android" && (
-          <Text style={styles.note}>
-            位置を移動するときは、長押ししたままドラッグしてください。指を離してサイズ変更の枠が出たら、枠外を押してからもう一度長押しして移動します。選択や移動の操作はホーム画面の仕様によって異なります。
-          </Text>
+        <Text style={styles.note}>{guide.intro}</Text>
+        {guide.placement && (
+          <Text style={styles.note}>{guide.placement}</Text>
         )}
         {displayData?.slots
           .slice()
@@ -301,15 +298,9 @@ function WidgetSettings() {
                   })}
                 </Text>
                 {preview && <WidgetPreview slot={preview} />}
-                {Platform.OS === "android" && (
-                  <Text style={styles.note}>
-                    {value.kind === "calendar"
-                      ? "カレンダーは2×2から追加・サイズ変更できます。タスクのある日は丸印で表示し、日付を押すとその日のタスクを開きます。"
-                      : value.kind === "notes"
-                        ? "メモ一覧は2×2から追加・サイズ変更できます。更新が新しい順に表示し、メモを押すとそのメモを開きます。"
-                        : "タスク一覧は2×2から追加・サイズ変更できます。"}
-                  </Text>
-                )}
+                <Text style={styles.note}>
+                  {widgetKindNote(guidePlatform, value.kind)}
+                </Text>
                 <View style={styles.option}>
                   <Text style={styles.label}>名前</Text>
                   <TextInput
