@@ -42,6 +42,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { useChatRead } from "../lib/chat-read";
+import { chatVisiblePosition } from "../lib/chat-scroll";
 import { mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -174,6 +175,7 @@ export function ThreadChat({
     scrollRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [availableHeight, setAvailableHeight] = useState(0),
     [suggestionsHeight, setSuggestionsHeight] = useState(0);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const compactInputHeight = Math.max(
     44,
     Math.min(110, availableHeight * 0.35),
@@ -304,6 +306,11 @@ export function ThreadChat({
     [enabled, project.id],
   );
   replayLoad.current = load;
+  // Cleared in a later commit: the last older page also drops nextBefore, and
+  // iOS must still keep the position while placing it.
+  useEffect(() => {
+    if (!loading) setLoadingOlder(false);
+  }, [loading]);
   useEffect(() => {
     if (!enabled) {
       setLoading(false);
@@ -820,7 +827,9 @@ export function ThreadChat({
         renderItem={({ item, index }) => messageRow(item, index)}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        maintainVisibleContentPosition={chatVisiblePosition(
+          Boolean(nextBefore) || loadingOlder,
+        )}
         onScrollBeginDrag={() => {
           initialScroll.current = false;
         }}
@@ -931,6 +940,7 @@ export function ThreadChat({
                 onPress={() => {
                   initialScroll.current = false;
                   followingLatest.current = false;
+                  setLoadingOlder(true);
                   void load(threadId, nextBefore);
                 }}
               >
