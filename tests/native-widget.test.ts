@@ -1,16 +1,25 @@
 import { readFileSync } from "node:fs";
 import { transformSync } from "@babel/core";
 import { expect, it, vi } from "vitest";
-import { widgetMonthDays } from "../apps/native/src/lib/widgets-data";
+import {
+  type WidgetRead,
+  widgetMonthDays,
+} from "../apps/native/src/lib/widgets-data";
 
 const fake = vi.hoisted(() => ({
   render: null as null | ((props: unknown, environment: unknown) => unknown),
+  timelines: [] as { date: Date; props: unknown }[][],
+  snapshots: [] as unknown[],
 }));
 
 vi.mock("expo-widgets", () => ({
   createWidget: (_name: string, render: typeof fake.render) => {
     fake.render = render;
-    return { updateTimeline: () => undefined, updateSnapshot: () => undefined };
+    return {
+      updateTimeline: (entries: { date: Date; props: unknown }[]) =>
+        fake.timelines.push(entries),
+      updateSnapshot: (props: unknown) => fake.snapshots.push(props),
+    };
   },
 }));
 vi.mock("expo-secure-store", () => ({
@@ -40,6 +49,71 @@ it("renders the iOS widget placeholder before any timeline exists", async () => 
     { configuration: { slot: "slotOne" }, widgetFamily: "systemSmall" },
   );
   expect(JSON.stringify(layout)).toContain("アプリを開いて同期してください");
+});
+
+function nullPaths(value: unknown, path = "props"): string[] {
+  if (value === null) return [path];
+  if (Array.isArray(value))
+    return value.flatMap((item, index) => nullPaths(item, `${path}[${index}]`));
+  if (typeof value === "object")
+    return Object.entries(value as Record<string, unknown>).flatMap(
+      ([key, item]) => nullPaths(item, `${path}.${key}`),
+    );
+  return [];
+}
+
+it("stores widget props without null, which iOS UserDefaults rejects", async () => {
+  const widgets = await import("../apps/native/src/lib/widgets.ios");
+  fake.timelines.length = 0;
+  fake.snapshots.length = 0;
+  await widgets.publishWidgets({
+    updatedAt: "2026-10-29T08:00:00Z",
+    slots: [
+      {
+        slot: 1,
+        kind: "mine",
+        projectId: null,
+        assignee: "me",
+        period: "week",
+        priority: "all",
+        sort: "due",
+        name: null,
+        addButton: false,
+        title: "自分のタスク",
+        color: "#9580cf",
+        accessRevoked: false,
+        tasks: [
+          {
+            id: "task-one",
+            title: "原稿を確認",
+            projectId: "project-one",
+            projectName: "Web制作",
+            projectColor: "#9580cf",
+            dueDate: null,
+            dueAt: null,
+            priority: null,
+          },
+        ],
+        days: [],
+        ranges: [],
+        notes: [],
+      },
+    ],
+  } as unknown as WidgetRead);
+  await widgets.clearWidgets();
+  const stored = [
+    ...fake.timelines.flat().map((entry) => entry.props),
+    ...fake.snapshots,
+  ];
+  expect(stored.length).toBeGreaterThan(0);
+  expect(stored.flatMap((props) => nullPaths(props))).toEqual([]);
+  const text = visibleText(
+    isolatedWidgetRender()(fake.timelines[0]?.[0]?.props, {
+      configuration: { slot: "slotOne" },
+      widgetFamily: "systemMedium",
+    }),
+  );
+  expect(text).toContain("原稿を確認");
 });
 
 function widgetFunction(value: unknown): string | null {

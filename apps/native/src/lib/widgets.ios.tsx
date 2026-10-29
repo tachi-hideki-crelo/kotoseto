@@ -137,10 +137,24 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
   },
 );
 
+// expo-widgets stores props in App Group UserDefaults, which cannot hold null:
+// one null makes the whole timeline write throw and the widget stays empty.
+// Drop null fields; the widget reads a missing field the same way.
+function withoutNulls<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutNulls) as T;
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, item]) => item !== null)
+        .map(([key, item]) => [key, withoutNulls(item)]),
+    ) as T;
+  return value;
+}
+
 export async function publishWidgets(data: WidgetRead) {
   const payload = widgetPayload(data);
   KotosetoWidget.updateTimeline([
-    { date: new Date(), props: payload },
+    { date: new Date(), props: withoutNulls(payload) },
     { date: new Date(payload.expiresAt), props: emptyWidgetPayload() },
   ]);
 }
