@@ -28,7 +28,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../../lib/api";
 import { viewColumnOverride } from "../../lib/columns";
 import { useColumns } from "../../lib/columns-context";
-import { ipadContentWidth } from "../../lib/ipad-layout";
+import { ipadContentWidth, onIpad } from "../../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
@@ -597,7 +597,9 @@ function ViewEditor({
           </>
         )}
         <Text style={styles.note}>
-          ビューの並びと設定はスマホ専用です。PCの設定には反映されません。スマホでは縦に並びます。
+          {onIpad()
+            ? "ビューの並びと設定はこの端末専用です。PCの設定には反映されません。"
+            : "ビューの並びと設定はスマホ専用です。PCの設定には反映されません。スマホでは縦に並びます。"}
         </Text>
         {error && <Text style={styles.error}>{error}</Text>}
         <Pressable
