@@ -12,7 +12,9 @@ vi.mock("react-native", () => ({
   },
 }));
 
-const { ipadContentWidth, onIpad } = await import("../apps/native/src/lib/ipad-layout");
+const { ipadContentWidth, onIpad } = await import(
+  "../apps/native/src/lib/ipad-layout"
+);
 
 beforeEach(() => {
   state.os = "ios";
