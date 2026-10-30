@@ -105,6 +105,41 @@ export const idSchema = z
   .max(100)
   .regex(/^[\w-]+$/);
 export const operationSchema = z.object({ operationId: z.uuid() });
+export const ACCOUNT_DELETION_CONFIRMATION = "退会する";
+export type AccountDeletionPlan = {
+  // The service owner's account (OWNER_EMAIL) cannot be deleted.
+  blocked: boolean;
+  // Hosted projects with other members: each needs a transfer or delete decision.
+  shared: {
+    projectId: string;
+    name: string;
+    members: { id: string; name: string }[];
+  }[];
+  // Hosted projects with no other member: deleted with the account.
+  solo: { projectId: string; name: string }[];
+};
+export const accountDeletionInput = z
+  .object({
+    decisions: z
+      .array(
+        z.discriminatedUnion("action", [
+          z
+            .object({
+              projectId: idSchema,
+              action: z.literal("transfer"),
+              userId: idSchema,
+            })
+            .strict(),
+          z
+            .object({ projectId: idSchema, action: z.literal("delete") })
+            .strict(),
+        ]),
+      )
+      .max(500),
+    confirmation: z.string().max(100),
+    operationId: z.uuid(),
+  })
+  .strict();
 export const dateOnlySchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
