@@ -823,6 +823,47 @@ describe("registration and login email confirmation in Workers", () => {
   });
 });
 
+describe("confirmation mail pool choice", () => {
+  const user = async (id: string, verified: number, createdAt: number) =>
+    db
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+      )
+      .bind(id, id, `${id}@example.test`, verified, createdAt, createdAt)
+      .run();
+  it("charges brand-new accounts to the sign-up pool even when the provider verified the email", async () => {
+    const { confirmationPool } = await import(
+      "../packages/auth/src/login-confirmation"
+    );
+    const now = Date.now();
+    const env = { DB: db } as never;
+    await user("pool-new-google", 1, now);
+    await user("pool-unverified-old", 0, now - 3 * 86_400_000);
+    await user("pool-returning", 1, now - 2 * 86_400_000);
+    await user("pool-confirmed-today", 1, now);
+    await db
+      .prepare(
+        "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id,email_confirmed) VALUES('pool-confirmed-session',?,?,?,?,?,1)",
+      )
+      .bind(
+        now + 86_400_000,
+        "pool-confirmed-token",
+        now,
+        now,
+        "pool-confirmed-today",
+      )
+      .run();
+    expect(await confirmationPool(env, "pool-new-google", now)).toBe("signup");
+    expect(await confirmationPool(env, "pool-unverified-old", now)).toBe(
+      "signup",
+    );
+    expect(await confirmationPool(env, "pool-returning", now)).toBe("login");
+    expect(await confirmationPool(env, "pool-confirmed-today", now)).toBe(
+      "login",
+    );
+  });
+});
+
 describe("shared mail quota pools", () => {
   // Fixed future days keep these counters apart from the HTTP tests above.
   const at = (day: number, minute = 0) =>

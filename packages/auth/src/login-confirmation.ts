@@ -55,6 +55,22 @@ function randomCode() {
   } while (values[0] >= 4_294_000_000);
   return String(values[0] % 1_000_000).padStart(6, "0");
 }
+// Accounts can be created anonymously (email) or cheaply (Google, which marks
+// the email verified), so a code draws from the capped sign-up pool until the
+// account is a returning one: verified, and either older than a day or holding
+// a session that already passed a code. Returning users keep the login reserve.
+export async function confirmationPool(
+  env: Pick<EmailConfig, "DB">,
+  userId: string,
+  now: number,
+): Promise<"login" | "signup"> {
+  const returning = await env.DB.prepare(
+    "SELECT 1 FROM user u WHERE u.id=? AND u.email_verified=1 AND (u.created_at<=? OR EXISTS(SELECT 1 FROM session s WHERE s.user_id=u.id AND s.email_confirmed=1))",
+  )
+    .bind(userId, now - 86_400_000)
+    .first();
+  return returning ? "login" : "signup";
+}
 export async function sendLoginConfirmation(
   env: EmailConfig,
   identity: ConfirmationIdentity,
@@ -84,13 +100,7 @@ export async function sendLoginConfirmation(
     env.BETTER_AUTH_SECRET,
     `${identity.sessionId}:${nonce}:${code}`,
   );
-  // Unverified accounts can be created anonymously, so their codes draw from
-  // the capped sign-up pool; verified users keep the login reserve.
-  const verified = await env.DB.prepare(
-    "SELECT 1 FROM user WHERE id=? AND email_verified=1",
-  )
-    .bind(identity.userId)
-    .first();
+  const pool = await confirmationPool(env, identity.userId, now);
   const reserved =
     await env.DB.prepare(`INSERT INTO login_confirmation_challenges(session_id,nonce,code_hash,attempts,delivered,sent_at,expires_at)
     SELECT ?,?,?,0,0,?,? WHERE EXISTS(SELECT 1 FROM session WHERE id=? AND user_id=? AND email_confirmed=0 AND expires_at>? AND created_at>?)
@@ -118,7 +128,7 @@ export async function sendLoginConfirmation(
       purpose: "confirmation",
       code,
       id: nonce,
-      pool: verified ? "login" : "signup",
+      pool,
     });
   } catch (cause) {
     logConfirmation(
