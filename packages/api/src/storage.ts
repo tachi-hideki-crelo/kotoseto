@@ -1,4 +1,7 @@
-import { UNUSED_ATTACHMENT_RETENTION_MS } from "@taskroom/shared";
+import {
+  MAX_FILE_SIZE,
+  UNUSED_ATTACHMENT_RETENTION_MS,
+} from "@taskroom/shared";
 import type { Context, Env } from "./context";
 import { sql } from "./services";
 
@@ -40,10 +43,12 @@ export function hostLimitSql(host: string): string {
  * every row until the daily cleanup deletes it. Objects queued in
  * file_deletions (for example after a project is deleted) still sit in R2, so
  * their recorded size keeps counting until the deletion job removes them; a
- * queued key whose attachment row still exists is counted once, there.
+ * queued key whose attachment row still exists is counted once, there. A
+ * queued row with no recorded size (0: written before 0024, or by an older
+ * Worker before the deploy) counts as MAX_FILE_SIZE, since files are never
+ * empty.
  */
-export const totalUsageSql =
-  "((SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+(SELECT COALESCE(SUM(d.size),0) FROM file_deletions d WHERE NOT EXISTS(SELECT 1 FROM attachments a WHERE a.object_key=d.object_key)))";
+export const totalUsageSql = `((SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+(SELECT COALESCE(SUM(CASE WHEN d.size>0 THEN d.size ELSE ${MAX_FILE_SIZE} END),0) FROM file_deletions d WHERE NOT EXISTS(SELECT 1 FROM attachments a WHERE a.object_key=d.object_key)))`;
 
 export async function storageUsage(
   ctx: Context,

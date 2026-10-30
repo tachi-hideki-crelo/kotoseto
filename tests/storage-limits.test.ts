@@ -12,7 +12,7 @@ import {
   vi,
 } from "vitest";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
-import { storageTotalLimit } from "../packages/api/src/storage";
+import { storageTotalLimit, totalUsageSql } from "../packages/api/src/storage";
 
 let mf: Miniflare, db: D1Database;
 function client(user = "demo-owner"): AppRouterClient {
@@ -142,6 +142,29 @@ describe("storage limit migration", () => {
 });
 
 describe("storage usage", () => {
+  it("counts a queued deletion with no recorded size as the largest attachment", async () => {
+    // An older Worker (between migration 0024 and the deploy) queues objects
+    // without a size; files are never empty, so 0 means unknown.
+    const total = async () =>
+      (await db.prepare(`SELECT ${totalUsageSql} AS t`).first<{ t: number }>())
+        ?.t ?? 0;
+    const before = await total();
+    await db
+      .prepare(
+        "INSERT INTO file_deletions(object_key,created_at) VALUES('old-worker/queued',?)",
+      )
+      .bind(new Date().toISOString())
+      .run();
+    try {
+      expect((await total()) - before).toBe(20971520);
+    } finally {
+      await db
+        .prepare(
+          "DELETE FROM file_deletions WHERE object_key='old-worker/queued'",
+        )
+        .run();
+    }
+  });
   it("counts every attachment in projects the user hosts, including members' uploads", async () => {
     const body = `%PDF-1.7\n${"x".repeat(1000)}`;
     const response = await upload(
