@@ -1,0 +1,39 @@
+import { formatStorageBytes } from "@taskroom/shared";
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { SettingsInfoRow } from "./SettingsMenu";
+
+export function StorageUsageRow() {
+  const [usage, setUsage] = useState<{
+      usedBytes: number;
+      limitBytes: number;
+    } | null>(null),
+    [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    api.storage
+      .usage()
+      .then((next) => {
+        if (mounted) setUsage(next);
+      })
+      .catch(() => {
+        if (mounted) setFailed(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  return (
+    <SettingsInfoRow
+      icon="summary"
+      title="添付の容量"
+      description={
+        usage
+          ? `${formatStorageBytes(usage.usedBytes)} / ${formatStorageBytes(usage.limitBytes)} 使用中（ホストのプロジェクトの合計）`
+          : failed
+            ? "容量を読み込めませんでした"
+            : "読み込んでいます"
+      }
+    />
+  );
+}

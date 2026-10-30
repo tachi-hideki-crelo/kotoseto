@@ -158,6 +158,12 @@ describe("native settings and my page navigation", () => {
     expect(state.buttons.has("ログアウト")).toBe(false);
     expect(html).not.toContain("広い画面のカラム数");
   });
+  it("shows the attachment storage as an information row that cannot be pressed", () => {
+    const html = render(SettingsRoute);
+    expect(html).toContain("添付の容量");
+    expect(html).toContain("読み込んでいます");
+    expect(state.buttons.has("添付の容量")).toBe(false);
+  });
   it("offers the column setting only on wide screens", () => {
     state.wide = true;
     const html = render(SettingsRoute);
