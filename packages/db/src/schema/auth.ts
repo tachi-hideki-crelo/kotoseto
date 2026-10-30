@@ -17,6 +17,8 @@ export const user = sqliteTable("user", {
   image: text("image"),
   // First time the account passed an emailed login code; decides its mail pool.
   loginConfirmedAt: integer("login_confirmed_at", { mode: "timestamp_ms" }),
+  // Set when the account was deleted; the row stays, anonymized, for references.
+  deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
   // Created before open registration (through an invitation).
   invitedEra: integer("invited_era", { mode: "boolean" })
     .default(false)

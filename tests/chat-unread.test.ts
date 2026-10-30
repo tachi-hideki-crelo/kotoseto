@@ -77,6 +77,7 @@ beforeAll(async () => {
     "0014_login_confirmation",
     "0015_friends_invitations",
     "0018_message_deletion",
+    "0025_account_deletion",
   ]);
   await seed(db);
 });
