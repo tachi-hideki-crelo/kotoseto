@@ -182,12 +182,15 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   )
     .concat(
       "NOT EXISTS(SELECT 1 FROM session s WHERE s.user_id=user.id AND s.email_confirmed=1)",
+      // Someone mid-login holds an unexpired pending session; deleting them
+      // would void the code they were just sent.
+      "NOT EXISTS(SELECT 1 FROM session s WHERE s.user_id=user.id AND s.expires_at>?)",
     )
     .join(" AND ");
   await env.DB.prepare(
     `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND created_at<=? AND ${unused} LIMIT 200)`,
   )
-    .bind(now.getTime() - 7 * 86_400_000)
+    .bind(now.getTime() - 7 * 86_400_000, now.getTime())
     .run();
 }
 
