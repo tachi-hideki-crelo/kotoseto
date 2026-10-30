@@ -417,6 +417,20 @@ describe("registration and login email confirmation in Workers", () => {
       );
       expect(over.status).toBe(429);
       expect(await counter()).toBe(50);
+      // Two different addresses at once with one slot left: exactly one wins.
+      await setCount(49);
+      const pair = await Promise.all(
+        ["203.0.113.222", "203.0.113.223"].map((ip) =>
+          request(
+            "/auth/sign-up/email",
+            { email: unique(), name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": ip },
+          ),
+        ),
+      );
+      expect(pair.map((res) => res.status).sort()).toEqual([200, 429]);
+      expect(await counter()).toBe(50);
       // The slot and the address reservation are taken together in one D1
       // batch: a refused request leaves no reservation behind, and an address
       // holds a reservation only if it was counted.
