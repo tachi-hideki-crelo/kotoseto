@@ -2539,6 +2539,13 @@ describe("never-confirmed account cleanup", () => {
       .prepare("UPDATE session SET email_confirmed=1 WHERE id=?")
       .bind(`${active}-s`)
       .run();
+    // An old unconfirmed account that is logging in right now (its pending
+    // session has not expired) must not be deleted under the code it was sent.
+    const loggingIn = await make("logging-in", 30);
+    await db
+      .prepare("UPDATE session SET expires_at=? WHERE id=?")
+      .bind(now.getTime() + DAY, `${loggingIn}-s`)
+      .run();
     const member = await make("member", 30);
     await db
       .prepare(
@@ -2562,7 +2569,7 @@ describe("never-confirmed account cleanup", () => {
       await cleanupUnconfirmedUsers(env("true"), now);
       expect(await exists(old)).toBe(false);
       expect(await exists(active)).toBe(true);
-      for (const kept of [recent, invited, confirmed, member])
+      for (const kept of [recent, invited, confirmed, member, loggingIn])
         expect(await exists(kept), kept).toBe(true);
       expect(
         await db
