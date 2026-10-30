@@ -219,7 +219,10 @@ export function AuthPanel({
                   void flow
                     .credentials(email, password, name, turnstileToken)
                     .finally(() => {
-                      if (needsTurnstile) setTurnstileRound((n) => n + 1);
+                      if (!needsTurnstile) return;
+                      // The token was spent; wait for the new widget's one.
+                      setTurnstileToken(null);
+                      setTurnstileRound((n) => n + 1);
                     });
               }}
             >

@@ -126,6 +126,8 @@ export function AuthPanel() {
         .credentials(email, password, name, turnstileToken)
         .finally(() => {
           if (needsTurnstile) {
+            // The token was spent; wait for the new widget's one.
+            setTurnstileToken(null);
             setTurnstileFailed(false);
             setTurnstileRound((n) => n + 1);
           }
