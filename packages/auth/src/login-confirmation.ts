@@ -84,6 +84,13 @@ export async function sendLoginConfirmation(
     env.BETTER_AUTH_SECRET,
     `${identity.sessionId}:${nonce}:${code}`,
   );
+  // Unverified accounts can be created anonymously, so their codes draw from
+  // the capped sign-up pool; verified users keep the login reserve.
+  const verified = await env.DB.prepare(
+    "SELECT 1 FROM user WHERE id=? AND email_verified=1",
+  )
+    .bind(identity.userId)
+    .first();
   const reserved =
     await env.DB.prepare(`INSERT INTO login_confirmation_challenges(session_id,nonce,code_hash,attempts,delivered,sent_at,expires_at)
     SELECT ?,?,?,0,0,?,? WHERE EXISTS(SELECT 1 FROM session WHERE id=? AND user_id=? AND email_confirmed=0 AND expires_at>? AND created_at>?)
@@ -105,13 +112,6 @@ export async function sendLoginConfirmation(
     logConfirmation("send", "skipped_ineligible");
     return { ...(await confirmationStatus(env, identity)), sent: false };
   }
-  // Unverified accounts can be created anonymously, so their codes draw from
-  // the capped sign-up pool; verified users keep the login reserve.
-  const verified = await env.DB.prepare(
-    "SELECT 1 FROM user WHERE id=? AND email_verified=1",
-  )
-    .bind(identity.userId)
-    .first();
   try {
     await sendAuthEmail(env, {
       email: identity.email,
