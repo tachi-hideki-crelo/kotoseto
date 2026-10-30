@@ -302,7 +302,7 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。匿名にした行は通常は残ります。ログインを一度も確認しておらず、参照も無い場合に限り、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。
 
-退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンの取り消しは、Sign in with Apple を足す PR 4 で加えます。
+退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。トークンはD1 batchの前に読み、batchが成功してから（5秒の待ち時間で）取り消すので、batchが失敗したときはアカウントもGoogleへのアクセスも残ります。取り消しに失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンの取り消しは、Sign in with Apple を足す PR 4 で加えます。
 
 ### バックアップ
 

@@ -164,6 +164,7 @@ export function notify(ctx: Context, scope: string) {
       }),
   );
 }
+export const OPERATION_REUSED = "操作IDが別の更新に使用されています";
 export async function replayOperation<T>(
   ctx: Context,
   kind: string,
@@ -187,9 +188,7 @@ export async function replayOperation<T>(
     previous.fingerprint !==
       (fingerprint ?? (await digest(JSON.stringify(input))))
   )
-    throw new ORPCError("CONFLICT", {
-      message: "操作IDが別の更新に使用されています",
-    });
+    throw new ORPCError("CONFLICT", { message: OPERATION_REUSED });
   return JSON.parse(previous.result) as T;
 }
 export async function atomic<T>(

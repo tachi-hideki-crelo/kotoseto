@@ -17,6 +17,7 @@ import {
 import {
   atomic,
   notify,
+  OPERATION_REUSED,
   projectHostSql,
   replayOperation,
   rows,
@@ -24,7 +25,6 @@ import {
 } from "./services";
 
 const DELETED_NAME = "退会したユーザー";
-const OPERATION_REUSED = "操作IDが別の更新に使用されています";
 const conflict = () =>
   new ORPCError("CONFLICT", {
     message: ACCOUNT_DELETION_CONFLICT,
@@ -137,15 +137,19 @@ async function plainToken(ctx: Context, token: string) {
     return token;
   }
 }
+// Read before the batch deletes the account rows; decrypted when revoked.
+async function googleTokens(ctx: Context) {
+  return (
+    await rows<{ token: string | null }>(
+      ctx,
+      "SELECT COALESCE(refresh_token,access_token) AS token FROM account WHERE user_id=? AND provider_id='google'",
+      ctx.user.id,
+    )
+  ).flatMap(({ token }) => (token ? [token] : []));
+}
 // Best effort: a failure is logged without the token or the provider's reply.
-async function revokeGoogle(ctx: Context) {
-  const accounts = await rows<{ token: string | null }>(
-    ctx,
-    "SELECT COALESCE(refresh_token,access_token) AS token FROM account WHERE user_id=? AND provider_id='google'",
-    ctx.user.id,
-  );
-  for (const { token } of accounts) {
-    if (!token) continue;
+async function revokeGoogle(ctx: Context, tokens: string[]) {
+  for (const token of tokens) {
     try {
       const response = await fetch("https://oauth2.googleapis.com/revoke", {
         method: "POST",
@@ -209,11 +213,11 @@ function personalDataStatements(ctx: Context, operationId: string, now: Date) {
       DELETED_NAME,
       id,
     ),
-    // Password reset rows are keyed by the user ID (identifier
-    // 'reset-password:<token>', value = user ID).
+    // Better Auth keeps password reset rows as identifier
+    // 'reset-password:<token>' with value = user ID.
     sql(
       ctx,
-      "DELETE FROM verification WHERE lower(identifier)=? OR value=?",
+      "DELETE FROM verification WHERE lower(identifier)=? OR (identifier LIKE 'reset-password:%' AND value=?)",
       ctx.user.email.trim().toLowerCase(),
       id,
     ),
@@ -292,8 +296,8 @@ export async function deleteAccount(
     .map((row) => row.projectId)
     .filter((projectId) => !deleted.has(projectId));
   const guard = deletionGuard(ctx, { transfers, deletions, solo, departures });
-  // Checked once before revoking Google access, so a stale plan does not
-  // revoke it; the batch checks the same guard again.
+  // Checked once before the batch so a stale plan fails early; the batch
+  // checks the same guard again.
   if (
     !(await sql(ctx, `SELECT 1 WHERE ${guard.query}`, ...guard.values).first())
   )
@@ -306,7 +310,8 @@ export async function deleteAccount(
     JSON.stringify(shown),
     ctx.user.id,
   );
-  await revokeGoogle(ctx);
+  // The batch deletes the account rows, so read the tokens first.
+  const tokens = await googleTokens(ctx);
   const now = new Date();
   let result: { deleted: true };
   try {
@@ -352,6 +357,9 @@ export async function deleteAccount(
       throw conflict();
     throw error;
   }
+  // Only after the deletion committed, so a failed batch leaves Google access
+  // in place together with the account. Awaited so the result is deterministic.
+  await revokeGoogle(ctx, tokens);
   notify(ctx, `user:${ctx.user.id}`);
   for (const projectId of shown) notify(ctx, projectId);
   for (const { userId } of recipients) notify(ctx, `user:${userId}`);

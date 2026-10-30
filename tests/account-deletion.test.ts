@@ -588,6 +588,25 @@ describe("account deletion", () => {
     await run("UPDATE user SET deleted_at=NULL WHERE id='demo-leaver'");
     expect(await evaluate()).toBe(1);
   });
+  it("does not revoke Google access when the batch fails", async () => {
+    await run(
+      "CREATE TRIGGER fail_leaver_deletion BEFORE UPDATE ON user WHEN NEW.id='demo-leaver' AND NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(ABORT,'forced failure'); END",
+    );
+    const before = await leaverState();
+    try {
+      await expect(
+        leaver.account.delete({
+          decisions: all,
+          confirmation: "退会する",
+          operationId: op(),
+        }),
+      ).rejects.toBeDefined();
+    } finally {
+      await run("DROP TRIGGER fail_leaver_deletion");
+    }
+    expect(await leaverState()).toEqual(before);
+    expect(revoked).toEqual([]);
+  });
   it("deletes the account", async () => {
     deletionId = op();
     const result = await leaver.account.delete({
