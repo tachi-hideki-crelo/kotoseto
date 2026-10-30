@@ -283,6 +283,22 @@ describe("registration and login email confirmation in Workers", () => {
       await db.prepare("SELECT id FROM user WHERE email=?").bind(email).first(),
     ).toBeNull();
   });
+  it("rate-limits /sign-up/email to 5 per 10 minutes per IP", async () => {
+    const headers = { "CF-Connecting-IP": "203.0.113.200" };
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++)
+      statuses.push(
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: unique(), name: "Limit", password },
+            undefined,
+            headers,
+          )
+        ).status,
+      );
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
   it("cannot inject a confirmed session; denies task data, files, widgets, sync and account edits before the code", async () => {
     const user = await signup(undefined, {
       emailConfirmed: true,
