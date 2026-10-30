@@ -19,6 +19,7 @@ import {
   sendLoginConfirmation,
   verifyLoginConfirmation,
 } from "@taskroom/auth/login-confirmation";
+import { turnstileEnabled } from "@taskroom/auth/turnstile";
 import { createDb } from "@taskroom/db";
 import { idSchema } from "@taskroom/shared";
 import { APIError } from "better-auth/api";
@@ -101,6 +102,9 @@ app.get("/api/config", (c) =>
     local: isLocal(c.req.raw, c.env),
     googleReady: !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
     emailReady: emailReady(c.env),
+    turnstileSiteKey: turnstileEnabled(c.env)
+      ? (c.env.TURNSTILE_SITE_KEY ?? null)
+      : null,
   }),
 );
 app.post("/api/dev/session", async (c) => {

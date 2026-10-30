@@ -7,6 +7,7 @@ export {
   authConfigSchema,
   authErrorMessage,
   confirmationSchema,
+  TURNSTILE_HEADER,
 } from "./auth-flow";
 
 import {

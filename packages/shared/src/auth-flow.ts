@@ -1,9 +1,15 @@
 import { z } from "zod";
 
+// Header the server reads the sign-up Turnstile token from
+// (TURNSTILE_HEADER in @taskroom/auth/turnstile).
+export const TURNSTILE_HEADER = "x-turnstile-token";
+
 export const authConfigSchema = z.object({
   local: z.boolean(),
   googleReady: z.boolean(),
   emailReady: z.boolean(),
+  // Older servers omit it; null means sign-ups need no Turnstile token.
+  turnstileSiteKey: z.string().nullish(),
 });
 export const confirmationSchema = z.object({
   required: z.boolean(),
@@ -58,7 +64,11 @@ export interface AuthState {
 }
 export interface AuthTransport {
   begin?: () => Promise<void>;
-  request(path: string, body?: Record<string, unknown>): Promise<unknown>;
+  request(
+    path: string,
+    body?: Record<string, unknown>,
+    headers?: Record<string, string>,
+  ): Promise<unknown>;
   google(): Promise<void>;
   authenticated(): Promise<void>;
   cancel(): Promise<void>;
@@ -131,7 +141,13 @@ export class AuthFlow {
           throw cause;
       }
     });
-  credentials(email: string, password: string, name: string) {
+  // turnstileToken is single use: the screen resets its widget after each try.
+  credentials(
+    email: string,
+    password: string,
+    name: string,
+    turnstileToken?: string | null,
+  ) {
     return this.run(async () => {
       const registering = this.state.mode === "register";
       if (!z.email().safeParse(email.trim()).success)
@@ -152,6 +168,9 @@ export class AuthFlow {
           password,
           ...(registering ? { name: name.trim() } : {}),
         },
+        registering && turnstileToken
+          ? { [TURNSTILE_HEADER]: turnstileToken }
+          : undefined,
       );
       await this.check();
     });

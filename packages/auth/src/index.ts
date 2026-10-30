@@ -16,6 +16,11 @@ import {
   emailReady,
   sendAuthEmail,
 } from "./email";
+import {
+  TURNSTILE_HEADER,
+  turnstileEnabled,
+  verifyTurnstile,
+} from "./turnstile";
 
 const DAILY_SIGNUP_CAP = 50;
 const signupDayKey = (now: number) =>
@@ -33,6 +38,8 @@ export interface AuthConfig {
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
   REVIEW_ACCOUNT_EMAIL?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 }
 export function createAuth(
   env: AuthConfig,
@@ -190,6 +197,14 @@ export function createAuth(
               message: "名前とメールアドレスを確認してください。",
             });
           ctx.body.name = body.data.name;
+          // After the per-IP rate limit and input checks, so rejected requests
+          // never reach siteverify.
+          if (turnstileEnabled(env))
+            await verifyTurnstile(
+              env,
+              ctx.headers?.get(TURNSTILE_HEADER),
+              ctx.headers?.get("cf-connecting-ip"),
+            );
         }
         const publicPaths = [
           "/get-session",

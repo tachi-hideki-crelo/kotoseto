@@ -2887,6 +2887,10 @@ dialog::backdrop {
 .auth-panel h2 {
   font-size: 20px;
 }
+/* Reserve the Turnstile widget's height so the button does not jump. */
+.turnstile-box {
+  min-height: 65px;
+}
 .auth-panel label {
   color: var(--foreground);
   font-size: 13px;
