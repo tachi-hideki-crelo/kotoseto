@@ -273,6 +273,9 @@ describe("per-host upload limits", () => {
       expect(await res.text()).toContain(
         "現在アップロードを受け付けられません",
       );
+      expect(log).toHaveBeenCalledWith(
+        JSON.stringify({ event: "storage_total_limit" }),
+      );
     } finally {
       log.mockRestore();
     }
