@@ -2654,6 +2654,9 @@ describe("weekly backup failures", () => {
         dailyMaintenance({
           DB: limitedDb,
           FILES: await mf.getR2Bucket("FILES"),
+          // With login codes on, the unconfirmed-account step runs too and
+          // must fit in the same budget.
+          AUTH_EMAIL_ENABLED: "true",
         } as unknown as import("../packages/api/src/context").Env),
       ).resolves.toBeUndefined();
       expect(queries).toBeLessThanOrEqual(50);
