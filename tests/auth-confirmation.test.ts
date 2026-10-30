@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { Miniflare, Response as RuntimeResponse } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { codeDigest } from "../packages/auth/src/email";
 import { GOOGLE_CALENDAR_SCOPES } from "../packages/shared/src/google-calendar";
 
 let mf: Miniflare, db: D1Database;
@@ -416,6 +417,44 @@ describe("registration and login email confirmation in Workers", () => {
       );
       expect(over.status).toBe(429);
       expect(await counter()).toBe(50);
+      // A request whose address another request already reserved still needs
+      // a free slot: with the cap reached it is refused, never created.
+      const contested = unique();
+      const addressKey = `signup:address:${Math.floor(Date.now() / 86_400_000)}:${await codeDigest(
+        "test-only-auth-secret-not-used-in-any-deployment",
+        contested,
+      )}`;
+      await db
+        .prepare(
+          "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?)",
+        )
+        .bind(addressKey, Date.now() + 86_400_000)
+        .run();
+      const bypass = await request(
+        "/auth/sign-up/email",
+        { email: contested, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.220" },
+      );
+      expect(bypass.status).toBe(429);
+      expect(
+        await db
+          .prepare("SELECT id FROM user WHERE email=?")
+          .bind(contested)
+          .first(),
+      ).toBeNull();
+      expect(await counter()).toBe(50);
+      // Below the cap, an already-reserved address is created once and the
+      // shared count is not charged a second time.
+      await setCount(20);
+      const reservedAgain = await request(
+        "/auth/sign-up/email",
+        { email: contested, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.221" },
+      );
+      expect(reservedAgain.status).toBe(200);
+      expect(await counter()).toBe(20);
     } finally {
       await db
         .prepare("DELETE FROM request_limits WHERE key=?")

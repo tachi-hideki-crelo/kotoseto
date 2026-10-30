@@ -221,38 +221,40 @@ export function createAuth(
           // One shared daily cap on email sign-ups so many IPs together
           // cannot use up the sign-up mail pool or grow never-confirmed rows.
           // It runs only for requests that passed validation and the
-          // already-registered check. Each address reserves one slot per day,
-          // so concurrent requests for the same new address are counted once,
-          // and the shared count only rises while below the cap, in a single
-          // statement, so concurrent sign-ups cannot push it past the cap.
-          // If the insert itself fails after this hook (a transient D1 error),
-          // the address keeps its reservation for the day, so a retry for the
-          // same address passes without counting again. OAuth creation is not
-          // capped.
+          // already-registered check. Every request first takes a slot from
+          // the shared count, which only rises while below the cap in a single
+          // statement, so no request reaches account creation without a slot
+          // and concurrent sign-ups cannot push it past the cap. Each address
+          // then records one slot per day; a request for an address that
+          // already holds one (a concurrent duplicate, or a retry after a
+          // failed insert) gives its new slot back, so an address is counted
+          // once. OAuth creation is not capped.
           before: async (user, context) => {
             if (context?.path !== "/sign-up/email") return;
             const now = Date.now(),
               expires = now + 2 * 86_400_000;
-            const address = `signup:address:${Math.floor(now / 86_400_000)}:${await codeDigest(env.BETTER_AUTH_SECRET, user.email.toLowerCase())}`;
-            const reserved = await env.DB.prepare(
-              "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO NOTHING",
-            )
-              .bind(address, expires)
-              .run();
-            if (!reserved.meta.changes) return;
             const counted = await env.DB.prepare(
               "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 WHERE count<? RETURNING count",
             )
               .bind(signupDayKey(now), expires, DAILY_SIGNUP_CAP)
               .first<{ count: number }>();
-            if (counted) return;
-            await env.DB.prepare("DELETE FROM request_limits WHERE key=?")
-              .bind(address)
+            if (!counted)
+              throw new APIError("TOO_MANY_REQUESTS", {
+                message:
+                  "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
+              });
+            const address = `signup:address:${Math.floor(now / 86_400_000)}:${await codeDigest(env.BETTER_AUTH_SECRET, user.email.trim().toLowerCase())}`;
+            const reserved = await env.DB.prepare(
+              "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO NOTHING",
+            )
+              .bind(address, expires)
               .run();
-            throw new APIError("TOO_MANY_REQUESTS", {
-              message:
-                "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
-            });
+            if (!reserved.meta.changes)
+              await env.DB.prepare(
+                "UPDATE request_limits SET count=count-1 WHERE key=? AND count>0",
+              )
+                .bind(signupDayKey(now))
+                .run();
           },
         },
       },
