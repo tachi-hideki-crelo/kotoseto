@@ -1,5 +1,6 @@
 import { formatStorageBytes } from "@taskroom/shared";
-import { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { api } from "../lib/api";
 import { SettingsInfoRow } from "./SettingsMenu";
 
@@ -9,20 +10,26 @@ export function StorageUsageRow() {
       limitBytes: number;
     } | null>(null),
     [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    api.storage
-      .usage()
-      .then((next) => {
-        if (mounted) setUsage(next);
-      })
-      .catch(() => {
-        if (mounted) setFailed(true);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  // The settings screen stays mounted under its sub-screens, so reload the
+  // usage each time it comes back into focus (after uploads or deletions).
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      api.storage
+        .usage()
+        .then((next) => {
+          if (!mounted) return;
+          setUsage(next);
+          setFailed(false);
+        })
+        .catch(() => {
+          if (mounted) setFailed(true);
+        });
+      return () => {
+        mounted = false;
+      };
+    }, []),
+  );
   return (
     <SettingsInfoRow
       icon="summary"

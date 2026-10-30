@@ -17,20 +17,24 @@ export function storageTotalLimit(
 }
 
 /**
- * Bytes of attachments in projects hosted by the bound user id (first
- * placeholder) that are still linked or were uploaded after the bound cutoff
- * (second placeholder, see hostUsageCutoff). Unlinked attachments stop
- * counting toward the host as soon as they pass the cutoff, before the daily
- * cleanup removes them.
+ * Bytes of attachments in projects hosted by `host` (an SQL expression for the
+ * host's user id, e.g. "?" or a subquery) that are still linked or were
+ * uploaded after the cutoff. The fragment adds exactly one placeholder of its
+ * own, after any in `host`: the cutoff (see hostUsageCutoff). Unlinked
+ * attachments stop counting toward the host as soon as they pass the cutoff,
+ * before the daily cleanup removes them.
  */
-export const hostUsageSql =
-  "(SELECT COALESCE(SUM(a.size),0) FROM attachments a JOIN projects p ON p.id=a.project_id WHERE p.host_id=? AND (EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id) OR a.created_at>?))";
+export function hostUsageSql(host: string): string {
+  return `(SELECT COALESCE(SUM(a.size),0) FROM attachments a JOIN projects p ON p.id=a.project_id WHERE p.host_id=${host} AND (EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id) OR a.created_at>?))`;
+}
 /** Value for hostUsageSql's second placeholder. */
 export function hostUsageCutoff(now = new Date()): string {
   return new Date(now.getTime() - UNUSED_ATTACHMENT_RETENTION_MS).toISOString();
 }
-/** The bound host's limit, defaulting to 1GiB when no row exists. */
-export const hostLimitSql = `COALESCE((SELECT bytes FROM storage_limits WHERE user_id=?),${DEFAULT_STORAGE_LIMIT_BYTES})`;
+/** The limit of `host` (an SQL expression), defaulting to 1GiB with no row. */
+export function hostLimitSql(host: string): string {
+  return `COALESCE((SELECT bytes FROM storage_limits WHERE user_id=${host}),${DEFAULT_STORAGE_LIMIT_BYTES})`;
+}
 /**
  * Bytes used across the whole service (attachments and avatars), counting
  * every row until the daily cleanup deletes it.
@@ -43,7 +47,7 @@ export async function storageUsage(
 ): Promise<{ usedBytes: number; limitBytes: number }> {
   const row = await sql(
     ctx,
-    `SELECT ${hostUsageSql} AS usedBytes, ${hostLimitSql} AS limitBytes`,
+    `SELECT ${hostUsageSql("?")} AS usedBytes, ${hostLimitSql("?")} AS limitBytes`,
     ctx.user.id,
     hostUsageCutoff(),
     ctx.user.id,
@@ -77,7 +81,7 @@ export async function uploadBlock(
   const isHost = project.hostId === ctx.user.id;
   const usage = await sql(
     ctx,
-    `SELECT ${hostUsageSql} AS hostUsed, ${hostLimitSql} AS hostLimit, ${totalUsageSql} AS totalUsed`,
+    `SELECT ${hostUsageSql("?")} AS hostUsed, ${hostLimitSql("?")} AS hostLimit, ${totalUsageSql} AS totalUsed`,
     project.hostId,
     hostUsageCutoff(),
     project.hostId,

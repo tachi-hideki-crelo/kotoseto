@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
 vi.mock("expo-router", () => ({
   router: state.router,
   useLocalSearchParams: () => state.params,
+  useFocusEffect: () => {},
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },

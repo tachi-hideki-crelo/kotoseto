@@ -122,7 +122,7 @@ export async function upload(
   const hostOfProject = "(SELECT host_id FROM projects WHERE id=?)";
   const reserved = await sql(
     ctx,
-    `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT host_id FROM projects WHERE id=?) IS NOT NULL AND ${hostUsageSql.replace("?", hostOfProject)}+?<=${hostLimitSql.replace("?", hostOfProject)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?) ON CONFLICT(id) DO NOTHING`,
+    `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT host_id FROM projects WHERE id=?) IS NOT NULL AND ${hostUsageSql(hostOfProject)}+?<=${hostLimitSql(hostOfProject)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?) ON CONFLICT(id) DO NOTHING`,
     id,
     projectId,
     ctx.user.id,
