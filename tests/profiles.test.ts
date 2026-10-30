@@ -333,7 +333,15 @@ describe("private profile images", () => {
         "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<256) INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT 'capacity-'||x,'project-web','demo-owner','file.pdf','application/pdf',20971520,'capacity/'||x,'hash',1,'2026-01-01T00:00:00.000Z' FROM n",
       )
       .run();
-    expect((await upload()).status).toBe(413);
+    const totalLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await upload()).status).toBe(413);
+      expect(totalLog).toHaveBeenCalledWith(
+        JSON.stringify({ event: "storage_total_limit" }),
+      );
+    } finally {
+      totalLog.mockRestore();
+    }
     await db.prepare("DELETE FROM attachments WHERE id='capacity-256'").run();
     await db
       .prepare(

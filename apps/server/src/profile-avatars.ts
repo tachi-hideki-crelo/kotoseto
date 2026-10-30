@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { Context, Env } from "@taskroom/api/context";
 import { sql } from "@taskroom/api/services";
-import { storageTotalLimit } from "@taskroom/api/storage";
+import { storageTotalLimit, totalUsageSql } from "@taskroom/api/storage";
 import {
   AVATAR_MIMES,
   MAX_AVATAR_SIZE,
@@ -9,6 +9,8 @@ import {
 } from "@taskroom/shared";
 import { z } from "zod";
 import { readLimited } from "./files";
+
+const AVATAR_USER_LIMIT_BYTES = 20 * 1024 * 1024;
 
 export async function uploadAvatar(ctx: Context) {
   const id = z.uuid().parse(ctx.request.headers.get("X-Upload-Id"));
@@ -53,12 +55,13 @@ export async function uploadAvatar(ctx: Context) {
     return replay(previous);
   }
   const key = `profiles/${ctx.user.id}/${id}`;
+  const totalLimit = storageTotalLimit(ctx.env);
   const reserved = await sql(
     ctx,
     `INSERT OR IGNORE INTO profile_avatars(id,user_id,mime,size,object_key,hash,ready,created_at)
     SELECT ?,?,?,?,?,?,0,? WHERE
     (SELECT COALESCE(SUM(size),0) FROM profile_avatars WHERE user_id=?)+?<=?
-    AND (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+?<=?`,
+    AND ${totalUsageSql}+?<=?`,
     id,
     ctx.user.id,
     mime,
@@ -68,13 +71,25 @@ export async function uploadAvatar(ctx: Context) {
     new Date().toISOString(),
     ctx.user.id,
     bytes.length,
-    20 * 1024 * 1024,
+    AVATAR_USER_LIMIT_BYTES,
     bytes.length,
-    storageTotalLimit(ctx.env),
+    totalLimit,
   ).run();
   if (!reserved.meta.changes) {
     const concurrent = await existing();
     if (concurrent) return replay(concurrent);
+    // Same cause check as attachments: log only when the app-wide total is
+    // what refused the reservation (not the per-user avatar quota).
+    const usage = await sql(
+      ctx,
+      `SELECT (SELECT COALESCE(SUM(size),0) FROM profile_avatars WHERE user_id=?) AS own, ${totalUsageSql} AS total`,
+      ctx.user.id,
+    ).first<{ own: number; total: number }>();
+    if (
+      Number(usage?.own ?? 0) + bytes.length <= AVATAR_USER_LIMIT_BYTES &&
+      Number(usage?.total ?? 0) + bytes.length > totalLimit
+    )
+      console.error(JSON.stringify({ event: "storage_total_limit" }));
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
       message: "画像の保管上限に達しました。時間をおいて再試行してください",
     });
