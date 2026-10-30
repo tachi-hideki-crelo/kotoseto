@@ -17,6 +17,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
 import { Button, Field, Modal } from "./common";
 import GoogleCalendarSettings from "./GoogleCalendarSettings";
+import StorageUsageRow from "./StorageUsageRow";
 
 export default function SettingsDialog({
   snapshot,
@@ -89,6 +90,7 @@ export default function SettingsDialog({
               description="名前・アイコンの変更とログアウト"
               onClick={onProfile}
             />
+            <StorageUsageRow />
             <h3>表示とタスク</h3>
             <SettingsRow
               icon={UsersRound}

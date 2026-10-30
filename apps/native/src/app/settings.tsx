@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsHeader, SettingsRow } from "../components/SettingsMenu";
+import { StorageUsageRow } from "../components/StorageUsageRow";
 import { installedAppVersion } from "../lib/app-updates";
 import { useColumns } from "../lib/columns-context";
 import { ipadContentWidth, onIpad } from "../lib/ipad-layout";
@@ -54,6 +55,7 @@ export default function SettingsRoute() {
               description="名前・アイコンの変更とログアウト"
               onPress={() => router.navigate("/profile")}
             />
+            <StorageUsageRow />
             <Text accessibilityRole="header" style={styles.heading}>
               表示とタスク
             </Text>

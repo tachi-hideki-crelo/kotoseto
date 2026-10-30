@@ -15,6 +15,7 @@
   "vars": {
     "APP_ENV": "production",
     "APP_ORIGIN": "https://kotoseto.com",
+    "STORAGE_TOTAL_LIMIT_BYTES": "107374182400",
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "AUTH_MAIL_FROM": "kotoseto@crelo.dev",
     "AUTH_EMAIL_ENABLED": "true",

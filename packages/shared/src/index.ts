@@ -32,6 +32,7 @@ export {
 export * from "./mentions";
 export * from "./notes";
 export * from "./recurrence";
+export { formatStorageBytes } from "./storage";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";
 
 export const statusSchema = z.enum(["todo", "in_progress", "done"]);
