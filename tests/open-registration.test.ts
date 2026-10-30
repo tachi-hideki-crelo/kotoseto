@@ -219,26 +219,38 @@ describe("invitation links", () => {
         .first(),
     ).toBeNull();
   });
-  it("links the inviter's friend entry by the invited email", async () => {
-    await db
-      .prepare(
-        "INSERT INTO friends(id,user_id,email,contact_user_id,created_at) VALUES(?,?,?,NULL,?)",
-      )
-      .bind(
-        crypto.randomUUID(),
-        "demo-owner",
-        "friend-link@example.test",
-        new Date().toISOString(),
-      )
-      .run();
-    const { token } = await invite("friend-link@example.test");
-    await newcomer.invitations.accept({ token, operationId: op() });
-    const row = await db
-      .prepare(
-        "SELECT contact_user_id AS c FROM friends WHERE user_id='demo-owner' AND email='friend-link@example.test'",
-      )
-      .first<{ c: string | null }>();
-    expect(row?.c).toBe("demo-newcomer");
+  it("links the inviter's friend entry only when the accepting email matches the invitation", async () => {
+    const friendRow = (email: string) =>
+      db
+        .prepare(
+          "SELECT contact_user_id AS c FROM friends WHERE user_id='demo-owner' AND email=?",
+        )
+        .bind(email)
+        .first<{ c: string | null }>();
+    const addFriend = (email: string) =>
+      db
+        .prepare(
+          "INSERT INTO friends(id,user_id,email,contact_user_id,created_at) VALUES(?,?,?,NULL,?)",
+        )
+        .bind(
+          crypto.randomUUID(),
+          "demo-owner",
+          email,
+          new Date().toISOString(),
+        )
+        .run();
+    await addFriend("friend-link@example.test");
+    const other = await invite("friend-link@example.test");
+    await newcomer.invitations.accept({
+      token: other.token,
+      operationId: op(),
+    });
+    expect(await acceptedBy(other.id)).toBe("demo-newcomer");
+    expect((await friendRow("friend-link@example.test"))?.c).toBeNull();
+    await addFriend("newcomer@example.test");
+    const own = await invite("newcomer@example.test");
+    await newcomer.invitations.accept({ token: own.token, operationId: op() });
+    expect((await friendRow("newcomer@example.test"))?.c).toBe("demo-newcomer");
   });
   it("does not consume the link when the inviter or an existing member opens it", async () => {
     const { project, id, token } = await invite("someone-else@example.test");

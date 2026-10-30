@@ -319,8 +319,10 @@ async function acceptInvitationRecord(
       ),
       sql(
         ctx,
-        "UPDATE friends SET contact_user_id=? WHERE email=? AND contact_user_id IS NULL AND user_id!=? AND user_id IN (SELECT inviter_id FROM invitations WHERE id=?)",
+        "UPDATE friends SET contact_user_id=? WHERE email=? AND ?=? AND contact_user_id IS NULL AND user_id!=? AND user_id IN (SELECT inviter_id FROM invitations WHERE id=?)",
         ctx.user.id,
+        invite.email.toLowerCase(),
+        ctx.user.email.toLowerCase(),
         invite.email.toLowerCase(),
         ctx.user.id,
         invite.id,
