@@ -342,7 +342,7 @@ export function AuthPanel() {
               </Text>
             )}
             <Text style={styles.note}>
-              招待されたメールアドレスで登録・ログインしてください。
+              はじめての方は「新規登録」から登録できます。
             </Text>
           </View>
         </ScrollView>

@@ -43,7 +43,7 @@ export function authErrorMessage(cause: unknown) {
     if (cause.status === 401)
       return "メールアドレス・パスワードを確認し、ログインをやり直してください。";
     if (cause.status === 403)
-      return "招待されたメールアドレスで登録・ログインしてください。";
+      return "このアカウントではログインできません。別の方法でお試しください。";
     if (cause.status === 400 || cause.status === 422)
       return "入力内容を確認してください。登録済みの場合はログインしてください。";
   }

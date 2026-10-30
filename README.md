@@ -1,6 +1,6 @@
 # コトセト / Kotoseto
 
-チームのタスクと会話を一か所で管理する、招待制のWebアプリです。Better T-Stackの生成基盤を使用し、Bun workspaces / Turborepoで構成しています。WebとAPIはCloudflare Workersの同一オリジンで配信します。
+チームのタスクと会話を一か所で管理する、Webアプリです。Better T-Stackの生成基盤を使用し、Bun workspaces / Turborepoで構成しています。WebとAPIはCloudflare Workersの同一オリジンで配信します。
 
 ## 現在の範囲
 
@@ -10,7 +10,7 @@
 - プロジェクトチャット、メンション、非公開添付、元投稿のタスク化と参照
 - D1の原子的バッチ、操作IDによる重複防止、更新番号による競合検知、WebSocketによる再取得
 - 担当者・メンション・期限の画面内通知、PWA、24時間のオフライン閲覧（編集は停止）
-- Googleログイン、メールアドレスに紐づく7日間の招待リンク
+- Googleログインとメール登録（誰でも登録でき、初回は共通のワークスペースに入る）、プロジェクトへのメールアドレスに紐づく7日間の招待リンク
 
 Web版は専用Cloudflareアカウントの <https://taskroom.crelo1119.workers.dev> に公開済みです。Googleログイン・招待参加・添付保存の確認状況と未確認項目は [実装と検証の状態](docs/STATUS.md) を参照してください。Expo版はタスク・カレンダー・カード・チャットの基盤を実装中です。プッシュ通知とiOS/Androidウィジェット、実機配布は後続工程です。
 
@@ -65,7 +65,7 @@ DeepSecのローカル点検環境は [`.deepsec/README.md`](.deepsec/README.md)
 | `apps/server` | Hono、Workers、同期用Durable Objects、R2、定期処理 |
 | `apps/native` | Expo Router、iOS/Android共通のタスク・チャット画面、端末内の読み取り専用キャッシュ |
 | `packages/api` | oRPC API、Effectによるエラー境界、認可、業務処理 |
-| `packages/auth` | Better AuthとGoogle OAuth、招待制の登録制御 |
+| `packages/auth` | Better AuthとGoogle OAuth、メール確認コード |
 | `packages/db` | DrizzleスキーマとD1マイグレーション |
 | `packages/shared` | 入力検証、APIデータ型、日本時間、ビュー共通の絞り込み |
 | `packages/ui` | shadcn/uiプリミティブ |
