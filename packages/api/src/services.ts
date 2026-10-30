@@ -261,13 +261,21 @@ export async function atomic<T>(
   }
   return result;
 }
-export async function bootstrapOwner(ctx: Context) {
+export async function bootstrapWorkspace(ctx: Context) {
+  const workspaceId = "workspace-main";
   if (
     !ctx.env.OWNER_EMAIL ||
     ctx.user.email.toLowerCase() !== ctx.env.OWNER_EMAIL.toLowerCase()
-  )
+  ) {
+    // Everyone else joins the single shared workspace once the owner has created it.
+    await sql(
+      ctx,
+      "INSERT OR IGNORE INTO workspace_members(workspace_id,user_id) SELECT id,? FROM workspaces WHERE id=?",
+      ctx.user.id,
+      workspaceId,
+    ).run();
     return;
-  const workspaceId = "workspace-main";
+  }
   await ctx.env.DB.batch([
     sql(
       ctx,
@@ -291,7 +299,7 @@ export async function snapshot(
   platform: "web" | "mobile" = "web",
   summaryCardsVersion?: 2,
 ): Promise<Snapshot> {
-  await bootstrapOwner(ctx);
+  await bootstrapWorkspace(ctx);
   const projects = await rows<Project>(
     ctx,
     `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,

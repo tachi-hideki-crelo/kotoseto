@@ -632,8 +632,8 @@ describe("atomic writes, optimistic versions and idempotency", () => {
     expect((await owner.snapshot()).layout.theme).toBe("light");
     expect((await member.snapshot()).layout.theme).toBe("system");
     await expect(
-      outsider.layout.save({
-        workspaceId: "workspace-main",
+      owner.layout.save({
+        workspaceId: "workspace-private",
         layout,
         version: 0,
         operationId: op(),
@@ -757,7 +757,12 @@ describe("personal summary card persistence", () => {
       owner.layout.save({ ...input, operationId: op() }),
     ).rejects.toMatchObject({ status: 409 });
     await expect(
-      outsider.layout.save({ ...input, version: 0, operationId: op() }),
+      owner.layout.save({
+        ...input,
+        workspaceId: "workspace-private",
+        version: 0,
+        operationId: op(),
+      }),
     ).rejects.toMatchObject({ status: 409 });
     expect((await owner.snapshot()).layout.summaryCards).toEqual(summaryCards);
   });
@@ -858,8 +863,8 @@ describe("personal completed task visibility persistence", () => {
     }
     const saved = await owner.snapshot();
     await expect(
-      outsider.layout.save({
-        workspaceId: "workspace-main",
+      owner.layout.save({
+        workspaceId: "workspace-private",
         layout: { ...saved.layout, completedTaskVisibility: "immediate" },
         version: 0,
         operationId: op(),

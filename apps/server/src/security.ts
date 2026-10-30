@@ -54,7 +54,11 @@ export async function getIdentity(
       request.headers
         .get("cookie")
         ?.match(/(?:^|;\s*)taskroom_dev=([^;]+)/)?.[1] ?? "demo-owner";
-    if (!["demo-owner", "demo-member", "demo-outsider"].includes(requested))
+    if (
+      !["demo-owner", "demo-member", "demo-outsider", "demo-newcomer"].includes(
+        requested,
+      )
+    )
       return null;
     const user = await env.DB.prepare(
       `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=?`,
