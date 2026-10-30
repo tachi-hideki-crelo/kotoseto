@@ -258,7 +258,7 @@ git commit -m "feat: let the store review account sign in without a confirmation
 
 **Files:**
 - Modify: `apps/web/src/components/AuthPanel.tsx:306`
-- Modify: `apps/native/src/components/AuthPanel.tsx:331-333`
+- Modify: `apps/native/src/components/AuthPanel.tsx:344-346`
 - Modify: `packages/shared/src/auth-flow.ts:46`
 - Modify: `README.md`（冒頭の「招待制のWebアプリ」と「現在の範囲」の招待の行）
 - Modify: `docs/STATUS.md`（冒頭に「登録の公開（2026-10-30）」の節を足す）

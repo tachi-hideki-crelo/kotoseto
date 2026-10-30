@@ -259,7 +259,7 @@ git commit -m "feat: enforce per-host and total storage limits on upload"
 **Files:**
 - Create: `apps/web/src/components/StorageUsageRow.tsx`
 - Modify: `apps/web/src/components/SettingsDialog.tsx:85-91`（「アカウント」の「プロフィール」の下）
-- Modify: `apps/native/src/app/settings.tsx:46-52`（同じ位置）
+- Modify: `apps/native/src/app/settings.tsx:51-56`（同じ位置）
 - Create: `e2e/storage-usage.spec.ts`
 - Modify: `docs/OPERATIONS.md`（「容量と費用の確認」の節）、`docs/STATUS.md`（冒頭に節を足す）
 
