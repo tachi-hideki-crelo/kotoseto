@@ -2189,7 +2189,7 @@ describe("authentication, rate limit and backup verification", () => {
     const foreign = await signIn("other-app:///");
     expect(foreign.status, await foreign.text()).toBe(403);
   });
-  it("enforces invite-only registration for both owner and invited emails", async () => {
+  it("allows registration without an invitation and limits sign-up attempts", async () => {
     const { createAuth } = await import("../packages/auth/src/index");
     const { createDb } = await import("../packages/db/src/index");
     const env = {
@@ -2202,7 +2202,6 @@ describe("authentication, rate limit and backup verification", () => {
     const auth = createAuth(env, createDb(env));
     const validateRegistration =
       auth.options.databaseHooks?.user?.create?.before;
-    expect(validateRegistration).toBeTypeOf("function");
     const user = {
       id: op(),
       name: "New user",
@@ -2211,18 +2210,15 @@ describe("authentication, rate limit and backup verification", () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    await expect(validateRegistration?.(user)).rejects.toMatchObject({
-      status: "FORBIDDEN",
-    });
+    // No invitation check: either no hook exists, or it must not reject.
     await expect(
-      validateRegistration?.({ ...user, email: "OWNER@example.test" }),
-    ).resolves.toHaveProperty("data");
-    await owner.invitations.create({
-      projectId: "project-web",
-      email: user.email,
-      operationId: op(),
+      Promise.resolve(validateRegistration?.(user)),
+    ).resolves.not.toThrow();
+    expect(auth.options.rateLimit?.customRules).toMatchObject({
+      "/sign-up/email": { window: 600, max: 5 },
+      "/sign-in/email": { window: 600, max: 20 },
+      "/sign-in/social": { window: 600, max: 20 },
     });
-    await expect(validateRegistration?.(user)).resolves.toHaveProperty("data");
   });
   it("never uses a development identity in production and limits repeated writes", async () => {
     const { isLocal, getIdentity, rateLimit } = await import(

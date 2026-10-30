@@ -120,7 +120,17 @@ export function createAuth(
       },
     },
     account: { encryptOAuthTokens: true },
-    rateLimit: { enabled: true, storage: "database", window: 60, max: 60 },
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 60,
+      customRules: {
+        "/sign-up/email": { window: 600, max: 5 },
+        "/sign-in/email": { window: 600, max: 20 },
+        "/sign-in/social": { window: 600, max: 20 },
+      },
+    },
     advanced: {
       disableOriginCheck: false,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
@@ -201,27 +211,6 @@ export function createAuth(
           before: async (session) => ({
             data: { ...session, emailConfirmed: !confirmationEnabled(env) },
           }),
-        },
-      },
-      user: {
-        create: {
-          before: async (user) => {
-            if (
-              env.OWNER_EMAIL &&
-              user.email.toLowerCase() === env.OWNER_EMAIL.toLowerCase()
-            )
-              return { data: user };
-            const invite = await env.DB.prepare(
-              "SELECT id FROM invitations WHERE lower(email)=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? LIMIT 1",
-            )
-              .bind(user.email.toLowerCase(), new Date().toISOString())
-              .first();
-            if (!invite)
-              throw new APIError("FORBIDDEN", {
-                message: "招待されたメールアドレスで登録・ログインしてください",
-              });
-            return { data: user };
-          },
         },
       },
     },

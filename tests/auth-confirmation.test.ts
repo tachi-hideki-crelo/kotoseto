@@ -248,15 +248,14 @@ describe("registration and login email confirmation in Workers", () => {
       logger.mockRestore();
     }
   });
-  it("keeps registration invite-only and validates password/name on the server", async () => {
-    const denied = await request("/auth/sign-up/email", {
+  it("allows registration without an invitation and validates password/name on the server", async () => {
+    const open = await request("/auth/sign-up/email", {
       email: unique(),
       name: "Test",
       password,
     });
-    expect(denied.status).toBe(403);
+    expect(open.status).toBe(200);
     const email = unique();
-    await invite(email);
     expect(
       (
         await request("/auth/sign-up/email", {
