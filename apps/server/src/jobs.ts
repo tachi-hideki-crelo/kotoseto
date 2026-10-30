@@ -48,7 +48,7 @@ export async function reminders(env: Env, now = new Date()) {
   return due.results.length;
 }
 export async function cleanupAttachments(env: Env, now = new Date()) {
-  const cleanupBatchSize = 14;
+  const cleanupBatchSize = 13;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,
   ).toISOString();
@@ -148,6 +148,39 @@ export async function cleanupCompletedTasks(env: Env, now = new Date()) {
   }
 }
 
+// Foreign keys to user that have no ON DELETE CASCADE/SET NULL. An account
+// referenced by any of these is never deleted, so the cleanup cannot fail on a
+// constraint. A test compares this list with the real schema.
+export const USER_RESTRICT_REFERENCES = [
+  ["workspaces", "owner_id"],
+  ["workspace_members", "user_id"],
+  ["projects", "host_id"],
+  ["project_members", "user_id"],
+  ["tasks", "assignee_id"],
+  ["messages", "author_id"],
+  ["attachments", "uploader_id"],
+  ["page_layouts", "user_id"],
+  ["mobile_page_layouts", "user_id"],
+  ["notifications", "user_id"],
+  ["invitations", "inviter_id"],
+] as const;
+
+// Open registration lets bots create accounts that never pass an emailed code.
+// They cannot reach app data, so remove them after a week. Invitation-era and
+// code-confirmed accounts, and anything that owns or is part of shared data,
+// stay. One statement; session/account rows cascade.
+export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
+  const unused = USER_RESTRICT_REFERENCES.map(
+    ([table, column]) =>
+      `NOT EXISTS(SELECT 1 FROM ${table} r WHERE r.${column}=user.id)`,
+  ).join(" AND ");
+  await env.DB.prepare(
+    `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND created_at<=? AND ${unused} LIMIT 200)`,
+  )
+    .bind(now.getTime() - 7 * 86_400_000)
+    .run();
+}
+
 export async function dailyMaintenance(env: Env) {
   const failed: string[] = [];
   for (const step of [
@@ -155,6 +188,7 @@ export async function dailyMaintenance(env: Env) {
     { name: "attachments", run: cleanupAttachments },
     { name: "mobile", run: cleanupMobile },
     { name: "profile_avatars", run: cleanupProfileAvatars },
+    { name: "unconfirmed_users", run: cleanupUnconfirmedUsers },
   ]) {
     try {
       await step.run(env);

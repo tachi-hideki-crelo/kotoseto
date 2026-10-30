@@ -2455,6 +2455,127 @@ it("streams multipart SQL backups across the 16MiB boundary", async () => {
   expect((await saved?.text())?.endsWith("-- final SQL bytes")).toBe(true);
 });
 
+describe("never-confirmed account cleanup", () => {
+  const DAY = 86_400_000;
+  it("covers every foreign key to user that would block a delete", async () => {
+    const { USER_RESTRICT_REFERENCES } = await import(
+      "../apps/server/src/jobs"
+    );
+    // D1 does not allow PRAGMA foreign_key_list, so read the stored DDL.
+    const tables = await db
+      .prepare("SELECT name,sql FROM sqlite_master WHERE type='table'")
+      .all<{ name: string; sql: string }>();
+    const found: string[] = [];
+    const policy = (rest: string) =>
+      !/ON DELETE (CASCADE|SET NULL)/i.test(rest);
+    for (const { name, sql } of tables.results) {
+      for (const m of sql.matchAll(
+        /FOREIGN KEY\s*\(\s*[`"]?(\w+)[`"]?\s*\)\s*REFERENCES\s+[`"]?user[`"]?\s*\(\s*[`"]?id[`"]?\s*\)([^,]*)/gi,
+      ))
+        if (policy(m[2])) found.push(`${name}.${m[1]}`);
+      for (const m of sql.matchAll(
+        /[`"]?(\w+)[`"]?\s+text\b[^,]*?REFERENCES\s+[`"]?user[`"]?\s*\(\s*[`"]?id[`"]?\s*\)([^,]*)/gi,
+      ))
+        if (policy(m[2])) found.push(`${name}.${m[1]}`);
+    }
+    expect(found.sort()).toEqual(
+      USER_RESTRICT_REFERENCES.map(([t, c]) => `${t}.${c}`).sort(),
+    );
+  });
+  it("deletes only old, never-confirmed, non-invited accounts that nothing references", async () => {
+    const { cleanupUnconfirmedUsers } = await import("../apps/server/src/jobs");
+    const now = new Date("2026-11-20T00:00:00.000Z");
+    const prefix = `unconfirmed-${op()}`;
+    const make = async (
+      name: string,
+      ageDays: number,
+      opts: { invitedEra?: number; confirmedAt?: number | null } = {},
+    ) => {
+      const id = `${prefix}-${name}`;
+      const at = now.getTime() - ageDays * DAY;
+      await db
+        .prepare(
+          "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at,invited_era) VALUES(?,?,?,0,?,?,?,?)",
+        )
+        .bind(
+          id,
+          name,
+          `${id}@example.test`,
+          at,
+          at,
+          opts.confirmedAt ?? null,
+          opts.invitedEra ?? 0,
+        )
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id) VALUES(?,?,?,?,?,?)",
+        )
+        .bind(`${id}-s`, at + DAY, `${id}-token`, at, at, id)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO account(id,account_id,provider_id,user_id,created_at,updated_at) VALUES(?,?,'credential',?,?,?)",
+        )
+        .bind(`${id}-a`, id, id, at, at)
+        .run();
+      return id;
+    };
+    const old = await make("old", 8);
+    const recent = await make("recent", 6);
+    const invited = await make("invited", 30, { invitedEra: 1 });
+    const confirmed = await make("confirmed", 30, {
+      confirmedAt: now.getTime() - 20 * DAY,
+    });
+    const member = await make("member", 30);
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES('project-web',?,'member')",
+      )
+      .bind(member)
+      .run();
+    const exists = async (id: string) =>
+      (await db.prepare("SELECT 1 FROM user WHERE id=?").bind(id).first()) !==
+      null;
+    try {
+      await cleanupUnconfirmedUsers(
+        { DB: db } as unknown as import("../packages/api/src/context").Env,
+        now,
+      );
+      expect(await exists(old)).toBe(false);
+      for (const kept of [recent, invited, confirmed, member])
+        expect(await exists(kept), kept).toBe(true);
+      expect(
+        await db
+          .prepare("SELECT 1 FROM session WHERE id=?")
+          .bind(`${old}-s`)
+          .first(),
+      ).toBeNull();
+      expect(
+        await db
+          .prepare("SELECT 1 FROM account WHERE id=?")
+          .bind(`${old}-a`)
+          .first(),
+      ).toBeNull();
+      expect(
+        await db
+          .prepare("SELECT 1 FROM session WHERE id=?")
+          .bind(`${recent}-s`)
+          .first(),
+      ).not.toBeNull();
+    } finally {
+      await db
+        .prepare("DELETE FROM project_members WHERE user_id=?")
+        .bind(member)
+        .run();
+      await db
+        .prepare("DELETE FROM user WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+    }
+  });
+});
+
 describe("weekly backup failures", () => {
   it("keeps a full daily cleanup invocation within the free D1 statement budget", async () => {
     const { dailyMaintenance } = await import("../apps/server/src/jobs");
