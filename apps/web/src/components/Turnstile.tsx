@@ -82,6 +82,7 @@ export function Turnstile({
       });
     return () => {
       active = false;
+      callback.current(null);
       if (id) window.turnstile?.remove(id);
     };
   }, [siteKey]);

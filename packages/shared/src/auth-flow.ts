@@ -140,14 +140,16 @@ export class AuthFlow {
           throw cause;
       }
     });
-  // turnstileToken is single use: the screen resets its widget after each try.
-  credentials(
+  // turnstileToken is single use. Resolves to whether the credentials were
+  // sent, so the screen renews its Turnstile widget only when a token was spent.
+  async credentials(
     email: string,
     password: string,
     name: string,
     turnstileToken?: string | null,
   ) {
-    return this.run(async () => {
+    let sent = false;
+    await this.run(async () => {
       const registering = this.state.mode === "register";
       if (!z.email().safeParse(email.trim()).success)
         throw new Error("メールアドレスを確認してください。");
@@ -160,6 +162,7 @@ export class AuthFlow {
       )
         throw new Error("名前と10〜128文字のパスワードを入力してください。");
       await this.transport.begin?.();
+      sent = true;
       await this.transport.request(
         registering ? "/sign-up/email" : "/sign-in/email",
         {
@@ -173,6 +176,7 @@ export class AuthFlow {
       );
       await this.check();
     });
+    return sent;
   }
   google = () =>
     this.run(async () => {

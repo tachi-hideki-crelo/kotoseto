@@ -124,8 +124,8 @@ export function AuthPanel() {
     else
       void flow
         .credentials(email, password, name, turnstileToken)
-        .finally(() => {
-          if (needsTurnstile) {
+        .then((sent) => {
+          if (sent && needsTurnstile) {
             // The token was spent; wait for the new widget's one.
             setTurnstileToken(null);
             setTurnstileFailed(false);

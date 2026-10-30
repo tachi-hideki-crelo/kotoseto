@@ -19,6 +19,7 @@ export function TurnstileField({
   callbacks.current = { onToken, onError };
   useEffect(() => {
     callbacks.current.onToken(null);
+    return () => callbacks.current.onToken(null);
   }, []);
   function receive(event: WebViewMessageEvent) {
     if (!event.nativeEvent.url.startsWith(PAGE)) return;
@@ -45,7 +46,12 @@ export function TurnstileField({
     <View style={styles.box}>
       <WebView
         source={{ uri: PAGE }}
-        originWhitelist={[API_ORIGIN, "https://challenges.cloudflare.com"]}
+        originWhitelist={[
+          API_ORIGIN,
+          "https://challenges.cloudflare.com",
+          "about:blank",
+          "about:srcdoc",
+        ]}
         onShouldStartLoadWithRequest={(request) =>
           request.url.startsWith(PAGE) ||
           request.url.startsWith("https://challenges.cloudflare.com/") ||

@@ -67,6 +67,12 @@ test("sign-up waits for Turnstile and sends a fresh token on each try", async ({
   });
 
   await page.evaluate(() => window.solveTurnstile());
+  // A form error before sending keeps the unspent token.
+  await page.getByLabel("名前").fill(" ");
+  await submit.click();
+  await expect(page.getByText("名前と10〜128文字のパスワード")).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await page.getByLabel("名前").fill("確認テスト");
   await submit.click();
   await expect(
     page.getByText("ロボットではないことの確認が切れたか"),

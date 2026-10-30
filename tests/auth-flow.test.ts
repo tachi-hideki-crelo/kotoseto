@@ -126,6 +126,22 @@ describe("shared Web and native authentication flow", () => {
       );
     }
   });
+  it("reports whether credentials were sent, so an unspent Turnstile token is kept", async () => {
+    const { flow, request } = setup();
+    flow.mode("register");
+    expect(
+      await flow.credentials("test@example.test", "short", "テスト", "token"),
+    ).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    expect(
+      await flow.credentials(
+        "test@example.test",
+        "test-password-123",
+        "テスト",
+        "token",
+      ),
+    ).toBe(true);
+  });
   it("applies confirmation to Google, and reloads an existing pending session without signing in again", async () => {
     const { flow, google, authenticated } = setup();
     await flow.google();
