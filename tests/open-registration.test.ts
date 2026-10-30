@@ -7,7 +7,7 @@ import type { Context } from "../packages/api/src/context";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import { bootstrapWorkspace } from "../packages/api/src/services";
 
-let mf: Miniflare, emptyDb: D1Database;
+let mf: Miniflare, db: D1Database, emptyDb: D1Database;
 const op = () => crypto.randomUUID();
 function client(user = "demo-owner"): AppRouterClient {
   return createORPCClient(
@@ -25,6 +25,9 @@ function client(user = "demo-owner"): AppRouterClient {
     }),
   );
 }
+const owner = client("demo-owner");
+const member = client("demo-member");
+const outsider = client("demo-outsider");
 const newcomer = client("demo-newcomer");
 async function migrate(db: D1Database) {
   for (const file of (await readdir("packages/db/migrations"))
@@ -53,7 +56,7 @@ beforeAll(async () => {
       OWNER_EMAIL: "owner@example.test",
     },
   });
-  const db = (await mf.getD1Database("DB")) as unknown as D1Database;
+  db = (await mf.getD1Database("DB")) as unknown as D1Database;
   emptyDb = (await mf.getD1Database("EMPTY_DB")) as unknown as D1Database;
   await migrate(db);
   await migrate(emptyDb);
@@ -96,5 +99,97 @@ describe("open registration workspace", () => {
           .first<{ n: number }>()
       )?.n,
     ).toBe(0);
+  });
+});
+
+describe("invitation links", () => {
+  async function invite(email: string) {
+    const project = await owner.projects.create({
+      workspaceId: "workspace-main",
+      name: "リンク招待",
+      color: "#62866b",
+      operationId: op(),
+    });
+    const created = await owner.invitations.create({
+      projectId: project.id,
+      email,
+      operationId: op(),
+    });
+    return {
+      project,
+      id: created.id,
+      token: new URL(created.url).hash.slice(8),
+    };
+  }
+  const acceptedBy = async (id: string) =>
+    (
+      await db
+        .prepare("SELECT accepted_by AS a FROM invitations WHERE id=?")
+        .bind(id)
+        .first<{ a: string | null }>()
+    )?.a;
+  it("lets a signed-in user with a different email accept a link once", async () => {
+    const { project, token } = await invite("someone-else@example.test");
+    expect(
+      (await newcomer.invitations.accept({ token, operationId: op() }))
+        .projectId,
+    ).toBe(project.id);
+    await expect(
+      outsider.invitations.accept({ token, operationId: op() }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+  it("links the inviter's friend entry by the invited email", async () => {
+    await db
+      .prepare(
+        "INSERT INTO friends(id,user_id,email,contact_user_id,created_at) VALUES(?,?,?,NULL,?)",
+      )
+      .bind(
+        crypto.randomUUID(),
+        "demo-owner",
+        "friend-link@example.test",
+        new Date().toISOString(),
+      )
+      .run();
+    const { token } = await invite("friend-link@example.test");
+    await newcomer.invitations.accept({ token, operationId: op() });
+    const row = await db
+      .prepare(
+        "SELECT contact_user_id AS c FROM friends WHERE user_id='demo-owner' AND email='friend-link@example.test'",
+      )
+      .first<{ c: string | null }>();
+    expect(row?.c).toBe("demo-newcomer");
+  });
+  it("does not consume the link when the inviter or an existing member opens it", async () => {
+    const { project, id, token } = await invite("someone-else@example.test");
+    expect(
+      (await owner.invitations.accept({ token, operationId: op() })).projectId,
+    ).toBe(project.id);
+    expect(await acceptedBy(id)).toBeNull();
+    const shared = await owner.invitations.create({
+      projectId: "project-web",
+      email: "someone-else@example.test",
+      operationId: op(),
+    });
+    const sharedToken = new URL(shared.url).hash.slice(8);
+    expect(
+      (
+        await member.invitations.accept({
+          token: sharedToken,
+          operationId: op(),
+        })
+      ).projectId,
+    ).toBe("project-web");
+    expect(await acceptedBy(shared.id)).toBeNull();
+    expect(
+      (await newcomer.invitations.accept({ token, operationId: op() }))
+        .projectId,
+    ).toBe(project.id);
+    expect(await acceptedBy(id)).toBe("demo-newcomer");
+  });
+  it("still requires the email to match when accepting from the received list", async () => {
+    const { id } = await invite("someone-else@example.test");
+    await expect(
+      newcomer.invitations.acceptReceived({ id, operationId: op() }),
+    ).rejects.toMatchObject({ status: 403 });
   });
 });

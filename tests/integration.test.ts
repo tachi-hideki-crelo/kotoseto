@@ -1423,7 +1423,7 @@ describe("invitations and real WebSocket synchronization", () => {
     });
     live.webSocket?.close();
   });
-  it("binds invitations to email and expiry, and prevents removed members using their old invite", async () => {
+  it("binds invitations to expiry, and prevents removed members using their old invite", async () => {
     const project = await owner.projects.create({
       workspaceId: "workspace-main",
       name: "招待テスト",
@@ -1437,9 +1437,6 @@ describe("invitations and real WebSocket synchronization", () => {
       operationId: op(),
     });
     const token = new URL(invite.url).hash.slice(8);
-    await expect(
-      outsider.invitations.accept({ token, operationId: op() }),
-    ).rejects.toMatchObject({ status: 403 });
     expect(
       (await member.invitations.accept({ token, operationId: op() })).projectId,
     ).toBe(project.id);

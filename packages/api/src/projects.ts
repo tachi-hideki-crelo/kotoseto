@@ -250,16 +250,30 @@ async function acceptInvitationRecord(
     revoked: number;
     workspaceId: string;
   }>();
+  const byId = "id" in input;
   if (
     !invite ||
     invite.revoked ||
     invite.expiresAt <= new Date().toISOString() ||
-    invite.email.toLowerCase() !== ctx.user.email.toLowerCase()
+    (byId && invite.email.toLowerCase() !== ctx.user.email.toLowerCase())
   )
     throw new ORPCError("FORBIDDEN", {
-      message:
-        "招待リンクが期限切れ、またはログイン中のメールアドレスと一致しません。",
+      message: byId
+        ? "招待リンクが期限切れ、またはログイン中のメールアドレスと一致しません。"
+        : "招待リンクが期限切れか、すでに使われています。",
     });
+  // Link holders may have any email (e.g. a hidden Apple relay address), so the
+  // link is not consumed when the opener already belongs to the project. This
+  // also covers the inviter, who is the project host.
+  if (
+    await sql(
+      ctx,
+      "SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
+      invite.projectId,
+      ctx.user.id,
+    ).first()
+  )
+    return invitationResult(ctx, invite.id, invite.projectId);
   if (invite.acceptedBy) {
     await member(ctx, invite.projectId);
     return invitationResult(ctx, invite.id, invite.projectId);
@@ -269,13 +283,12 @@ async function acceptInvitationRecord(
     "invitation.accept",
     input,
     {
-      query:
-        "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)",
-      values: [
-        invite.id,
-        new Date().toISOString(),
-        ctx.user.email.toLowerCase(),
-      ],
+      query: byId
+        ? "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)"
+        : "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?)",
+      values: byId
+        ? [invite.id, new Date().toISOString(), ctx.user.email.toLowerCase()]
+        : [invite.id, new Date().toISOString()],
     },
     { projectId: invite.projectId },
     [
@@ -299,9 +312,10 @@ async function acceptInvitationRecord(
       ),
       sql(
         ctx,
-        "UPDATE friends SET contact_user_id=? WHERE email=? AND contact_user_id IS NULL AND user_id IN (SELECT inviter_id FROM invitations WHERE id=?)",
+        "UPDATE friends SET contact_user_id=? WHERE email=? AND contact_user_id IS NULL AND user_id!=? AND user_id IN (SELECT inviter_id FROM invitations WHERE id=?)",
         ctx.user.id,
-        ctx.user.email.toLowerCase(),
+        invite.email.toLowerCase(),
+        ctx.user.id,
         invite.id,
       ),
     ],
@@ -320,17 +334,29 @@ async function acceptInvitationRecord(
 async function invitationResult(ctx: Context, id: string, projectId: string) {
   const row = await sql(
     ctx,
-    "SELECT inviter_id AS inviterId FROM invitations WHERE id=?",
+    "SELECT inviter_id AS inviterId,accepted_by AS acceptedBy,lower(email)=? AS emailMatches FROM invitations WHERE id=?",
+    ctx.user.email.toLowerCase(),
     id,
-  ).first<{ inviterId: string | null }>();
+  ).first<{
+    inviterId: string | null;
+    acceptedBy: string | null;
+    emailMatches: number;
+  }>();
+  // Only the account that consumed an invitation sent to its own email can
+  // add the inviter as a friend (see invitationFriend). Link holders with a
+  // different email, and members who merely opened the link, get no prompt.
+  const canAddFriend =
+    row?.inviterId &&
+    row.inviterId !== ctx.user.id &&
+    row.acceptedBy === ctx.user.id &&
+    row.emailMatches;
   return {
     projectId,
-    friendCandidate:
-      row?.inviterId && row.inviterId !== ctx.user.id
-        ? await invitationFriend(ctx, id).then(
-            ({ userId: _, ...candidate }) => candidate,
-          )
-        : null,
+    friendCandidate: canAddFriend
+      ? await invitationFriend(ctx, id).then(
+          ({ userId: _, ...candidate }) => candidate,
+        )
+      : null,
   };
 }
 export async function removeMember(
