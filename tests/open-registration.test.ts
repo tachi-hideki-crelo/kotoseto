@@ -86,6 +86,27 @@ describe("open registration workspace", () => {
       "demo-newcomer",
     ]);
   });
+  it("keeps a member in the main workspace on later snapshots without writing", async () => {
+    expect((await newcomer.snapshot()).workspace?.id).toBe("workspace-main");
+    expect((await newcomer.snapshot()).workspace?.id).toBe("workspace-main");
+    const statements: string[] = [];
+    const ctx = {
+      env: {
+        DB: {
+          prepare: (query: string) => {
+            statements.push(query);
+            return db.prepare(query);
+          },
+        },
+        OWNER_EMAIL: "owner@example.test",
+      },
+      user: { id: "demo-newcomer", email: "newcomer@example.test" },
+    } as unknown as Context;
+    await bootstrapWorkspace(ctx);
+    expect(
+      statements.filter((q) => /^\s*(INSERT|UPDATE|DELETE)/i.test(q)),
+    ).toEqual([]);
+  });
   it("lets the local session switcher pick the newcomer seed user", async () => {
     const pick = (userId: string) =>
       mf.dispatchFetch("http://localhost/api/dev/session", {
@@ -245,6 +266,27 @@ describe("invitation links", () => {
         .projectId,
     ).toBe(project.id);
     expect(await acceptedBy(id)).toBe("demo-newcomer");
+  });
+  it("consumes an invitation addressed to an existing member's own email when accepted by id", async () => {
+    const shared = await owner.invitations.create({
+      projectId: "project-web",
+      email: "member@example.test",
+      operationId: op(),
+    });
+    await member.invitations.acceptReceived({
+      id: shared.id,
+      operationId: op(),
+    });
+    expect(await acceptedBy(shared.id)).toBe("demo-member");
+  });
+  it("explains a rejected received-list invitation without mentioning a link", async () => {
+    const { id } = await invite("someone-else@example.test");
+    await expect(
+      newcomer.invitations.acceptReceived({ id, operationId: op() }),
+    ).rejects.toMatchObject({
+      message:
+        "この招待は期限切れか、ログイン中のメールアドレス宛てではありません。",
+    });
   });
   it("still requires the email to match when accepting from the received list", async () => {
     const { id } = await invite("someone-else@example.test");

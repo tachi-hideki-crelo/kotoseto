@@ -259,19 +259,21 @@ async function acceptInvitationRecord(
   )
     throw new ORPCError("FORBIDDEN", {
       message: byId
-        ? "招待リンクが期限切れ、またはログイン中のメールアドレスと一致しません。"
+        ? "この招待は期限切れか、ログイン中のメールアドレス宛てではありません。"
         : "招待リンクが期限切れか、すでに使われています。",
     });
   // Link holders may have any email (e.g. a hidden Apple relay address), so the
-  // link is not consumed when the opener already belongs to the project. This
+  // link is not consumed when the opener already belongs to the project (by-id
+  // acceptance keeps consuming). This
   // also covers the inviter, who is the project host.
   if (
-    await sql(
+    !byId &&
+    (await sql(
       ctx,
       "SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
       invite.projectId,
       ctx.user.id,
-    ).first()
+    ).first())
   )
     return invitationResult(ctx, invite.id, invite.projectId);
   if (invite.acceptedBy) {
