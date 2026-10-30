@@ -239,7 +239,7 @@ async function acceptInvitationRecord(
 ) {
   const invite = await sql(
     ctx,
-    `SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE ${"token" in input ? "i.token_hash=?" : "i.id=?"}`,
+    `SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,i.mail_status AS mailStatus,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE ${"token" in input ? "i.token_hash=?" : "i.id=?"}`,
     "token" in input ? await digest(input.token) : input.id,
   ).first<{
     id: string;
@@ -248,17 +248,22 @@ async function acceptInvitationRecord(
     expiresAt: string;
     acceptedBy: string | null;
     revoked: number;
+    mailStatus: string;
     workspaceId: string;
   }>();
   const byId = "id" in input;
+  // Invitations from before 0015 record the host rather than the real creator
+  // as inviter_id, so a departing creator cannot be matched to revoke them;
+  // their links stay bound to the invited address.
+  const emailBound = byId || invite?.mailStatus === "legacy";
   if (
     !invite ||
     invite.revoked ||
     invite.expiresAt <= new Date().toISOString() ||
-    (byId && invite.email.toLowerCase() !== ctx.user.email.toLowerCase())
+    (emailBound && invite.email.toLowerCase() !== ctx.user.email.toLowerCase())
   )
     throw new ORPCError("FORBIDDEN", {
-      message: byId
+      message: emailBound
         ? "この招待は期限切れか、ログイン中のメールアドレス宛てではありません。"
         : "招待リンクが期限切れか、すでに使われています。",
     });
@@ -290,10 +295,10 @@ async function acceptInvitationRecord(
     "invitation.accept",
     input,
     {
-      query: byId
+      query: emailBound
         ? "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)"
         : "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?)",
-      values: byId
+      values: emailBound
         ? [invite.id, new Date().toISOString(), ctx.user.email.toLowerCase()]
         : [invite.id, new Date().toISOString()],
     },
