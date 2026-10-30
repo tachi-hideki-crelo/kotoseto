@@ -33,6 +33,7 @@ function host({ children }: Props) {
   return createElement("div", {}, children);
 }
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
   View: host,
   Text: host,
   ScrollView: host,

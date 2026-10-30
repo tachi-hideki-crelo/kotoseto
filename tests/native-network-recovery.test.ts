@@ -51,6 +51,24 @@ it("recognises timeouts, including wrapped ones, and reports them in Japanese", 
   expect(refreshFailureMessage(new Error("boom"), "boom")).toBe("boom");
 });
 
+it("reports a server that cannot be reached in Japanese instead of the raw fetch error", () => {
+  const message =
+    "fetch failed: UnexpectedException: Could not connect to the server. (at ExpoModulesCore/Promise.swift:56)";
+  const unreachable = new Error(message);
+  const rnFetch = new TypeError("Network request failed");
+  for (const cause of [
+    unreachable,
+    new Error("rpc", { cause: unreachable }),
+    rnFetch,
+  ])
+    expect(refreshFailureMessage(cause, message)).toBe(
+      "サーバーに接続できません。再試行しています",
+    );
+  expect(
+    refreshFailureMessage(new Error("権限がありません"), "権限がありません"),
+  ).toBe("権限がありません");
+});
+
 it("treats only the background state as unable to refresh", () => {
   expect(isForegroundState("active")).toBe(true);
   expect(isForegroundState("inactive")).toBe(true);

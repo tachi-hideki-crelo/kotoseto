@@ -22,6 +22,7 @@ import {
   summarySettingsOrder,
   toggleSummaryCard,
 } from "../lib/display-settings";
+import { ipadContentWidth, onIpad } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -226,13 +227,18 @@ function DisplaySettings({
                 ? "タスクの概要カード"
                 : section === "columns"
                   ? "広い画面のカラム数"
-                  : "スマホの表示設定"}
+                  : onIpad()
+                    ? "この端末の表示設定"
+                    : "スマホの表示設定"}
         </Text>
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[styles.content, ipadContentWidth(720)]}
+      >
         {section !== "columns" && (
           <Text style={styles.hint}>
-            スマホ専用の表示設定です。PCのビューや概要カードには反映されません。
+            {onIpad() ? "この端末" : "スマホ"}
+            専用の表示設定です。PCのビューや概要カードには反映されません。
           </Text>
         )}
         {(section === "columns" ||

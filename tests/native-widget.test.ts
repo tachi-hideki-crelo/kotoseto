@@ -1,16 +1,25 @@
 import { readFileSync } from "node:fs";
 import { transformSync } from "@babel/core";
 import { expect, it, vi } from "vitest";
-import { widgetMonthDays } from "../apps/native/src/lib/widgets-data";
+import {
+  type WidgetRead,
+  widgetMonthDays,
+} from "../apps/native/src/lib/widgets-data";
 
 const fake = vi.hoisted(() => ({
   render: null as null | ((props: unknown, environment: unknown) => unknown),
+  timelines: [] as { date: Date; props: unknown }[][],
+  snapshots: [] as unknown[],
 }));
 
 vi.mock("expo-widgets", () => ({
   createWidget: (_name: string, render: typeof fake.render) => {
     fake.render = render;
-    return { updateTimeline: () => undefined, updateSnapshot: () => undefined };
+    return {
+      updateTimeline: (entries: { date: Date; props: unknown }[]) =>
+        fake.timelines.push(entries),
+      updateSnapshot: (props: unknown) => fake.snapshots.push(props),
+    };
   },
 }));
 vi.mock("expo-secure-store", () => ({
@@ -26,6 +35,7 @@ vi.mock("@expo/ui/swift-ui", () => ({
 vi.mock("@expo/ui/swift-ui/modifiers", () => ({
   background: () => ({}),
   clipShape: () => ({}),
+  containerBackground: () => ({}),
   font: () => ({}),
   foregroundStyle: () => ({}),
   frame: () => ({}),
@@ -40,6 +50,72 @@ it("renders the iOS widget placeholder before any timeline exists", async () => 
     { configuration: { slot: "slotOne" }, widgetFamily: "systemSmall" },
   );
   expect(JSON.stringify(layout)).toContain("アプリを開いて同期してください");
+});
+
+function nullPaths(value: unknown, path = "props"): string[] {
+  if (value === null || value === undefined) return [path];
+  if (Array.isArray(value))
+    return value.flatMap((item, index) => nullPaths(item, `${path}[${index}]`));
+  if (typeof value === "object")
+    return Object.entries(value as Record<string, unknown>).flatMap(
+      ([key, item]) => nullPaths(item, `${path}.${key}`),
+    );
+  return [];
+}
+
+it("stores widget props without null, which iOS UserDefaults rejects", async () => {
+  const widgets = await import("../apps/native/src/lib/widgets.ios");
+  fake.timelines.length = 0;
+  fake.snapshots.length = 0;
+  await widgets.publishWidgets({
+    updatedAt: "2026-10-29T08:00:00Z",
+    slots: [
+      {
+        slot: 1,
+        kind: "mine",
+        projectId: null,
+        assignee: "me",
+        period: "week",
+        priority: "all",
+        name: null,
+        addButton: false,
+        title: "自分のタスク",
+        // An older cached read can lack a field entirely.
+        sort: undefined,
+        color: "#9580cf",
+        accessRevoked: false,
+        tasks: [
+          {
+            id: "task-one",
+            title: "原稿を確認",
+            projectId: "project-one",
+            projectName: "Web制作",
+            projectColor: "#9580cf",
+            dueDate: null,
+            dueAt: null,
+            priority: null,
+          },
+        ],
+        days: [],
+        ranges: [],
+        notes: [],
+      },
+    ],
+  } as unknown as WidgetRead);
+  await widgets.clearWidgets();
+  const stored = [
+    ...fake.timelines.flat().map((entry) => entry.props),
+    ...fake.snapshots,
+  ];
+  expect(stored.length).toBeGreaterThan(0);
+  expect(stored.flatMap((props) => nullPaths(props))).toEqual([]);
+  const text = visibleText(
+    isolatedWidgetRender()(fake.timelines[0]?.[0]?.props, {
+      configuration: { slot: "slotOne" },
+      widgetFamily: "systemMedium",
+    }),
+  );
+  expect(text).toContain("原稿を確認");
 });
 
 function widgetFunction(value: unknown): string | null {
@@ -79,19 +155,22 @@ function isolatedWidgetRender() {
   expect(functionSource).toBeTypeOf("string");
   if (!functionSource) throw new Error("Widget function not transformed");
   const element = (type: unknown, props: unknown) => ({ type, props });
-  const modifier = () => ({});
+  const modifiers = [
+    "background",
+    "clipShape",
+    "containerBackground",
+    "font",
+    "foregroundStyle",
+    "frame",
+    "widgetURL",
+  ];
   return new Function(
     "_jsx",
     "_jsxs",
     "VStack",
     "Text",
     "HStack",
-    "background",
-    "clipShape",
-    "font",
-    "foregroundStyle",
-    "frame",
-    "widgetURL",
+    ...modifiers,
     `return (${functionSource});`,
   )(
     element,
@@ -99,12 +178,7 @@ function isolatedWidgetRender() {
     "VStack",
     "Text",
     "HStack",
-    modifier,
-    modifier,
-    modifier,
-    modifier,
-    modifier,
-    modifier,
+    ...modifiers.map((name) => (...args: unknown[]) => ({ name, args })),
   ) as (props: unknown, environment: unknown) => unknown;
 }
 
@@ -163,6 +237,67 @@ it("renders the month and dots in the isolated widget runtime without task text 
       }),
     ),
   ).toContain("カレンダーは大きいサイズで追加してください");
+});
+
+function modifierArgs(value: unknown, name: string): unknown[] {
+  if (Array.isArray(value))
+    return value.flatMap((item) => modifierArgs(item, name));
+  if (!value || typeof value !== "object") return [];
+  const node = value as {
+    props?: {
+      modifiers?: { name: string; args: unknown[] }[];
+      children?: unknown;
+    };
+  };
+  return [
+    ...(node.props?.modifiers ?? [])
+      .filter((item) => item.name === name)
+      .map((item) => item.args[0]),
+    ...modifierArgs(node.props?.children, name),
+  ];
+}
+
+it("colors the iOS widget like the Android widget for the app theme and system scheme", () => {
+  const render = isolatedWidgetRender();
+  const colors = (theme: string, colorScheme: string) => {
+    const layout = render(
+      { theme, expiresAt: Date.now() + 86400000, slots: [] },
+      {
+        configuration: { slot: "slotOne" },
+        widgetFamily: "systemSmall",
+        colorScheme,
+      },
+    );
+    return {
+      title: modifierArgs(layout, "foregroundStyle")[0],
+      background: modifierArgs(layout, "containerBackground")[0],
+    };
+  };
+  // Dark day cells must stand out from the widget background, as on Android.
+  const darkCalendar = render(
+    {
+      theme: "dark",
+      expiresAt: Date.now() + 86400000,
+      slots: [
+        {
+          slot: 1,
+          title: "カレンダー",
+          kind: "calendar",
+          monthLabel: "2026年10月",
+          tasks: [],
+          days: widgetMonthDays([], "2026-10-10"),
+        },
+      ],
+    },
+    { configuration: { slot: "slotOne" }, widgetFamily: "systemLarge" },
+  );
+  expect(modifierArgs(darkCalendar, "background")).not.toContain("#252a3c");
+  const light = { title: "#29334f", background: "#e9e6f0" };
+  const dark = { title: "#edf0ff", background: "#252a3c" };
+  expect(colors("system", "light")).toEqual(light);
+  expect(colors("system", "dark")).toEqual(dark);
+  expect(colors("light", "dark")).toEqual(light);
+  expect(colors("dark", "light")).toEqual(dark);
 });
 
 it("lists memo titles on an iOS memo widget instead of the empty task message", () => {

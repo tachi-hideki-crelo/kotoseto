@@ -25,6 +25,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
   Alert: { alert: state.alert },
   Pressable: (props: { children?: ReactNode; onPress: () => void }) => {
     state.buttons.set(textOf(props.children).replace(/^✓ /, ""), props.onPress);
@@ -43,6 +44,10 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) =>
     createElement("div", {}, children),
+}));
+vi.mock("../apps/native/src/lib/keyboard-safe-area", () => ({
+  useKeyboardSafeEdges: () => undefined,
+  useRevealFocusedInput: () => {},
 }));
 vi.mock("../apps/native/src/lib/api", () => ({
   api: { layout: { save: state.save } },

@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsHeader, SettingsRow } from "../components/SettingsMenu";
 import { installedAppVersion } from "../lib/app-updates";
 import { useColumns } from "../lib/columns-context";
+import { ipadContentWidth, onIpad } from "../lib/ipad-layout";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 
@@ -33,7 +34,9 @@ export default function SettingsRoute() {
   return (
     <SafeAreaView style={styles.page}>
       <SettingsHeader title="設定" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[styles.content, ipadContentWidth(720)]}
+      >
         {!data ? (
           <Text style={styles.hint}>
             {authInvalid
@@ -118,7 +121,7 @@ export default function SettingsRoute() {
             <SettingsRow
               icon="notifications"
               title="プッシュ通知"
-              description="このスマホへのお知らせをオン・オフにします"
+              description={`${onIpad() ? "この端末" : "このスマホ"}へのお知らせをオン・オフにします`}
               onPress={() => router.push("/push-settings")}
             />
             <Text accessibilityRole="header" style={styles.heading}>

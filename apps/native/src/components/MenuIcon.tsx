@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 
 export type MenuIconName =
   | "calendar"
@@ -31,7 +31,16 @@ export function MenuIcon({
       {kind === "calendar" ? (
         <>
           <View style={[icons.checkBox, border]} />
-          <Text style={{ color, fontSize: 16, marginTop: 2 }}>▦</Text>
+          <Text
+            style={[
+              { color, fontSize: 16, marginTop: 2 },
+              // iOS draws the symbol smaller from the top-left; center it in
+              // the box there and leave Android as tuned.
+              Platform.OS === "ios" && icons.calendarGlyph,
+            ]}
+          >
+            ▦
+          </Text>
         </>
       ) : kind === "settings" ? (
         <>
@@ -179,6 +188,16 @@ const icons = StyleSheet.create({
     overflow: "hidden",
   },
   themeHalf: { width: 9, height: 18 },
+  calendarGlyph: {
+    position: "absolute",
+    top: 3,
+    left: 3,
+    width: 21,
+    height: 21,
+    marginTop: 0,
+    lineHeight: 21,
+    textAlign: "center",
+  },
   checkBox: {
     position: "absolute",
     top: 3,

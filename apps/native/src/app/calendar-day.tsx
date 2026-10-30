@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { errorMessage } from "../lib/api";
 import { validCalendarDate } from "../lib/calendar-route";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { fetchWidgetDay, type WidgetDayData } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
@@ -139,7 +140,9 @@ function CalendarDay({ date, slot }: { date: string; slot: number }) {
           </Pressable>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView
+          contentContainerStyle={[styles.body, ipadContentWidth(720)]}
+        >
           <Text style={styles.heading}>この日のタスク</Text>
           {!valid && (
             <Text style={styles.error}>日付と表示枠を確認してください。</Text>

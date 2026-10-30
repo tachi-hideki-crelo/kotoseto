@@ -42,6 +42,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../lib/api";
 import { shareAttachment, type UploadedFile } from "../lib/attachments";
 import { useChatRead } from "../lib/chat-read";
+import { chatEndOffset, shouldPinChatTop } from "../lib/chat-scroll";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import { mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -168,6 +170,7 @@ export function ThreadChat({
     scrollTarget = useRef<string | null>(null),
     scrollAfterSend = useRef(false),
     initialScroll = useRef(true),
+    listHeight = useRef(0),
     followingLatest = useRef(true),
     scrollFailures = useRef(0),
     displayedMessages = useRef<ThreadMessage[]>([]),
@@ -831,12 +834,28 @@ export function ThreadChat({
               nativeEvent.layoutMeasurement.height <
             80;
           followingLatest.current = nearEnd;
+          if (
+            shouldPinChatTop({
+              contentHeight: nativeEvent.contentSize.height,
+              viewportHeight: nativeEvent.layoutMeasurement.height,
+              offsetY: nativeEvent.contentOffset.y,
+            })
+          )
+            list.current?.scrollToOffset({ offset: 0, animated: false });
         }}
         scrollEventThrottle={16}
-        onContentSizeChange={() => {
+        onLayout={({ nativeEvent }) => {
+          listHeight.current = nativeEvent.layout.height;
+        }}
+        onContentSizeChange={(_width, height) => {
+          const scrollToLatest = (animated: boolean) => {
+            const offset = chatEndOffset(height, listHeight.current);
+            if (offset === null) list.current?.scrollToEnd({ animated });
+            else list.current?.scrollToOffset({ offset, animated });
+          };
           if (scrollAfterSend.current) {
             scrollAfterSend.current = false;
-            list.current?.scrollToEnd({ animated: true });
+            scrollToLatest(true);
           } else if (scrollTarget.current) {
             const index = messages.findIndex(
               (message) => message.id === scrollTarget.current,
@@ -862,7 +881,7 @@ export function ThreadChat({
             messages.length &&
             (initialScroll.current || followingLatest.current)
           ) {
-            list.current?.scrollToEnd({ animated: false });
+            scrollToLatest(false);
           }
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -885,7 +904,7 @@ export function ThreadChat({
                 });
             }, 100);
         }}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, ipadContentWidth(840)]}
         ListEmptyComponent={
           !loading ? (
             <Text style={styles.empty}>
@@ -954,7 +973,10 @@ export function ThreadChat({
             onLayout={revealComposer}
             onContentSizeChange={revealComposer}
           >
-            <View style={styles.composer} testID="chat-composer">
+            <View
+              style={[styles.composer, ipadContentWidth(840)]}
+              testID="chat-composer"
+            >
               {query && editable && !sending && (
                 <ScrollView
                   style={[

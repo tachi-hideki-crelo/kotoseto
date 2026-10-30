@@ -10,7 +10,9 @@ import {
   SettingsRow,
 } from "../components/SettingsMenu";
 import { errorMessage } from "../lib/api";
+import { navigationHidden } from "../lib/keyboard-safe-area";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { useKeyboardVisible } from "../lib/use-keyboard-visible";
 import { useWorkspace } from "../lib/workspace";
 
 export default function ProfileRoute() {
@@ -20,6 +22,7 @@ export default function ProfileRoute() {
   const { colors, styles } = useThemedStyles(createStyles);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const keyboardVisible = useKeyboardVisible();
   const logoutLock = useRef(false),
     mounted = useRef(true);
   useEffect(() => {
@@ -142,34 +145,36 @@ export default function ProfileRoute() {
               </View>
             }
           />
-          <BottomNavigation
-            mode="profile"
-            unread={unread}
-            disabled={false}
-            person={snapshot.user}
-            canAdd={workspace.editable && snapshot.projects.length > 0}
-            onSelect={(section) => {
-              if (section !== "profile")
-                router.navigate({
-                  pathname: "/",
-                  params: {
-                    mode: section,
-                    project: section === "chat" ? undefined : projectId,
-                    widget: undefined,
-                    message: undefined,
-                    month: undefined,
-                  },
-                });
-            }}
-            onAdd={() => {
-              const id = projectId ?? snapshot.projects[0]?.id;
-              if (workspace.editable && id)
-                router.push({
-                  pathname: "/task/[id]",
-                  params: { id: "new", projectId: id },
-                });
-            }}
-          />
+          {!navigationHidden(keyboardVisible) && (
+            <BottomNavigation
+              mode="profile"
+              unread={unread}
+              disabled={false}
+              person={snapshot.user}
+              canAdd={workspace.editable && snapshot.projects.length > 0}
+              onSelect={(section) => {
+                if (section !== "profile")
+                  router.navigate({
+                    pathname: "/",
+                    params: {
+                      mode: section,
+                      project: section === "chat" ? undefined : projectId,
+                      widget: undefined,
+                      message: undefined,
+                      month: undefined,
+                    },
+                  });
+              }}
+              onAdd={() => {
+                const id = projectId ?? snapshot.projects[0]?.id;
+                if (workspace.editable && id)
+                  router.push({
+                    pathname: "/task/[id]",
+                    params: { id: "new", projectId: id },
+                  });
+              }}
+            />
+          )}
         </>
       )}
     </SafeAreaView>

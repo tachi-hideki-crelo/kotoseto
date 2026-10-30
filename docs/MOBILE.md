@@ -40,6 +40,61 @@ Firebaseの `Taskroom` にAndroidアプリ `dev.crelo.kotoseto` を登録し、E
 
 iOSの内部配布にはApple Developer Programと登録端末が必要です。WidgetKitのコード生成とJavaScript書き出しだけでは実機確認になりません。
 
+## iOSシミュレーターで動かす
+
+署名なしでiOSシミュレーター向けにビルドし、ローカルのAPIとテスト用データにつないで確認します。本番のAPIとデータは使いません。
+
+準備は次のとおりです。
+
+- XcodeとiOSのシミュレーター（`xcodebuild -downloadPlatform iOS`）を入れる。
+- [Homebrew](https://brew.sh/)を入れ、`brew install cocoapods` でCocoaPodsを入れる。macOS標準のRuby 2.6ではExpo SDK 57のスクリプトが動かないため、`gem install` のCocoaPodsは使わない。
+- ローカルのDBを用意する（`bun run db:migrate:local`、`bun run db:seed:local`）。
+
+iCloudと同期するフォルダー（「デスクトップ」と「書類」をiCloudに保存している場合のDesktopなど）の中ではビルドできません。iCloudがビルド中の `.framework` に属性を付け、署名の手順が `resource fork, Finder information, or similar detritus not allowed` で止まります。同期の対象から外す設定や `.nosync` の名前でも直りません。iCloudの外にworktreeを作り、そこでビルドします。
+
+```sh
+git worktree add ~/Developer/kotoseto-ios <ブランチ名>
+cd ~/Developer/kotoseto-ios && bun install
+```
+
+リポジトリのパスに日本語が含まれると、CocoaPodsがコマンドの出力を文字コード不明として扱い、React Nativeの `hermes-engine.podspec` が `incompatible character encodings` で止まります。`apps/native/scripts/cocoapods-utf8.rb` を `RUBYOPT` で読み込み、出力をUTF-8として扱います。CocoaPodsを使うコマンドは、次の環境変数を付けて実行します。
+
+```sh
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+export RUBYOPT="-r$(git rev-parse --show-toplevel)/apps/native/scripts/cocoapods-utf8.rb"
+```
+
+別のターミナルで `bun run dev:server` を起動してから、ビルドしてシミュレーターで開きます。`ios/` は生成物のためコミットしません。設定は `app.json` とconfig pluginで変えます。
+
+```sh
+cd apps/native
+bunx expo prebuild --platform ios --clean
+EXPO_PUBLIC_API_ORIGIN=http://127.0.0.1:8787 bunx expo run:ios --device "iPhone 17"
+```
+
+Expo・React Native・CocoaPodsを更新したときは、次の2つが今も働くかをシミュレーターで確かめます。どちらも型に無い内部の仕組みに頼っており、働かなくなっても落ちずに何もしなくなるだけなので、気づきにくいためです。
+
+- `apps/native/scripts/cocoapods-utf8.rb`: `Pod::Executable` の読み込みを待って補正を差し込む。日本語のパスで `pod install` が通るか。
+- `apps/native/src/lib/keyboard-safe-area.ts` の `useRevealFocusedInput`: `ScrollView` の `getNativeScrollRef` と `innerViewRef`、`TextInput.State.currentlyFocusedInput` を使う。タスクの編集画面で一番下の入力欄を押したとき、キーボードの上に見えるか。
+
+アプリはWeb版と違い、ローカルでもログインが必要です。ローカルのAPIは初期状態でGoogleとメールのログインが無効なので、確認用に次のローカル専用の設定を加えます。どちらもコミットせず、本番には使いません。
+
+- `apps/server/.dev.vars` に `AUTH_EMAIL_ENABLED=true`、ダミーの `RESEND_API_KEY`、`AUTH_MAIL_FROM=noreply@example.test` を書き、メールでのログインを表示する。
+- ローカルのD1に、新しいセッションを確認済みにするトリガーを作る。確認コードのメールは送られません。
+
+```sh
+cd apps/server
+bunx wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --command "CREATE TRIGGER IF NOT EXISTS local_sim_autoconfirm AFTER INSERT ON session BEGIN UPDATE session SET email_confirmed=1 WHERE id=NEW.id; END;"
+```
+
+このトリガーがあるローカルのDBでは、ログイン時のメール確認の流れを確かめられません。確認の流れを試すときや、確認が終わったら、トリガーを外します。
+
+```sh
+bunx wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --command "DROP TRIGGER IF EXISTS local_sim_autoconfirm;"
+```
+
+テスト用データの `demo-owner`（`owner@example.test`）にはパスワードが無いため、`better-auth/crypto` の `hashPassword` で作ったハッシュを、ローカルのD1の `account` に `provider_id='credential'` で追加してからログインします。ログインすると、テスト用ワークスペース「Crelo チーム」のプロジェクトとタスクが表示されます。
+
 ## Android実機で確認すること
 
 1. `preview` のAPKを端末へインストールし、GoogleログインでWeb版と同じプロジェクトとタスクが見えることを確認する。

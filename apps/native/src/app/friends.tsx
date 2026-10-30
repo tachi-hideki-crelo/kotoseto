@@ -23,6 +23,7 @@ import { Avatar } from "../components/Avatar";
 import { FriendPrompt } from "../components/FriendPrompt";
 import { SettingsHeader } from "../components/SettingsMenu";
 import { api, errorMessage } from "../lib/api";
+import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -259,7 +260,9 @@ function FriendsScreen({
   }
   return (
     <>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[styles.content, ipadContentWidth(720)]}
+      >
         <Text style={styles.hint}>
           自分専用のリストです。プロジェクトへの招待で選択できます。
         </Text>

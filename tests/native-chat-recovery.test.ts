@@ -77,6 +77,7 @@ vi.mock("react", async (importOriginal) => {
 });
 const host = ({ children }: HostProps) => createElement("div", {}, children);
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   View: host,
   Text: ({ children, style }: HostProps & { style?: unknown }) => {
     const color = Object.assign(

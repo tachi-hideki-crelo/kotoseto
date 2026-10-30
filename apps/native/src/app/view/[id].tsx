@@ -28,6 +28,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api, errorMessage } from "../../lib/api";
 import { viewColumnOverride } from "../../lib/columns";
 import { useColumns } from "../../lib/columns-context";
+import { ipadContentWidth, onIpad } from "../../lib/ipad-layout";
+import {
+  useKeyboardSafeEdges,
+  useRevealFocusedInput,
+} from "../../lib/keyboard-safe-area";
 import { operationFor, type PendingOperation } from "../../lib/operation";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
 import { ViewSave } from "../../lib/view-save";
@@ -242,6 +247,9 @@ function ViewEditor({
   }, []);
   const pending = useRef<PendingOperation | null>(null);
   const pendingDelete = useRef<PendingOperation | null>(null);
+  const form = useRef<ScrollView>(null);
+  const safeEdges = useKeyboardSafeEdges();
+  const formContent = useRevealFocusedInput(form);
 
   function change<K extends keyof ViewConfig>(key: K, value: ViewConfig[K]) {
     setDraft((current) => ({
@@ -436,7 +444,7 @@ function ViewEditor({
 
   const selected = viewSelections(viewForScope(draft, scope));
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView style={styles.page} edges={safeEdges}>
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={() => router.back()}>
           <Text style={styles.link}>‹ 戻る</Text>
@@ -446,7 +454,11 @@ function ViewEditor({
         </Text>
         <View style={{ width: 35 }} />
       </View>
-      <ScrollView contentContainerStyle={styles.form}>
+      <ScrollView
+        ref={form}
+        innerViewRef={formContent}
+        contentContainerStyle={[styles.form, ipadContentWidth(720)]}
+      >
         {conflict && (
           <Pressable
             style={styles.conflictButton}
@@ -586,7 +598,9 @@ function ViewEditor({
           </>
         )}
         <Text style={styles.note}>
-          ビューの並びと設定はスマホ専用です。PCの設定には反映されません。スマホでは縦に並びます。
+          {onIpad()
+            ? "ビューの並びと設定はこの端末専用です。PCの設定には反映されません。"
+            : "ビューの並びと設定はスマホ専用です。PCの設定には反映されません。スマホでは縦に並びます。"}
         </Text>
         {error && <Text style={styles.error}>{error}</Text>}
         <Pressable
