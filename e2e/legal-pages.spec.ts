@@ -18,6 +18,7 @@ test("privacy policy and terms open without signing in", async ({ page }) => {
     await expect(
       page.getByRole("heading", { level: 1, name: heading }),
     ).toBeVisible();
+    await expect(page).toHaveTitle(`${heading} — コトセト`);
     await expect(
       page.getByRole("link", { name: "コトセトに戻る" }),
     ).toHaveAttribute("href", "/");

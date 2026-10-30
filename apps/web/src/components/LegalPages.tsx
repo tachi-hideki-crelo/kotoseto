@@ -12,8 +12,17 @@ function LegalPage({
   // The page renders after load, so the browser cannot jump to #contact itself.
   useEffect(() => {
     if (location.hash)
-      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+      document
+        .getElementById(decodeURIComponent(location.hash.slice(1)))
+        ?.scrollIntoView();
   }, []);
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${title} — コトセト`;
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
   return (
     <main className="legal-page">
       <article className="legal-document">
