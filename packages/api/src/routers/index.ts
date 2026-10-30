@@ -68,6 +68,7 @@ import {
   removeMember,
   resendInvitation,
   saveLayout,
+  transferHost,
   updateProject,
 } from "../projects";
 import {
@@ -549,6 +550,13 @@ export const appRouter = {
       .handler(({ context, input }) =>
         runService("member.remove", context, () =>
           removeMember(context, input),
+        ),
+      ),
+    transferHost: p
+      .input(operationSchema.extend({ projectId: idSchema, userId: idSchema }))
+      .handler(({ context, input }) =>
+        runService("project.transferHost", context, () =>
+          transferHost(context, input),
         ),
       ),
   },

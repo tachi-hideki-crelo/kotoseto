@@ -7,6 +7,7 @@ import { cleanupDeletedFiles } from "../apps/server/src/file-deletions";
 import { upload } from "../apps/server/src/files";
 import { generateRecurringTasks } from "../apps/server/src/recurring";
 import type { Context, Env } from "../packages/api/src/context";
+import { transferGuard } from "../packages/api/src/projects";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import { tokyoDate } from "../packages/shared/src/index";
 
@@ -641,5 +642,108 @@ describe("durable file deletion and in-flight uploads", () => {
     await owner.projects.delete({ id: projectId, operationId: op() });
     expect(await cleanupDeletedFiles(env)).toBe(1);
     expect(await env.FILES.get(key)).toBeNull();
+  });
+});
+
+describe("host transfer", () => {
+  it("only the host can transfer, only to another member, and the old host stays admin", async () => {
+    const id = await project();
+    await expect(
+      member.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-outsider",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-owner",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const operationId = op();
+    expect(
+      await owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId,
+      }),
+    ).toEqual({ projectId: id, hostId: "demo-member" });
+    expect(
+      await owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId,
+      }),
+    ).toEqual({ projectId: id, hostId: "demo-member" });
+    const roles = await db
+      .prepare(
+        "SELECT user_id AS u, role FROM project_members WHERE project_id=? ORDER BY user_id",
+      )
+      .bind(id)
+      .all();
+    expect(roles.results).toEqual([
+      { u: "demo-member", role: "admin" },
+      { u: "demo-owner", role: "admin" },
+    ]);
+    expect(
+      (await member.snapshot()).projects.find((p) => p.id === id)?.hostId,
+    ).toBe("demo-member");
+    const notices = await db
+      .prepare(
+        "SELECT kind,title FROM notifications WHERE user_id='demo-member' AND event_key=?",
+      )
+      .bind(`host:${operationId}`)
+      .all();
+    expect(notices.results).toEqual([
+      {
+        kind: "host",
+        title:
+          "立 秀樹さんから、プロジェクト「削除と権限の検証」のホストを引き継ぎました",
+      },
+    ]);
+    await expect(
+      owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+  it("its batch guard no longer holds once the target has left", async () => {
+    // transferGuard is evaluated inside the batch; a target that left between
+    // the pre-check and the batch makes it 0.
+    const id = await project();
+    const guard = transferGuard(
+      { env: { DB: db }, user: { id: "demo-owner" } } as unknown as Context,
+      id,
+      "demo-member",
+    );
+    expect(
+      await db
+        .prepare(`SELECT (${guard.query}) AS ok`)
+        .bind(...guard.values)
+        .first(),
+    ).toEqual({ ok: 1 });
+    await db
+      .prepare(
+        "DELETE FROM project_members WHERE project_id=? AND user_id='demo-member'",
+      )
+      .bind(id)
+      .run();
+    expect(
+      await db
+        .prepare(`SELECT (${guard.query}) AS ok`)
+        .bind(...guard.values)
+        .first(),
+    ).toEqual({ ok: 0 });
   });
 });

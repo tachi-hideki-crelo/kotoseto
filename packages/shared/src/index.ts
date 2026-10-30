@@ -467,7 +467,7 @@ export interface Attachment {
 export interface Notification {
   id: string;
   projectId: string;
-  kind: "assignment" | "mention" | "due" | "completion";
+  kind: "assignment" | "mention" | "due" | "completion" | "host";
   taskId: string | null;
   messageId: string | null;
   title: string;

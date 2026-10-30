@@ -440,7 +440,7 @@ function HomeScreen() {
       }
     }
     setSelectedProject(item.projectId);
-    setMode("chat");
+    if (item.kind !== "host") setMode("chat");
   }
 
   async function saveLayout(layout: Layout, move: LayoutMove) {
@@ -1195,6 +1195,7 @@ function HomeScreen() {
                     mention: "メンション",
                     due: "期限",
                     completion: "タスクの完了",
+                    host: "ホストの引き継ぎ",
                   }[item.kind]
                 }{" "}
                 · {new Date(item.createdAt).toLocaleString("ja-JP")}

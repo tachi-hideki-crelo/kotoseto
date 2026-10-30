@@ -1446,7 +1446,7 @@ export default function App() {
                       openTaskId(n.taskId);
                     } else {
                       selectProject(n.projectId);
-                      setTab("chat");
+                      if (n.kind !== "host") setTab("chat");
                       if (n.messageId)
                         setChatMessageTarget({
                           projectId: n.projectId,
@@ -1471,7 +1471,9 @@ export default function App() {
                           ? "期限のお知らせ"
                           : n.kind === "completion"
                             ? "タスクの完了"
-                            : "メンション"}
+                            : n.kind === "host"
+                              ? "ホストの引き継ぎ"
+                              : "メンション"}
                     </small>
                     <strong>{n.title}</strong>
                     <time>
