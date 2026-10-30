@@ -862,9 +862,28 @@ describe("shared mail quota pools", () => {
       await expect(
         reserveMail(env(), `pool-${pool}-${cap}@example.test`, now, pool),
       ).rejects.toMatchObject(limited);
-      expect(await dayCount(`mail:pool:${pool}:day`, now)).toBe(cap + 1);
+      expect(await dayCount(`mail:pool:${pool}:day`, now)).toBe(cap);
       expect(await dayCount("mail:service:day", now)).toBe(cap);
     }
+  });
+  it("does not charge the recipient's limits for a send its pool rejected", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const now = at(6);
+    for (let i = 0; i < 30; i++)
+      await reserveMail(
+        env(),
+        `refund-signup-${i}@example.test`,
+        now,
+        "signup",
+      );
+    const email = "refund-target@example.test";
+    for (let i = 0; i < 6; i++)
+      await expect(
+        reserveMail(env(), email, now, "signup"),
+      ).rejects.toMatchObject(limited);
+    await expect(
+      reserveMail(env(), email, now, "login"),
+    ).resolves.toBeUndefined();
   });
   it("reserves at least 20 daily sends for verified users' login codes", async () => {
     const { reserveMail } = await import("../packages/auth/src/email");

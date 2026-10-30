@@ -63,8 +63,9 @@ export async function reserveMail(
     `mail:${email.toLowerCase()}`,
   );
   const cap = POOL_CAPS[pool];
-  // The pool key is checked before the global key, so a request rejected by
-  // its pool cap never consumes the shared daily budget.
+  // A rejected request gives back every count it took, so a pool or global cap
+  // never uses up the recipient's own minute and hour limits.
+  const counted: string[] = [];
   for (const [prefix, window, max] of [
     [`mail:recipient:${recipient}:minute`, 60_000, 1],
     [`mail:recipient:${recipient}:hour`, 3_600_000, 5],
@@ -73,16 +74,27 @@ export async function reserveMail(
       : ([[`mail:pool:${pool}:day`, 86_400_000, cap]] as const)),
     ["mail:service:day", 86_400_000, 90],
   ] as const) {
+    const key = `${prefix}:${Math.floor(now / window)}`;
     const row = await env.DB.prepare(
       "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
     )
-      .bind(`${prefix}:${Math.floor(now / window)}`, now + window * 2)
+      .bind(key, now + window * 2)
       .first<{ count: number }>();
-    if (!row || row.count > max)
+    if (row) counted.push(key);
+    if (!row || row.count > max) {
+      if (counted.length)
+        await env.DB.batch(
+          counted.map((taken) =>
+            env.DB.prepare(
+              "UPDATE request_limits SET count=count-1 WHERE key=? AND count>0",
+            ).bind(taken),
+          ),
+        );
       throw new APIError("TOO_MANY_REQUESTS", {
         message:
           "確認メールの送信回数が上限に達しました。時間をおいて再試行してください。",
       });
+    }
   }
 }
 type AuthMail = { email: string; id: string } & (
