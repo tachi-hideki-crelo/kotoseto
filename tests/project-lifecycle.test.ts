@@ -7,7 +7,11 @@ import { cleanupDeletedFiles } from "../apps/server/src/file-deletions";
 import { upload } from "../apps/server/src/files";
 import { generateRecurringTasks } from "../apps/server/src/recurring";
 import type { Context, Env } from "../packages/api/src/context";
-import { transferGuard } from "../packages/api/src/projects";
+import {
+  departureStatements,
+  projectDeletionStatements,
+  transferGuard,
+} from "../packages/api/src/projects";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import { tokyoDate } from "../packages/shared/src/index";
 
@@ -745,5 +749,53 @@ describe("host transfer", () => {
         .bind(...guard.values)
         .first(),
     ).toEqual({ ok: 0 });
+  });
+  it("runs deletion and departure over a long list of projects in one batch", async () => {
+    const ctx = {
+      env: { DB: db },
+      user: { id: "demo-owner" },
+    } as unknown as Context;
+    const [a, b, kept] = [await project(), await project(), await project()];
+    for (const projectId of [a, b, kept])
+      await owner.tasks.create({ ...fields, projectId, operationId: op() });
+    // 150 ids would blow D1's 100-bind limit if they were bound one by one.
+    const ids = [
+      a,
+      ...Array.from({ length: 148 }, () => crypto.randomUUID()),
+      b,
+    ];
+    const departure = departureStatements(ctx, ids, "demo-member");
+    // The first statement is the one atomic() reads changes() from.
+    const [first] = await db.batch(departure);
+    expect(first?.meta.changes).toBe(2);
+    expect(await count("project_members", a)).toBe(1);
+    expect(await count("project_members", b)).toBe(1);
+    expect(
+      await db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM tasks WHERE project_id IN (?,?,?) AND assignee_id='demo-member'",
+        )
+        .bind(a, b, kept)
+        .first(),
+    ).toEqual({ n: 1 });
+    expect(
+      (await db.batch(departureStatements(ctx, [a], "demo-member")))[0]?.meta
+        .changes,
+    ).toBe(0);
+    await db.batch(
+      projectDeletionStatements(ctx, ids, new Date().toISOString()),
+    );
+    for (const table of ["projects", "tasks", "project_members"])
+      for (const projectId of [a, b])
+        expect(
+          await db
+            .prepare(
+              `SELECT COUNT(*) AS n FROM ${table} WHERE ${table === "projects" ? "id" : "project_id"}=?`,
+            )
+            .bind(projectId)
+            .first(),
+        ).toEqual({ n: 0 });
+    expect(await count("tasks", kept)).toBe(1);
+    expect(await count("project_members", kept)).toBe(2);
   });
 });
