@@ -35,7 +35,14 @@ const owner = client(),
   outsider = client("demo-outsider");
 const rule: RecurrenceRule = { unit: "month", interval: 1, advanceDays: 1 };
 const today = tokyoDate();
-const anchor = `${today.slice(0, 7)}-01`;
+// The first day of next month: the second occurrence's addition date is then
+// the last day of next month, always after the run day. With this month's
+// first day it fell on the run day at month end and was added at registration.
+const anchorFor = (day: string) => {
+  const [year, month] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+};
+const anchor = anchorFor(today);
 const fields = {
   title: "月初の定期タスク",
   description: "共有する説明",
@@ -120,6 +127,23 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await mf?.dispose();
+});
+
+describe("recurring test schedule", () => {
+  it("never makes the second occurrence due for addition on the day the tests run", () => {
+    // Tests that call create() expect only the first task at registration.
+    for (
+      let time = Date.parse("2028-01-01T00:00:00Z");
+      time <= Date.parse("2028-12-31T00:00:00Z");
+      time += 86400000
+    ) {
+      const day = new Date(time).toISOString().slice(0, 10);
+      const second = required(
+        recurrenceDates({ dueDate: anchorFor(day) }, rule, 1),
+      );
+      expect(second.addDate > day, day).toBe(true);
+    }
+  });
 });
 
 describe("recurring task creation and access", () => {
