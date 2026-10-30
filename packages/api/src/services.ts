@@ -268,6 +268,15 @@ export async function bootstrapWorkspace(ctx: Context) {
     ctx.user.email.toLowerCase() !== ctx.env.OWNER_EMAIL.toLowerCase()
   ) {
     // Everyone else joins the single shared workspace once the owner has created it.
+    // A user who already belongs to a workspace needs no write on later snapshots.
+    if (
+      await sql(
+        ctx,
+        "SELECT 1 FROM workspace_members WHERE user_id=? LIMIT 1",
+        ctx.user.id,
+      ).first()
+    )
+      return;
     await sql(
       ctx,
       "INSERT OR IGNORE INTO workspace_members(workspace_id,user_id) SELECT id,? FROM workspaces WHERE id=?",
