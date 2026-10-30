@@ -96,6 +96,8 @@ beforeAll(async () => {
       APP_ORIGIN: "http://localhost",
       BETTER_AUTH_SECRET: "local-only-profile-tests-secret",
       OWNER_EMAIL: "owner@example.test",
+      // The capacity test fills 5GiB; the production default is now 100GiB.
+      STORAGE_TOTAL_LIMIT_BYTES: "5368709120",
     },
   });
   db = (await mf.getD1Database("DB")) as unknown as D1Database;

@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { Context, Env } from "@taskroom/api/context";
 import { sql } from "@taskroom/api/services";
+import { storageTotalLimit } from "@taskroom/api/storage";
 import {
   AVATAR_MIMES,
   MAX_AVATAR_SIZE,
@@ -69,7 +70,7 @@ export async function uploadAvatar(ctx: Context) {
     bytes.length,
     20 * 1024 * 1024,
     bytes.length,
-    5 * 1024 * 1024 * 1024,
+    storageTotalLimit(ctx.env),
   ).run();
   if (!reserved.meta.changes) {
     const concurrent = await existing();

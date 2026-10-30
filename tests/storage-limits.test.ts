@@ -2,7 +2,15 @@ import { readdir, readFile } from "node:fs/promises";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { Miniflare } from "miniflare";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import { storageTotalLimit } from "../packages/api/src/storage";
 
@@ -144,5 +152,129 @@ describe("storage usage", () => {
     expect(storageTotalLimit({ STORAGE_TOTAL_LIMIT_BYTES: "1000000" })).toBe(
       1000000,
     );
+  });
+  it("rejects exponent, trailing-garbage and padded values only when they are not plain integers", () => {
+    expect(storageTotalLimit({ STORAGE_TOTAL_LIMIT_BYTES: "1e9" })).toBe(
+      107374182400,
+    );
+    expect(storageTotalLimit({ STORAGE_TOTAL_LIMIT_BYTES: "12abc" })).toBe(
+      107374182400,
+    );
+    expect(storageTotalLimit({ STORAGE_TOTAL_LIMIT_BYTES: " 5 " })).toBe(5);
+  });
+});
+
+/** A PDF-signed body of exactly `size` bytes (at least the 9-byte header). */
+const pdf = (size: number) => `%PDF-1.7\n${"x".repeat(Math.max(0, size - 9))}`;
+const id = () => crypto.randomUUID();
+const hostUsed = async () => (await owner.storage.usage()).usedBytes;
+const totalUsed = async () =>
+  Number(
+    (
+      await db
+        .prepare(
+          "SELECT (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars) AS t",
+        )
+        .first<{ t: number }>()
+    )?.t,
+  );
+const setHostLimit = (bytes: number) =>
+  db
+    .prepare(
+      "INSERT INTO storage_limits(user_id,bytes,updated_at) VALUES('demo-owner',?,'2026-10-30T00:00:00.000Z') ON CONFLICT(user_id) DO UPDATE SET bytes=excluded.bytes",
+    )
+    .bind(bytes)
+    .run();
+const resetLimits = async () => {
+  await db.prepare("DELETE FROM storage_limits").run();
+  await db
+    .prepare("DELETE FROM attachments WHERE project_id='project-web'")
+    .run();
+  await db.prepare("DELETE FROM attachments WHERE id LIKE 'dummy-%'").run();
+};
+
+describe("per-host upload limits", () => {
+  afterEach(resetLimits);
+
+  it("accepts an upload that exactly reaches the host limit and rejects one byte more", async () => {
+    await setHostLimit((await hostUsed()) + 100);
+    expect(
+      (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+    const over = await upload(id(), "project-web", "demo-owner", pdf(10));
+    expect(over.status).toBe(403);
+    const text = await over.text();
+    expect(text).toContain("添付の容量が上限（");
+  });
+  it("rejects exactly one byte over the host limit", async () => {
+    await setHostLimit((await hostUsed()) + 99);
+    expect(
+      (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(403);
+  });
+  it("charges a member's upload to the host and shows the member message", async () => {
+    await setHostLimit((await hostUsed()) + 50);
+    const res = await upload(id(), "project-web", "demo-member", pdf(100));
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain(
+      "このプロジェクトのホストの添付の容量が上限に達しています",
+    );
+  });
+  it("replays an already reserved upload ID even when the host is at the limit", async () => {
+    const uploadId = id();
+    await setHostLimit((await hostUsed()) + 100);
+    expect(
+      (await upload(uploadId, "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+    expect(
+      (await upload(uploadId, "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+  });
+  it("frees space when an attachment is deleted", async () => {
+    const first = id();
+    await setHostLimit((await hostUsed()) + 100);
+    expect(
+      (await upload(first, "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+    expect(
+      (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(403);
+    const before = await hostUsed();
+    await db.prepare("DELETE FROM attachments WHERE id=?").bind(first).run();
+    expect(await hostUsed()).toBe(before - 100);
+    expect(
+      (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+  });
+  it("blocks uploads to a project whose host cannot be determined", async () => {
+    const res = await upload(
+      id(),
+      "project-two-admins",
+      "demo-owner",
+      pdf(100),
+    );
+    expect(res.status).toBe(403);
+    const text = await res.text();
+    expect(text).toContain("ホストが決まっていない");
+    expect(text).not.toContain("0MB");
+  });
+  it("enforces the total limit and logs it", async () => {
+    await setHostLimit(10 * 1073741824);
+    await db
+      .prepare(
+        "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES('dummy-total','project-private','demo-outsider','d.bin','application/octet-stream',?,'dummy/total','h',1,'2026-10-30T00:00:00.000Z')",
+      )
+      .bind(1000000 - (await totalUsed()))
+      .run();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await upload(id(), "project-web", "demo-owner", pdf(10));
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain(
+        "現在アップロードを受け付けられません",
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 });
