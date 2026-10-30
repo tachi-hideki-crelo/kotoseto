@@ -417,44 +417,53 @@ describe("registration and login email confirmation in Workers", () => {
       );
       expect(over.status).toBe(429);
       expect(await counter()).toBe(50);
-      // A request whose address another request already reserved still needs
-      // a free slot: with the cap reached it is refused, never created.
-      const contested = unique();
-      const addressKey = `signup:address:${Math.floor(Date.now() / 86_400_000)}:${await codeDigest(
-        "test-only-auth-secret-not-used-in-any-deployment",
-        contested,
-      )}`;
+      // The slot and the address reservation are taken together in one D1
+      // batch: a refused request leaves no reservation behind, and an address
+      // holds a reservation only if it was counted.
+      const addressKey = async (email: string) =>
+        `signup:address:${Math.floor(Date.now() / 86_400_000)}:${await codeDigest(
+          "test-only-auth-secret-not-used-in-any-deployment",
+          email,
+        )}`;
+      const reservation = async (email: string) =>
+        db
+          .prepare("SELECT count FROM request_limits WHERE key=?")
+          .bind(await addressKey(email))
+          .first();
+      const refused = unique();
+      expect(
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: refused, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": "203.0.113.220" },
+          )
+        ).status,
+      ).toBe(429);
+      expect(await reservation(refused)).toBeNull();
+      expect(await counter()).toBe(50);
+      // An address that already holds a counted reservation (a retry after the
+      // account insert failed) goes through without being counted again, even
+      // when the day is full.
+      const retried = unique();
       await db
         .prepare(
           "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?)",
         )
-        .bind(addressKey, Date.now() + 86_400_000)
+        .bind(await addressKey(retried), Date.now() + 86_400_000)
         .run();
-      const bypass = await request(
-        "/auth/sign-up/email",
-        { email: contested, name: "Cap", password },
-        undefined,
-        { "CF-Connecting-IP": "203.0.113.220" },
-      );
-      expect(bypass.status).toBe(429);
       expect(
-        await db
-          .prepare("SELECT id FROM user WHERE email=?")
-          .bind(contested)
-          .first(),
-      ).toBeNull();
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: retried, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": "203.0.113.221" },
+          )
+        ).status,
+      ).toBe(200);
       expect(await counter()).toBe(50);
-      // Below the cap, an already-reserved address is created once and the
-      // shared count is not charged a second time.
-      await setCount(20);
-      const reservedAgain = await request(
-        "/auth/sign-up/email",
-        { email: contested, name: "Cap", password },
-        undefined,
-        { "CF-Connecting-IP": "203.0.113.221" },
-      );
-      expect(reservedAgain.status).toBe(200);
-      expect(await counter()).toBe(20);
     } finally {
       await db
         .prepare("DELETE FROM request_limits WHERE key=?")

@@ -172,6 +172,8 @@ export const USER_RESTRICT_REFERENCES = [
 // They cannot reach app data, so remove them after a week. Invitation-era and
 // code-confirmed accounts, and anything that owns or is part of shared data,
 // stay. One statement; session/account rows cascade.
+// Up to 200 accounts a day; keep this above DAILY_SIGNUP_CAP (packages/auth)
+// so the cleanup keeps pace if that cap is raised.
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   // Without login codes sessions are confirmed automatically and
   // login_confirmed_at is never set, so every real user would look unused.
