@@ -824,43 +824,75 @@ describe("registration and login email confirmation in Workers", () => {
 });
 
 describe("confirmation mail pool choice", () => {
-  const user = async (id: string, verified: number, createdAt: number) =>
+  const user = async (
+    id: string,
+    verified: number,
+    createdAt: number,
+    loginConfirmedAt: number | null,
+  ) =>
     db
       .prepare(
-        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at) VALUES(?,?,?,?,?,?,?)",
       )
-      .bind(id, id, `${id}@example.test`, verified, createdAt, createdAt)
+      .bind(
+        id,
+        id,
+        `${id}@example.test`,
+        verified,
+        createdAt,
+        createdAt,
+        loginConfirmedAt,
+      )
       .run();
-  it("charges brand-new accounts to the sign-up pool even when the provider verified the email", async () => {
+  it("uses the login pool only for accounts that have passed a code before", async () => {
     const { confirmationPool } = await import(
       "../packages/auth/src/login-confirmation"
     );
     const now = Date.now();
     const env = { DB: db } as never;
-    await user("pool-new-google", 1, now);
-    await user("pool-unverified-old", 0, now - 3 * 86_400_000);
-    await user("pool-returning", 1, now - 2 * 86_400_000);
-    await user("pool-confirmed-today", 1, now);
-    await db
+    // A provider-verified account that never passed a code stays in the
+    // sign-up pool however old it is.
+    await user("pool-new-google", 1, now, null);
+    await user("pool-aged-google", 1, now - 3 * 86_400_000, null);
+    await user("pool-returning", 1, now - 2 * 86_400_000, now - 86_400_000);
+    expect(await confirmationPool(env, "pool-new-google")).toBe("signup");
+    expect(await confirmationPool(env, "pool-aged-google")).toBe("signup");
+    expect(await confirmationPool(env, "pool-returning")).toBe("login");
+  });
+  it("records the first passed code on the account", async () => {
+    const before = await db
       .prepare(
-        "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id,email_confirmed) VALUES('pool-confirmed-session',?,?,?,?,?,1)",
+        "SELECT COUNT(*) AS n FROM user WHERE login_confirmed_at IS NOT NULL",
       )
-      .bind(
-        now + 86_400_000,
-        "pool-confirmed-token",
-        now,
-        now,
-        "pool-confirmed-today",
-      )
-      .run();
-    expect(await confirmationPool(env, "pool-new-google", now)).toBe("signup");
-    expect(await confirmationPool(env, "pool-unverified-old", now)).toBe(
-      "signup",
-    );
-    expect(await confirmationPool(env, "pool-returning", now)).toBe("login");
-    expect(await confirmationPool(env, "pool-confirmed-today", now)).toBe(
-      "login",
-    );
+      .first<{ n: number }>();
+    const account = await signup();
+    expect(
+      (
+        await db
+          .prepare("SELECT login_confirmed_at AS at FROM user WHERE email=?")
+          .bind(account.email)
+          .first<{ at: number | null }>()
+      )?.at,
+    ).toBeNull();
+    const code = await send(account);
+    await request("/auth/confirmation/verify", { code }, account.cookie);
+    expect(
+      (
+        await db
+          .prepare("SELECT login_confirmed_at AS at FROM user WHERE email=?")
+          .bind(account.email)
+          .first<{ at: number | null }>()
+      )?.at,
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM user WHERE login_confirmed_at IS NOT NULL",
+          )
+          .first<{ n: number }>()
+      )?.n,
+    ).toBe((before?.n ?? 0) + 1);
   });
 });
 

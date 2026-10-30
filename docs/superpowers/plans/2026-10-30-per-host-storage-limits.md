@@ -4,7 +4,7 @@
 
 **Goal:** 添付の容量を「ホストが持つ全プロジェクトの合計」で数え、ホストごとの上限（既定 1GiB）と、アプリ全体の安全上限を守る。
 
-**Architecture:** 新しい表 `storage_limits` と、`projects.host_id` の補完と索引をマイグレーション 0023 で入れる。上限の SQL と使用量の取得は `packages/api/src/storage.ts` にまとめ、アップロードの予約の INSERT（`apps/server/src/files.ts`）の条件と、新しい API `storage.usage` の両方から使う。Web とアプリの設定画面に使用量を出す。
+**Architecture:** 新しい表 `storage_limits` と、`projects.host_id` の補完と索引をマイグレーション 0024 で入れる。上限の SQL と使用量の取得は `packages/api/src/storage.ts` にまとめ、アップロードの予約の INSERT（`apps/server/src/files.ts`）の条件と、新しい API `storage.usage` の両方から使う。Web とアプリの設定画面に使用量を出す。
 
 **Tech Stack:** Cloudflare Workers、D1、R2、oRPC、drizzle（スキーマ定義のみ）、vitest＋Miniflare、Playwright、React、Expo
 
@@ -36,20 +36,20 @@
 
 ---
 
-### Task 1: マイグレーション 0023（`storage_limits`、`host_id` の補完、索引）
+### Task 1: マイグレーション 0024（`storage_limits`、`host_id` の補完、索引）
 
 **Files:**
-- Create: `packages/db/migrations/0023_storage_limits.sql`
+- Create: `packages/db/migrations/0024_storage_limits.sql`
 - Modify: `packages/db/src/schema/app.ts`（`storageLimits` の表、`projects` に `index("project_host_idx").on(t.hostId)`）
-- Modify: `tests/integration.test.ts:~195`（`beforeAll` のマイグレーションの一覧の最後に `0023_storage_limits.sql` を足す）
-- Create: `tests/storage-limits.test.ts`（Miniflare の準備は `tests/project-lifecycle.test.ts:79-111` と同じ。ただしマイグレーションは 0022 まで → seed → このテストの古いデータ → 0023 の順に流す。バインディングに `STORAGE_TOTAL_LIMIT_BYTES: "1000000"` を入れる）
+- Modify: `tests/integration.test.ts:~195`（`beforeAll` のマイグレーションの一覧の最後に `0024_storage_limits.sql` を足す）
+- Create: `tests/storage-limits.test.ts`（Miniflare の準備は `tests/project-lifecycle.test.ts:79-111` と同じ。ただしマイグレーションは 0023 まで → seed → このテストの古いデータ → 0024 の順に流す。バインディングに `STORAGE_TOTAL_LIMIT_BYTES: "1000000"` を入れる）
 
 **Interfaces:**
 - Produces: 表 `storage_limits(user_id TEXT PRIMARY KEY REFERENCES user(id) ON DELETE CASCADE, bytes INTEGER NOT NULL CHECK(bytes>0), updated_at TEXT NOT NULL)`。drizzle の `storageLimits`（`userId`、`bytes`、`updatedAt`）。索引 `project_host_idx`。
 
 - [ ] **Step 1: 失敗するテストを書く**
 
-0023 を流す前に、次を入れておく:
+0024 を流す前に、次を入れておく:
 - 管理者が2人のプロジェクト `project-two-admins`
 - `project-web` に `size=2147483648` の添付の行 `legacy-big`
 
@@ -72,7 +72,7 @@ describe("storage limit migration", () => {
 - [ ] **Step 2: 失敗を確かめる**
 
 Run: `bun run --cwd apps/server build && bunx vitest run tests/storage-limits.test.ts`
-Expected: FAIL（0023 が無い）
+Expected: FAIL（0024 が無い）
 
 - [ ] **Step 3: マイグレーションとスキーマを書く**
 
