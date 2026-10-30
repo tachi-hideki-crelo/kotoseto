@@ -36,7 +36,7 @@ it("marks only accounts with evidence of a passed login code as confirmed", asyn
         )
         .bind(`${userId}-${provider}`, userId, provider, userId, now, now)
         .run();
-    const session = (userId: string, confirmed: number) =>
+    const session = (userId: string, confirmed: number, createdAt = now) =>
       db
         .prepare(
           "INSERT INTO session(id,token,user_id,created_at,updated_at,expires_at,email_confirmed) VALUES(?,?,?,?,?,?,?)",
@@ -45,8 +45,8 @@ it("marks only accounts with evidence of a passed login code as confirmed", asyn
           `${userId}-session`,
           `${userId}-token`,
           userId,
-          now,
-          now,
+          createdAt,
+          createdAt,
           now + 60_000,
           confirmed,
         )
@@ -62,6 +62,11 @@ it("marks only accounts with evidence of a passed login code as confirmed", asyn
     await user("abandoned-google", 1);
     await account("abandoned-google", "google");
     await session("abandoned-google", 0);
+    // Sessions from before the confirmation code existed were all marked
+    // confirmed by 0014, so they are not evidence of a passed code.
+    await user("legacy-session", 1);
+    await account("legacy-session", "google");
+    await session("legacy-session", 1, Date.UTC(2026, 9, 10));
     await user("unverified-password", 0);
     await account("unverified-password", "credential");
     await apply(db, "packages/db/migrations/0023_login_confirmed.sql");

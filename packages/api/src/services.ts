@@ -265,7 +265,7 @@ export async function bootstrapWorkspace(ctx: Context) {
   const workspaceId = "workspace-main";
   if (
     !ctx.env.OWNER_EMAIL ||
-    ctx.user.email.toLowerCase() !== ctx.env.OWNER_EMAIL.toLowerCase()
+    ctx.user.email.toLowerCase() !== ctx.env.OWNER_EMAIL.trim().toLowerCase()
   ) {
     // Everyone else joins the single shared workspace once the owner has created it.
     // A user who already belongs to a workspace needs no write on later snapshots.
