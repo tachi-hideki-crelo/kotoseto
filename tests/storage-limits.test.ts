@@ -1,8 +1,48 @@
 import { readdir, readFile } from "node:fs/promises";
+import { createORPCClient } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AppRouterClient } from "../packages/api/src/routers/index";
+import { storageTotalLimit } from "../packages/api/src/storage";
 
 let mf: Miniflare, db: D1Database;
+function client(user = "demo-owner"): AppRouterClient {
+  return createORPCClient(
+    new RPCLink({
+      url: "http://localhost/api/rpc",
+      fetch: async (request, init) => {
+        const input = new Request(request, init);
+        input.headers.set("Cookie", `taskroom_dev=${user}`);
+        return mf.dispatchFetch(input.url, {
+          method: input.method,
+          headers: Object.fromEntries(input.headers),
+          body: input.method === "GET" ? undefined : await input.arrayBuffer(),
+        }) as unknown as Promise<Response>;
+      },
+    }),
+  );
+}
+const owner = client(),
+  member = client("demo-member");
+async function upload(
+  id: string,
+  project = "project-web",
+  user = "demo-owner",
+  body: string | Uint8Array = "%PDF-1.7\nexample",
+  name = "sample.pdf",
+) {
+  return mf.dispatchFetch(`http://localhost/api/files/${project}`, {
+    method: "POST",
+    headers: {
+      Cookie: `taskroom_dev=${user}`,
+      "Content-Type": "application/pdf",
+      "X-Upload-Id": id,
+      "X-File-Name": encodeURIComponent(name),
+    },
+    body,
+  });
+}
 async function run(sql: string, separator: string) {
   for (const statement of sql
     .split(separator)
@@ -74,5 +114,35 @@ describe("storage limit migration", () => {
     });
     await db.prepare("DELETE FROM attachments WHERE id='legacy-big'").run();
     await db.prepare("DELETE FROM storage_limits").run();
+  });
+});
+
+describe("storage usage", () => {
+  it("counts every attachment in projects the user hosts, including members' uploads", async () => {
+    const body = `%PDF-1.7\n${"x".repeat(1000)}`;
+    const response = await upload(
+      crypto.randomUUID(),
+      "project-web",
+      "demo-member",
+      body,
+    );
+    expect(response.status).toBe(200);
+    expect(await owner.storage.usage()).toMatchObject({
+      limitBytes: 1073741824,
+    });
+    expect((await owner.storage.usage()).usedBytes).toBe(body.length);
+    expect((await member.storage.usage()).usedBytes).toBe(0);
+    await db
+      .prepare("DELETE FROM attachments WHERE project_id='project-web'")
+      .run();
+  });
+  it("falls back to 100GiB when the total limit setting is missing or invalid", () => {
+    expect(storageTotalLimit({})).toBe(107374182400);
+    expect(storageTotalLimit({ STORAGE_TOTAL_LIMIT_BYTES: "-1" })).toBe(
+      107374182400,
+    );
+    expect(storageTotalLimit({ STORAGE_TOTAL_LIMIT_BYTES: "1000000" })).toBe(
+      1000000,
+    );
   });
 });

@@ -5,6 +5,7 @@ import {
   DEFAULT_LAYOUT,
   DEFAULT_SUMMARY_CARDS,
   filterTasks,
+  formatStorageBytes,
   hasDescription,
   isTaskVisible,
   layoutSaveSchema,
@@ -510,5 +511,15 @@ describe("retired card view", () => {
     });
     expect(parsed.type).toBe("list");
     expect(parsed).not.toHaveProperty("taskOrder");
+  });
+});
+
+describe("storage size formatting", () => {
+  it("formats storage sizes for the settings screen", () => {
+    expect(formatStorageBytes(0)).toBe("0MB");
+    expect(formatStorageBytes(300 * 1024)).toBe("0.3MB");
+    expect(formatStorageBytes(320 * 1024 * 1024)).toBe("320MB");
+    expect(formatStorageBytes(1073741824)).toBe("1GB");
+    expect(formatStorageBytes(1610612736)).toBe("1.5GB");
   });
 });

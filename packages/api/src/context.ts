@@ -24,6 +24,7 @@ export interface Env {
   EXPO_PUSH_ACCESS_TOKEN?: string;
   ANDROID_RELEASE?: string;
   GOOGLE_CALENDAR_ENABLED?: string;
+  STORAGE_TOTAL_LIMIT_BYTES?: string;
 }
 export interface Context {
   env: Env;

@@ -1,0 +1,76 @@
+import type { Context, Env } from "./context";
+import { sql } from "./services";
+
+export const DEFAULT_STORAGE_LIMIT_BYTES = 1073741824;
+const DEFAULT_TOTAL_LIMIT_BYTES = 107374182400;
+
+export function storageTotalLimit(
+  env: Pick<Env, "STORAGE_TOTAL_LIMIT_BYTES">,
+): number {
+  const raw = env.STORAGE_TOTAL_LIMIT_BYTES;
+  if (!raw || !/^\d+$/.test(raw.trim())) return DEFAULT_TOTAL_LIMIT_BYTES;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value > 0
+    ? value
+    : DEFAULT_TOTAL_LIMIT_BYTES;
+}
+
+/** Bytes of every attachment in projects hosted by the bound user id. */
+export const hostUsageSql =
+  "(SELECT COALESCE(SUM(a.size),0) FROM attachments a JOIN projects p ON p.id=a.project_id WHERE p.host_id=?)";
+/** The bound host's limit, defaulting to 1GiB when no row exists. */
+export const hostLimitSql = `COALESCE((SELECT bytes FROM storage_limits WHERE user_id=?),${DEFAULT_STORAGE_LIMIT_BYTES})`;
+/** Bytes used across the whole service (attachments and avatars). */
+export const totalUsageSql =
+  "((SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars))";
+
+export async function storageUsage(
+  ctx: Context,
+): Promise<{ usedBytes: number; limitBytes: number }> {
+  const row = await sql(
+    ctx,
+    `SELECT ${hostUsageSql} AS usedBytes, ${hostLimitSql} AS limitBytes`,
+    ctx.user.id,
+    ctx.user.id,
+  ).first<{ usedBytes: number; limitBytes: number }>();
+  return {
+    usedBytes: Number(row?.usedBytes ?? 0),
+    limitBytes: Number(row?.limitBytes ?? DEFAULT_STORAGE_LIMIT_BYTES),
+  };
+}
+
+export type UploadBlock = {
+  reason: "no_host" | "host_limit" | "total_limit";
+  isHost: boolean;
+  limitBytes: number;
+};
+
+/** Explains why an upload reservation failed; null when no limit applies. */
+export async function uploadBlock(
+  ctx: Context,
+  projectId: string,
+  size: number,
+): Promise<UploadBlock | null> {
+  const project = await sql(
+    ctx,
+    "SELECT host_id AS hostId FROM projects WHERE id=?",
+    projectId,
+  ).first<{ hostId: string | null }>();
+  if (!project) return null;
+  if (!project.hostId)
+    return { reason: "no_host", isHost: false, limitBytes: 0 };
+  const isHost = project.hostId === ctx.user.id;
+  const usage = await sql(
+    ctx,
+    `SELECT ${hostUsageSql} AS hostUsed, ${hostLimitSql} AS hostLimit, ${totalUsageSql} AS totalUsed`,
+    project.hostId,
+    project.hostId,
+  ).first<{ hostUsed: number; hostLimit: number; totalUsed: number }>();
+  const hostLimit = Number(usage?.hostLimit ?? DEFAULT_STORAGE_LIMIT_BYTES);
+  if (Number(usage?.hostUsed ?? 0) + size > hostLimit)
+    return { reason: "host_limit", isHost, limitBytes: hostLimit };
+  const total = storageTotalLimit(ctx.env);
+  if (Number(usage?.totalUsed ?? 0) + size > total)
+    return { reason: "total_limit", isHost, limitBytes: total };
+  return null;
+}
