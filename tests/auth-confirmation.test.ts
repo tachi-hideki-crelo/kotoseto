@@ -299,6 +299,65 @@ describe("registration and login email confirmation in Workers", () => {
       );
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
   });
+  it("caps email sign-ups per UTC day without charging malformed requests", async () => {
+    const key = `signup:service:day:${Math.floor(Date.now() / 86_400_000)}`;
+    const setCount = (count: number) =>
+      db
+        .prepare(
+          "INSERT INTO request_limits(key,count,expires_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET count=excluded.count",
+        )
+        .bind(key, count, Date.now() + 2 * 86_400_000)
+        .run();
+    const counter = async () =>
+      (
+        await db
+          .prepare("SELECT count FROM request_limits WHERE key=?")
+          .bind(key)
+          .first<{ count: number }>()
+      )?.count;
+    try {
+      await setCount(50);
+      const email = unique();
+      const full = await request(
+        "/auth/sign-up/email",
+        { email, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.210" },
+      );
+      expect(full.status).toBe(429);
+      expect(await full.text()).toContain(
+        "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
+      );
+      expect(
+        await db
+          .prepare("SELECT id FROM user WHERE email=?")
+          .bind(email)
+          .first(),
+      ).toBeNull();
+      await setCount(10);
+      const malformed = await request(
+        "/auth/sign-up/email",
+        { email: "not-an-email", name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.211" },
+      );
+      expect(malformed.status).toBe(400);
+      expect(await counter()).toBe(10);
+      const open = await request(
+        "/auth/sign-up/email",
+        { email, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.212" },
+      );
+      expect(open.status).toBe(200);
+      expect(await counter()).toBe(11);
+    } finally {
+      await db
+        .prepare("DELETE FROM request_limits WHERE key=?")
+        .bind(key)
+        .run();
+    }
+  });
   it("cannot inject a confirmed session; denies task data, files, widgets, sync and account edits before the code", async () => {
     const user = await signup(undefined, {
       emailConfirmed: true,

@@ -12,6 +12,8 @@ import type { OAuth2Tokens } from "better-auth/oauth2";
 import { z } from "zod";
 import { confirmationEnabled, emailReady, sendAuthEmail } from "./email";
 
+const DAILY_SIGNUP_CAP = 50;
+
 export interface AuthConfig {
   DB: D1Database;
   APP_ORIGIN: string;
@@ -181,6 +183,23 @@ export function createAuth(
               message: "名前とメールアドレスを確認してください。",
             });
           ctx.body.name = body.data.name;
+          // One shared daily cap on email sign-ups so many IPs together cannot
+          // use up the sign-up mail pool or grow never-confirmed rows. It is
+          // charged after validation, so malformed requests never consume it.
+          const now = Date.now();
+          const signups = await env.DB.prepare(
+            "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+          )
+            .bind(
+              `signup:service:day:${Math.floor(now / 86_400_000)}`,
+              now + 2 * 86_400_000,
+            )
+            .first<{ count: number }>();
+          if (!signups || signups.count > DAILY_SIGNUP_CAP)
+            throw new APIError("TOO_MANY_REQUESTS", {
+              message:
+                "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
+            });
         }
         const publicPaths = [
           "/get-session",
