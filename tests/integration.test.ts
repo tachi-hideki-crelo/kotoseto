@@ -2264,9 +2264,27 @@ describe("authentication, rate limit and backup verification", () => {
       expect(
         await unset(session, { path: "/sign-in/email" } as never),
       ).toMatchObject({ data: { emailConfirmed: false } });
+      // The owner address must never be configured as the bypass.
+      const owner = hookFor({ REVIEW_ACCOUNT_EMAIL: " OWNER@example.test " });
+      expect(
+        await owner(
+          { userId: "demo-owner" } as never,
+          {
+            path: "/sign-in/email",
+          } as never,
+        ),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      // A row that has never confirmed its address does not get the bypass.
+      await db
+        .prepare("UPDATE user SET email_verified=0 WHERE id='review-user'")
+        .run();
+      expect(
+        await create(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
+      await db.prepare("DELETE FROM user WHERE id='review-user'").run();
     }
   });
   it("never uses a development identity in production and limits repeated writes", async () => {

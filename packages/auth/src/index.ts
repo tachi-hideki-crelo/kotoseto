@@ -212,12 +212,18 @@ export function createAuth(
           before: async (session, context) => {
             if (!confirmationEnabled(env))
               return { data: { ...session, emailConfirmed: true } };
-            // Store reviewers cannot receive the code: exactly one configured
-            // address skips it, and only for the password sign-in endpoint.
+            // Store reviewers cannot receive the code: exactly one configured,
+            // already verified address skips it, only for the password sign-in
+            // endpoint, and never when it is the owner's address.
             const reviewEmail = env.REVIEW_ACCOUNT_EMAIL?.trim().toLowerCase();
-            if (reviewEmail && context?.path === "/sign-in/email") {
+            const ownerEmail = env.OWNER_EMAIL?.trim().toLowerCase();
+            if (
+              reviewEmail &&
+              reviewEmail !== ownerEmail &&
+              context?.path === "/sign-in/email"
+            ) {
               const row = await env.DB.prepare(
-                "SELECT email FROM user WHERE id=?",
+                "SELECT email FROM user WHERE id=? AND email_verified=1",
               )
                 .bind(session.userId)
                 .first<{ email: string }>();
