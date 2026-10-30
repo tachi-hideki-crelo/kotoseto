@@ -105,12 +105,20 @@ export async function sendLoginConfirmation(
     logConfirmation("send", "skipped_ineligible");
     return { ...(await confirmationStatus(env, identity)), sent: false };
   }
+  // Unverified accounts can be created anonymously, so their codes draw from
+  // the capped sign-up pool; verified users keep the login reserve.
+  const verified = await env.DB.prepare(
+    "SELECT 1 FROM user WHERE id=? AND email_verified=1",
+  )
+    .bind(identity.userId)
+    .first();
   try {
     await sendAuthEmail(env, {
       email: identity.email,
       purpose: "confirmation",
       code,
       id: nonce,
+      pool: verified ? "login" : "signup",
     });
   } catch (cause) {
     logConfirmation(

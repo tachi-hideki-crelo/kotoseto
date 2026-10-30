@@ -806,3 +806,122 @@ describe("registration and login email confirmation in Workers", () => {
     ).toBe(403);
   });
 });
+
+describe("shared mail quota pools", () => {
+  // Fixed future days keep these counters apart from the HTTP tests above.
+  const at = (day: number, minute = 0) =>
+    Date.UTC(2031, 0, day, 3) + minute * 60_000;
+  const env = () => ({ DB: db, BETTER_AUTH_SECRET: "test-only-pool-secret" });
+  const dayCount = async (prefix: string, now: number) =>
+    (
+      await db
+        .prepare("SELECT count FROM request_limits WHERE key=?")
+        .bind(`${prefix}:${Math.floor(now / 86_400_000)}`)
+        .first<{ count: number }>()
+    )?.count ?? 0;
+  const limited = { status: "TOO_MANY_REQUESTS" };
+  it("keeps login codes sendable after the sign-up pool is exhausted without burning global quota", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const now = at(1);
+    for (let i = 0; i < 30; i++)
+      await reserveMail(env(), `pool-signup-${i}@example.test`, now, "signup");
+    await expect(
+      reserveMail(env(), "pool-signup-30@example.test", now, "signup"),
+    ).rejects.toMatchObject(limited);
+    expect(await dayCount("mail:service:day", now)).toBe(30);
+    await expect(
+      reserveMail(env(), "pool-login@example.test", now, "login"),
+    ).resolves.toBeUndefined();
+    expect(await dayCount("mail:service:day", now)).toBe(31);
+  });
+  it("caps password reset at 15 and invitation mail at 25 per day", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    for (const [pool, cap, day] of [
+      ["reset", 15, 2],
+      ["invitation", 25, 3],
+    ] as const) {
+      const now = at(day);
+      for (let i = 0; i < cap; i++)
+        await reserveMail(env(), `pool-${pool}-${i}@example.test`, now, pool);
+      await expect(
+        reserveMail(env(), `pool-${pool}-${cap}@example.test`, now, pool),
+      ).rejects.toMatchObject(limited);
+      expect(await dayCount(`mail:pool:${pool}:day`, now)).toBe(cap + 1);
+      expect(await dayCount("mail:service:day", now)).toBe(cap);
+    }
+  });
+  it("reserves at least 20 daily sends for verified users' login codes", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const now = at(4);
+    for (const [pool, cap] of [
+      ["signup", 30],
+      ["reset", 15],
+      ["invitation", 25],
+    ] as const)
+      for (let i = 0; i <= cap; i++)
+        await reserveMail(
+          env(),
+          `reserve-${pool}-${i}@example.test`,
+          now,
+          pool,
+        ).catch(() => undefined);
+    expect(await dayCount("mail:service:day", now)).toBe(70);
+    for (let i = 0; i < 20; i++)
+      await reserveMail(env(), `reserve-login-${i}@example.test`, now, "login");
+    await expect(
+      reserveMail(env(), "reserve-login-20@example.test", now, "login"),
+    ).rejects.toMatchObject(limited);
+  });
+  it("still applies the per-recipient minute and hour limits", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const email = "pool-recipient@example.test";
+    await reserveMail(env(), email, at(5), "login");
+    await expect(
+      reserveMail(env(), email, at(5), "login"),
+    ).rejects.toMatchObject(limited);
+    for (let minute = 1; minute < 5; minute++)
+      await reserveMail(env(), email, at(5, minute), "signup");
+    await expect(
+      reserveMail(env(), email, at(5, 5), "reset"),
+    ).rejects.toMatchObject(limited);
+  });
+  it("charges unverified users' codes to the sign-up pool, verified users' codes to the login pool and resets to the reset pool", async () => {
+    const now = Date.now();
+    const pool = (name: string) => dayCount(`mail:pool:${name}:day`, now);
+    const user = await signup();
+    const before = await pool("signup");
+    const code = await send(user);
+    expect(await pool("signup")).toBe(before + 1);
+    await request("/auth/confirmation/verify", { code }, user.cookie);
+    const login = await request("/auth/sign-in/email", {
+      email: user.email,
+      password,
+    });
+    mail.delete(user.email);
+    await db
+      .prepare(
+        "DELETE FROM request_limits WHERE key LIKE 'mail:recipient:%:minute:%'",
+      )
+      .run();
+    const service = await dayCount("mail:service:day", now);
+    await send({ email: user.email, cookie: cookies(login) });
+    expect(await pool("signup")).toBe(before + 1);
+    expect(await pool("login")).toBe(0);
+    expect(await dayCount("mail:service:day", now)).toBe(service + 1);
+    const resets = await pool("reset");
+    await db
+      .prepare(
+        "DELETE FROM request_limits WHERE key LIKE 'mail:recipient:%:minute:%'",
+      )
+      .run();
+    expect(
+      (
+        await request("/auth/request-password-reset", {
+          email: user.email,
+          redirectTo: `${origin}/reset-password`,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await pool("reset")).toBe(resets + 1);
+  });
+});

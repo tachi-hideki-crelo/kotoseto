@@ -96,7 +96,7 @@ export async function deliverInvitation(ctx: Context, id: string, url: string) {
             "招待メールの送信回数が上限に達しました。時間をおいて再試行してください。",
         });
     }
-    await reserveMail(ctx.env, invitation.email, now.getTime());
+    await reserveMail(ctx.env, invitation.email, now.getTime(), "invitation");
     await deliverEmail(ctx.env, {
       email: invitation.email,
       id: `invitation-${id}`,

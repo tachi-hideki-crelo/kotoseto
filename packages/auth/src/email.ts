@@ -43,18 +43,34 @@ export async function codeDigest(secret: string, value: string) {
 }
 // Count reservations, including uncertain delivery, to stay below Resend Free's
 // daily quota. Recipient keys contain a keyed hash rather than an address.
+// Anonymous-reachable pools have daily sub-caps (30+15+25) so at least 20 of
+// the shared 90 always remain for verified users' login codes.
+export type MailPool = "login" | "signup" | "reset" | "invitation";
+const POOL_CAPS: Record<MailPool, number | null> = {
+  login: null,
+  signup: 30,
+  reset: 15,
+  invitation: 25,
+};
 export async function reserveMail(
   env: EmailConfig,
   email: string,
   now: number,
+  pool: MailPool,
 ) {
   const recipient = await codeDigest(
     env.BETTER_AUTH_SECRET,
     `mail:${email.toLowerCase()}`,
   );
+  const cap = POOL_CAPS[pool];
+  // The pool key is checked before the global key, so a request rejected by
+  // its pool cap never consumes the shared daily budget.
   for (const [prefix, window, max] of [
     [`mail:recipient:${recipient}:minute`, 60_000, 1],
     [`mail:recipient:${recipient}:hour`, 3_600_000, 5],
+    ...(cap === null
+      ? []
+      : ([[`mail:pool:${pool}:day`, 86_400_000, cap]] as const)),
     ["mail:service:day", 86_400_000, 90],
   ] as const) {
     const row = await env.DB.prepare(
@@ -70,7 +86,7 @@ export async function reserveMail(
   }
 }
 type AuthMail = { email: string; id: string } & (
-  | { purpose: "confirmation"; code: string }
+  | { purpose: "confirmation"; code: string; pool: "login" | "signup" }
   | { purpose: "reset"; url: string }
 );
 export async function sendAuthEmail(env: EmailConfig, data: AuthMail) {
@@ -79,7 +95,12 @@ export async function sendAuthEmail(env: EmailConfig, data: AuthMail) {
       message: "確認メールの送信設定が準備中です。",
     });
   z.email().parse(data.email);
-  await reserveMail(env, data.email, Date.now());
+  await reserveMail(
+    env,
+    data.email,
+    Date.now(),
+    data.purpose === "confirmation" ? data.pool : "reset",
+  );
   const text =
     data.purpose === "confirmation"
       ? `コトセトの確認コードは ${data.code} です。\n\n登録・ログイン画面で入力してください。有効期限は5分です。\n心当たりがない場合は、このメールを破棄してください。`
