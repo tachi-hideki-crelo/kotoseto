@@ -163,6 +163,29 @@ describe("invitation links", () => {
         .bind(id)
         .first<{ a: string | null }>()
     )?.a;
+  it("keeps legacy-format invitation links bound to their address", async () => {
+    // Invitations from before 0015 record the host, not the real creator, as
+    // inviter_id, so departure cannot revoke them by creator; their links keep
+    // requiring the invited address.
+    const other = await invite("legacy-other@example.test");
+    const own = await invite("newcomer@example.test");
+    await db
+      .prepare("UPDATE invitations SET mail_status='legacy' WHERE id IN (?,?)")
+      .bind(other.id, own.id)
+      .run();
+    await expect(
+      newcomer.invitations.accept({ token: other.token, operationId: op() }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await acceptedBy(other.id)).toBeNull();
+    expect(
+      (
+        await newcomer.invitations.accept({
+          token: own.token,
+          operationId: op(),
+        })
+      ).projectId,
+    ).toBe(own.project.id);
+  });
   it("lets a signed-in user with a different email accept a link once", async () => {
     const { project, id, token } = await invite("someone-else@example.test");
     expect(
