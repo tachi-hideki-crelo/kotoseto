@@ -1,6 +1,6 @@
 # コトセト / Kotoseto
 
-チームのタスクと会話を一か所で管理する、Webアプリです。Better T-Stackの生成基盤を使用し、Bun workspaces / Turborepoで構成しています。WebとAPIはCloudflare Workersの同一オリジンで配信します。
+チームのタスクと会話を一か所で管理するWebアプリです。Better T-Stackの生成基盤を使用し、Bun workspaces / Turborepoで構成しています。WebとAPIはCloudflare Workersの同一オリジンで配信します。
 
 ## 現在の範囲
 

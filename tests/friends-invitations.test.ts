@@ -682,6 +682,11 @@ describe("personal friends and invitation delivery", () => {
     expect(mail?.to).toEqual(["member@example.test"]);
     expect(mail?.text).toContain(invite.url);
     expect(mail?.text).toContain("招待メールの検証");
+    // Links are not bound to the recipient address; the mail must say so.
+    expect(mail?.text).toContain(
+      "リンクは、最初に開いてログインした1人が1回だけ使えます。",
+    );
+    expect(mail?.text).not.toContain("このメールアドレスで");
     expect(Date.parse(invite.expiresAt) - Date.now()).toBeGreaterThan(
       6.9 * 86400000,
     );
