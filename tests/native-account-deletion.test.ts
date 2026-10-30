@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/client";
 import { expect, it } from "vitest";
-import { deletionOutcomeUnknown } from "../packages/shared/src/account-deletion";
 import {
   deletedButLocalDataKept,
   localCleanupFailed,
@@ -10,6 +9,7 @@ import {
   clearStoredSession,
   sessionStorageKeys,
 } from "../apps/native/src/lib/session-storage";
+import { deletionOutcomeUnknown } from "../packages/shared/src/account-deletion";
 
 it("treats anything but a definite server rejection as an unknown outcome", () => {
   expect(deletionOutcomeUnknown(new TypeError("Network request failed"))).toBe(
