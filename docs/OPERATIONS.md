@@ -38,6 +38,15 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 
 プライバシーポリシー（`/privacy` の「6. 外部のサービスへの委託」）には、データベース・添付ファイル・バックアップの保存先を「アジア太平洋地域」と書いています。根拠は、2026-10-31（日本時間）にCloudflare APIで確認した、本番のD1 `taskroom` の `running_in_region: APAC`（読み取りレプリカは無効）と、R2 `taskroom-files`・`taskroom-backups` の `location: APAC` です。どちらも作成したときに決まり、あとから移りません。`wrangler.jsonc` には保存地域の設定が無いため、DBやバケットを作り直す・追加するときは、場所の指定（location hint）を `apac` にします。この指定は保証ではなく「できればその地域に置く」という扱いで、R2は、同じ名前のバケットを消して作り直すと、元の場所のままになります（[Cloudflare公式のR2の保存場所](https://developers.cloudflare.com/r2/reference/data-location/)）。そのため、作成したら、データを入れる前に同じ方法で場所を確認してください。別の地域になった場合や、D1の読み取りレプリカを有効にする場合は、データを入れる前にプライバシーポリシーを直します。
 
+### プライバシーポリシーに書いた保存期間
+
+「8. 保存期間と削除」の期間は、次の実装に合わせています。どれかを変えるときは、同じPRでポリシーも直してください。
+
+- 完了したタスクは完了から1年：`packages/db/src/task-retention.ts` の `taskExpirySql` と、`apps/server/src/jobs.ts` の `cleanupCompletedTasks`
+- 添付ファイルは投稿・完了から7日：`packages/shared/src/index.ts` の `ATTACHMENT_RETENTION_MS` と、`cleanupAttachments`
+- 確認を済ませていないアカウントは7日：`cleanupUnconfirmedUsers` の `7 * 86_400_000`
+- バックアップは最長約35日：上の「R2へ週1回コピーする」（直近4回分を保持）
+
 ## 審査用のアカウント
 
 App StoreとGoogle Playの審査担当者は確認メールを受け取れないため、Secret `REVIEW_ACCOUNT_EMAIL` に設定した1つのアドレスだけ、メールアドレスとパスワードのログイン（`/sign-in/email`）で6桁の確認コードを省略します。大文字・小文字は区別しません。省略するのは、確認コードを一度通して確認済みになったアカウントだけです。`OWNER_EMAIL` と同じアドレスを設定した場合は省略しません。GoogleやAppleでのログイン、ほかのアドレス、Secretが未設定のときは、これまでどおり確認コードが必要です。
