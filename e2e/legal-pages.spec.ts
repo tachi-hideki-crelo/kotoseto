@@ -29,20 +29,19 @@ test("privacy policy and terms open without signing in", async ({ page }) => {
   await expect(page).toHaveURL(/\/privacy$/);
 });
 
-test("the login screen links to the terms and the privacy policy", async ({
+test("the login screen opens the terms and the privacy policy in a new tab", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.getByRole("button", { name: /Googleで/ })).toBeVisible();
-  await page.getByRole("link", { name: "利用規約", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: "利用規約" }),
-  ).toBeVisible();
-  await page.goto("/");
-  await page
-    .getByRole("link", { name: "プライバシーポリシー", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: "プライバシーポリシー" }),
-  ).toBeVisible();
+  for (const name of ["利用規約", "プライバシーポリシー"]) {
+    // A new tab keeps what the visitor has typed on the login screen.
+    const [tab] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("link", { name, exact: true }).click(),
+    ]);
+    await expect(tab.getByRole("heading", { level: 1, name })).toBeVisible();
+    await tab.close();
+  }
+  await expect(page.getByRole("button", { name: /Googleで/ })).toBeVisible();
 });
