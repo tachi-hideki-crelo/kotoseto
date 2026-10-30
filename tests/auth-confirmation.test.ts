@@ -398,6 +398,24 @@ describe("registration and login email confirmation in Workers", () => {
       );
       expect(open.status).toBe(200);
       expect(await counter()).toBe(11);
+      // The cap is a hard limit: the 50th account is accepted, the 51st is
+      // refused, and the count never goes past 50.
+      await setCount(49);
+      const last = await request(
+        "/auth/sign-up/email",
+        { email: unique(), name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.218" },
+      );
+      expect(last.status).toBe(200);
+      const over = await request(
+        "/auth/sign-up/email",
+        { email: unique(), name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.219" },
+      );
+      expect(over.status).toBe(429);
+      expect(await counter()).toBe(50);
     } finally {
       await db
         .prepare("DELETE FROM request_limits WHERE key=?")
