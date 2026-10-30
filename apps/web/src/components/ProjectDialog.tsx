@@ -44,7 +44,7 @@ export default function ProjectDialog({
   const canManage = !project || isProjectHost(project, snapshot.user.id);
   const editDisabled = disabled || busy || !canManage;
   const [action, setAction] = useState<{
-    kind: "delete" | "leave" | "remove";
+    kind: "delete" | "leave" | "remove" | "transfer";
     userId?: string;
     name?: string;
   } | null>(null);
@@ -158,6 +158,12 @@ export default function ProjectDialog({
         await api.projects.delete({ id: project.id, operationId });
       else if (action.kind === "leave")
         await api.projects.leave({ projectId: project.id, operationId });
+      else if (action.userId && action.kind === "transfer")
+        await api.projects.transferHost({
+          projectId: project.id,
+          userId: action.userId,
+          operationId,
+        });
       else if (action.userId)
         await api.projects.removeMember({
           projectId: project.id,
@@ -172,10 +178,12 @@ export default function ProjectDialog({
           ? "プロジェクトを削除しました"
           : completed === "leave"
             ? "プロジェクトから退出しました"
-            : "メンバーを追放しました",
+            : completed === "transfer"
+              ? "ホストを譲りました"
+              : "メンバーを追放しました",
       );
       await onSaved();
-      if (completed !== "remove") onClose();
+      if (completed === "delete" || completed === "leave") onClose();
     } catch (err) {
       setActionError(errorMessage(err));
       setError(errorMessage(err));
@@ -347,6 +355,23 @@ export default function ProjectDialog({
                           : "ともだちリストに追加"}
                       </Button>
                     )}
+                    {canManage && p.id !== snapshot.user.id && (
+                      <Button
+                        variant="ghost"
+                        disabled={busy || disabled}
+                        aria-label={`${p.name}にホストを譲る`}
+                        onClick={() => {
+                          setActionError(null);
+                          setAction({
+                            kind: "transfer",
+                            userId: p.id,
+                            name: p.name,
+                          });
+                        }}
+                      >
+                        ホストを譲る
+                      </Button>
+                    )}
                     {canManage &&
                       p.id !== snapshot.user.id &&
                       p.id !== project.hostId && (
@@ -424,14 +449,18 @@ export default function ProjectDialog({
               ? "プロジェクトを削除"
               : action.kind === "leave"
                 ? "プロジェクトから退出"
-                : "メンバーを追放"
+                : action.kind === "transfer"
+                  ? "ホストを譲る"
+                  : "メンバーを追放"
           }
           confirmText={
             action.kind === "delete"
               ? "プロジェクトを削除する"
               : action.kind === "leave"
                 ? "退出する"
-                : "追放する"
+                : action.kind === "transfer"
+                  ? "譲る"
+                  : "追放する"
           }
           busy={busy}
           disabled={disabled}
@@ -440,14 +469,18 @@ export default function ProjectDialog({
           onConfirm={() => void runAction()}
         >
           <p>
-            {action.kind === "remove"
-              ? `「${action.name}」を「${project.name}」から追放しますか？`
-              : `「${project.name}」${action.kind === "delete" ? "を削除しますか？" : "から退出しますか？"}`}
+            {action.kind === "transfer"
+              ? `「${action.name}」にホストを譲りますか？`
+              : action.kind === "remove"
+                ? `「${action.name}」を「${project.name}」から追放しますか？`
+                : `「${project.name}」${action.kind === "delete" ? "を削除しますか？" : "から退出しますか？"}`}
           </p>
           <p className="form-hint">
             {action.kind === "delete"
               ? "タスク・チャット・添付・定期タスク設定が、チーム全員の共有データから削除されます。個人メモは残ります。この操作は取り消せません。"
-              : "このプロジェクトへのアクセスを失います。担当タスクは未割り当てになり、このメンバーが作成した定期タスクの自動追加を停止します。再参加にはホストからの新しい招待が必要です。"}
+              : action.kind === "transfer"
+                ? "譲ったあとは、プロジェクトの設定の変更・削除・メンバーの追放は新しいホストだけが行えます。元に戻すには、新しいホストから譲り返してもらう必要があります。"
+                : "このプロジェクトへのアクセスを失います。担当タスクは未割り当てになり、このメンバーが作成した定期タスクの自動追加を停止します。再参加にはホストからの新しい招待が必要です。"}
           </p>
         </ConfirmAction>
       )}

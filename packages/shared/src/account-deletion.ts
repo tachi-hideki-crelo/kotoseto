@@ -1,0 +1,75 @@
+import type { AccountDeletionPlan, accountDeletionInput } from "./index";
+
+export const ACCOUNT_DELETION_CONFIRMATION = "退会する";
+
+export type AccountDeletionChoice =
+  | { action: "transfer"; userId: string }
+  | { action: "delete" };
+export type AccountDeletionChoices = Record<
+  string,
+  AccountDeletionChoice | undefined
+>;
+
+function valid(
+  project: AccountDeletionPlan["shared"][number],
+  choice: AccountDeletionChoice | undefined,
+) {
+  if (!choice) return false;
+  if (choice.action === "delete") return true;
+  return project.members.some((m) => m.id === choice.userId);
+}
+
+// Step 1 is done once every shared project has a delete choice or a
+// transfer target who is still a member of that project.
+export function canContinue(
+  plan: AccountDeletionPlan,
+  choices: AccountDeletionChoices,
+) {
+  return plan.shared.every((project) =>
+    valid(project, choices[project.projectId]),
+  );
+}
+
+export function confirmationMatches(text: string) {
+  return text.trim() === ACCOUNT_DELETION_CONFIRMATION;
+}
+
+// The `decisions` field of the delete request, in plan order. Projects
+// without a valid choice are left out (the server then rejects the request).
+export function decisionsFrom(
+  plan: AccountDeletionPlan,
+  choices: AccountDeletionChoices,
+): ReturnType<typeof accountDeletionInput.parse>["decisions"] {
+  return plan.shared.flatMap((project) => {
+    const choice = choices[project.projectId];
+    if (!choice || !valid(project, choice)) return [];
+    return [{ projectId: project.projectId, ...choice }];
+  });
+}
+
+// Screen text shared by the web dialog and info page and the app (spec ch.4).
+export const ACCOUNT_DELETION_ERASED = [
+  "名前",
+  "メールアドレス",
+  "アイコン",
+  "プロフィール",
+  "個人メモ",
+  "表示設定",
+  "ウィジェットの設定",
+  "通知",
+  "ともだちリスト",
+  "端末の登録",
+  "Googleカレンダー連携",
+  "自分だけのプロジェクト",
+  "削除を選んだプロジェクト",
+] as const;
+export const ACCOUNT_DELETION_KEPT =
+  "ほかの人のプロジェクトでの投稿・作ったタスク・添付（「退会したユーザー」と表示されます）";
+export const ACCOUNT_DELETION_GOOGLE_NOTE =
+  "コトセトが作った専用カレンダーは、Google カレンダーに残ります。不要な場合は、Google カレンダー側で削除してください。";
+export const ACCOUNT_DELETION_BACKUP_NOTE =
+  "消したデータは、最長で約35日後にバックアップからも消えます。";
+export const ACCOUNT_DELETION_NETWORK_ERROR =
+  "通信を確認して、もう一度お試しください。ログイン画面に戻った場合は、退会は完了しています";
+export const ACCOUNT_DELETION_CONFLICT =
+  "プロジェクトのメンバーが変わりました。退会の画面を開き直してください";

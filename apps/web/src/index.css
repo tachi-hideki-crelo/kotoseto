@@ -5120,3 +5120,72 @@ dialog::backdrop {
     padding: 8px;
   }
 }
+.info-page {
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+  padding: 32px 20px;
+  background: var(--background);
+}
+.info-card {
+  width: 640px;
+  max-width: 100%;
+  min-width: 0;
+  align-self: flex-start;
+  padding: 36px 40px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  line-height: 1.85;
+  font-size: 14px;
+}
+.info-card h1 {
+  font-size: 24px;
+  margin-bottom: 12px;
+}
+.info-card h2 {
+  font-size: 16px;
+  margin: 28px 0 8px;
+}
+.info-card ul,
+.info-card ol {
+  padding-left: 1.4em;
+}
+.info-card ul {
+  list-style: disc;
+}
+.info-card ol {
+  list-style: decimal;
+}
+.info-card p:has(> .info-link) {
+  margin-top: 16px;
+}
+.info-link {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.account-deletion h3 {
+  font-size: 15px;
+}
+.account-deletion h4 {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.account-deletion ul {
+  list-style: disc;
+  padding-left: 1.4em;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.account-deletion p {
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .info-card {
+    padding: 24px 20px;
+  }
+}

@@ -10,6 +10,7 @@ import { ThemeProvider } from "next-themes";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import App from "./App";
+import AccountDeletionInfo from "./components/AccountDeletionInfo";
 import UpdateNotice from "./components/UpdateNotice";
 import "./index.css";
 
@@ -27,8 +28,17 @@ const resetPasswordRoute = createRoute({
   path: "/reset-password",
   component: App,
 });
+const accountDeletionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/account-deletion",
+  component: AccountDeletionInfo,
+});
 const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, resetPasswordRoute]),
+  routeTree: rootRoute.addChildren([
+    indexRoute,
+    resetPasswordRoute,
+    accountDeletionRoute,
+  ]),
 });
 declare module "@tanstack/react-router" {
   interface Register {

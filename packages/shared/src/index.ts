@@ -15,6 +15,7 @@ import {
   recurrenceRuleSchema,
 } from "./recurrence";
 
+export * from "./account-deletion";
 export {
   calendarDateGrid,
   shiftCalendarMonth,
@@ -105,7 +106,6 @@ export const idSchema = z
   .max(100)
   .regex(/^[\w-]+$/);
 export const operationSchema = z.object({ operationId: z.uuid() });
-export const ACCOUNT_DELETION_CONFIRMATION = "退会する";
 export type AccountDeletionPlan = {
   // The service owner's account (OWNER_EMAIL) cannot be deleted.
   blocked: boolean;
