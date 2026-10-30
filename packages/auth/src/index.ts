@@ -23,6 +23,7 @@ export interface AuthConfig {
   RESEND_API_KEY?: string;
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
+  REVIEW_ACCOUNT_EMAIL?: string;
 }
 export function createAuth(
   env: AuthConfig,
@@ -208,9 +209,25 @@ export function createAuth(
     databaseHooks: {
       session: {
         create: {
-          before: async (session) => ({
-            data: { ...session, emailConfirmed: !confirmationEnabled(env) },
-          }),
+          before: async (session, context) => {
+            if (!confirmationEnabled(env))
+              return { data: { ...session, emailConfirmed: true } };
+            // Store reviewers cannot receive the code: exactly one configured
+            // address skips it, and only for the password sign-in endpoint.
+            const reviewEmail = env.REVIEW_ACCOUNT_EMAIL?.trim().toLowerCase();
+            if (reviewEmail && context?.path === "/sign-in/email") {
+              const row = await env.DB.prepare(
+                "SELECT email FROM user WHERE id=?",
+              )
+                .bind(session.userId)
+                .first<{ email: string }>();
+              if (row?.email.trim().toLowerCase() === reviewEmail) {
+                console.warn(JSON.stringify({ event: "review_account_login" }));
+                return { data: { ...session, emailConfirmed: true } };
+              }
+            }
+            return { data: { ...session, emailConfirmed: false } };
+          },
         },
       },
     },

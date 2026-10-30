@@ -2210,6 +2210,65 @@ describe("authentication, rate limit and backup verification", () => {
       "/sign-in/social": { window: 600, max: 20 },
     });
   });
+  it("skips the confirmation code only for the review account's password sign-in", async () => {
+    const { createAuth } = await import("../packages/auth/src/index");
+    const { createDb } = await import("../packages/db/src/index");
+    await db
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified) VALUES('review-user','Review','review@example.test',1)",
+      )
+      .run();
+    const base = {
+      DB: db,
+      APP_ENV: "production",
+      APP_ORIGIN: "https://taskroom.example.test",
+      BETTER_AUTH_SECRET: "test-only-auth-secret-not-used-in-any-deployment",
+      OWNER_EMAIL: "owner@example.test",
+      AUTH_EMAIL_ENABLED: "true",
+    };
+    const hookFor = (extra: { REVIEW_ACCOUNT_EMAIL?: string }) => {
+      const env = { ...base, ...extra };
+      const hook = createAuth(env, createDb(env)).options.databaseHooks?.session
+        ?.create?.before;
+      if (!hook) throw new Error("session create hook missing");
+      return hook;
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const create = hookFor({ REVIEW_ACCOUNT_EMAIL: "Review@Example.test" });
+      const session = { userId: "review-user" } as never;
+      expect(
+        await create(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: true } });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        JSON.stringify({ event: "review_account_login" }),
+      );
+      warn.mockClear();
+      expect(
+        await create(session, { path: "/callback/google" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      expect(await create(session, null as never)).toMatchObject({
+        data: { emailConfirmed: false },
+      });
+      expect(
+        await create(
+          { userId: "demo-member" } as never,
+          {
+            path: "/sign-in/email",
+          } as never,
+        ),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      expect(warn).not.toHaveBeenCalled();
+      const unset = hookFor({});
+      expect(
+        await unset(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
   it("never uses a development identity in production and limits repeated writes", async () => {
     const { isLocal, getIdentity, rateLimit } = await import(
       "../apps/server/src/security"
