@@ -44,7 +44,7 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 
 - 完了したタスクは完了から1年：`packages/db/src/task-retention.ts` の `taskExpirySql` と、`apps/server/src/jobs.ts` の `cleanupCompletedTasks`
 - 添付ファイルは投稿・完了から7日：`packages/shared/src/index.ts` の `ATTACHMENT_RETENTION_MS` と、`cleanupAttachments`
-- 確認を済ませていないアカウントは7日：`cleanupUnconfirmedUsers` の `7 * 86_400_000`
+- 確認を済ませていないアカウントは7日（データが無く、ログイン中でもないものだけ）：`cleanupUnconfirmedUsers` の `7 * 86_400_000` と除外の条件
 - バックアップは最長約35日：上の「R2へ週1回コピーする」（直近4回分を保持）
 
 ## 審査用のアカウント
