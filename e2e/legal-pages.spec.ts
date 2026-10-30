@@ -23,7 +23,7 @@ test("privacy policy and terms open without signing in", async ({ page }) => {
     ).toHaveAttribute("href", "/");
   }
   await page
-    .getByRole("navigation")
+    .getByRole("navigation", { name: "規約とポリシー" })
     .getByRole("link", { name: "プライバシーポリシー" })
     .click();
   await expect(page).toHaveURL(/\/privacy$/);
