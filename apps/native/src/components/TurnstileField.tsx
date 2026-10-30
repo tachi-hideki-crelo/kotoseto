@@ -53,10 +53,15 @@ export function TurnstileField({
           "about:blank",
           "about:srcdoc",
         ]}
-        // Only the top frame is pinned to the challenge page; Turnstile's own
-        // iframes load what they need (iOS asks about those too).
+        // Keep the WebView on the challenge page. iOS also asks about
+        // Turnstile's iframes (isTopFrame false); Android may not say which
+        // frame it is, so Cloudflare's challenge URLs are allowed by name.
         onShouldStartLoadWithRequest={(request) =>
-          request.isTopFrame === false || request.url.startsWith(PAGE)
+          request.isTopFrame === false ||
+          request.url.startsWith(PAGE) ||
+          request.url.startsWith("https://challenges.cloudflare.com/") ||
+          request.url === "about:blank" ||
+          request.url === "about:srcdoc"
         }
         onMessage={receive}
         onError={() => callbacks.current.onError()}
