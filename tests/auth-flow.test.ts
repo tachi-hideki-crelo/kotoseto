@@ -165,6 +165,14 @@ describe("shared Web and native authentication flow", () => {
     expect(flow.state.error).not.toContain("private");
     expect(authenticated).not.toHaveBeenCalled();
   });
+  it("does not mention invitations when a login is forbidden", async () => {
+    const { flow, request } = setup();
+    request.mockRejectedValueOnce(new AuthRequestError(403, "Forbidden"));
+    await flow.credentials("test@example.test", "test-password-123", "Test");
+    expect(flow.state.error).toBe(
+      "このアカウントではログインできません。別の方法でお試しください。",
+    );
+  });
   it("lets a user cancel a provisional session before switching methods", async () => {
     const { flow, cancel } = setup();
     await flow.load();

@@ -517,6 +517,13 @@ p {
 .settings-menu-row:hover {
   background: var(--accent);
 }
+.settings-menu-static {
+  margin: 0;
+  min-width: 0;
+}
+.settings-menu-static:hover {
+  background: transparent;
+}
 .settings-menu-icon {
   display: grid;
   place-items: center;

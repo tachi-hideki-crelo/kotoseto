@@ -77,18 +77,34 @@ export const workspaceMembers = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })],
 );
-export const projects = sqliteTable("projects", {
-  id: text().primaryKey(),
-  workspaceId: text("workspace_id")
-    .notNull()
-    .references(() => workspaces.id),
-  hostId: text("host_id").references(() => user.id),
-  name: text().notNull(),
-  description: text().notNull().default(""),
-  color: text().notNull(),
-  emoji: text(),
-  createdAt: text("created_at").notNull(),
-});
+export const projects = sqliteTable(
+  "projects",
+  {
+    id: text().primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    hostId: text("host_id").references(() => user.id),
+    name: text().notNull(),
+    description: text().notNull().default(""),
+    color: text().notNull(),
+    emoji: text(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("project_host_idx").on(t.hostId)],
+);
+// Per-host attachment quota override; hosts without a row use the default.
+export const storageLimits = sqliteTable(
+  "storage_limits",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    bytes: integer().notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [check("storage_limit_bytes_positive", sql`${t.bytes} > 0`)],
+);
 export const projectMembers = sqliteTable(
   "project_members",
   {
@@ -339,7 +355,10 @@ export const attachments = sqliteTable(
     ready: integer().notNull().default(0),
     createdAt: text("created_at").notNull(),
   },
-  (t) => [index("attachment_project_idx").on(t.projectId)],
+  (t) => [
+    index("attachment_project_idx").on(t.projectId),
+    index("attachment_object_key_idx").on(t.objectKey),
+  ],
 );
 // Survives project/attachment removal so failed R2 deletions can be retried.
 export const fileDeletions = sqliteTable(
@@ -347,6 +366,7 @@ export const fileDeletions = sqliteTable(
   {
     objectKey: text("object_key").primaryKey().notNull(),
     createdAt: text("created_at").notNull(),
+    size: integer().notNull().default(0),
   },
   (t) => [index("file_deletion_created_idx").on(t.createdAt, t.objectKey)],
 );

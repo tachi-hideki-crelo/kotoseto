@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { Miniflare, Response as RuntimeResponse } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { codeDigest } from "../packages/auth/src/email";
 import { GOOGLE_CALENDAR_SCOPES } from "../packages/shared/src/google-calendar";
 
 let mf: Miniflare, db: D1Database;
@@ -248,15 +249,14 @@ describe("registration and login email confirmation in Workers", () => {
       logger.mockRestore();
     }
   });
-  it("keeps registration invite-only and validates password/name on the server", async () => {
-    const denied = await request("/auth/sign-up/email", {
+  it("allows registration without an invitation and validates password/name on the server", async () => {
+    const open = await request("/auth/sign-up/email", {
       email: unique(),
       name: "Test",
       password,
     });
-    expect(denied.status).toBe(403);
+    expect(open.status).toBe(200);
     const email = unique();
-    await invite(email);
     expect(
       (
         await request("/auth/sign-up/email", {
@@ -283,6 +283,207 @@ describe("registration and login email confirmation in Workers", () => {
     expect(
       await db.prepare("SELECT id FROM user WHERE email=?").bind(email).first(),
     ).toBeNull();
+  });
+  it("rate-limits /sign-up/email to 5 per 10 minutes per IP", async () => {
+    const headers = { "CF-Connecting-IP": "203.0.113.200" };
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++)
+      statuses.push(
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: unique(), name: "Limit", password },
+            undefined,
+            headers,
+          )
+        ).status,
+      );
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+  it("caps email sign-ups per UTC day, charging only requests that create an account", async () => {
+    const key = `signup:service:day:${Math.floor(Date.now() / 86_400_000)}`;
+    const setCount = (count: number) =>
+      db
+        .prepare(
+          "INSERT INTO request_limits(key,count,expires_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET count=excluded.count",
+        )
+        .bind(key, count, Date.now() + 2 * 86_400_000)
+        .run();
+    const counter = async () =>
+      (
+        await db
+          .prepare("SELECT count FROM request_limits WHERE key=?")
+          .bind(key)
+          .first<{ count: number }>()
+      )?.count;
+    try {
+      await setCount(50);
+      const email = unique();
+      const full = await request(
+        "/auth/sign-up/email",
+        { email, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.210" },
+      );
+      expect(full.status).toBe(429);
+      expect(await full.text()).toContain(
+        "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
+      );
+      expect(
+        await db
+          .prepare("SELECT id FROM user WHERE email=?")
+          .bind(email)
+          .first(),
+      ).toBeNull();
+      await setCount(10);
+      const malformed = await request(
+        "/auth/sign-up/email",
+        { email: "not-an-email", name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.211" },
+      );
+      expect(malformed.status).toBe(400);
+      expect(await counter()).toBe(10);
+      const registered = unique();
+      await invite(registered);
+      expect(
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: registered, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": "203.0.113.213" },
+          )
+        ).status,
+      ).toBe(200);
+      expect(await counter()).toBe(11);
+      // Requests that fail after validation never create an account, so they
+      // do not consume the cap either.
+      const duplicate = await request(
+        "/auth/sign-up/email",
+        { email: registered, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.214" },
+      );
+      expect(duplicate.status).not.toBe(429);
+      const short = await request(
+        "/auth/sign-up/email",
+        { email: unique(), name: "Cap", password: "short" },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.215" },
+      );
+      expect(short.status).toBe(400);
+      expect(await counter()).toBe(11);
+      // Two concurrent sign-ups for the same new address create one account,
+      // so only that one is counted.
+      const racing = unique();
+      const raced = await Promise.all(
+        ["203.0.113.216", "203.0.113.217"].map((ip) =>
+          request(
+            "/auth/sign-up/email",
+            { email: racing, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": ip },
+          ),
+        ),
+      );
+      expect(raced.filter((res) => res.status === 200)).toHaveLength(1);
+      expect(await counter()).toBe(12);
+      await setCount(11);
+      await setCount(10);
+      const open = await request(
+        "/auth/sign-up/email",
+        { email, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.212" },
+      );
+      expect(open.status).toBe(200);
+      expect(await counter()).toBe(11);
+      // The cap is a hard limit: the 50th account is accepted, the 51st is
+      // refused, and the count never goes past 50.
+      await setCount(49);
+      const last = await request(
+        "/auth/sign-up/email",
+        { email: unique(), name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.218" },
+      );
+      expect(last.status).toBe(200);
+      const over = await request(
+        "/auth/sign-up/email",
+        { email: unique(), name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.219" },
+      );
+      expect(over.status).toBe(429);
+      expect(await counter()).toBe(50);
+      // Two different addresses at once with one slot left: exactly one wins.
+      await setCount(49);
+      const pair = await Promise.all(
+        ["203.0.113.222", "203.0.113.223"].map((ip) =>
+          request(
+            "/auth/sign-up/email",
+            { email: unique(), name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": ip },
+          ),
+        ),
+      );
+      expect(pair.map((res) => res.status).sort()).toEqual([200, 429]);
+      expect(await counter()).toBe(50);
+      // The slot and the address reservation are taken together in one D1
+      // batch: a refused request leaves no reservation behind, and an address
+      // holds a reservation only if it was counted.
+      const addressKey = async (email: string) =>
+        `signup:address:${Math.floor(Date.now() / 86_400_000)}:${await codeDigest(
+          "test-only-auth-secret-not-used-in-any-deployment",
+          email,
+        )}`;
+      const reservation = async (email: string) =>
+        db
+          .prepare("SELECT count FROM request_limits WHERE key=?")
+          .bind(await addressKey(email))
+          .first();
+      const refused = unique();
+      expect(
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: refused, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": "203.0.113.220" },
+          )
+        ).status,
+      ).toBe(429);
+      expect(await reservation(refused)).toBeNull();
+      expect(await counter()).toBe(50);
+      // An address that already holds a counted reservation (a retry after the
+      // account insert failed) goes through without being counted again, even
+      // when the day is full.
+      const retried = unique();
+      await db
+        .prepare(
+          "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?)",
+        )
+        .bind(await addressKey(retried), Date.now() + 86_400_000)
+        .run();
+      expect(
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: retried, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": "203.0.113.221" },
+          )
+        ).status,
+      ).toBe(200);
+      expect(await counter()).toBe(50);
+    } finally {
+      await db
+        .prepare("DELETE FROM request_limits WHERE key=?")
+        .bind(key)
+        .run();
+    }
   });
   it("cannot inject a confirmed session; denies task data, files, widgets, sync and account edits before the code", async () => {
     const user = await signup(undefined, {
@@ -805,5 +1006,223 @@ describe("registration and login email confirmation in Workers", () => {
         )
       ).status,
     ).toBe(403);
+  });
+});
+
+describe("confirmation mail pool choice", () => {
+  const user = async (
+    id: string,
+    verified: number,
+    createdAt: number,
+    loginConfirmedAt: number | null,
+  ) =>
+    db
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at) VALUES(?,?,?,?,?,?,?)",
+      )
+      .bind(
+        id,
+        id,
+        `${id}@example.test`,
+        verified,
+        createdAt,
+        createdAt,
+        loginConfirmedAt,
+      )
+      .run();
+  it("uses the login pool only for accounts that have passed a code before", async () => {
+    const { confirmationPool } = await import(
+      "../packages/auth/src/login-confirmation"
+    );
+    const now = Date.now();
+    const env = { DB: db } as never;
+    // A provider-verified account that never passed a code stays in the
+    // sign-up pool however old it is.
+    await user("pool-new-google", 1, now, null);
+    await user("pool-aged-google", 1, now - 3 * 86_400_000, null);
+    await user("pool-returning", 1, now - 2 * 86_400_000, now - 86_400_000);
+    expect(await confirmationPool(env, "pool-new-google")).toBe("signup");
+    expect(await confirmationPool(env, "pool-aged-google")).toBe("signup");
+    expect(await confirmationPool(env, "pool-returning")).toBe("login");
+    // Accounts from the invitation-only era are not anonymous sign-ups, so
+    // their first code after the migration does not use the sign-up pool.
+    await user("pool-invited-era", 1, now - 3 * 86_400_000, null);
+    await db
+      .prepare("UPDATE user SET invited_era=1 WHERE id='pool-invited-era'")
+      .run();
+    expect(await confirmationPool(env, "pool-invited-era")).toBe("login");
+  });
+  it("records the first passed code on the account", async () => {
+    const before = await db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM user WHERE login_confirmed_at IS NOT NULL",
+      )
+      .first<{ n: number }>();
+    const account = await signup();
+    expect(
+      (
+        await db
+          .prepare("SELECT login_confirmed_at AS at FROM user WHERE email=?")
+          .bind(account.email)
+          .first<{ at: number | null }>()
+      )?.at,
+    ).toBeNull();
+    const code = await send(account);
+    await request("/auth/confirmation/verify", { code }, account.cookie);
+    expect(
+      (
+        await db
+          .prepare("SELECT login_confirmed_at AS at FROM user WHERE email=?")
+          .bind(account.email)
+          .first<{ at: number | null }>()
+      )?.at,
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM user WHERE login_confirmed_at IS NOT NULL",
+          )
+          .first<{ n: number }>()
+      )?.n,
+    ).toBe((before?.n ?? 0) + 1);
+  });
+});
+
+describe("shared mail quota pools", () => {
+  // Fixed future days keep these counters apart from the HTTP tests above.
+  const at = (day: number, minute = 0) =>
+    Date.UTC(2031, 0, day, 3) + minute * 60_000;
+  const env = () => ({ DB: db, BETTER_AUTH_SECRET: "test-only-pool-secret" });
+  const dayCount = async (prefix: string, now: number) =>
+    (
+      await db
+        .prepare("SELECT count FROM request_limits WHERE key=?")
+        .bind(`${prefix}:${Math.floor(now / 86_400_000)}`)
+        .first<{ count: number }>()
+    )?.count ?? 0;
+  const limited = { status: "TOO_MANY_REQUESTS" };
+  it("keeps login codes sendable after the sign-up pool is exhausted without burning global quota", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const now = at(1);
+    for (let i = 0; i < 30; i++)
+      await reserveMail(env(), `pool-signup-${i}@example.test`, now, "signup");
+    await expect(
+      reserveMail(env(), "pool-signup-30@example.test", now, "signup"),
+    ).rejects.toMatchObject(limited);
+    expect(await dayCount("mail:service:day", now)).toBe(30);
+    await expect(
+      reserveMail(env(), "pool-login@example.test", now, "login"),
+    ).resolves.toBeUndefined();
+    expect(await dayCount("mail:service:day", now)).toBe(31);
+  });
+  it("caps password reset at 15 and invitation mail at 25 per day", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    for (const [pool, cap, day] of [
+      ["reset", 15, 2],
+      ["invitation", 25, 3],
+    ] as const) {
+      const now = at(day);
+      for (let i = 0; i < cap; i++)
+        await reserveMail(env(), `pool-${pool}-${i}@example.test`, now, pool);
+      await expect(
+        reserveMail(env(), `pool-${pool}-${cap}@example.test`, now, pool),
+      ).rejects.toMatchObject(limited);
+      expect(await dayCount(`mail:pool:${pool}:day`, now)).toBe(cap);
+      expect(await dayCount("mail:service:day", now)).toBe(cap);
+    }
+  });
+  it("does not charge the recipient's limits for a send its pool rejected", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const now = at(6);
+    for (let i = 0; i < 30; i++)
+      await reserveMail(
+        env(),
+        `refund-signup-${i}@example.test`,
+        now,
+        "signup",
+      );
+    const email = "refund-target@example.test";
+    for (let i = 0; i < 6; i++)
+      await expect(
+        reserveMail(env(), email, now, "signup"),
+      ).rejects.toMatchObject(limited);
+    await expect(
+      reserveMail(env(), email, now, "login"),
+    ).resolves.toBeUndefined();
+  });
+  it("reserves at least 20 daily sends for verified users' login codes", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const now = at(4);
+    for (const [pool, cap] of [
+      ["signup", 30],
+      ["reset", 15],
+      ["invitation", 25],
+    ] as const)
+      for (let i = 0; i <= cap; i++)
+        await reserveMail(
+          env(),
+          `reserve-${pool}-${i}@example.test`,
+          now,
+          pool,
+        ).catch(() => undefined);
+    expect(await dayCount("mail:service:day", now)).toBe(70);
+    for (let i = 0; i < 20; i++)
+      await reserveMail(env(), `reserve-login-${i}@example.test`, now, "login");
+    await expect(
+      reserveMail(env(), "reserve-login-20@example.test", now, "login"),
+    ).rejects.toMatchObject(limited);
+  });
+  it("still applies the per-recipient minute and hour limits", async () => {
+    const { reserveMail } = await import("../packages/auth/src/email");
+    const email = "pool-recipient@example.test";
+    await reserveMail(env(), email, at(5), "login");
+    await expect(
+      reserveMail(env(), email, at(5), "login"),
+    ).rejects.toMatchObject(limited);
+    for (let minute = 1; minute < 5; minute++)
+      await reserveMail(env(), email, at(5, minute), "signup");
+    await expect(
+      reserveMail(env(), email, at(5, 5), "reset"),
+    ).rejects.toMatchObject(limited);
+  });
+  it("charges unverified users' codes to the sign-up pool, verified users' codes to the login pool and resets to the reset pool", async () => {
+    const now = Date.now();
+    const pool = (name: string) => dayCount(`mail:pool:${name}:day`, now);
+    const user = await signup();
+    const before = await pool("signup");
+    const code = await send(user);
+    expect(await pool("signup")).toBe(before + 1);
+    await request("/auth/confirmation/verify", { code }, user.cookie);
+    const login = await request("/auth/sign-in/email", {
+      email: user.email,
+      password,
+    });
+    mail.delete(user.email);
+    await db
+      .prepare(
+        "DELETE FROM request_limits WHERE key LIKE 'mail:recipient:%:minute:%'",
+      )
+      .run();
+    const service = await dayCount("mail:service:day", now);
+    await send({ email: user.email, cookie: cookies(login) });
+    expect(await pool("signup")).toBe(before + 1);
+    expect(await pool("login")).toBe(0);
+    expect(await dayCount("mail:service:day", now)).toBe(service + 1);
+    const resets = await pool("reset");
+    await db
+      .prepare(
+        "DELETE FROM request_limits WHERE key LIKE 'mail:recipient:%:minute:%'",
+      )
+      .run();
+    expect(
+      (
+        await request("/auth/request-password-reset", {
+          email: user.email,
+          redirectTo: `${origin}/reset-password`,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await pool("reset")).toBe(resets + 1);
   });
 });

@@ -341,9 +341,13 @@ export function AuthPanel() {
                 接続設定を読み込めませんでした。画面を開き直してください。
               </Text>
             )}
-            <Text style={styles.note}>
-              招待されたメールアドレスで登録・ログインしてください。
-            </Text>
+            {!confirming &&
+              config?.emailReady &&
+              (state.mode === "login" || state.mode === "register") && (
+                <Text style={styles.note}>
+                  はじめての方は「新規登録」から登録できます。
+                </Text>
+              )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

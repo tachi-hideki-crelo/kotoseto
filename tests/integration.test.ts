@@ -194,7 +194,14 @@ beforeAll(async () => {
     (await readFile(
       "packages/db/migrations/0021_widget_add_button.sql",
       "utf8",
-    ))
+    )) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile(
+      "packages/db/migrations/0023_login_confirmed.sql",
+      "utf8",
+    )) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile("packages/db/migrations/0024_storage_limits.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -632,8 +639,8 @@ describe("atomic writes, optimistic versions and idempotency", () => {
     expect((await owner.snapshot()).layout.theme).toBe("light");
     expect((await member.snapshot()).layout.theme).toBe("system");
     await expect(
-      outsider.layout.save({
-        workspaceId: "workspace-main",
+      owner.layout.save({
+        workspaceId: "workspace-private",
         layout,
         version: 0,
         operationId: op(),
@@ -757,7 +764,12 @@ describe("personal summary card persistence", () => {
       owner.layout.save({ ...input, operationId: op() }),
     ).rejects.toMatchObject({ status: 409 });
     await expect(
-      outsider.layout.save({ ...input, version: 0, operationId: op() }),
+      owner.layout.save({
+        ...input,
+        workspaceId: "workspace-private",
+        version: 0,
+        operationId: op(),
+      }),
     ).rejects.toMatchObject({ status: 409 });
     expect((await owner.snapshot()).layout.summaryCards).toEqual(summaryCards);
   });
@@ -858,8 +870,8 @@ describe("personal completed task visibility persistence", () => {
     }
     const saved = await owner.snapshot();
     await expect(
-      outsider.layout.save({
-        workspaceId: "workspace-main",
+      owner.layout.save({
+        workspaceId: "workspace-private",
         layout: { ...saved.layout, completedTaskVisibility: "immediate" },
         version: 0,
         operationId: op(),
@@ -1418,7 +1430,7 @@ describe("invitations and real WebSocket synchronization", () => {
     });
     live.webSocket?.close();
   });
-  it("binds invitations to email and expiry, and prevents removed members using their old invite", async () => {
+  it("binds invitations to expiry, and prevents removed members using their old invite", async () => {
     const project = await owner.projects.create({
       workspaceId: "workspace-main",
       name: "招待テスト",
@@ -1432,9 +1444,6 @@ describe("invitations and real WebSocket synchronization", () => {
       operationId: op(),
     });
     const token = new URL(invite.url).hash.slice(8);
-    await expect(
-      outsider.invitations.accept({ token, operationId: op() }),
-    ).rejects.toMatchObject({ status: 403 });
     expect(
       (await member.invitations.accept({ token, operationId: op() })).projectId,
     ).toBe(project.id);
@@ -2189,7 +2198,7 @@ describe("authentication, rate limit and backup verification", () => {
     const foreign = await signIn("other-app:///");
     expect(foreign.status, await foreign.text()).toBe(403);
   });
-  it("enforces invite-only registration for both owner and invited emails", async () => {
+  it("allows registration without an invitation and limits sign-up attempts", async () => {
     const { createAuth } = await import("../packages/auth/src/index");
     const { createDb } = await import("../packages/db/src/index");
     const env = {
@@ -2200,29 +2209,108 @@ describe("authentication, rate limit and backup verification", () => {
       OWNER_EMAIL: "owner@example.test",
     };
     const auth = createAuth(env, createDb(env));
-    const validateRegistration =
-      auth.options.databaseHooks?.user?.create?.before;
-    expect(validateRegistration).toBeTypeOf("function");
-    const user = {
-      id: op(),
-      name: "New user",
-      email: "uninvited@example.test",
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    // The only user-creation hook is the daily sign-up cap; no invitation
+    // check exists (the cap itself is covered in auth-confirmation tests).
+    expect(Object.keys(auth.options.databaseHooks ?? {}).sort()).toEqual([
+      "session",
+      "user",
+    ]);
+    expect(Object.keys(auth.options.databaseHooks?.user ?? {})).toEqual([
+      "create",
+    ]);
+    expect(auth.options.rateLimit?.customRules).toMatchObject({
+      "/sign-up/email": { window: 600, max: 5 },
+      "/sign-in/email": { window: 600, max: 20 },
+      "/sign-in/social": { window: 600, max: 20 },
+    });
+  });
+  it("skips the confirmation code only for the review account's password sign-in", async () => {
+    const { createAuth } = await import("../packages/auth/src/index");
+    const { createDb } = await import("../packages/db/src/index");
+    await db
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified,login_confirmed_at) VALUES('review-user','Review','review@example.test',1,1)",
+      )
+      .run();
+    const base = {
+      DB: db,
+      APP_ENV: "production",
+      APP_ORIGIN: "https://taskroom.example.test",
+      BETTER_AUTH_SECRET: "test-only-auth-secret-not-used-in-any-deployment",
+      OWNER_EMAIL: "owner@example.test",
+      AUTH_EMAIL_ENABLED: "true",
     };
-    await expect(validateRegistration?.(user)).rejects.toMatchObject({
-      status: "FORBIDDEN",
-    });
-    await expect(
-      validateRegistration?.({ ...user, email: "OWNER@example.test" }),
-    ).resolves.toHaveProperty("data");
-    await owner.invitations.create({
-      projectId: "project-web",
-      email: user.email,
-      operationId: op(),
-    });
-    await expect(validateRegistration?.(user)).resolves.toHaveProperty("data");
+    const hookFor = (extra: { REVIEW_ACCOUNT_EMAIL?: string }) => {
+      const env = { ...base, ...extra };
+      const hook = createAuth(env, createDb(env)).options.databaseHooks?.session
+        ?.create?.before;
+      if (!hook) throw new Error("session create hook missing");
+      return hook;
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const create = hookFor({ REVIEW_ACCOUNT_EMAIL: "Review@Example.test" });
+      const session = { userId: "review-user" } as never;
+      expect(
+        await create(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: true } });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        JSON.stringify({ event: "review_account_login" }),
+      );
+      warn.mockClear();
+      expect(
+        await create(session, { path: "/callback/google" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      expect(await create(session, null as never)).toMatchObject({
+        data: { emailConfirmed: false },
+      });
+      expect(
+        await create(
+          { userId: "demo-member" } as never,
+          {
+            path: "/sign-in/email",
+          } as never,
+        ),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      expect(warn).not.toHaveBeenCalled();
+      const unset = hookFor({});
+      expect(
+        await unset(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      // The owner address must never be configured as the bypass.
+      const owner = hookFor({ REVIEW_ACCOUNT_EMAIL: " OWNER@example.test " });
+      expect(
+        await owner(
+          { userId: "demo-owner" } as never,
+          {
+            path: "/sign-in/email",
+          } as never,
+        ),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      // A row that has never passed a login code does not get the bypass,
+      // even when a provider marked its address verified.
+      await db
+        .prepare(
+          "UPDATE user SET login_confirmed_at=NULL WHERE id='review-user'",
+        )
+        .run();
+      expect(
+        await create(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      await db
+        .prepare(
+          "UPDATE user SET email_verified=0,login_confirmed_at=1 WHERE id='review-user'",
+        )
+        .run();
+      expect(
+        await create(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      await db.prepare("DELETE FROM user WHERE id='review-user'").run();
+    }
   });
   it("never uses a development identity in production and limits repeated writes", async () => {
     const { isLocal, getIdentity, rateLimit } = await import(
@@ -2379,6 +2467,146 @@ it("streams multipart SQL backups across the 16MiB boundary", async () => {
   expect((await saved?.text())?.endsWith("-- final SQL bytes")).toBe(true);
 });
 
+describe("never-confirmed account cleanup", () => {
+  const DAY = 86_400_000;
+  it("covers every foreign key to user that would block a delete", async () => {
+    const { USER_RESTRICT_REFERENCES } = await import(
+      "../apps/server/src/jobs"
+    );
+    // D1 does not allow PRAGMA foreign_key_list, so read the stored DDL.
+    const tables = await db
+      .prepare("SELECT name,sql FROM sqlite_master WHERE type='table'")
+      .all<{ name: string; sql: string }>();
+    const found: string[] = [];
+    const policy = (rest: string) =>
+      !/ON DELETE (CASCADE|SET NULL)/i.test(rest);
+    for (const { name, sql } of tables.results) {
+      for (const m of sql.matchAll(
+        /FOREIGN KEY\s*\(\s*[`"]?(\w+)[`"]?\s*\)\s*REFERENCES\s+[`"]?user[`"]?\s*\(\s*[`"]?id[`"]?\s*\)([^,]*)/gi,
+      ))
+        if (policy(m[2])) found.push(`${name}.${m[1]}`);
+      for (const m of sql.matchAll(
+        /[`"]?(\w+)[`"]?\s+text\b[^,]*?REFERENCES\s+[`"]?user[`"]?\s*\(\s*[`"]?id[`"]?\s*\)([^,]*)/gi,
+      ))
+        if (policy(m[2])) found.push(`${name}.${m[1]}`);
+    }
+    expect(found.sort()).toEqual(
+      USER_RESTRICT_REFERENCES.map(([t, c]) => `${t}.${c}`).sort(),
+    );
+  });
+  it("deletes only old, never-confirmed, non-invited accounts that nothing references, and only while login codes are on", async () => {
+    const { cleanupUnconfirmedUsers } = await import("../apps/server/src/jobs");
+    const now = new Date("2026-11-20T00:00:00.000Z");
+    const prefix = `unconfirmed-${op()}`;
+    const make = async (
+      name: string,
+      ageDays: number,
+      opts: { invitedEra?: number; confirmedAt?: number | null } = {},
+    ) => {
+      const id = `${prefix}-${name}`;
+      const at = now.getTime() - ageDays * DAY;
+      await db
+        .prepare(
+          "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at,invited_era) VALUES(?,?,?,0,?,?,?,?)",
+        )
+        .bind(
+          id,
+          name,
+          `${id}@example.test`,
+          at,
+          at,
+          opts.confirmedAt ?? null,
+          opts.invitedEra ?? 0,
+        )
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id,email_confirmed) VALUES(?,?,?,?,?,?,0)",
+        )
+        .bind(`${id}-s`, at + DAY, `${id}-token`, at, at, id)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO account(id,account_id,provider_id,user_id,created_at,updated_at) VALUES(?,?,'credential',?,?,?)",
+        )
+        .bind(`${id}-a`, id, id, at, at)
+        .run();
+      return id;
+    };
+    const old = await make("old", 8);
+    const recent = await make("recent", 6);
+    const invited = await make("invited", 30, { invitedEra: 1 });
+    const confirmed = await make("confirmed", 30, {
+      confirmedAt: now.getTime() - 20 * DAY,
+    });
+    const active = await make("active", 30);
+    await db
+      .prepare("UPDATE session SET email_confirmed=1 WHERE id=?")
+      .bind(`${active}-s`)
+      .run();
+    // An old unconfirmed account that is logging in right now (its pending
+    // session has not expired) must not be deleted under the code it was sent.
+    const loggingIn = await make("logging-in", 30);
+    await db
+      .prepare("UPDATE session SET expires_at=? WHERE id=?")
+      .bind(now.getTime() + DAY, `${loggingIn}-s`)
+      .run();
+    const member = await make("member", 30);
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES('project-web',?,'member')",
+      )
+      .bind(member)
+      .run();
+    const exists = async (id: string) =>
+      (await db.prepare("SELECT 1 FROM user WHERE id=?").bind(id).first()) !==
+      null;
+    try {
+      const env = (flag?: string) =>
+        ({
+          DB: db,
+          AUTH_EMAIL_ENABLED: flag,
+        }) as unknown as import("../packages/api/src/context").Env;
+      // Without login codes nobody ever gets login_confirmed_at: keep everyone.
+      await cleanupUnconfirmedUsers(env(undefined), now);
+      await cleanupUnconfirmedUsers(env("false"), now);
+      expect(await exists(old)).toBe(true);
+      await cleanupUnconfirmedUsers(env("true"), now);
+      expect(await exists(old)).toBe(false);
+      expect(await exists(active)).toBe(true);
+      for (const kept of [recent, invited, confirmed, member, loggingIn])
+        expect(await exists(kept), kept).toBe(true);
+      expect(
+        await db
+          .prepare("SELECT 1 FROM session WHERE id=?")
+          .bind(`${old}-s`)
+          .first(),
+      ).toBeNull();
+      expect(
+        await db
+          .prepare("SELECT 1 FROM account WHERE id=?")
+          .bind(`${old}-a`)
+          .first(),
+      ).toBeNull();
+      expect(
+        await db
+          .prepare("SELECT 1 FROM session WHERE id=?")
+          .bind(`${recent}-s`)
+          .first(),
+      ).not.toBeNull();
+    } finally {
+      await db
+        .prepare("DELETE FROM project_members WHERE user_id=?")
+        .bind(member)
+        .run();
+      await db
+        .prepare("DELETE FROM user WHERE id LIKE ?")
+        .bind(`${prefix}%`)
+        .run();
+    }
+  });
+});
+
 describe("weekly backup failures", () => {
   it("keeps a full daily cleanup invocation within the free D1 statement budget", async () => {
     const { dailyMaintenance } = await import("../apps/server/src/jobs");
@@ -2438,6 +2666,9 @@ describe("weekly backup failures", () => {
         dailyMaintenance({
           DB: limitedDb,
           FILES: await mf.getR2Bucket("FILES"),
+          // With login codes on, the unconfirmed-account step runs too and
+          // must fit in the same budget.
+          AUTH_EMAIL_ENABLED: "true",
         } as unknown as import("../packages/api/src/context").Env),
       ).resolves.toBeUndefined();
       expect(queries).toBeLessThanOrEqual(50);

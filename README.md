@@ -1,6 +1,6 @@
 # コトセト / Kotoseto
 
-チームのタスクと会話を一か所で管理する、招待制のWebアプリです。Better T-Stackの生成基盤を使用し、Bun workspaces / Turborepoで構成しています。WebとAPIはCloudflare Workersの同一オリジンで配信します。
+チームのタスクと会話を一か所で管理するWebアプリです。Better T-Stackの生成基盤を使用し、Bun workspaces / Turborepoで構成しています。WebとAPIはCloudflare Workersの同一オリジンで配信します。
 
 ## 現在の範囲
 
@@ -10,7 +10,7 @@
 - プロジェクトチャット、メンション、非公開添付、元投稿のタスク化と参照
 - D1の原子的バッチ、操作IDによる重複防止、更新番号による競合検知、WebSocketによる再取得
 - 担当者・メンション・期限の画面内通知、PWA、24時間のオフライン閲覧（編集は停止）
-- Googleログイン、メールアドレスに紐づく7日間の招待リンク
+- Googleログインとメール登録（誰でも登録でき、初回は共通のワークスペースに入る）、プロジェクトへの7日間の招待リンク（宛先にメールで届き、リンクを開いてログインした人が1回だけ参加できる）
 
 Web版は専用Cloudflareアカウントの <https://taskroom.crelo1119.workers.dev> に公開済みです。Googleログイン・招待参加・添付保存の確認状況と未確認項目は [実装と検証の状態](docs/STATUS.md) を参照してください。Expo版はタスク・カレンダー・カード・チャットの基盤を実装中です。プッシュ通知とiOS/Androidウィジェット、実機配布は後続工程です。
 
@@ -65,7 +65,7 @@ DeepSecのローカル点検環境は [`.deepsec/README.md`](.deepsec/README.md)
 | `apps/server` | Hono、Workers、同期用Durable Objects、R2、定期処理 |
 | `apps/native` | Expo Router、iOS/Android共通のタスク・チャット画面、端末内の読み取り専用キャッシュ |
 | `packages/api` | oRPC API、Effectによるエラー境界、認可、業務処理 |
-| `packages/auth` | Better AuthとGoogle OAuth、招待制の登録制御 |
+| `packages/auth` | Better AuthとGoogle OAuth、メール確認コード |
 | `packages/db` | DrizzleスキーマとD1マイグレーション |
 | `packages/shared` | 入力検証、APIデータ型、日本時間、ビュー共通の絞り込み |
 | `packages/ui` | shadcn/uiプリミティブ |
@@ -77,6 +77,6 @@ Better T-StackのAlchemy構成は、今回採用するWranglerへ置き換えて
 
 [公開手順](docs/DEPLOYMENT.md)、[運用・復元手順](docs/OPERATIONS.md)、[実装と検証の状態](docs/STATUS.md)を参照してください。`bun run preflight` はプレースホルダーの公開先やDB IDを検知して停止します。Secrets、DB、R2がクラウド側に存在することまで保証するコマンドではありません。
 
-添付はJPEG/PNG/WebP/GIF・PDF・docx/xlsx/pptx、各20MiB、投稿/タスク各5件、全体5GiBを上限にしています。チャットの添付は投稿から7日後、タスクの添付はタスク完了から7日後にアクセスできなくなり、日次ジョブでR2から削除します。両方に紐づくファイルは有効な参照が残る間保持します。ウイルススキャンは未導入で、文書はダウンロードとして扱います。APIにはプロジェクト単位の認可があり、R2の公開URLは発行しません。
+添付はJPEG/PNG/WebP/GIF・PDF・docx/xlsx/pptx、各20MiB、投稿/タスク各5件を上限にしています。容量は、プロジェクトのホストごとに既定1GiB、アプリ全体で `STORAGE_TOTAL_LIMIT_BYTES`（既定100GiB）を上限にしています（[運用・復元手順](docs/OPERATIONS.md)の「容量と費用の確認」）。チャットの添付は投稿から7日後、タスクの添付はタスク完了から7日後にアクセスできなくなり、日次ジョブでR2から削除します。両方に紐づくファイルは有効な参照が残る間保持します。ウイルススキャンは未導入で、文書はダウンロードとして扱います。APIにはプロジェクト単位の認可があり、R2の公開URLは発行しません。
 
 取得上限は一度にタスク2,000件・チャット最新200件です。チャットは過去分を追加取得できます。タスクが上限を超えた際には画面で警告します。大規模運用の前にタスクのページ分割を追加してください。

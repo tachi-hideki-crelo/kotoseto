@@ -39,6 +39,13 @@ export async function authorizedSyncConnections(
   return authorized;
 }
 
+// Seeded local accounts the development session switcher may sign in as.
+export const DEV_USER_IDS = [
+  "demo-owner",
+  "demo-member",
+  "demo-outsider",
+  "demo-newcomer",
+];
 export function isLocal(request: Request, env: Env) {
   return (
     env.APP_ENV === "development" &&
@@ -54,8 +61,7 @@ export async function getIdentity(
       request.headers
         .get("cookie")
         ?.match(/(?:^|;\s*)taskroom_dev=([^;]+)/)?.[1] ?? "demo-owner";
-    if (!["demo-owner", "demo-member", "demo-outsider"].includes(requested))
-      return null;
+    if (!DEV_USER_IDS.includes(requested)) return null;
     const user = await env.DB.prepare(
       `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=?`,
     )

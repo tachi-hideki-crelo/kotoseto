@@ -2,7 +2,8 @@
 INSERT OR IGNORE INTO user(id,name,email,email_verified) VALUES
  ('demo-owner','立 秀樹','owner@example.test',1),
  ('demo-member','佐藤 美咲','member@example.test',1),
- ('demo-outsider','別チームのユーザー','outsider@example.test',1);
+ ('demo-outsider','別チームのユーザー','outsider@example.test',1),
+ ('demo-newcomer','新しい利用者','newcomer@example.test',1);
 INSERT OR IGNORE INTO workspaces(id,name,owner_id) VALUES ('workspace-main','Crelo チーム','demo-owner'),('workspace-private','別チーム','demo-outsider');
 INSERT OR IGNORE INTO workspace_members(workspace_id,user_id) VALUES ('workspace-main','demo-owner'),('workspace-main','demo-member'),('workspace-private','demo-outsider');
 INSERT OR IGNORE INTO projects(id,workspace_id,name,description,color,created_at) VALUES

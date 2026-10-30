@@ -47,6 +47,34 @@ export function SettingsRow({
     </Pressable>
   );
 }
+/** A row that only shows information: not pressable, no chevron. */
+export function SettingsInfoRow({
+  icon,
+  title,
+  description,
+}: {
+  icon: MenuIconName;
+  title: string;
+  description: string;
+}) {
+  const { colors, styles } = useThemedStyles(createStyles);
+  return (
+    <View
+      accessible
+      accessibilityLabel={title}
+      accessibilityValue={{ text: description }}
+      style={styles.row}
+    >
+      <View style={styles.icon}>
+        <MenuIcon kind={icon} color={colors.primary} />
+      </View>
+      <View style={styles.copy}>
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.description}>{description}</Text>
+      </View>
+    </View>
+  );
+}
 export function SettingsHeader({
   title,
   fallback = "/",

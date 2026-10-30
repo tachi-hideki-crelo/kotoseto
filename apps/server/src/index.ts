@@ -32,7 +32,13 @@ import { downloadNativeApk } from "./native-apk";
 import { downloadAvatar, uploadAvatar } from "./profile-avatars";
 import { dispatchPush } from "./push";
 import { generateRecurringTasks } from "./recurring";
-import { contextFor, isLocal, rateLimit, validOrigin } from "./security";
+import {
+  contextFor,
+  DEV_USER_IDS,
+  isLocal,
+  rateLimit,
+  validOrigin,
+} from "./security";
 
 export { SyncRoom } from "./sync";
 
@@ -100,11 +106,7 @@ app.get("/api/config", (c) =>
 app.post("/api/dev/session", async (c) => {
   if (!isLocal(c.req.raw, c.env)) return c.json({ message: "Not found" }, 404);
   const body = await c.req.json<{ userId: string }>();
-  if (
-    !["demo-owner", "demo-member", "demo-outsider", "logged-out"].includes(
-      body.userId,
-    )
-  )
+  if (![...DEV_USER_IDS, "logged-out"].includes(body.userId))
     return c.json({ message: "Invalid user" }, 400);
   c.header(
     "Set-Cookie",

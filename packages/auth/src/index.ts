@@ -10,7 +10,16 @@ import {
 import { betterAuth } from "better-auth/minimal";
 import type { OAuth2Tokens } from "better-auth/oauth2";
 import { z } from "zod";
-import { confirmationEnabled, emailReady, sendAuthEmail } from "./email";
+import {
+  codeDigest,
+  confirmationEnabled,
+  emailReady,
+  sendAuthEmail,
+} from "./email";
+
+const DAILY_SIGNUP_CAP = 50;
+const signupDayKey = (now: number) =>
+  `signup:service:day:${Math.floor(now / 86_400_000)}`;
 
 export interface AuthConfig {
   DB: D1Database;
@@ -23,6 +32,7 @@ export interface AuthConfig {
   RESEND_API_KEY?: string;
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
+  REVIEW_ACCOUNT_EMAIL?: string;
 }
 export function createAuth(
   env: AuthConfig,
@@ -120,7 +130,17 @@ export function createAuth(
       },
     },
     account: { encryptOAuthTokens: true },
-    rateLimit: { enabled: true, storage: "database", window: 60, max: 60 },
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 60,
+      customRules: {
+        "/sign-up/email": { window: 600, max: 5 },
+        "/sign-in/email": { window: 600, max: 20 },
+        "/sign-in/social": { window: 600, max: 20 },
+      },
+    },
     advanced: {
       disableOriginCheck: false,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
@@ -196,31 +216,71 @@ export function createAuth(
       }),
     },
     databaseHooks: {
-      session: {
-        create: {
-          before: async (session) => ({
-            data: { ...session, emailConfirmed: !confirmationEnabled(env) },
-          }),
-        },
-      },
       user: {
         create: {
-          before: async (user) => {
-            if (
-              env.OWNER_EMAIL &&
-              user.email.toLowerCase() === env.OWNER_EMAIL.toLowerCase()
-            )
-              return { data: user };
-            const invite = await env.DB.prepare(
-              "SELECT id FROM invitations WHERE lower(email)=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? LIMIT 1",
-            )
-              .bind(user.email.toLowerCase(), new Date().toISOString())
-              .first();
-            if (!invite)
-              throw new APIError("FORBIDDEN", {
-                message: "招待されたメールアドレスで登録・ログインしてください",
+          // One shared daily cap on email sign-ups so many IPs together
+          // cannot use up the sign-up mail pool or grow never-confirmed rows.
+          // It runs only for requests that passed validation and the
+          // already-registered check. A new address reserves itself and takes
+          // a slot in one D1 batch (one transaction): the reservation is only
+          // inserted while the day is below the cap, and the shared count
+          // rises only when that insert happened (changes()=1). So a
+          // reservation always means a counted slot, nothing is left half
+          // done if D1 fails, and concurrent sign-ups cannot pass the cap. An
+          // address that already holds a reservation (a concurrent duplicate,
+          // or a retry after the account insert failed) goes through without
+          // being counted again. OAuth creation is not capped.
+          before: async (user, context) => {
+            if (context?.path !== "/sign-up/email") return;
+            const now = Date.now(),
+              expires = now + 2 * 86_400_000,
+              day = signupDayKey(now);
+            const address = `signup:address:${Math.floor(now / 86_400_000)}:${await codeDigest(env.BETTER_AUTH_SECRET, user.email.trim().toLowerCase())}`;
+            const [, , reserved] = await env.DB.batch([
+              env.DB.prepare(
+                "INSERT INTO request_limits(key,count,expires_at) SELECT ?,1,? WHERE COALESCE((SELECT count FROM request_limits WHERE key=?),0)<? ON CONFLICT(key) DO NOTHING",
+              ).bind(address, expires, day, DAILY_SIGNUP_CAP),
+              env.DB.prepare(
+                "INSERT INTO request_limits(key,count,expires_at) SELECT ?,1,? WHERE changes()=1 ON CONFLICT(key) DO UPDATE SET count=count+1",
+              ).bind(day, expires),
+              env.DB.prepare(
+                "SELECT 1 AS reserved FROM request_limits WHERE key=?",
+              ).bind(address),
+            ]);
+            if (!reserved?.results.length)
+              throw new APIError("TOO_MANY_REQUESTS", {
+                message:
+                  "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
               });
-            return { data: user };
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (session, context) => {
+            if (!confirmationEnabled(env))
+              return { data: { ...session, emailConfirmed: true } };
+            // Store reviewers cannot receive the code: exactly one configured,
+            // already verified address skips it, only for the password sign-in
+            // endpoint, and never when it is the owner's address.
+            const reviewEmail = env.REVIEW_ACCOUNT_EMAIL?.trim().toLowerCase();
+            const ownerEmail = env.OWNER_EMAIL?.trim().toLowerCase();
+            if (
+              reviewEmail &&
+              reviewEmail !== ownerEmail &&
+              context?.path === "/sign-in/email"
+            ) {
+              const row = await env.DB.prepare(
+                "SELECT email FROM user WHERE id=? AND email_verified=1 AND login_confirmed_at IS NOT NULL",
+              )
+                .bind(session.userId)
+                .first<{ email: string }>();
+              if (row?.email.trim().toLowerCase() === reviewEmail) {
+                console.warn(JSON.stringify({ event: "review_account_login" }));
+                return { data: { ...session, emailConfirmed: true } };
+              }
+            }
+            return { data: { ...session, emailConfirmed: false } };
           },
         },
       },

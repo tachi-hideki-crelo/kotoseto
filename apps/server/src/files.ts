@@ -7,7 +7,16 @@ import {
   sql,
 } from "@taskroom/api/services";
 import {
+  hostLimitSql,
+  hostUsageCutoff,
+  hostUsageSql,
+  storageTotalLimit,
+  totalUsageSql,
+  uploadBlock,
+} from "@taskroom/api/storage";
+import {
   ALLOWED_MIMES,
+  formatStorageBytes,
   MAX_FILE_SIZE,
   matchesFileSignature,
   safeFileName,
@@ -110,9 +119,10 @@ export async function upload(
   const existing = await findExisting();
   if (existing) return reuse(existing);
   const key = `projects/${projectId}/${id}`;
+  const hostOfProject = "(SELECT host_id FROM projects WHERE id=?)";
   const reserved = await sql(
     ctx,
-    "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?) ON CONFLICT(id) DO NOTHING",
+    `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT host_id FROM projects WHERE id=?) IS NOT NULL AND ${hostUsageSql(hostOfProject)}+?<=${hostLimitSql(hostOfProject)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?) ON CONFLICT(id) DO NOTHING`,
     id,
     projectId,
     ctx.user.id,
@@ -122,8 +132,13 @@ export async function upload(
     key,
     hash,
     new Date().toISOString(),
+    projectId,
+    projectId,
+    hostUsageCutoff(),
     bytes.length,
-    5 * 1024 * 1024 * 1024,
+    projectId,
+    bytes.length,
+    storageTotalLimit(ctx.env),
     projectId,
     ctx.user.id,
     key,
@@ -133,9 +148,21 @@ export async function upload(
     // identity/state without touching that request's R2 object or reservation.
     const concurrent = await findExisting();
     if (concurrent) return reuse(concurrent);
-    throw new ORPCError("FORBIDDEN", {
-      message: "保管容量の上限、またはアクセス権を確認してください",
-    });
+    const block = await uploadBlock(ctx, projectId, bytes.length);
+    let message = "保管容量の上限、またはアクセス権を確認してください";
+    if (block?.reason === "no_host")
+      message =
+        "このプロジェクトはホストが決まっていないため、添付を追加できません";
+    else if (block?.reason === "host_limit")
+      message = block.isHost
+        ? `添付の容量が上限（${formatStorageBytes(block.limitBytes)}）に達しています。不要な添付を削除してください`
+        : "このプロジェクトのホストの添付の容量が上限に達しています";
+    else if (block?.reason === "total_limit") {
+      console.error(JSON.stringify({ event: "storage_total_limit" }));
+      message =
+        "現在アップロードを受け付けられません。時間をおいてお試しください";
+    }
+    throw new ORPCError("FORBIDDEN", { message });
   }
   try {
     await ctx.env.FILES.put(key, bytes, {
@@ -184,9 +211,10 @@ export async function upload(
       try {
         await sql(
           ctx,
-          "INSERT INTO file_deletions(object_key,created_at) VALUES(?,?) ON CONFLICT(object_key) DO NOTHING",
+          "INSERT INTO file_deletions(object_key,created_at,size) VALUES(?,?,?) ON CONFLICT(object_key) DO NOTHING",
           key,
           new Date().toISOString(),
+          bytes.length,
         ).run();
       } catch {
         console.error(

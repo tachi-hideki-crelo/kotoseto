@@ -96,6 +96,8 @@ beforeAll(async () => {
       APP_ORIGIN: "http://localhost",
       BETTER_AUTH_SECRET: "local-only-profile-tests-secret",
       OWNER_EMAIL: "owner@example.test",
+      // The capacity test fills 5GiB; the production default is now 100GiB.
+      STORAGE_TOTAL_LIMIT_BYTES: "5368709120",
     },
   });
   db = (await mf.getD1Database("DB")) as unknown as D1Database;
@@ -331,7 +333,15 @@ describe("private profile images", () => {
         "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<256) INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT 'capacity-'||x,'project-web','demo-owner','file.pdf','application/pdf',20971520,'capacity/'||x,'hash',1,'2026-01-01T00:00:00.000Z' FROM n",
       )
       .run();
-    expect((await upload()).status).toBe(413);
+    const totalLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await upload()).status).toBe(413);
+      expect(totalLog).toHaveBeenCalledWith(
+        JSON.stringify({ event: "storage_total_limit" }),
+      );
+    } finally {
+      totalLog.mockRestore();
+    }
     await db.prepare("DELETE FROM attachments WHERE id='capacity-256'").run();
     await db
       .prepare(
@@ -339,6 +349,18 @@ describe("private profile images", () => {
       )
       .run();
     expect((await upload()).status).toBe(413);
+    // Give project-web a host with a large limit so only the app-wide total
+    // (attachments + avatars) can be the reason this upload is refused.
+    await db
+      .prepare(
+        "UPDATE projects SET host_id='demo-owner' WHERE id='project-web'",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO storage_limits(user_id,bytes,updated_at) VALUES('demo-owner',10737418240,'2026-10-30T00:00:00.000Z') ON CONFLICT(user_id) DO UPDATE SET bytes=excluded.bytes",
+      )
+      .run();
     const attachment = await mf.dispatchFetch(
       "http://localhost/api/files/project-web",
       {
@@ -353,6 +375,15 @@ describe("private profile images", () => {
       },
     );
     expect(attachment.status).toBe(403);
+    expect(await attachment.text()).toContain(
+      "現在アップロードを受け付けられません",
+    );
+    await db
+      .prepare("DELETE FROM storage_limits WHERE user_id='demo-owner'")
+      .run();
+    await db
+      .prepare("UPDATE projects SET host_id=NULL WHERE id='project-web'")
+      .run();
   });
 });
 describe("profile upload recovery and retention", () => {

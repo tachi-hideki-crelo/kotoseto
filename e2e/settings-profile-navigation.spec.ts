@@ -35,8 +35,9 @@ test("header and sidebar open the settings menu; profile is a separate dialog", 
     await expect(
       dialog.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
+  // One extra icon belongs to the non-clickable attachment storage row.
   await expect(dialog.locator(".settings-menu-icon svg")).toHaveCount(
-    settings.length,
+    settings.length + 1,
   );
   await expect(
     dialog.getByText("名前・アイコンの変更とログアウト", { exact: true }),

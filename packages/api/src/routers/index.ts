@@ -96,6 +96,7 @@ import {
   taskSummaryDetails,
   updateTask,
 } from "../services";
+import { storageUsage } from "../storage";
 import { tasksForDay } from "../task-day";
 
 const projectFields = z.object({
@@ -310,6 +311,11 @@ export const appRouter = {
       .handler(({ context, input }) =>
         runService("profile.save", context, () => saveProfile(context, input)),
       ),
+  },
+  storage: {
+    usage: p.handler(({ context }) =>
+      runService("storage.usage", context, () => storageUsage(context)),
+    ),
   },
   snapshot: p
     .input(

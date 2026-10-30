@@ -16,6 +16,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
+  REVIEW_ACCOUNT_EMAIL?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   D1_DATABASE_ID?: string;
   BACKUP_API_TOKEN?: string;
@@ -23,6 +24,7 @@ export interface Env {
   EXPO_PUSH_ACCESS_TOKEN?: string;
   ANDROID_RELEASE?: string;
   GOOGLE_CALENDAR_ENABLED?: string;
+  STORAGE_TOTAL_LIMIT_BYTES?: string;
 }
 export interface Context {
   env: Env;

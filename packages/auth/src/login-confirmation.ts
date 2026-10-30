@@ -55,6 +55,21 @@ function randomCode() {
   } while (values[0] >= 4_294_000_000);
   return String(values[0] % 1_000_000).padStart(6, "0");
 }
+// Accounts can be created anonymously (email) or cheaply (Google, which marks
+// the email verified), so a code draws from the capped sign-up pool until the
+// account has passed a code once. Those returning users, and accounts from the
+// invitation-only era, keep the login reserve.
+export async function confirmationPool(
+  env: Pick<EmailConfig, "DB">,
+  userId: string,
+): Promise<"login" | "signup"> {
+  const returning = await env.DB.prepare(
+    "SELECT 1 FROM user WHERE id=? AND (login_confirmed_at IS NOT NULL OR invited_era=1)",
+  )
+    .bind(userId)
+    .first();
+  return returning ? "login" : "signup";
+}
 export async function sendLoginConfirmation(
   env: EmailConfig,
   identity: ConfirmationIdentity,
@@ -84,6 +99,7 @@ export async function sendLoginConfirmation(
     env.BETTER_AUTH_SECRET,
     `${identity.sessionId}:${nonce}:${code}`,
   );
+  const pool = await confirmationPool(env, identity.userId);
   const reserved =
     await env.DB.prepare(`INSERT INTO login_confirmation_challenges(session_id,nonce,code_hash,attempts,delivered,sent_at,expires_at)
     SELECT ?,?,?,0,0,?,? WHERE EXISTS(SELECT 1 FROM session WHERE id=? AND user_id=? AND email_confirmed=0 AND expires_at>? AND created_at>?)
@@ -111,6 +127,7 @@ export async function sendLoginConfirmation(
       purpose: "confirmation",
       code,
       id: nonce,
+      pool,
     });
   } catch (cause) {
     logConfirmation(
@@ -205,8 +222,8 @@ export async function verifyLoginConfirmation(
       now,
     ),
     env.DB.prepare(
-      `UPDATE user SET email_verified=1 WHERE id=? AND EXISTS(SELECT 1 FROM session JOIN login_confirmation_challenges c ON c.session_id=session.id WHERE session.id=? AND session.user_id=user.id AND session.email_confirmed=1 AND c.nonce=?)`,
-    ).bind(identity.userId, identity.sessionId, row.nonce),
+      `UPDATE user SET email_verified=1,login_confirmed_at=COALESCE(login_confirmed_at,?) WHERE id=? AND EXISTS(SELECT 1 FROM session JOIN login_confirmation_challenges c ON c.session_id=session.id WHERE session.id=? AND session.user_id=user.id AND session.email_confirmed=1 AND c.nonce=?)`,
+    ).bind(now, identity.userId, identity.sessionId, row.nonce),
     env.DB.prepare(
       "DELETE FROM login_confirmation_challenges WHERE session_id=? AND nonce=? AND EXISTS(SELECT 1 FROM session WHERE id=? AND email_confirmed=1)",
     ).bind(identity.sessionId, row.nonce, identity.sessionId),

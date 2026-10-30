@@ -239,7 +239,7 @@ async function acceptInvitationRecord(
 ) {
   const invite = await sql(
     ctx,
-    `SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE ${"token" in input ? "i.token_hash=?" : "i.id=?"}`,
+    `SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,i.mail_status AS mailStatus,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE ${"token" in input ? "i.token_hash=?" : "i.id=?"}`,
     "token" in input ? await digest(input.token) : input.id,
   ).first<{
     id: string;
@@ -248,19 +248,45 @@ async function acceptInvitationRecord(
     expiresAt: string;
     acceptedBy: string | null;
     revoked: number;
+    mailStatus: string;
     workspaceId: string;
   }>();
+  const byId = "id" in input;
+  // Invitations from before 0015 record the host rather than the real creator
+  // as inviter_id, so a departing creator cannot be matched to revoke them;
+  // their links stay bound to the invited address.
+  const emailBound = byId || invite?.mailStatus === "legacy";
   if (
     !invite ||
     invite.revoked ||
     invite.expiresAt <= new Date().toISOString() ||
-    invite.email.toLowerCase() !== ctx.user.email.toLowerCase()
+    (emailBound && invite.email.toLowerCase() !== ctx.user.email.toLowerCase())
   )
     throw new ORPCError("FORBIDDEN", {
-      message:
-        "招待リンクが期限切れ、またはログイン中のメールアドレスと一致しません。",
+      message: emailBound
+        ? "この招待は期限切れか、ログイン中のメールアドレス宛てではありません。"
+        : "招待リンクが期限切れか、すでに使われています。",
     });
+  // Link holders may have any email (e.g. a hidden Apple relay address), so the
+  // link is not consumed when the opener already belongs to the project (by-id
+  // acceptance keeps consuming). This
+  // also covers the inviter, who is the project host.
+  if (
+    !byId &&
+    (await sql(
+      ctx,
+      "SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
+      invite.projectId,
+      ctx.user.id,
+    ).first())
+  )
+    return invitationResult(ctx, invite.id, invite.projectId);
   if (invite.acceptedBy) {
+    // A used link must say so, not that the project is inaccessible.
+    if (!byId)
+      throw new ORPCError("FORBIDDEN", {
+        message: "招待リンクが期限切れか、すでに使われています。",
+      });
     await member(ctx, invite.projectId);
     return invitationResult(ctx, invite.id, invite.projectId);
   }
@@ -269,13 +295,12 @@ async function acceptInvitationRecord(
     "invitation.accept",
     input,
     {
-      query:
-        "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)",
-      values: [
-        invite.id,
-        new Date().toISOString(),
-        ctx.user.email.toLowerCase(),
-      ],
+      query: emailBound
+        ? "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)"
+        : "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?)",
+      values: emailBound
+        ? [invite.id, new Date().toISOString(), ctx.user.email.toLowerCase()]
+        : [invite.id, new Date().toISOString()],
     },
     { projectId: invite.projectId },
     [
@@ -299,9 +324,12 @@ async function acceptInvitationRecord(
       ),
       sql(
         ctx,
-        "UPDATE friends SET contact_user_id=? WHERE email=? AND contact_user_id IS NULL AND user_id IN (SELECT inviter_id FROM invitations WHERE id=?)",
+        "UPDATE friends SET contact_user_id=? WHERE email=? AND ?=? AND contact_user_id IS NULL AND user_id!=? AND user_id IN (SELECT inviter_id FROM invitations WHERE id=?)",
         ctx.user.id,
+        invite.email.toLowerCase(),
         ctx.user.email.toLowerCase(),
+        invite.email.toLowerCase(),
+        ctx.user.id,
         invite.id,
       ),
     ],
@@ -320,17 +348,29 @@ async function acceptInvitationRecord(
 async function invitationResult(ctx: Context, id: string, projectId: string) {
   const row = await sql(
     ctx,
-    "SELECT inviter_id AS inviterId FROM invitations WHERE id=?",
+    "SELECT inviter_id AS inviterId,accepted_by AS acceptedBy,lower(email)=? AS emailMatches FROM invitations WHERE id=?",
+    ctx.user.email.toLowerCase(),
     id,
-  ).first<{ inviterId: string | null }>();
+  ).first<{
+    inviterId: string | null;
+    acceptedBy: string | null;
+    emailMatches: number;
+  }>();
+  // Only the account that consumed an invitation sent to its own email can
+  // add the inviter as a friend (see invitationFriend). Link holders with a
+  // different email, and members who merely opened the link, get no prompt.
+  const canAddFriend =
+    row?.inviterId &&
+    row.inviterId !== ctx.user.id &&
+    row.acceptedBy === ctx.user.id &&
+    row.emailMatches;
   return {
     projectId,
-    friendCandidate:
-      row?.inviterId && row.inviterId !== ctx.user.id
-        ? await invitationFriend(ctx, id).then(
-            ({ userId: _, ...candidate }) => candidate,
-          )
-        : null,
+    friendCandidate: canAddFriend
+      ? await invitationFriend(ctx, id).then(
+          ({ userId: _, ...candidate }) => candidate,
+        )
+      : null,
   };
 }
 export async function removeMember(
@@ -401,6 +441,14 @@ function departureStatements(ctx: Context, projectId: string, userId: string) {
     sql(
       ctx,
       "UPDATE invitations SET revoked=1 WHERE project_id=? AND lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
+      projectId,
+      userId,
+    ),
+    // Links are not bound to an address, so a departing inviter could
+    // otherwise rejoin through a pending link they created.
+    sql(
+      ctx,
+      "UPDATE invitations SET revoked=1 WHERE project_id=? AND inviter_id=? AND accepted_by IS NULL",
       projectId,
       userId,
     ),
@@ -479,7 +527,7 @@ export async function deleteProject(
     [
       sql(
         ctx,
-        "INSERT INTO file_deletions(object_key,created_at) SELECT object_key,? FROM attachments WHERE project_id=? ON CONFLICT(object_key) DO NOTHING",
+        "INSERT INTO file_deletions(object_key,created_at,size) SELECT object_key,?,size FROM attachments WHERE project_id=? ON CONFLICT(object_key) DO NOTHING",
         now,
         input.id,
       ),

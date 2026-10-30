@@ -43,34 +43,62 @@ export async function codeDigest(secret: string, value: string) {
 }
 // Count reservations, including uncertain delivery, to stay below Resend Free's
 // daily quota. Recipient keys contain a keyed hash rather than an address.
+// Anonymous-reachable pools have daily sub-caps (30+15+25) so at least 20 of
+// the shared 90 always remain for verified users' login codes.
+export type MailPool = "login" | "signup" | "reset" | "invitation";
+const POOL_CAPS: Record<MailPool, number | null> = {
+  login: null,
+  signup: 30,
+  reset: 15,
+  invitation: 25,
+};
 export async function reserveMail(
   env: EmailConfig,
   email: string,
   now: number,
+  pool: MailPool,
 ) {
   const recipient = await codeDigest(
     env.BETTER_AUTH_SECRET,
     `mail:${email.toLowerCase()}`,
   );
+  const cap = POOL_CAPS[pool];
+  // A rejected request gives back every count it took, so a pool or global cap
+  // never uses up the recipient's own minute and hour limits.
+  const counted: string[] = [];
   for (const [prefix, window, max] of [
     [`mail:recipient:${recipient}:minute`, 60_000, 1],
     [`mail:recipient:${recipient}:hour`, 3_600_000, 5],
+    ...(cap === null
+      ? []
+      : ([[`mail:pool:${pool}:day`, 86_400_000, cap]] as const)),
     ["mail:service:day", 86_400_000, 90],
   ] as const) {
+    const key = `${prefix}:${Math.floor(now / window)}`;
     const row = await env.DB.prepare(
       "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
     )
-      .bind(`${prefix}:${Math.floor(now / window)}`, now + window * 2)
+      .bind(key, now + window * 2)
       .first<{ count: number }>();
-    if (!row || row.count > max)
+    if (row) counted.push(key);
+    if (!row || row.count > max) {
+      if (counted.length)
+        await env.DB.batch(
+          counted.map((taken) =>
+            env.DB.prepare(
+              "UPDATE request_limits SET count=count-1 WHERE key=? AND count>0",
+            ).bind(taken),
+          ),
+        );
       throw new APIError("TOO_MANY_REQUESTS", {
         message:
           "確認メールの送信回数が上限に達しました。時間をおいて再試行してください。",
       });
+    }
   }
 }
 type AuthMail = { email: string; id: string } & (
-  | { purpose: "confirmation"; code: string }
+  | { purpose: "confirmation"; code: string; pool: "login" | "signup" }
   | { purpose: "reset"; url: string }
 );
 export async function sendAuthEmail(env: EmailConfig, data: AuthMail) {
@@ -79,7 +107,12 @@ export async function sendAuthEmail(env: EmailConfig, data: AuthMail) {
       message: "確認メールの送信設定が準備中です。",
     });
   z.email().parse(data.email);
-  await reserveMail(env, data.email, Date.now());
+  await reserveMail(
+    env,
+    data.email,
+    Date.now(),
+    data.purpose === "confirmation" ? data.pool : "reset",
+  );
   const text =
     data.purpose === "confirmation"
       ? `コトセトの確認コードは ${data.code} です。\n\n登録・ログイン画面で入力してください。有効期限は5分です。\n心当たりがない場合は、このメールを破棄してください。`
