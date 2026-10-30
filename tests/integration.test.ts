@@ -2204,8 +2204,15 @@ describe("authentication, rate limit and backup verification", () => {
       OWNER_EMAIL: "owner@example.test",
     };
     const auth = createAuth(env, createDb(env));
-    // No user-creation hook exists, so no invitation check can reject sign-up.
-    expect("user" in (auth.options.databaseHooks ?? {})).toBe(false);
+    // The only user-creation hook is the daily sign-up cap; no invitation
+    // check exists (the cap itself is covered in auth-confirmation tests).
+    expect(Object.keys(auth.options.databaseHooks ?? {}).sort()).toEqual([
+      "session",
+      "user",
+    ]);
+    expect(Object.keys(auth.options.databaseHooks?.user ?? {})).toEqual([
+      "create",
+    ]);
     expect(auth.options.rateLimit?.customRules).toMatchObject({
       "/sign-up/email": { window: 600, max: 5 },
       "/sign-in/email": { window: 600, max: 20 },
@@ -2482,7 +2489,7 @@ describe("never-confirmed account cleanup", () => {
       USER_RESTRICT_REFERENCES.map(([t, c]) => `${t}.${c}`).sort(),
     );
   });
-  it("deletes only old, never-confirmed, non-invited accounts that nothing references", async () => {
+  it("deletes only old, never-confirmed, non-invited accounts that nothing references, and only while login codes are on", async () => {
     const { cleanupUnconfirmedUsers } = await import("../apps/server/src/jobs");
     const now = new Date("2026-11-20T00:00:00.000Z");
     const prefix = `unconfirmed-${op()}`;
@@ -2509,7 +2516,7 @@ describe("never-confirmed account cleanup", () => {
         .run();
       await db
         .prepare(
-          "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id) VALUES(?,?,?,?,?,?)",
+          "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id,email_confirmed) VALUES(?,?,?,?,?,?,0)",
         )
         .bind(`${id}-s`, at + DAY, `${id}-token`, at, at, id)
         .run();
@@ -2527,6 +2534,11 @@ describe("never-confirmed account cleanup", () => {
     const confirmed = await make("confirmed", 30, {
       confirmedAt: now.getTime() - 20 * DAY,
     });
+    const active = await make("active", 30);
+    await db
+      .prepare("UPDATE session SET email_confirmed=1 WHERE id=?")
+      .bind(`${active}-s`)
+      .run();
     const member = await make("member", 30);
     await db
       .prepare(
@@ -2538,11 +2550,18 @@ describe("never-confirmed account cleanup", () => {
       (await db.prepare("SELECT 1 FROM user WHERE id=?").bind(id).first()) !==
       null;
     try {
-      await cleanupUnconfirmedUsers(
-        { DB: db } as unknown as import("../packages/api/src/context").Env,
-        now,
-      );
+      const env = (flag?: string) =>
+        ({
+          DB: db,
+          AUTH_EMAIL_ENABLED: flag,
+        }) as unknown as import("../packages/api/src/context").Env;
+      // Without login codes nobody ever gets login_confirmed_at: keep everyone.
+      await cleanupUnconfirmedUsers(env(undefined), now);
+      await cleanupUnconfirmedUsers(env("false"), now);
+      expect(await exists(old)).toBe(true);
+      await cleanupUnconfirmedUsers(env("true"), now);
       expect(await exists(old)).toBe(false);
+      expect(await exists(active)).toBe(true);
       for (const kept of [recent, invited, confirmed, member])
         expect(await exists(kept), kept).toBe(true);
       expect(

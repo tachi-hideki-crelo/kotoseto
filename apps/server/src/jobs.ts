@@ -1,4 +1,5 @@
 import type { Env } from "@taskroom/api/context";
+import { confirmationEnabled } from "@taskroom/auth/email";
 import { CONFIRMATION_WINDOW } from "@taskroom/auth/login-confirmation";
 import { taskCompletionSql, taskExpirySql } from "@taskroom/db/task-retention";
 import {
@@ -170,10 +171,17 @@ export const USER_RESTRICT_REFERENCES = [
 // code-confirmed accounts, and anything that owns or is part of shared data,
 // stay. One statement; session/account rows cascade.
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
+  // Without login codes sessions are confirmed automatically and
+  // login_confirmed_at is never set, so every real user would look unused.
+  if (!confirmationEnabled(env)) return;
   const unused = USER_RESTRICT_REFERENCES.map(
     ([table, column]) =>
       `NOT EXISTS(SELECT 1 FROM ${table} r WHERE r.${column}=user.id)`,
-  ).join(" AND ");
+  )
+    .concat(
+      "NOT EXISTS(SELECT 1 FROM session s WHERE s.user_id=user.id AND s.email_confirmed=1)",
+    )
+    .join(" AND ");
   await env.DB.prepare(
     `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND created_at<=? AND ${unused} LIMIT 200)`,
   )

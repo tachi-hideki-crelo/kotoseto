@@ -183,23 +183,6 @@ export function createAuth(
               message: "名前とメールアドレスを確認してください。",
             });
           ctx.body.name = body.data.name;
-          // One shared daily cap on email sign-ups so many IPs together cannot
-          // use up the sign-up mail pool or grow never-confirmed rows. It is
-          // charged after validation, so malformed requests never consume it.
-          const now = Date.now();
-          const signups = await env.DB.prepare(
-            "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
-          )
-            .bind(
-              `signup:service:day:${Math.floor(now / 86_400_000)}`,
-              now + 2 * 86_400_000,
-            )
-            .first<{ count: number }>();
-          if (!signups || signups.count > DAILY_SIGNUP_CAP)
-            throw new APIError("TOO_MANY_REQUESTS", {
-              message:
-                "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
-            });
         }
         const publicPaths = [
           "/get-session",
@@ -226,6 +209,32 @@ export function createAuth(
       }),
     },
     databaseHooks: {
+      user: {
+        create: {
+          before: async (_user, context) => {
+            // One shared daily cap on email sign-ups so many IPs together
+            // cannot use up the sign-up mail pool or grow never-confirmed
+            // rows. It is charged here, when an account is actually created,
+            // so requests that fail validation never consume it. OAuth
+            // creation is not capped.
+            if (context?.path !== "/sign-up/email") return;
+            const now = Date.now();
+            const signups = await env.DB.prepare(
+              "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+            )
+              .bind(
+                `signup:service:day:${Math.floor(now / 86_400_000)}`,
+                now + 2 * 86_400_000,
+              )
+              .first<{ count: number }>();
+            if (!signups || signups.count > DAILY_SIGNUP_CAP)
+              throw new APIError("TOO_MANY_REQUESTS", {
+                message:
+                  "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
+              });
+          },
+        },
+      },
       session: {
         create: {
           before: async (session, context) => {

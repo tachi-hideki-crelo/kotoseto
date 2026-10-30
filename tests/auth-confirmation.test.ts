@@ -299,7 +299,7 @@ describe("registration and login email confirmation in Workers", () => {
       );
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
   });
-  it("caps email sign-ups per UTC day without charging malformed requests", async () => {
+  it("caps email sign-ups per UTC day, charging only requests that create an account", async () => {
     const key = `signup:service:day:${Math.floor(Date.now() / 86_400_000)}`;
     const setCount = (count: number) =>
       db
@@ -343,6 +343,37 @@ describe("registration and login email confirmation in Workers", () => {
       );
       expect(malformed.status).toBe(400);
       expect(await counter()).toBe(10);
+      const registered = unique();
+      await invite(registered);
+      expect(
+        (
+          await request(
+            "/auth/sign-up/email",
+            { email: registered, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": "203.0.113.213" },
+          )
+        ).status,
+      ).toBe(200);
+      expect(await counter()).toBe(11);
+      // Requests that fail after validation never create an account, so they
+      // do not consume the cap either.
+      const duplicate = await request(
+        "/auth/sign-up/email",
+        { email: registered, name: "Cap", password },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.214" },
+      );
+      expect(duplicate.status).not.toBe(429);
+      const short = await request(
+        "/auth/sign-up/email",
+        { email: unique(), name: "Cap", password: "short" },
+        undefined,
+        { "CF-Connecting-IP": "203.0.113.215" },
+      );
+      expect(short.status).toBe(400);
+      expect(await counter()).toBe(11);
+      await setCount(10);
       const open = await request(
         "/auth/sign-up/email",
         { email, name: "Cap", password },
