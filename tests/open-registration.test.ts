@@ -86,6 +86,20 @@ describe("open registration workspace", () => {
       "demo-newcomer",
     ]);
   });
+  it("lets the local session switcher pick the newcomer seed user", async () => {
+    const pick = (userId: string) =>
+      mf.dispatchFetch("http://localhost/api/dev/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId }),
+      });
+    const response = await pick("demo-newcomer");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Set-Cookie")).toContain(
+      "taskroom_dev=demo-newcomer;",
+    );
+    expect((await pick("someone-unknown")).status).toBe(400);
+  });
   it("does nothing for a non-owner while the main workspace does not exist", async () => {
     const ctx = {
       env: { DB: emptyDb, OWNER_EMAIL: "owner@example.test" },

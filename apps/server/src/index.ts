@@ -101,9 +101,13 @@ app.post("/api/dev/session", async (c) => {
   if (!isLocal(c.req.raw, c.env)) return c.json({ message: "Not found" }, 404);
   const body = await c.req.json<{ userId: string }>();
   if (
-    !["demo-owner", "demo-member", "demo-outsider", "logged-out"].includes(
-      body.userId,
-    )
+    ![
+      "demo-owner",
+      "demo-member",
+      "demo-outsider",
+      "demo-newcomer",
+      "logged-out",
+    ].includes(body.userId)
   )
     return c.json({ message: "Invalid user" }, 400);
   c.header(
