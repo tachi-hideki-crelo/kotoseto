@@ -29,6 +29,19 @@ test("privacy policy and terms open without signing in", async ({ page }) => {
   await expect(page).toHaveURL(/\/privacy$/);
 });
 
+test("the terms link to the contact desk in the privacy policy", async ({
+  page,
+}) => {
+  await page.goto("/terms");
+  await page
+    .getByRole("link", { name: "プライバシーポリシーのお問い合わせ窓口" })
+    .click();
+  await expect(page).toHaveURL(/\/privacy#contact$/);
+  await expect(
+    page.getByRole("heading", { name: "10. お問い合わせ窓口" }),
+  ).toBeInViewport();
+});
+
 test("the login screen opens the terms and the privacy policy in a new tab", async ({
   page,
 }) => {

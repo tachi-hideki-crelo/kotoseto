@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 // Public pages that must open without signing in (store listings and the
 // Google OAuth consent screen link to them). Text marked 【…】 is for the
@@ -10,6 +10,11 @@ function LegalPage({
   title: string;
   children: ReactNode;
 }) {
+  // The page renders after load, so the browser cannot jump to #contact itself.
+  useEffect(() => {
+    if (location.hash)
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, []);
   return (
     <main className="legal-page">
       <article className="legal-document">
@@ -205,8 +210,9 @@ export function PrivacyPolicy() {
           登録から7日たってもメールの確認を一度も済ませていないアカウントは、自動で削除します。
         </li>
         <li>
-          退会（アカウントの削除）をご希望の場合は、下の「10.
-          お問い合わせ窓口」へご連絡ください。本人であることを確認したうえで、アカウントと、それに結びつく情報を削除します。
+          退会（アカウントの削除）をご希望の場合は、下の
+          <a href="#contact">お問い合わせ窓口</a>
+          へご連絡ください。本人であることを確認したうえで、法令に従って対応します。
         </li>
         <li>
           Google カレンダーに作った専用のカレンダーは、Google
@@ -222,7 +228,7 @@ export function PrivacyPolicy() {
         利用者は、自分の個人情報の開示・訂正・利用の停止・削除を求めることができます。名前・アイコン・プロフィールは設定から変更できます。退会とそのほかの請求は、下の窓口へご連絡ください。本人であることを確認したうえで、法令に従って対応します。
       </p>
 
-      <h2>10. お問い合わせ窓口</h2>
+      <h2 id="contact">10. お問い合わせ窓口</h2>
       <p>【お問い合わせ用のメールアドレスを記入】</p>
 
       <h2>11. 改定</h2>
@@ -312,9 +318,9 @@ export function TermsOfUse() {
 
       <h2>第8条（退会）</h2>
       <p>
-        利用者は、いつでも退会できます。退会をご希望の場合は、
-        <a href="/privacy">プライバシーポリシー</a>
-        に記載するお問い合わせ窓口へご連絡ください。
+        退会をご希望の場合は、
+        <a href="/privacy#contact">プライバシーポリシーのお問い合わせ窓口</a>
+        へご連絡ください。
       </p>
 
       <h2>第9条（免責）</h2>
