@@ -355,7 +355,10 @@ export const attachments = sqliteTable(
     ready: integer().notNull().default(0),
     createdAt: text("created_at").notNull(),
   },
-  (t) => [index("attachment_project_idx").on(t.projectId)],
+  (t) => [
+    index("attachment_project_idx").on(t.projectId),
+    index("attachment_object_key_idx").on(t.objectKey),
+  ],
 );
 // Survives project/attachment removal so failed R2 deletions can be retried.
 export const fileDeletions = sqliteTable(

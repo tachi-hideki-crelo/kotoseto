@@ -98,6 +98,10 @@ beforeAll(async () => {
     db.prepare(
       "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES('legacy-big','project-web','demo-owner','big.bin','application/octet-stream',2147483648,'legacy/big','hash',1,'2026-09-06T00:00:00.000Z')",
     ),
+    // A deletion queued before 0024: its size was never recorded.
+    db.prepare(
+      "INSERT INTO file_deletions(object_key,created_at) VALUES('legacy/queued','2026-09-07T00:00:00.000Z')",
+    ),
   ]);
   await apply(files.filter((file) => file >= "0024"));
 });
@@ -120,8 +124,20 @@ describe("storage limit migration", () => {
     ).toMatchObject({
       results: [{ u: "demo-owner", bytes: 5368709120 }],
     });
+    // Unknown sizes count as the largest possible attachment, so queued R2
+    // objects never drop out of the app total.
+    expect(
+      await db
+        .prepare(
+          "SELECT size FROM file_deletions WHERE object_key='legacy/queued'",
+        )
+        .first(),
+    ).toEqual({ size: 20971520 });
     await db.prepare("DELETE FROM attachments WHERE id='legacy-big'").run();
     await db.prepare("DELETE FROM storage_limits").run();
+    await db
+      .prepare("DELETE FROM file_deletions WHERE object_key='legacy/queued'")
+      .run();
   });
 });
 

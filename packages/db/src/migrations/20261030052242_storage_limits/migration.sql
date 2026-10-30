@@ -19,3 +19,11 @@ INSERT INTO storage_limits(user_id,bytes,updated_at) SELECT p.host_id, MAX(CAST(
 -- Bytes of an object queued for R2 deletion; they keep counting toward the app
 -- total until the deletion job removes the object.
 ALTER TABLE `file_deletions` ADD `size` integer DEFAULT 0 NOT NULL;
+--> statement-breakpoint
+-- Deletions queued before this migration have no recorded size. Count each as
+-- the largest possible attachment (MAX_FILE_SIZE) so they stay inside the app
+-- total until the deletion job removes them; overcounting is the safe side.
+UPDATE file_deletions SET size=20971520 WHERE size=0;
+--> statement-breakpoint
+-- Lets the app total skip queued keys whose attachment row still exists.
+CREATE INDEX `attachment_object_key_idx` ON `attachments` (`object_key`);

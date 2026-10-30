@@ -3607,6 +3607,20 @@
     {
       "columns": [
         {
+          "value": "object_key",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "attachment_object_key_idx",
+      "entityType": "indexes",
+      "table": "attachments"
+    },
+    {
+      "columns": [
+        {
           "value": "created_at",
           "isExpression": false
         },
