@@ -196,7 +196,12 @@ beforeAll(async () => {
       "utf8",
     )) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0023_login_confirmed.sql", "utf8"))
+    (await readFile(
+      "packages/db/migrations/0023_login_confirmed.sql",
+      "utf8",
+    )) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile("packages/db/migrations/0024_storage_limits.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
