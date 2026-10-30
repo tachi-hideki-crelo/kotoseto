@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-// Header the server reads the sign-up Turnstile token from
-// (TURNSTILE_HEADER in @taskroom/auth/turnstile).
+// Header carrying the sign-up Turnstile token (read by @taskroom/auth).
 export const TURNSTILE_HEADER = "x-turnstile-token";
 
 export const authConfigSchema = z.object({

@@ -2,6 +2,7 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { expo } from "@better-auth/expo";
 import type { Database } from "@taskroom/db";
 import * as schema from "@taskroom/db/schema/auth";
+import { TURNSTILE_HEADER } from "@taskroom/shared";
 import {
   APIError,
   createAuthMiddleware,
@@ -16,11 +17,7 @@ import {
   emailReady,
   sendAuthEmail,
 } from "./email";
-import {
-  TURNSTILE_HEADER,
-  turnstileEnabled,
-  verifyTurnstile,
-} from "./turnstile";
+import { turnstileEnabled, verifyTurnstile } from "./turnstile";
 
 const DAILY_SIGNUP_CAP = 50;
 const signupDayKey = (now: number) =>

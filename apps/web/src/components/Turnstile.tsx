@@ -46,13 +46,17 @@ function loadTurnstile() {
 export function Turnstile({
   siteKey,
   onToken,
+  onError,
 }: {
   siteKey: string;
   onToken: (token: string | null) => void;
+  onError: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const callback = useRef(onToken);
   callback.current = onToken;
+  const failed = useRef(onError);
+  failed.current = onError;
   useEffect(() => {
     let id: string | null = null;
     let active = true;
@@ -66,10 +70,16 @@ export function Turnstile({
           language: "ja",
           callback: (token) => callback.current(token),
           "expired-callback": () => callback.current(null),
-          "error-callback": () => callback.current(null),
+          "error-callback": () => {
+            callback.current(null);
+            failed.current();
+          },
         });
       })
-      .catch(() => callback.current(null));
+      .catch(() => {
+        callback.current(null);
+        failed.current();
+      });
     return () => {
       active = false;
       if (id) window.turnstile?.remove(id);

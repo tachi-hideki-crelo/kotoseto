@@ -151,6 +151,7 @@
         "@better-auth/drizzle-adapter": "1.7.5",
         "@better-auth/expo": "1.7.5",
         "@taskroom/db": "workspace:*",
+        "@taskroom/shared": "workspace:*",
         "better-auth": "catalog:",
         "drizzle-orm": "catalog:",
         "zod": "catalog:",

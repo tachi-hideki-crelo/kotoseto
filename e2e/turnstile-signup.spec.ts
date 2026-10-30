@@ -79,6 +79,38 @@ test("sign-up waits for Turnstile and sends a fresh token on each try", async ({
   await expect.poll(() => tokens).toEqual(["token-1", "token-2"]);
 });
 
+test("sign-up says so when the Turnstile script cannot load", async ({
+  page,
+  baseURL,
+}) => {
+  await page
+    .context()
+    .addCookies([
+      { name: "taskroom_dev", value: "logged-out", url: baseURL as string },
+    ]);
+  await page.route("**/api/config", (route) =>
+    route.fulfill({
+      json: {
+        local: true,
+        googleReady: false,
+        emailReady: true,
+        turnstileSiteKey: "test-site-key",
+      },
+    }),
+  );
+  await page.route("https://challenges.cloudflare.com/**", (route) =>
+    route.abort(),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "新規登録" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "ロボットではないことの確認を読み込めませんでした。",
+  );
+  await expect(
+    page.getByRole("button", { name: "登録して確認メールを送信" }),
+  ).toBeDisabled();
+});
+
 declare global {
   interface Window {
     solveTurnstile: () => void;

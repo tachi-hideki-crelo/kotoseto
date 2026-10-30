@@ -1,8 +1,6 @@
 import { APIError } from "better-auth/api";
 import { z } from "zod";
 
-// Same header as TURNSTILE_HEADER in @taskroom/shared, which the clients send.
-export const TURNSTILE_HEADER = "x-turnstile-token";
 export const TURNSTILE_ACTION = "signup";
 const SITEVERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";

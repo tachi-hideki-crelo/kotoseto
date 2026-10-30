@@ -93,6 +93,7 @@ export function AuthPanel({
   const [wait, setWait] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileRound, setTurnstileRound] = useState(0);
+  const [turnstileFailed, setTurnstileFailed] = useState(false);
   const needsTurnstile = state.mode === "register" && !!turnstileSiteKey;
   useEffect(() => {
     if (token) history.replaceState(null, "", "/reset-password");
@@ -222,6 +223,7 @@ export function AuthPanel({
                       if (!needsTurnstile) return;
                       // The token was spent; wait for the new widget's one.
                       setTurnstileToken(null);
+                      setTurnstileFailed(false);
                       setTurnstileRound((n) => n + 1);
                     });
               }}
@@ -285,11 +287,17 @@ export function AuthPanel({
                   <Turnstile
                     key={turnstileRound}
                     siteKey={turnstileSiteKey}
-                    onToken={setTurnstileToken}
+                    onToken={(token) => {
+                      setTurnstileToken(token);
+                      if (token) setTurnstileFailed(false);
+                    }}
+                    onError={() => setTurnstileFailed(true)}
                   />
                   {!turnstileToken && (
-                    <small>
-                      ロボットではないことの確認が済むと登録できます。確認が表示されない場合は、ページを読み込み直してください。
+                    <small role={turnstileFailed ? "alert" : undefined}>
+                      {turnstileFailed
+                        ? "ロボットではないことの確認を読み込めませんでした。ページを読み込み直してください。"
+                        : "ロボットではないことの確認が済むと登録できます。"}
                     </small>
                   )}
                 </>
