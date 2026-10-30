@@ -238,10 +238,15 @@ export function useWorkspace() {
 }
 export function useOperation() {
   const previous = useRef<{ value: string; id: string } | null>(null);
-  return (value: unknown) => {
+  const operation = (value: unknown) => {
     const serialized = JSON.stringify(value);
     if (previous.current?.value !== serialized)
       previous.current = { value: serialized, id: crypto.randomUUID() };
     return previous.current.id;
   };
+  // After a success, the next identical request is a new operation.
+  operation.reset = () => {
+    previous.current = null;
+  };
+  return operation;
 }

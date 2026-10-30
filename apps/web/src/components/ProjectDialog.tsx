@@ -171,6 +171,7 @@ export default function ProjectDialog({
           operationId,
         });
       else return;
+      operation.reset();
       const completed = action.kind;
       setAction(null);
       toast.success(

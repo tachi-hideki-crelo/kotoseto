@@ -472,9 +472,14 @@ export default function App() {
     location.href = "/";
   }
   // The server already removed every session, so a failed sign-out is harmless.
+  // Cleanup is best effort: whatever fails, the page must still leave.
   async function afterAccountDeletion() {
-    await signOutRequest().catch(() => undefined);
-    await leaveSession();
+    try {
+      await signOutRequest().catch(() => undefined);
+      await leaveSession();
+    } finally {
+      location.href = "/";
+    }
   }
   async function logout() {
     setBusy(true);
