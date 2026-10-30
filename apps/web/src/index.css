@@ -5169,13 +5169,6 @@ dialog::backdrop {
 .legal-back {
   font-size: 13px;
 }
-.legal-draft {
-  padding: 8px 12px;
-  border: 1px dashed var(--primary);
-  border-radius: 12px;
-  color: var(--primary);
-  font-size: 13px;
-}
 .legal-date {
   margin-top: 32px;
   color: var(--muted-foreground);

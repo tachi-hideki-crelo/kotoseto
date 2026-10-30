@@ -1,8 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 
 // Public pages that must open without signing in (store listings and the
-// Google OAuth consent screen link to them). Text marked 【…】 is for the
-// owner to fill in before publishing.
+// Google OAuth consent screen link to them).
 function LegalPage({
   title,
   children,
@@ -21,9 +20,6 @@ function LegalPage({
         <a className="legal-back" href="/">
           コトセトに戻る
         </a>
-        <p className="legal-draft" role="note">
-          【下書き：公開する前に、内容と【】の部分を確認してください】
-        </p>
         <h1>{title}</h1>
         {children}
         <nav className="legal-links" aria-label="規約とポリシー">
@@ -39,17 +35,17 @@ export function PrivacyPolicy() {
   return (
     <LegalPage title="プライバシーポリシー">
       <p>
-        【事業者名を記入】（以下「運営者」）は、タスク管理サービス「コトセト」（Web
+        Crelo（以下「運営者」）は、タスク管理サービス「コトセト」（Web
         版とスマートフォンアプリを含みます。以下「本サービス」）での利用者の情報の扱いを、次のとおり定めます。
       </p>
 
       <h2>1. 運営者</h2>
       <p>
-        名称：【事業者名を記入】
+        名称：Crelo
         <br />
-        所在地：【所在地を記入】
+        所在地：請求があった場合に、遅滞なく開示します。
         <br />
-        連絡先：【お問い合わせ用のメールアドレスを記入】
+        連絡先：info@crelo.dev
       </p>
 
       <h2>2. 取得する情報</h2>
@@ -173,7 +169,7 @@ export function PrivacyPolicy() {
       <ul>
         <li>
           Cloudflare,
-          Inc.（米国）：本サービスのサーバー、データベース、添付ファイルの保存、バックアップ。データの保存地域：【確認して記入】
+          Inc.（米国）：本サービスのサーバー、データベース、添付ファイルの保存、バックアップ。データの保存地域：アジア太平洋地域
         </li>
         <li>Resend（米国）：確認コード・招待などのメールの送信</li>
         <li>Google LLC（米国）：Google でのログイン、Google カレンダー連携</li>
@@ -183,7 +179,7 @@ export function PrivacyPolicy() {
         </li>
       </ul>
       <p>
-        各事業者の所在国の個人情報の保護に関する制度は、個人情報保護委員会が公表している情報で確認できます。各事業者は、個人情報の保護のための措置を講じています。【国名と記載内容を確認して記入】
+        これらの事業者は、いずれも米国にあります。米国には、日本の個人情報保護法に相当する、連邦の包括的な個人情報保護の法律はなく、州ごとの法律や分野ごとの法律があります。米国の制度は、個人情報保護委員会が公表している情報でも確認できます。各事業者は、利用規約やデータ処理の契約などで、個人情報の保護のための措置を定めています。
       </p>
 
       <h2>7. 安全のための取り組み</h2>
@@ -229,14 +225,16 @@ export function PrivacyPolicy() {
       </p>
 
       <h2 id="contact">10. お問い合わせ窓口</h2>
-      <p>【お問い合わせ用のメールアドレスを記入】</p>
+      <p>
+        <a href="mailto:info@crelo.dev">info@crelo.dev</a>
+      </p>
 
       <h2>11. 改定</h2>
       <p>
         このポリシーは、必要に応じて改定することがあります。大切な変更は、本サービスの画面などでお知らせします。
       </p>
 
-      <p className="legal-date">制定日：【制定日を記入】</p>
+      <p className="legal-date">制定日：2026年10月31日</p>
     </LegalPage>
   );
 }
@@ -245,7 +243,7 @@ export function TermsOfUse() {
   return (
     <LegalPage title="利用規約">
       <p>
-        この利用規約（以下「本規約」）は、【事業者名を記入】（以下「運営者」）が提供するタスク管理サービス「コトセト」（Web
+        この利用規約（以下「本規約」）は、Crelo（以下「運営者」）が提供するタスク管理サービス「コトセト」（Web
         版とスマートフォンアプリを含みます。以下「本サービス」）の利用の条件を定めるものです。
       </p>
 
@@ -343,10 +341,10 @@ export function TermsOfUse() {
 
       <h2>第11条（準拠法・管轄）</h2>
       <p>
-        本規約は日本法に従って解釈されます。本サービスに関して争いが生じた場合は、【管轄の裁判所を記入（例：○○地方裁判所）】を第一審の専属的な管轄裁判所とします。
+        本規約は日本法に従って解釈されます。本サービスに関して争いが生じた場合は、運営者の所在地を管轄する地方裁判所を第一審の専属的な管轄裁判所とします。
       </p>
 
-      <p className="legal-date">制定日：【制定日を記入】</p>
+      <p className="legal-date">制定日：2026年10月31日</p>
     </LegalPage>
   );
 }
