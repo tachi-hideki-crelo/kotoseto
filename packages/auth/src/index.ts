@@ -223,7 +223,7 @@ export function createAuth(
               context?.path === "/sign-in/email"
             ) {
               const row = await env.DB.prepare(
-                "SELECT email FROM user WHERE id=? AND email_verified=1",
+                "SELECT email FROM user WHERE id=? AND email_verified=1 AND login_confirmed_at IS NOT NULL",
               )
                 .bind(session.userId)
                 .first<{ email: string }>();

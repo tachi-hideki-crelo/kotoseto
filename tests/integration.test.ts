@@ -2217,7 +2217,7 @@ describe("authentication, rate limit and backup verification", () => {
     const { createDb } = await import("../packages/db/src/index");
     await db
       .prepare(
-        "INSERT INTO user(id,name,email,email_verified) VALUES('review-user','Review','review@example.test',1)",
+        "INSERT INTO user(id,name,email,email_verified,login_confirmed_at) VALUES('review-user','Review','review@example.test',1,1)",
       )
       .run();
     const base = {
@@ -2276,9 +2276,20 @@ describe("authentication, rate limit and backup verification", () => {
           } as never,
         ),
       ).toMatchObject({ data: { emailConfirmed: false } });
-      // A row that has never confirmed its address does not get the bypass.
+      // A row that has never passed a login code does not get the bypass,
+      // even when a provider marked its address verified.
       await db
-        .prepare("UPDATE user SET email_verified=0 WHERE id='review-user'")
+        .prepare(
+          "UPDATE user SET login_confirmed_at=NULL WHERE id='review-user'",
+        )
+        .run();
+      expect(
+        await create(session, { path: "/sign-in/email" } as never),
+      ).toMatchObject({ data: { emailConfirmed: false } });
+      await db
+        .prepare(
+          "UPDATE user SET email_verified=0,login_confirmed_at=1 WHERE id='review-user'",
+        )
         .run();
       expect(
         await create(session, { path: "/sign-in/email" } as never),
