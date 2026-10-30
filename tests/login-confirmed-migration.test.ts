@@ -82,3 +82,24 @@ it("marks only accounts with evidence of a passed login code as confirmed", asyn
     await runtime.dispose();
   }
 });
+it("keeps the generated migration's backfill identical to the deployed one", async () => {
+  const update = (sql: string) =>
+    sql
+      .split("--> statement-breakpoint")
+      .map((s) => s.trim())
+      .find((s) => s.includes("UPDATE"))
+      ?.replace(/^--.*$/gm, "")
+      .trim();
+  expect(
+    update(
+      await readFile(
+        "packages/db/src/migrations/20261030033918_login_confirmed/migration.sql",
+        "utf8",
+      ),
+    ),
+  ).toBe(
+    update(
+      await readFile("packages/db/migrations/0023_login_confirmed.sql", "utf8"),
+    ),
+  );
+});
