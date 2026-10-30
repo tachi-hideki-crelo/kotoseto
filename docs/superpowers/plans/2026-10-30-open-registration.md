@@ -313,4 +313,4 @@ Expected: 成功。結果を PR の説明に書く。
 
 - [ ] **Step 3: レビューと PR**
 
-`/code-review` を実行して指摘に対応してから push し、PR を作る（`CLAUDE.md` の流れ）。本番に出すときは、`bun run db:migrate:remote` は不要（この PR にマイグレーションは無い）。
+`/code-review` を実行して指摘に対応してから push し、PR を作る（`CLAUDE.md` の流れ）。本番に出すときは、マージの前に `bun run db:migrate:remote` を実行する（レビュー対応で `0023_login_confirmed.sql` を追加したため）。
