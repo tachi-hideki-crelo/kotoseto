@@ -527,7 +527,7 @@ export async function deleteProject(
     [
       sql(
         ctx,
-        "INSERT INTO file_deletions(object_key,created_at) SELECT object_key,? FROM attachments WHERE project_id=? ON CONFLICT(object_key) DO NOTHING",
+        "INSERT INTO file_deletions(object_key,created_at,size) SELECT object_key,?,size FROM attachments WHERE project_id=? ON CONFLICT(object_key) DO NOTHING",
         now,
         input.id,
       ),

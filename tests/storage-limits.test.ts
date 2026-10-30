@@ -173,7 +173,7 @@ const totalUsed = async () =>
     (
       await db
         .prepare(
-          "SELECT (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars) AS t",
+          "SELECT (SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+(SELECT COALESCE(SUM(size),0) FROM file_deletions WHERE NOT EXISTS(SELECT 1 FROM attachments a WHERE a.object_key=file_deletions.object_key)) AS t",
         )
         .first<{ t: number }>()
     )?.t,
@@ -191,6 +191,7 @@ const resetLimits = async () => {
     .prepare("DELETE FROM attachments WHERE project_id='project-web'")
     .run();
   await db.prepare("DELETE FROM attachments WHERE id LIKE 'dummy-%'").run();
+  await db.prepare("DELETE FROM file_deletions").run();
 };
 
 describe("per-host upload limits", () => {
@@ -302,6 +303,49 @@ describe("per-host upload limits", () => {
       expect(await res.text()).toContain(
         "現在アップロードを受け付けられません",
       );
+    } finally {
+      log.mockRestore();
+    }
+  });
+  it("keeps counting a deleted project's attachments until the deletion job removes them", async () => {
+    await setHostLimit(10 * 1073741824);
+    const { id: projectId } = await owner.projects.create({
+      workspaceId: "workspace-main",
+      name: "容量の検証",
+      color: "#6686b0",
+      operationId: id(),
+    });
+    await db
+      .prepare(
+        "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES('dummy-del',?,'demo-owner','d.bin','application/octet-stream',500,'dummy/del','h',1,'2026-10-30T00:00:00.000Z')",
+      )
+      .bind(projectId)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES('dummy-fill','project-private','demo-outsider','d.bin','application/octet-stream',?,'dummy/fill','h',1,'2026-10-30T00:00:00.000Z')",
+      )
+      .bind(1000000 - (await totalUsed()))
+      .run();
+    const refused = async () => {
+      const res = await upload(id(), "project-web", "demo-owner", pdf(100));
+      return { status: res.status, text: await res.text() };
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await refused()).status).toBe(403);
+      await owner.projects.delete({ id: projectId, operationId: id() });
+      expect(
+        await db
+          .prepare("SELECT object_key AS k, size FROM file_deletions")
+          .all(),
+      ).toMatchObject({ results: [{ k: "dummy/del", size: 500 }] });
+      // The R2 object is still there, so the freed rows must not free capacity.
+      const stillFull = await refused();
+      expect(stillFull.status).toBe(403);
+      expect(stillFull.text).toContain("現在アップロードを受け付けられません");
+      await db.prepare("DELETE FROM file_deletions").run();
+      expect((await refused()).status).toBe(200);
     } finally {
       log.mockRestore();
     }

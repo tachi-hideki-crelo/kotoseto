@@ -15,3 +15,7 @@ CREATE INDEX `project_host_idx` ON `projects` (`host_id`);
 -- Hosts already holding 1 GiB or more get 1.5x their usage, at least 5 GiB,
 -- so existing data is never over the new per-host limit.
 INSERT INTO storage_limits(user_id,bytes,updated_at) SELECT p.host_id, MAX(CAST(SUM(a.size)*3/2 AS INTEGER), 5368709120), strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM attachments a JOIN projects p ON p.id=a.project_id WHERE p.host_id IS NOT NULL GROUP BY p.host_id HAVING SUM(a.size)>=1073741824;
+--> statement-breakpoint
+-- Bytes of an object queued for R2 deletion; they keep counting toward the app
+-- total until the deletion job removes the object.
+ALTER TABLE `file_deletions` ADD `size` integer DEFAULT 0 NOT NULL;

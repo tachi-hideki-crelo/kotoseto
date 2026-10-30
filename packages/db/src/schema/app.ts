@@ -363,6 +363,7 @@ export const fileDeletions = sqliteTable(
   {
     objectKey: text("object_key").primaryKey().notNull(),
     createdAt: text("created_at").notNull(),
+    size: integer().notNull().default(0),
   },
   (t) => [index("file_deletion_created_idx").on(t.createdAt, t.objectKey)],
 );

@@ -343,6 +343,16 @@
       "table": "file_deletions"
     },
     {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "size",
+      "entityType": "columns",
+      "table": "file_deletions"
+    },
+    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,

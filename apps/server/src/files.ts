@@ -211,9 +211,10 @@ export async function upload(
       try {
         await sql(
           ctx,
-          "INSERT INTO file_deletions(object_key,created_at) VALUES(?,?) ON CONFLICT(object_key) DO NOTHING",
+          "INSERT INTO file_deletions(object_key,created_at,size) VALUES(?,?,?) ON CONFLICT(object_key) DO NOTHING",
           key,
           new Date().toISOString(),
+          bytes.length,
         ).run();
       } catch {
         console.error(

@@ -37,10 +37,13 @@ export function hostLimitSql(host: string): string {
 }
 /**
  * Bytes used across the whole service (attachments and avatars), counting
- * every row until the daily cleanup deletes it.
+ * every row until the daily cleanup deletes it. Objects queued in
+ * file_deletions (for example after a project is deleted) still sit in R2, so
+ * their recorded size keeps counting until the deletion job removes them; a
+ * queued key whose attachment row still exists is counted once, there.
  */
 export const totalUsageSql =
-  "((SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars))";
+  "((SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars)+(SELECT COALESCE(SUM(d.size),0) FROM file_deletions d WHERE NOT EXISTS(SELECT 1 FROM attachments a WHERE a.object_key=d.object_key)))";
 
 export async function storageUsage(
   ctx: Context,
