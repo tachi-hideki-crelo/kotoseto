@@ -12,9 +12,8 @@ function LegalPage({
   // The page renders after load, so the browser cannot jump to #contact itself.
   useEffect(() => {
     if (location.hash)
-      document
-        .getElementById(decodeURIComponent(location.hash.slice(1)))
-        ?.scrollIntoView();
+      // Not decoded: the ids are ASCII, and a malformed hash would throw.
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }, []);
   useEffect(() => {
     const previous = document.title;
