@@ -188,9 +188,42 @@ test("an account is deleted after choosing what happens to each shared project",
   });
 });
 
-test("the deletion screen opens from the info page link after login", async ({
+test("the info page link survives login screen, Google sign-in callback and a dev sign-in", async ({
   page,
 }) => {
+  // The E2E server has no Google credentials; pretend they exist and stop the
+  // sign-in request so nothing leaves the machine.
+  await page.route("**/api/config", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), googleReady: true },
+    });
+  });
+  // Without a cookie the local server signs in as the default demo user.
+  await page.context().addCookies([
+    {
+      name: "taskroom_dev",
+      value: "logged-out",
+      url: test.info().project.use.baseURL,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.goto("/account-deletion");
+  await page
+    .getByRole("link", { name: "ログインして退会する", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/\?settings=account-deletion$/);
+  await expect(page.locator(".login-screen")).toBeVisible();
+  const request = page.waitForRequest("**/api/auth/sign-in/social");
+  await page.route("**/api/auth/sign-in/social", (route) => route.abort());
+  await page.getByRole("button", { name: /Google/ }).click();
+  const body = (await request).postDataJSON();
+  expect(body.provider).toBe("google");
+  expect(body.callbackURL).toMatch(/\/\?settings=account-deletion$/);
+
+  // After signing in the same URL opens the deletion screen.
   await login(page, "demo-newcomer");
   await page.goto("/?settings=account-deletion");
   const dialog = page.getByRole("dialog", { name: "退会", exact: true });

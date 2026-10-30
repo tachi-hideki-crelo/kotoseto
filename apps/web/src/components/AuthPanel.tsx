@@ -1,5 +1,6 @@
 import { AuthFlow, AuthRequestError } from "@taskroom/shared";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { googleCallbackURL } from "../lib/auth-callback";
 import { clearCache } from "../lib/cache";
 import { Button } from "./common";
 
@@ -45,7 +46,7 @@ export function AuthPanel({
           google: async () => {
             const value = await request("/sign-in/social", {
               provider: "google",
-              callbackURL: `${location.origin}/`,
+              callbackURL: googleCallbackURL(location.origin, location.search),
             });
             const target =
               value &&
