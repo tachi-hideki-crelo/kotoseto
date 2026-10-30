@@ -303,7 +303,11 @@ export function AuthPanel({
           {state.error}
         </p>
       )}
-      <small>はじめての方は「新規登録」から登録できます。</small>
+      {!confirming &&
+        emailReady &&
+        (state.mode === "login" || state.mode === "register") && (
+          <small>はじめての方は「新規登録」から登録できます。</small>
+        )}
     </div>
   );
 }
