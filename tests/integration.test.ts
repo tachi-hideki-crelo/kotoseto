@@ -2205,20 +2205,8 @@ describe("authentication, rate limit and backup verification", () => {
       OWNER_EMAIL: "owner@example.test",
     };
     const auth = createAuth(env, createDb(env));
-    const validateRegistration =
-      auth.options.databaseHooks?.user?.create?.before;
-    const user = {
-      id: op(),
-      name: "New user",
-      email: "uninvited@example.test",
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    // No invitation check: either no hook exists, or it must not reject.
-    await expect(
-      Promise.resolve(validateRegistration?.(user)),
-    ).resolves.not.toThrow();
+    // No user-creation hook exists, so no invitation check can reject sign-up.
+    expect("user" in (auth.options.databaseHooks ?? {})).toBe(false);
     expect(auth.options.rateLimit?.customRules).toMatchObject({
       "/sign-up/email": { window: 600, max: 5 },
       "/sign-in/email": { window: 600, max: 20 },
