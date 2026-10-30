@@ -60,6 +60,16 @@ try {
     "scripts/seed.sql",
   ]);
   await run([
+    "d1",
+    "execute",
+    "taskroom-e2e",
+    "--local",
+    "--persist-to",
+    state,
+    "--file",
+    "scripts/seed-hosts.sql",
+  ]);
+  await run([
     "dev",
     "--port",
     port,
