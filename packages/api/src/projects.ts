@@ -275,6 +275,11 @@ async function acceptInvitationRecord(
   )
     return invitationResult(ctx, invite.id, invite.projectId);
   if (invite.acceptedBy) {
+    // A used link must say so, not that the project is inaccessible.
+    if (!byId)
+      throw new ORPCError("FORBIDDEN", {
+        message: "招待リンクが期限切れか、すでに使われています。",
+      });
     await member(ctx, invite.projectId);
     return invitationResult(ctx, invite.id, invite.projectId);
   }
@@ -427,6 +432,14 @@ function departureStatements(ctx: Context, projectId: string, userId: string) {
     sql(
       ctx,
       "UPDATE invitations SET revoked=1 WHERE project_id=? AND lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
+      projectId,
+      userId,
+    ),
+    // Links are not bound to an address, so a departing inviter could
+    // otherwise rejoin through a pending link they created.
+    sql(
+      ctx,
+      "UPDATE invitations SET revoked=1 WHERE project_id=? AND inviter_id=? AND accepted_by IS NULL",
       projectId,
       userId,
     ),

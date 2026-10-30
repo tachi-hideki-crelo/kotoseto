@@ -129,14 +129,60 @@ describe("invitation links", () => {
         .first<{ a: string | null }>()
     )?.a;
   it("lets a signed-in user with a different email accept a link once", async () => {
-    const { project, token } = await invite("someone-else@example.test");
+    const { project, id, token } = await invite("someone-else@example.test");
     expect(
       (await newcomer.invitations.accept({ token, operationId: op() }))
         .projectId,
     ).toBe(project.id);
+    expect(await acceptedBy(id)).toBe("demo-newcomer");
+    expect(
+      await db
+        .prepare(
+          "SELECT role FROM project_members WHERE project_id=? AND user_id='demo-newcomer'",
+        )
+        .bind(project.id)
+        .first(),
+    ).toEqual({ role: "member" });
     await expect(
       outsider.invitations.accept({ token, operationId: op() }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: "招待リンクが期限切れか、すでに使われています。",
+    });
+  });
+  it("revokes a removed admin's pending links so they cannot rejoin through them", async () => {
+    const { project } = await invite("someone-else@example.test");
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-member','admin')",
+      )
+      .bind(project.id)
+      .run();
+    const created = await member.invitations.create({
+      projectId: project.id,
+      email: "pending-friend@example.test",
+      operationId: op(),
+    });
+    await owner.projects.removeMember({
+      projectId: project.id,
+      userId: "demo-member",
+      operationId: op(),
+    });
+    await expect(
+      member.invitations.accept({
+        token: new URL(created.url).hash.slice(8),
+        operationId: op(),
+      }),
     ).rejects.toMatchObject({ status: 403 });
+    expect(await acceptedBy(created.id)).toBeNull();
+    expect(
+      await db
+        .prepare(
+          "SELECT 1 FROM project_members WHERE project_id=? AND user_id='demo-member'",
+        )
+        .bind(project.id)
+        .first(),
+    ).toBeNull();
   });
   it("links the inviter's friend entry by the invited email", async () => {
     await db
