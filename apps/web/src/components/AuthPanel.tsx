@@ -308,6 +308,10 @@ export function AuthPanel({
         (state.mode === "login" || state.mode === "register") && (
           <small>はじめての方は「新規登録」から登録できます。</small>
         )}
+      <small className="legal-links">
+        <a href="/terms">利用規約</a>
+        <a href="/privacy">プライバシーポリシー</a>
+      </small>
     </div>
   );
 }

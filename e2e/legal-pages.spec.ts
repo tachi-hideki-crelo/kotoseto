@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ page, baseURL }) => {
+  // Without the dev cookie the local server signs in as demo-owner.
+  await page
+    .context()
+    .addCookies([
+      { name: "taskroom_dev", value: "logged-out", url: baseURL as string },
+    ]);
+});
+
+test("privacy policy and terms open without signing in", async ({ page }) => {
+  for (const [path, heading] of [
+    ["/privacy", "プライバシーポリシー"],
+    ["/terms", "利用規約"],
+  ] as const) {
+    await page.goto(path);
+    await expect(
+      page.getByRole("heading", { level: 1, name: heading }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "コトセトに戻る" }),
+    ).toHaveAttribute("href", "/");
+  }
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "プライバシーポリシー" })
+    .click();
+  await expect(page).toHaveURL(/\/privacy$/);
+});
+
+test("the login screen links to the terms and the privacy policy", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Googleで/ })).toBeVisible();
+  await page.getByRole("link", { name: "利用規約", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "利用規約" }),
+  ).toBeVisible();
+  await page.goto("/");
+  await page
+    .getByRole("link", { name: "プライバシーポリシー", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "プライバシーポリシー" }),
+  ).toBeVisible();
+});
