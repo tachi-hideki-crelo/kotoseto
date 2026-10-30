@@ -14,7 +14,9 @@ export default function StorageUsageRow() {
     api.storage
       .usage()
       .then((next) => {
-        if (mounted) setUsage(next);
+        if (!mounted) return;
+        setUsage(next);
+        setFailed(false);
       })
       .catch(() => {
         if (mounted) setFailed(true);
