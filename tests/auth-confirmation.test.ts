@@ -858,6 +858,13 @@ describe("confirmation mail pool choice", () => {
     expect(await confirmationPool(env, "pool-new-google")).toBe("signup");
     expect(await confirmationPool(env, "pool-aged-google")).toBe("signup");
     expect(await confirmationPool(env, "pool-returning")).toBe("login");
+    // Accounts from the invitation-only era are not anonymous sign-ups, so
+    // their first code after the migration does not use the sign-up pool.
+    await user("pool-invited-era", 1, now - 3 * 86_400_000, null);
+    await db
+      .prepare("UPDATE user SET invited_era=1 WHERE id='pool-invited-era'")
+      .run();
+    expect(await confirmationPool(env, "pool-invited-era")).toBe("login");
   });
   it("records the first passed code on the account", async () => {
     const before = await db

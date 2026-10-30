@@ -9,7 +9,7 @@ async function apply(db: D1Database, path: string) {
     .filter(Boolean))
     await db.prepare(statement).run();
 }
-it("adds the column without marking any existing account as confirmed", async () => {
+it("marks no existing account as confirmed and every existing account as invitation-era", async () => {
   const runtime = new Miniflare({
     modules: true,
     script: "export default {fetch(){return new Response('ok')}}",
@@ -50,6 +50,24 @@ it("adds the column without marking any existing account as confirmed", async ()
         )
         .first<{ n: number }>(),
     ).toEqual({ n: 0 });
+    // Every account that exists when the migration runs predates open
+    // registration, so all of them are marked as invitation-era accounts.
+    expect(
+      await db
+        .prepare("SELECT COUNT(*) AS n FROM user WHERE invited_era=1")
+        .first<{ n: number }>(),
+    ).toEqual({ n: 3 });
+    await db
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES('later','later','later@example.test',1,?,?)",
+      )
+      .bind(now, now)
+      .run();
+    expect(
+      await db
+        .prepare("SELECT invited_era AS era FROM user WHERE id='later'")
+        .first<{ era: number }>(),
+    ).toEqual({ era: 0 });
   } finally {
     await runtime.dispose();
   }

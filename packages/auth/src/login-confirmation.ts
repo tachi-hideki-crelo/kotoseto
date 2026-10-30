@@ -57,13 +57,14 @@ function randomCode() {
 }
 // Accounts can be created anonymously (email) or cheaply (Google, which marks
 // the email verified), so a code draws from the capped sign-up pool until the
-// account has passed a code once. Those returning users keep the login reserve.
+// account has passed a code once. Those returning users, and accounts from the
+// invitation-only era, keep the login reserve.
 export async function confirmationPool(
   env: Pick<EmailConfig, "DB">,
   userId: string,
 ): Promise<"login" | "signup"> {
   const returning = await env.DB.prepare(
-    "SELECT 1 FROM user WHERE id=? AND login_confirmed_at IS NOT NULL",
+    "SELECT 1 FROM user WHERE id=? AND (login_confirmed_at IS NOT NULL OR invited_era=1)",
   )
     .bind(userId)
     .first();
