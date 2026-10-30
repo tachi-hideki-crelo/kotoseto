@@ -225,7 +225,10 @@ export function createAuth(
           // so concurrent requests for the same new address are counted once,
           // and the shared count only rises while below the cap, in a single
           // statement, so concurrent sign-ups cannot push it past the cap.
-          // OAuth creation is not capped.
+          // If the insert itself fails after this hook (a transient D1 error),
+          // the address keeps its reservation for the day, so a retry for the
+          // same address passes without counting again. OAuth creation is not
+          // capped.
           before: async (user, context) => {
             if (context?.path !== "/sign-up/email") return;
             const now = Date.now(),
