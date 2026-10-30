@@ -12,6 +12,10 @@ import {
   useState,
 } from "react";
 import { AppState } from "react-native";
+import {
+  localCleanupFailed,
+  loggedOutButLocalDataKept,
+} from "./account-deletion";
 import { api, errorMessage, isUnauthorized } from "./api";
 import { API_ORIGIN, AUTH_STORAGE_PREFIX, authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
@@ -52,7 +56,8 @@ interface WorkspaceState {
   error: string | null;
   refresh: (afterWrite?: boolean) => Promise<boolean>;
   logout: () => Promise<void>;
-  forgetAccount: () => Promise<void>;
+  // Resolves to false when some local data could not be cleared.
+  forgetAccount: () => Promise<boolean>;
   confirmSession: () => Promise<void>;
 }
 
@@ -513,22 +518,20 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     const result = await authClient.signOut();
     if (result.error)
       throw new Error("ログアウトできませんでした。再試行してください。");
-    if (cleanup.some((item) => item.status === "rejected"))
-      throw new Error(
-        "ログアウトしましたが、端末内のデータを削除できませんでした。アプリデータを削除してください。",
-      );
+    if (localCleanupFailed(cleanup)) throw new Error(loggedOutButLocalDataKept);
   }, [clearLocalData]);
 
   // After the server deleted the account: same cleanup as logout, but a failed
   // sign-out is harmless (the server already removed every session). The
   // stored session is reset either way so the app cannot reuse the dead cookie.
   const forgetAccount = useCallback(async () => {
-    await clearLocalData();
+    const cleanup = await clearLocalData();
     await authClient.signOut().catch(() => undefined);
     const left = await clearStoredSession(SecureStore, AUTH_STORAGE_PREFIX)
       .then((cleared) => cleared)
       .catch(() => false);
     if (left) await session.refetch().catch(() => undefined);
+    return !localCleanupFailed(cleanup);
   }, [clearLocalData, session.refetch]);
 
   const confirmSession = useCallback(async () => {

@@ -1,5 +1,20 @@
 import type { AccountDeletionPlan, accountDeletionInput } from "./index";
 
+// A rejected request means the server answered (an ORPCError carries a numeric
+// status and a code). Anything else (no response, a gateway error, or a 401
+// after the session may have been removed) leaves it unknown whether the
+// account was deleted.
+export function deletionOutcomeUnknown(error: unknown) {
+  if (typeof error !== "object" || error === null) return true;
+  const { status, code } = error as { status?: unknown; code?: unknown };
+  return (
+    typeof status !== "number" ||
+    typeof code !== "string" ||
+    status >= 500 ||
+    code === "UNAUTHORIZED"
+  );
+}
+
 export const ACCOUNT_DELETION_CONFIRMATION = "退会する";
 
 export type AccountDeletionChoice =

@@ -12,12 +12,14 @@ import {
   canContinue,
   confirmationMatches,
   decisionsFrom,
+  deletionOutcomeUnknown,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,7 +29,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsHeader } from "../components/SettingsMenu";
-import { deletionOutcomeUnknown } from "../lib/account-deletion";
+import { deletedButLocalDataKept } from "../lib/account-deletion";
 import { api, errorMessage } from "../lib/api";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
@@ -97,8 +99,9 @@ function AccountDeletion() {
       });
       // The server has removed every session. Forget the account on this
       // device and go back to the login screen.
-      await workspace.forgetAccount().catch(() => undefined);
+      const cleaned = await workspace.forgetAccount().catch(() => false);
       router.replace("/");
+      if (!cleaned) Alert.alert(deletedButLocalDataKept);
     } catch (cause) {
       if (!mounted.current) return;
       if (cause instanceof ORPCError && cause.code === "CONFLICT") {

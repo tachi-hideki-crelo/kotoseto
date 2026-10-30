@@ -12,6 +12,7 @@ import {
   canContinue,
   confirmationMatches,
   decisionsFrom,
+  deletionOutcomeUnknown,
 } from "@taskroom/shared";
 import { LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,17 +21,6 @@ import { useOperation } from "../lib/workspace";
 import { Button, Field, Modal } from "./common";
 
 type Step = 1 | 2 | 3;
-// A rejected request means the server answered. Anything else (no response,
-// a gateway error, or a 401 after the session may have been removed) leaves
-// it unknown whether the account was deleted.
-function undetermined(error: unknown) {
-  return (
-    !(error instanceof ORPCError) ||
-    error.status >= 500 ||
-    error.code === "UNAUTHORIZED"
-  );
-}
-
 export default function AccountDeletionDialog({
   disabled,
   onClose,
@@ -60,7 +50,7 @@ export default function AccountDeletionDialog({
     setLoadError(null);
     try {
       const next = await api.account.prepareDeletion();
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       setPlan(next);
       return true;
     } catch (cause) {
@@ -99,7 +89,7 @@ export default function AccountDeletionDialog({
         if (mounted.current && reloaded) setError(ACCOUNT_DELETION_CONFLICT);
       } else
         setError(
-          undetermined(cause)
+          deletionOutcomeUnknown(cause)
             ? ACCOUNT_DELETION_NETWORK_ERROR
             : errorMessage(cause),
         );

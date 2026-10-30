@@ -1,6 +1,11 @@
 import { ORPCError } from "@orpc/client";
 import { expect, it } from "vitest";
-import { deletionOutcomeUnknown } from "../apps/native/src/lib/account-deletion";
+import { deletionOutcomeUnknown } from "../packages/shared/src/account-deletion";
+import {
+  deletedButLocalDataKept,
+  localCleanupFailed,
+  loggedOutButLocalDataKept,
+} from "../apps/native/src/lib/account-deletion";
 import {
   clearStoredSession,
   sessionStorageKeys,
@@ -48,4 +53,17 @@ it("resets the stored session cookie and cached session that sign-out left behin
   // Nothing left to clear the second time.
   expect(await clearStoredSession(storage, "kotoseto")).toBe(false);
   expect(await clearStoredSession(memoryStorage({}), "kotoseto")).toBe(false);
+});
+
+it("reports a failed local cleanup with the logout wording", () => {
+  const ok = { status: "fulfilled", value: undefined } as const;
+  const failed = { status: "rejected", reason: new Error("x") } as const;
+  expect(localCleanupFailed([ok, ok])).toBe(false);
+  expect(localCleanupFailed([ok, failed])).toBe(true);
+  expect(loggedOutButLocalDataKept).toBe(
+    "ログアウトしましたが、端末内のデータを削除できませんでした。アプリデータを削除してください。",
+  );
+  expect(deletedButLocalDataKept).toBe(
+    "退会しましたが、端末内のデータを削除できませんでした。アプリデータを削除してください。",
+  );
 });
