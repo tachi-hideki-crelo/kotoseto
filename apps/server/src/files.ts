@@ -8,6 +8,7 @@ import {
 } from "@taskroom/api/services";
 import {
   hostLimitSql,
+  hostUsageCutoff,
   hostUsageSql,
   storageTotalLimit,
   totalUsageSql,
@@ -133,6 +134,7 @@ export async function upload(
     new Date().toISOString(),
     projectId,
     projectId,
+    hostUsageCutoff(),
     bytes.length,
     projectId,
     bytes.length,

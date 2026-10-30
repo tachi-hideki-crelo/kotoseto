@@ -246,6 +246,66 @@ describe("per-host upload limits", () => {
       (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
     ).toBe(200);
   });
+  it("stops counting an attachment toward the host as soon as it is unlinked and older than a day", async () => {
+    const linked = id();
+    await setHostLimit((await hostUsed()) + 100);
+    expect(
+      (await upload(linked, "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+    await db
+      .prepare(
+        "INSERT INTO attachment_links(attachment_id,target_type,target_id) VALUES(?,'task','task-wireframe')",
+      )
+      .bind(linked)
+      .run();
+    await db
+      .prepare(
+        "UPDATE attachments SET created_at='2026-01-01T00:00:00.000Z' WHERE id=?",
+      )
+      .bind(linked)
+      .run();
+    const before = await hostUsed();
+    expect(
+      (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(403);
+    // Removing it from the task deletes the link, as task.update does.
+    await db
+      .prepare("DELETE FROM attachment_links WHERE attachment_id=?")
+      .bind(linked)
+      .run();
+    expect(await hostUsed()).toBe(before - 100);
+    expect(
+      (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+  });
+  it("keeps counting a fresh unlinked upload toward the host and the app total", async () => {
+    const before = await hostUsed();
+    const total = await totalUsed();
+    expect(
+      (await upload(id(), "project-web", "demo-owner", pdf(100))).status,
+    ).toBe(200);
+    expect(await hostUsed()).toBe(before + 100);
+    expect(await totalUsed()).toBe(total + 100);
+  });
+  it("still counts unlinked old attachments toward the app total until cleanup", async () => {
+    await setHostLimit(10 * 1073741824);
+    await db
+      .prepare(
+        "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES('dummy-stale','project-private','demo-outsider','d.bin','application/octet-stream',?,'dummy/stale','h',1,'2026-01-01T00:00:00.000Z')",
+      )
+      .bind(1000000 - (await totalUsed()))
+      .run();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await upload(id(), "project-web", "demo-owner", pdf(10));
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain(
+        "現在アップロードを受け付けられません",
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
   it("blocks uploads to a project whose host cannot be determined", async () => {
     const res = await upload(
       id(),

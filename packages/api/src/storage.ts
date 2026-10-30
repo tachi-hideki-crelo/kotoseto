@@ -1,3 +1,4 @@
+import { UNUSED_ATTACHMENT_RETENTION_MS } from "@taskroom/shared";
 import type { Context, Env } from "./context";
 import { sql } from "./services";
 
@@ -15,12 +16,25 @@ export function storageTotalLimit(
     : DEFAULT_TOTAL_LIMIT_BYTES;
 }
 
-/** Bytes of every attachment in projects hosted by the bound user id. */
+/**
+ * Bytes of attachments in projects hosted by the bound user id (first
+ * placeholder) that are still linked or were uploaded after the bound cutoff
+ * (second placeholder, see hostUsageCutoff). Unlinked attachments stop
+ * counting toward the host as soon as they pass the cutoff, before the daily
+ * cleanup removes them.
+ */
 export const hostUsageSql =
-  "(SELECT COALESCE(SUM(a.size),0) FROM attachments a JOIN projects p ON p.id=a.project_id WHERE p.host_id=?)";
+  "(SELECT COALESCE(SUM(a.size),0) FROM attachments a JOIN projects p ON p.id=a.project_id WHERE p.host_id=? AND (EXISTS(SELECT 1 FROM attachment_links l WHERE l.attachment_id=a.id) OR a.created_at>?))";
+/** Value for hostUsageSql's second placeholder. */
+export function hostUsageCutoff(now = new Date()): string {
+  return new Date(now.getTime() - UNUSED_ATTACHMENT_RETENTION_MS).toISOString();
+}
 /** The bound host's limit, defaulting to 1GiB when no row exists. */
 export const hostLimitSql = `COALESCE((SELECT bytes FROM storage_limits WHERE user_id=?),${DEFAULT_STORAGE_LIMIT_BYTES})`;
-/** Bytes used across the whole service (attachments and avatars). */
+/**
+ * Bytes used across the whole service (attachments and avatars), counting
+ * every row until the daily cleanup deletes it.
+ */
 export const totalUsageSql =
   "((SELECT COALESCE(SUM(size),0) FROM attachments)+(SELECT COALESCE(SUM(size),0) FROM profile_avatars))";
 
@@ -31,6 +45,7 @@ export async function storageUsage(
     ctx,
     `SELECT ${hostUsageSql} AS usedBytes, ${hostLimitSql} AS limitBytes`,
     ctx.user.id,
+    hostUsageCutoff(),
     ctx.user.id,
   ).first<{ usedBytes: number; limitBytes: number }>();
   return {
@@ -64,6 +79,7 @@ export async function uploadBlock(
     ctx,
     `SELECT ${hostUsageSql} AS hostUsed, ${hostLimitSql} AS hostLimit, ${totalUsageSql} AS totalUsed`,
     project.hostId,
+    hostUsageCutoff(),
     project.hostId,
   ).first<{ hostUsed: number; hostLimit: number; totalUsed: number }>();
   const hostLimit = Number(usage?.hostLimit ?? DEFAULT_STORAGE_LIMIT_BYTES);
