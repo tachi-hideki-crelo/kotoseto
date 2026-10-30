@@ -12,21 +12,34 @@ const resultSchema = z.object({
   "error-codes": z.array(z.string()).optional(),
 });
 
+// Either key turns the check on. With only one of them set the check cannot
+// work, so sign-ups are refused (see verifyTurnstile) instead of let through.
 export function turnstileEnabled(env: {
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
 }) {
-  return !!(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
+  return !!(env.TURNSTILE_SITE_KEY || env.TURNSTILE_SECRET_KEY);
 }
 
 // Email sign-ups must pass a Turnstile challenge served from APP_ORIGIN (the
 // web form, or the page the native app shows in a WebView). Fails closed: an
 // unreachable or malformed siteverify response rejects the sign-up.
 export async function verifyTurnstile(
-  env: { TURNSTILE_SECRET_KEY?: string; APP_ORIGIN: string },
+  env: {
+    TURNSTILE_SITE_KEY?: string;
+    TURNSTILE_SECRET_KEY?: string;
+    APP_ORIGIN: string;
+  },
   token: string | null | undefined,
   remoteIP: string | null | undefined,
 ) {
+  if (!env.TURNSTILE_SITE_KEY || !env.TURNSTILE_SECRET_KEY) {
+    console.error(JSON.stringify({ event: "turnstile_misconfigured" }));
+    throw new APIError("SERVICE_UNAVAILABLE", {
+      message:
+        "ただいま新規登録を受け付けられません。時間をおいてもう一度お試しください。",
+    });
+  }
   if (!token || token.length > TURNSTILE_TOKEN_MAX_LENGTH)
     throw new APIError("BAD_REQUEST", {
       message:
@@ -56,7 +69,7 @@ export async function verifyTurnstile(
   if (
     !result.success ||
     result.action !== TURNSTILE_ACTION ||
-    result.hostname !== new URL(env.APP_ORIGIN).hostname
+    result.hostname?.toLowerCase() !== new URL(env.APP_ORIGIN).hostname
   ) {
     console.warn(
       JSON.stringify({

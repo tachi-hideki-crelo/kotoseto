@@ -33,9 +33,9 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 有効にする手順です。
 
 1. Cloudflareのダッシュボードの「Turnstile」で、ウィジェットを作ります。ホスト名は `kotoseto.com`、モードは「マネージド」にします。料金はかかりません。
-2. サイトキーを `apps/server/wrangler.jsonc` の `vars` に `TURNSTILE_SITE_KEY` として追加し、PRでデプロイします（サイトキーは公開される値です）。
-3. シークレットキーを `cd apps/server && bunx wrangler secret put TURNSTILE_SECRET_KEY` で登録します。値をGit・チャット・ログに含めないでください。
-4. 両方がそろうと、`/api/config` の `turnstileSiteKey` にサイトキーが出て、確認が始まります。片方だけのときは確認しません（開発環境とテストもこの状態です）。
+2. シークレットキーを `cd apps/server && bunx wrangler secret put TURNSTILE_SECRET_KEY` で登録します。値をGit・チャット・ログに含めないでください。
+3. すぐに、サイトキーを `apps/server/wrangler.jsonc` の `vars` に `TURNSTILE_SITE_KEY` として追加し、PRでデプロイします（サイトキーは公開される値です）。
+4. 両方がそろうと、`/api/config` の `turnstileSiteKey` にサイトキーが出て、確認が始まります。どちらも無いときは確認しません（開発環境とテストはこの状態です）。片方だけのときは、確認なしで登録が通らないように、メールアドレスでの新規登録をすべて断り、`turnstile_misconfigured` を記録します。2と3の間は新規登録ができないので、続けて行ってください。やめるときは、サイトキーを外してデプロイしてから、シークレットキーを消します。
 
 スマホアプリは、Turnstileに対応した版から確認を表示します。それより前の版から新規登録すると、「アプリを最新の版に更新してください」と表示されて登録できません（ログインは影響を受けません）。Turnstileを有効にするのは、対応した版を配布してからにしてください。
 

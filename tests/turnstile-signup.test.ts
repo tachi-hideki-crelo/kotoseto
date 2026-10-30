@@ -92,7 +92,7 @@ afterAll(async () => {
 });
 
 describe("Turnstile on email sign-up", () => {
-  it("publishes the site key only when both keys are set", async () => {
+  it("publishes the site key to the clients", async () => {
     const config = (await (
       await mf.dispatchFetch(`${origin}/api/config`)
     ).json()) as { turnstileSiteKey: string | null };
@@ -165,5 +165,24 @@ describe("Turnstile on email sign-up", () => {
     verified.length = 0;
     expect((await signUp("good", ip)).status).toBe(429);
     expect(verified).toEqual([]);
+  });
+});
+
+describe("Turnstile with only one key", () => {
+  it.each([{ TURNSTILE_SITE_KEY: "site" }, { TURNSTILE_SECRET_KEY: "secret" }])(
+    "refuses sign-ups instead of skipping the check (%o)",
+    async (keys) => {
+      const { turnstileEnabled, verifyTurnstile } = await import(
+        "../packages/auth/src/turnstile"
+      );
+      expect(turnstileEnabled(keys)).toBe(true);
+      await expect(
+        verifyTurnstile({ ...keys, APP_ORIGIN: origin }, "good", null),
+      ).rejects.toThrow("ただいま新規登録を受け付けられません。");
+    },
+  );
+  it("stays off when neither key is set", async () => {
+    const { turnstileEnabled } = await import("../packages/auth/src/turnstile");
+    expect(turnstileEnabled({})).toBe(false);
   });
 });

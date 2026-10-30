@@ -23,7 +23,7 @@ export function TurnstileField({
     return () => callbacks.current.onToken(null);
   }, []);
   function receive(event: WebViewMessageEvent) {
-    if (!event.nativeEvent.url.startsWith(PAGE)) return;
+    if (!event.nativeEvent.url?.startsWith(PAGE)) return;
     let data: { type?: unknown; token?: unknown } | null = null;
     try {
       data = JSON.parse(event.nativeEvent.data);
