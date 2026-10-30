@@ -8,6 +8,7 @@ export {
   authErrorMessage,
   confirmationSchema,
   TURNSTILE_HEADER,
+  TURNSTILE_TOKEN_MAX_LENGTH,
 } from "./auth-flow";
 
 import {

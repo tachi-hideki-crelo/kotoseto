@@ -1,3 +1,4 @@
+import { TURNSTILE_TOKEN_MAX_LENGTH } from "@taskroom/shared";
 import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
@@ -33,7 +34,7 @@ export function TurnstileField({
       data?.type === "token" &&
       typeof data.token === "string" &&
       data.token.length > 0 &&
-      data.token.length <= 2048
+      data.token.length <= TURNSTILE_TOKEN_MAX_LENGTH
     )
       callbacks.current.onToken(data.token);
     else if (data?.type === "expired") callbacks.current.onToken(null);
@@ -52,11 +53,10 @@ export function TurnstileField({
           "about:blank",
           "about:srcdoc",
         ]}
+        // Only the top frame is pinned to the challenge page; Turnstile's own
+        // iframes load what they need (iOS asks about those too).
         onShouldStartLoadWithRequest={(request) =>
-          request.url.startsWith(PAGE) ||
-          request.url.startsWith("https://challenges.cloudflare.com/") ||
-          request.url === "about:blank" ||
-          request.url === "about:srcdoc"
+          request.isTopFrame === false || request.url.startsWith(PAGE)
         }
         onMessage={receive}
         onError={() => callbacks.current.onError()}

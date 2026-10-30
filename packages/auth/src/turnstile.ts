@@ -1,3 +1,4 @@
+import { TURNSTILE_TOKEN_MAX_LENGTH } from "@taskroom/shared";
 import { APIError } from "better-auth/api";
 import { z } from "zod";
 
@@ -26,7 +27,7 @@ export async function verifyTurnstile(
   token: string | null | undefined,
   remoteIP: string | null | undefined,
 ) {
-  if (!token || token.length > 2048)
+  if (!token || token.length > TURNSTILE_TOKEN_MAX_LENGTH)
     throw new APIError("BAD_REQUEST", {
       message:
         "ロボットではないことの確認を済ませてから登録してください。確認が表示されない場合は、アプリを最新の版に更新してください。",

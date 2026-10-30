@@ -2,6 +2,8 @@ import { z } from "zod";
 
 // Header carrying the sign-up Turnstile token (read by @taskroom/auth).
 export const TURNSTILE_HEADER = "x-turnstile-token";
+// Cloudflare's documented maximum token length.
+export const TURNSTILE_TOKEN_MAX_LENGTH = 2048;
 
 export const authConfigSchema = z.object({
   local: z.boolean(),

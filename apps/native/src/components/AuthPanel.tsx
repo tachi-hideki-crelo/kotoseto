@@ -276,7 +276,10 @@ export function AuthPanel() {
                       <>
                         <TurnstileField
                           key={turnstileRound}
-                          onToken={setTurnstileToken}
+                          onToken={(token) => {
+                            setTurnstileToken(token);
+                            if (token) setTurnstileFailed(false);
+                          }}
                           onError={() => setTurnstileFailed(true)}
                         />
                         {waitingTurnstile && (
