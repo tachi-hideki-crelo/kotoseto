@@ -373,6 +373,22 @@ describe("registration and login email confirmation in Workers", () => {
       );
       expect(short.status).toBe(400);
       expect(await counter()).toBe(11);
+      // Two concurrent sign-ups for the same new address create one account,
+      // so only that one is counted.
+      const racing = unique();
+      const raced = await Promise.all(
+        ["203.0.113.216", "203.0.113.217"].map((ip) =>
+          request(
+            "/auth/sign-up/email",
+            { email: racing, name: "Cap", password },
+            undefined,
+            { "CF-Connecting-IP": ip },
+          ),
+        ),
+      );
+      expect(raced.filter((res) => res.status === 200)).toHaveLength(1);
+      expect(await counter()).toBe(12);
+      await setCount(11);
       await setCount(10);
       const open = await request(
         "/auth/sign-up/email",

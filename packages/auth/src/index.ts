@@ -13,6 +13,8 @@ import { z } from "zod";
 import { confirmationEnabled, emailReady, sendAuthEmail } from "./email";
 
 const DAILY_SIGNUP_CAP = 50;
+const signupDayKey = (now: number) =>
+  `signup:service:day:${Math.floor(now / 86_400_000)}`;
 
 export interface AuthConfig {
   DB: D1Database;
@@ -211,27 +213,34 @@ export function createAuth(
     databaseHooks: {
       user: {
         create: {
+          // One shared daily cap on email sign-ups so many IPs together
+          // cannot use up the sign-up mail pool or grow never-confirmed rows.
+          // The cap is checked before the insert but charged only after it
+          // succeeds, so validation failures and concurrent duplicates that
+          // lose the unique-email race never consume it. Concurrent successes
+          // can overshoot by a few, which keeps the cap a soft limit. OAuth
+          // creation is not capped.
           before: async (_user, context) => {
-            // One shared daily cap on email sign-ups so many IPs together
-            // cannot use up the sign-up mail pool or grow never-confirmed
-            // rows. It is charged here, when an account is actually created,
-            // so requests that fail validation never consume it. OAuth
-            // creation is not capped.
             if (context?.path !== "/sign-up/email") return;
-            const now = Date.now();
             const signups = await env.DB.prepare(
-              "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+              "SELECT count FROM request_limits WHERE key=?",
             )
-              .bind(
-                `signup:service:day:${Math.floor(now / 86_400_000)}`,
-                now + 2 * 86_400_000,
-              )
+              .bind(signupDayKey(Date.now()))
               .first<{ count: number }>();
-            if (!signups || signups.count > DAILY_SIGNUP_CAP)
+            if ((signups?.count ?? 0) >= DAILY_SIGNUP_CAP)
               throw new APIError("TOO_MANY_REQUESTS", {
                 message:
                   "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
               });
+          },
+          after: async (_user, context) => {
+            if (context?.path !== "/sign-up/email") return;
+            const now = Date.now();
+            await env.DB.prepare(
+              "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1",
+            )
+              .bind(signupDayKey(now), now + 2 * 86_400_000)
+              .run();
           },
         },
       },
