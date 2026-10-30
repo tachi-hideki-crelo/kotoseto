@@ -1,0 +1,51 @@
+import { ORPCError } from "@orpc/client";
+import { expect, it } from "vitest";
+import { deletionOutcomeUnknown } from "../apps/native/src/lib/account-deletion";
+import {
+  clearStoredSession,
+  sessionStorageKeys,
+} from "../apps/native/src/lib/session-storage";
+
+it("treats anything but a definite server rejection as an unknown outcome", () => {
+  expect(deletionOutcomeUnknown(new TypeError("Network request failed"))).toBe(
+    true,
+  );
+  expect(deletionOutcomeUnknown(new ORPCError("UNAUTHORIZED"))).toBe(true);
+  expect(deletionOutcomeUnknown(new ORPCError("INTERNAL_SERVER_ERROR"))).toBe(
+    true,
+  );
+  expect(deletionOutcomeUnknown(new ORPCError("BAD_GATEWAY"))).toBe(true);
+  expect(deletionOutcomeUnknown(new ORPCError("FORBIDDEN"))).toBe(false);
+  expect(deletionOutcomeUnknown(new ORPCError("BAD_REQUEST"))).toBe(false);
+  expect(deletionOutcomeUnknown(new ORPCError("CONFLICT"))).toBe(false);
+});
+
+function memoryStorage(initial: Record<string, string>) {
+  const items = new Map(Object.entries(initial));
+  return {
+    items,
+    getItemAsync: async (key: string) => items.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => {
+      items.set(key, value);
+    },
+  };
+}
+
+it("resets the stored session cookie and cached session that sign-out left behind", async () => {
+  expect(sessionStorageKeys("kotoseto")).toEqual([
+    "kotoseto_cookie",
+    "kotoseto_session_data",
+  ]);
+  const storage = memoryStorage({
+    kotoseto_cookie: '{"better-auth.session_token":{"value":"x"}}',
+    kotoseto_session_data: '{"user":{"id":"u"}}',
+    other: "kept",
+  });
+  expect(await clearStoredSession(storage, "kotoseto")).toBe(true);
+  expect(storage.items.get("kotoseto_cookie")).toBe("{}");
+  expect(storage.items.get("kotoseto_session_data")).toBe("{}");
+  expect(storage.items.get("other")).toBe("kept");
+  // Nothing left to clear the second time.
+  expect(await clearStoredSession(storage, "kotoseto")).toBe(false);
+  expect(await clearStoredSession(memoryStorage({}), "kotoseto")).toBe(false);
+});

@@ -56,6 +56,12 @@ export default function SettingsRoute() {
               onPress={() => router.navigate("/profile")}
             />
             <StorageUsageRow />
+            <SettingsRow
+              icon="profile"
+              title="退会"
+              description="アカウントとデータを削除します"
+              onPress={() => router.push("/account-deletion")}
+            />
             <Text accessibilityRole="header" style={styles.heading}>
               表示とタスク
             </Text>

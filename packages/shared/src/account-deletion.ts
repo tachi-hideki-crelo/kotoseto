@@ -73,3 +73,5 @@ export const ACCOUNT_DELETION_NETWORK_ERROR =
   "通信を確認して、もう一度お試しください。ログイン画面に戻った場合は、退会は完了しています";
 export const ACCOUNT_DELETION_CONFLICT =
   "プロジェクトのメンバーが変わりました。退会の画面を開き直してください";
+export const ACCOUNT_DELETION_OWNER_BLOCKED =
+  "このアカウントはサービスの管理者のため、退会できません";

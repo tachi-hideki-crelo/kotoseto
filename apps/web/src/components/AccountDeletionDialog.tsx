@@ -6,6 +6,7 @@ import {
   ACCOUNT_DELETION_GOOGLE_NOTE,
   ACCOUNT_DELETION_KEPT,
   ACCOUNT_DELETION_NETWORK_ERROR,
+  ACCOUNT_DELETION_OWNER_BLOCKED,
   type AccountDeletionChoices,
   type AccountDeletionPlan,
   canContinue,
@@ -137,7 +138,7 @@ export default function AccountDeletionDialog({
           )
         ) : plan.blocked ? (
           <>
-            <p>このアカウントはサービスの管理者のため、退会できません</p>
+            <p>{ACCOUNT_DELETION_OWNER_BLOCKED}</p>
             <div className="task-delete-actions">
               <Button variant="outline" onClick={onClose}>
                 閉じる
