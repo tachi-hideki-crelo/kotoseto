@@ -64,12 +64,15 @@ describe("deleted accounts", () => {
       .prepare("UPDATE user SET deleted_at=? WHERE id='demo-leaver'")
       .bind(Date.now())
       .run();
-    await expect(client("demo-leaver").snapshot()).rejects.toMatchObject({
-      status: 401,
-    });
-    await db
-      .prepare("UPDATE user SET deleted_at=NULL WHERE id='demo-leaver'")
-      .run();
+    try {
+      await expect(client("demo-leaver").snapshot()).rejects.toMatchObject({
+        status: 401,
+      });
+    } finally {
+      await db
+        .prepare("UPDATE user SET deleted_at=NULL WHERE id='demo-leaver'")
+        .run();
+    }
     expect((await client("demo-leaver").snapshot()).workspace?.id).toBe(
       "workspace-main",
     );
