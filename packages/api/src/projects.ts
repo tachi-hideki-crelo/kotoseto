@@ -90,12 +90,12 @@ export async function updateProject(
     operationId: string;
   },
 ) {
-  await member(ctx, input.id, true);
+  await projectHost(ctx, input.id);
   const result = await atomic(
     ctx,
     "project.update",
     input,
-    projectGuard(ctx, input.id, true),
+    projectHostGuard(ctx, input.id),
     { id: input.id },
     [
       sql(

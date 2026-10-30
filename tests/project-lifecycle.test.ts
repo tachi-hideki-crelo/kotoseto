@@ -722,6 +722,27 @@ describe("host transfer", () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
   });
+  it("lets only the new host change the project settings after a transfer", async () => {
+    const id = await project();
+    const fields = {
+      id,
+      name: "譲渡後の名前",
+      description: "",
+      color: "#3b82f6",
+    };
+    await owner.projects.transferHost({
+      projectId: id,
+      userId: "demo-member",
+      operationId: op(),
+    });
+    await expect(
+      owner.projects.update({ ...fields, operationId: op() }),
+    ).rejects.toMatchObject({ status: 403 });
+    await member.projects.update({ ...fields, operationId: op() });
+    expect(
+      await db.prepare("SELECT name FROM projects WHERE id=?").bind(id).first(),
+    ).toEqual({ name: "譲渡後の名前" });
+  });
   it("names the previous host by display name in the notice", async () => {
     const id = await project();
     await db
