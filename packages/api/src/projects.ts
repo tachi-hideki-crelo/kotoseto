@@ -429,7 +429,8 @@ export function transferGuard(
   guard.values.push(projectId, toUserId);
   return guard;
 }
-// The previous host is ctx.user; the bind-variable count is constant so the
+// The previous host is ctx.user, shown as fromName (the display name, or the
+// anonymized name during account deletion); the bind-variable count is constant so the
 // caller may use this once per project in one batch (operationId must then be
 // unique per project, as it becomes the notification's event_key).
 export function transferStatements(
@@ -437,6 +438,7 @@ export function transferStatements(
   projectId: string,
   toUserId: string,
   operationId: string,
+  fromName: string,
 ) {
   return [
     sql(ctx, "UPDATE projects SET host_id=? WHERE id=?", toUserId, projectId),
@@ -448,10 +450,10 @@ export function transferStatements(
     ),
     sql(
       ctx,
-      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) SELECT ?,?,p.id,'host',(SELECT name FROM user WHERE id=?)||'さんから、プロジェクト「'||p.name||'」のホストを引き継ぎました','host:'||?,? FROM projects p WHERE p.id=?",
+      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) SELECT ?,?,p.id,'host',?||'さんから、プロジェクト「'||p.name||'」のホストを引き継ぎました','host:'||?,? FROM projects p WHERE p.id=?",
       crypto.randomUUID(),
       toUserId,
-      ctx.user.id,
+      fromName,
       operationId,
       new Date().toISOString(),
       projectId,
@@ -490,7 +492,13 @@ export async function transferHost(
     input,
     transferGuard(ctx, input.projectId, input.userId),
     { projectId: input.projectId, hostId: input.userId },
-    transferStatements(ctx, input.projectId, input.userId, input.operationId),
+    transferStatements(
+      ctx,
+      input.projectId,
+      input.userId,
+      input.operationId,
+      ctx.user.name,
+    ),
   );
   notify(ctx, input.projectId);
   notify(ctx, `user:${input.userId}`);

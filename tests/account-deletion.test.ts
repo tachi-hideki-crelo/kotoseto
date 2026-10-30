@@ -627,8 +627,15 @@ describe("account deletion", () => {
       userId: "demo-member",
       kind: "host",
       title:
-        "退会テスト用さんから、プロジェクト「共有A」のホストを引き継ぎました",
+        "退会したユーザーさんから、プロジェクト「共有A」のホストを引き継ぎました",
     });
+    // The leaver's real name never reaches another user's host notice.
+    expect(
+      await count(
+        "SELECT COUNT(*) AS n FROM notifications WHERE kind='host' AND title LIKE ?",
+        "%退会テスト用%",
+      ),
+    ).toBe(0);
 
     // sharedB and solo are gone with their content.
     expect(

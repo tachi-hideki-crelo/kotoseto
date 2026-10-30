@@ -300,13 +300,15 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 退会の処理は1つのD1 batchで行い、次を消します。`user_profiles`、`profile_avatars`（アイコン本体は `file_deletions` に入れて、既存の整理でR2から消す）、`personal_notes`、`page_layouts`、`mobile_page_layouts`、`widget_slots`、`notifications`、`push_devices`、`friends`、`google_calendar_events`、`google_calendar_connections`、`storage_limits`、`workspace_members`、`session`、`account`、パスワード再設定などの `verification`、過去の操作結果（`operations`。退会の操作の行だけ再送用に残す）。参加していたプロジェクトの `project_members` も消え、完了設定とチャットの既読は外部キーで一緒に消えます。ほかの人のプロジェクトでは、担当は外れ、作った定期設定は停止し、未使用の招待は取り消されます。削除を選んだプロジェクトと自分だけのプロジェクトは、プロジェクト削除と同じ範囲で消えます。ほかの人の「ともだち」の行は `contact_user_id` を外します（メールアドレスで招待し直せます）。招待の送り主の名前は `退会したユーザー` に、退会者が受け取った・参加した招待の宛先メールアドレスは `deleted-<user.id>@deleted.invalid` に書き換えます。
 
-残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。参照のなくなった匿名の行は、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。
+残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。匿名にした行は通常は残ります。ログインを一度も確認しておらず、参照も無い場合に限り、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。
 
 退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンの取り消しは、Sign in with Apple を足す PR 4 で加えます。
 
 ### バックアップ
 
-消したデータは、D1 Time Travel（30日）と、R2のSQLコピー（直近4回の週次。最古は約3〜4週間前）の両方から外れるまで残り、最長で約35日後にバックアップからも消えます。案内ページにも同じ期間を載せています。バックアップから戻す場合は、退会済みの利用者の個人データを復元したままにせず、復元後に退会の処理をやり直してください。
+消したデータは、D1 Time Travel（Workers Paid プランは30日、Free プランは7日）と、R2のSQLコピー（直近4回の週次。最古は約3〜4週間前）の両方から外れるまで残り、最長で約35日後にバックアップからも消えます。案内ページにも同じ期間を載せています。
+
+バックアップから戻す場合は、復元の前に、退会済みのアカウントのIDだけを控えます（`SELECT user_id FROM operations WHERE kind='account.delete'`。個人情報は含まれません）。復元のあと、控えたIDごとに退会の処理をやり直します。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
 
 ### 管理者アカウント
 

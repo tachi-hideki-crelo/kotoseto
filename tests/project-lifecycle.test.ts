@@ -722,6 +722,36 @@ describe("host transfer", () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
   });
+  it("names the previous host by display name in the notice", async () => {
+    const id = await project();
+    await db
+      .prepare(
+        "INSERT INTO user_profiles(user_id,name,updated_at) VALUES('demo-owner','表示名の秀樹',?)",
+      )
+      .bind(new Date().toISOString())
+      .run();
+    try {
+      const operationId = op();
+      await owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId,
+      });
+      expect(
+        await db
+          .prepare("SELECT title FROM notifications WHERE event_key=?")
+          .bind(`host:${operationId}`)
+          .first(),
+      ).toEqual({
+        title:
+          "表示名の秀樹さんから、プロジェクト「削除と権限の検証」のホストを引き継ぎました",
+      });
+    } finally {
+      await db
+        .prepare("DELETE FROM user_profiles WHERE user_id='demo-owner'")
+        .run();
+    }
+  });
   it("its batch guard no longer holds once the target has left", async () => {
     // transferGuard is evaluated inside the batch; a target that left between
     // the pre-check and the batch makes it 0.

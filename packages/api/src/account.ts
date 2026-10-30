@@ -1,6 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import {
   ACCOUNT_DELETION_CONFIRMATION,
+  ACCOUNT_DELETION_CONFLICT,
+  ACCOUNT_DELETION_OWNER_BLOCKED,
   type AccountDeletionPlan,
   type accountDeletionInput,
 } from "@taskroom/shared";
@@ -25,8 +27,7 @@ const DELETED_NAME = "退会したユーザー";
 const OPERATION_REUSED = "操作IDが別の更新に使用されています";
 const conflict = () =>
   new ORPCError("CONFLICT", {
-    message:
-      "プロジェクトのメンバーが変わりました。退会の画面を開き直してください",
+    message: ACCOUNT_DELETION_CONFLICT,
   });
 // A project the user hosts and belongs to (as projectHostGuard defines it),
 // for `projects p`. Binds the user ID twice.
@@ -247,7 +248,7 @@ export async function deleteAccount(
   if (prior) return prior;
   if (isOwner(ctx))
     throw new ORPCError("FORBIDDEN", {
-      message: "このアカウントはサービスの管理者のため、退会できません",
+      message: ACCOUNT_DELETION_OWNER_BLOCKED,
     });
   if (input.confirmation.trim() !== ACCOUNT_DELETION_CONFIRMATION)
     throw new ORPCError("BAD_REQUEST", {
@@ -323,6 +324,7 @@ export async function deleteAccount(
             transfer.projectId,
             transfer.userId,
             `${input.operationId}:${transfer.projectId}`,
+            DELETED_NAME,
           ),
         ),
         ...projectDeletionStatements(ctx, deletions, now.toISOString()),
@@ -350,9 +352,9 @@ export async function deleteAccount(
       throw conflict();
     throw error;
   }
+  notify(ctx, `user:${ctx.user.id}`);
   for (const projectId of shown) notify(ctx, projectId);
   for (const { userId } of recipients) notify(ctx, `user:${userId}`);
-  notify(ctx, `user:${ctx.user.id}`);
   console.warn(JSON.stringify({ event: "account_deleted" }));
   return result;
 }
