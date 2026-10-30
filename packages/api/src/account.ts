@@ -327,6 +327,17 @@ export async function deleteAccount(
         ),
         ...projectDeletionStatements(ctx, deletions, now.toISOString()),
         ...departureStatements(ctx, departures, ctx.user.id),
+        // After departure revoked those addressed to the user: no invitation
+        // the user accepted, or addressed to them in a project they leave,
+        // keeps the address. Pending ones elsewhere are the inviter's data.
+        sql(
+          ctx,
+          "UPDATE invitations SET email=? WHERE accepted_by=? OR (project_id IN (SELECT value FROM json_each(?)) AND lower(email)=(SELECT lower(email) FROM user WHERE id=?))",
+          `deleted-${ctx.user.id}@deleted.invalid`,
+          ctx.user.id,
+          JSON.stringify(departures),
+          ctx.user.id,
+        ),
         ...personalDataStatements(ctx, input.operationId, now),
       ],
     );

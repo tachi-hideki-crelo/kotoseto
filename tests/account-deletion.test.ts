@@ -148,6 +148,9 @@ describe("account deletion", () => {
     sharedB: string,
     ownerProject: string,
     pendingInvitation: string,
+    addressedPending: string,
+    neverJoinedPending: string,
+    emailProject: string,
     deletionId: string;
   let all: (
     | { projectId: string; action: "transfer"; userId: string }
@@ -244,6 +247,34 @@ describe("account deletion", () => {
       ownerProject,
     );
     pendingInvitation = (await linkInvite(leaver, ownerProject)).id;
+    // Invitations addressed to the leaver: one accepted (email-bound), one
+    // still pending in a project the leaver leaves, one pending in a project
+    // the leaver never joined.
+    emailProject = await create(owner, "メールで招待されたプロジェクト");
+    await leaver.invitations.acceptReceived({
+      id: (
+        await owner.invitations.create({
+          projectId: emailProject,
+          email: "leaver@example.test",
+          operationId: op(),
+        })
+      ).id,
+      operationId: op(),
+    });
+    addressedPending = (
+      await owner.invitations.create({
+        projectId: ownerProject,
+        email: "Leaver@example.test",
+        operationId: op(),
+      })
+    ).id;
+    neverJoinedPending = (
+      await owner.invitations.create({
+        projectId: await create(owner, "参加していないプロジェクト"),
+        email: "leaver@example.test",
+        operationId: op(),
+      })
+    ).id;
     all = [
       { projectId: sharedA, action: "transfer", userId: "demo-member" },
       { projectId: sharedB, action: "delete" },
@@ -499,7 +530,7 @@ describe("account deletion", () => {
       transfers: [{ projectId: sharedA, userId: "demo-member" }],
       deletions: [sharedB, solo],
       solo: [solo],
-      departures: [sharedA, ownerProject],
+      departures: [sharedA, ownerProject, emailProject],
     };
     const evaluate = async (value = sets) => {
       const guard = deletionGuard(ctx, value);
@@ -548,7 +579,7 @@ describe("account deletion", () => {
       await evaluate({
         ...sets,
         deletions: [solo],
-        departures: [sharedA, sharedB, ownerProject],
+        departures: [sharedA, sharedB, ownerProject, emailProject],
       }),
     ).toBe(0);
     // The account was already deleted.
@@ -658,6 +689,39 @@ describe("account deletion", () => {
         "SELECT COUNT(*) AS n FROM invitations WHERE inviter_id='demo-leaver' AND inviter_name<>'退会したユーザー'",
       ),
     ).toBe(0);
+    // No invitation tied to the leaver keeps the address.
+    expect(
+      await count(
+        "SELECT COUNT(*) AS n FROM invitations WHERE accepted_by='demo-leaver' AND email<>'deleted-demo-leaver@deleted.invalid'",
+      ),
+    ).toBe(0);
+    expect(
+      await count(
+        "SELECT COUNT(*) AS n FROM invitations WHERE lower(email)='leaver@example.test' AND (accepted_by='demo-leaver' OR project_id IN (?,?))",
+        ownerProject,
+        emailProject,
+      ),
+    ).toBe(0);
+    expect(
+      await first(
+        "SELECT email,revoked,accepted_by AS acceptedBy FROM invitations WHERE id=?",
+        addressedPending,
+      ),
+    ).toEqual({
+      email: "deleted-demo-leaver@deleted.invalid",
+      revoked: 1,
+      acceptedBy: null,
+    });
+    expect(
+      await first(
+        "SELECT email,revoked,accepted_by AS acceptedBy FROM invitations WHERE id=?",
+        neverJoinedPending,
+      ),
+    ).toEqual({
+      email: "leaver@example.test",
+      revoked: 0,
+      acceptedBy: null,
+    });
 
     // The user row stays, without personal data.
     const user = await first<Record<string, unknown>>(
