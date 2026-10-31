@@ -2,12 +2,21 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
-## Android 0.1.50: Android でTurnstileのトークンを受け取れない不具合を直す（2026-10-31。配布設定はPRで反映、実機確認待ち）
+## Turnstile を本番で有効にした（2026-10-31。Web と Android 実機で確認済み、iOS 実機は未確認）
+
+- 持ち主が本番の Worker に `TURNSTILE_SECRET_KEY` を登録し（`wrangler secret put`、Success）、続けてサイトキーを入れる PR #71 をマージした。デプロイ後、`https://kotoseto.com/api/config` の `turnstileSiteKey` が本番のサイトキーになったことを確かめた。
+- Web: 持ち主の普段のブラウザで、使い捨てのメールアドレスで新規登録し、確認メールが届いた。Claude が自動操作するアプリ内ブラウザでは、確認がエラー 600010（ボットと判断）で通らなかった。自動操作のブラウザなので想定どおりで、設定の誤りを示すエラー（サイトキー・ホスト名）は出なかった。
+- Android: 0.1.49 では確認が成功してもトークンを受け取れず、新規登録のボタンが押せなかった。表示の左右も見切れていた。PR #73 で直し、0.1.50 を配布した（下の Android 0.1.50 を参照）。持ち主の Android 実機の 0.1.50 で、確認が見切れずに（compact 表示で）出ること、確認後に登録ボタンが押せること、確認メールが届くことを確かめた。
+- 0.1.50 の実機で、短いパスワードで登録しようとすると、名前を入れているのに「名前と10〜128文字のパスワードを入力してください。」と出た。PR #75 で、間違っている項目だけを示すようにした（パスワード再設定で短いパスワードのときに「接続できませんでした」と出ていた不具合も、同じ PR で直した）。Web はマージ後に直る。Android は次の版から直る。
+- ログ: 有効にしたあとの `wrangler tail` では、新規登録の要求が 1 件も記録されなかった。確認メールが届いた登録の時刻にも記録が無いので、デプロイのあとで tail が切れていたと考えられる。`turnstile_rejected`・`turnstile_unavailable`・`turnstile_misconfigured` が出ていないことは、ログでは確かめられていない（Web と Android の登録が通ったことで、設定がそろっていることは確かめた）。
+- 未確認: iOS 実機。iOS はシミュレーター（Cloudflare のテスト用キー）だけで確かめた。iOS 版を配布するときに、本番のキーで新規登録を確かめる。
+
+## Android 0.1.50: Android でTurnstileのトークンを受け取れない不具合を直す（2026-10-31。配布済み、実機で確認済み）
 
 - Turnstile を本番で有効にしたあと（PR #71）、Android 実機の 0.1.49 では確認が「成功しました!」になるのに、新規登録のボタンが押せないままだった。確認の表示も左右が見切れていた。
 - 原因: react-native-webview 13.16 の Android は、メッセージの送り元を WebMessageListener の origin（`https://kotoseto.com`）だけで知らせる。アプリは確認ページのURLと一致するかを見ていたので、トークンを捨てていた。iOS はURL全体を知らせるので、シミュレーターでは起きなかった。PR #73 で、API_ORIGIN を送り元として受け付けるようにした。幅が 300px 未満のときは、Turnstile の compact 表示（150×140）にした。
 - Android `0.1.50` / versionCode `51` を、PR #73 のマージ後の main から `eas build --local`（preview）で作成した。ビルドは成功した。署名証明書は 0.1.49 と同じ（SHA-256 `e74f6219…375d`）で、署名は v2 だけ。`aapt2 dump badging` の違いはバージョンの行だけだった。`verify-native-bundle.py` で、バンドル・ソースマップ・同梱ソースの一致を確かめた。同梱ソースの `turnstile-page.ts`・`TurnstileField.tsx`・`AuthPanel.tsx` はリポジトリと一致した。111,358,908 バイト、SHA-256 `8a2b8deea17cd69181ad42818af279109ebcf2e54ba8d75f4c7ac775aa741701`。
-- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.50-<sha256>.apk` へ登録し、取得し直したファイルの SHA-256 が一致することを確かめた。`ANDROID_RELEASE` は、このPRのマージ後の本番公開で切り替わる。Android 実機での新規登録は未確認。
+- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.50-<sha256>.apk` へ登録し、取得し直したファイルの SHA-256 が一致することを確かめた。PR #74 のマージ後、本番の配布用URLから取得したファイルの SHA-256 も一致した（配布用URLは本番に設定された版だけを返すので、`ANDROID_RELEASE` の切り替えも確かめられた）。持ち主の Android 実機で 0.1.50 に更新し、新規登録できることを確かめた（下の「Turnstile を本番で有効にした」を参照）。
 
 ## Android 0.1.49: 新規登録のボット対策（Turnstile）に対応（2026-10-31。配布済み。Android の新規登録は 0.1.50 で修正）
 
