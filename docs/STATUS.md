@@ -2,6 +2,12 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## Android 0.1.49: 新規登録のボット対策（Turnstile）に対応（2026-10-31。配布設定はPRで反映、実機確認待ち）
+
+- PR #65（Turnstile の確認）と PR #69 を含む。PR #69 は、アプリが開く `https://kotoseto.com/turnstile.html` を Workers Assets が `/turnstile` へ転送するのに、アプリがその転送先を止めていた不具合を直した（直す前は、有効にするとアプリからメールアドレスで新規登録できなかった）。iOS シミュレーター（iOS 26.5、iPhone 17）で、ローカルのサーバーと Cloudflare のテスト用キーを使い、直す前の失敗と直したあとのトークンの受け取りを確かめた。
+- Android `0.1.49` / versionCode `50` を `eas build --local`（EASの認証情報で署名、JDK 17・Android SDK 36）で作成した。`:kotoseto-glance:testReleaseUnitTest` を含むビルドは成功した。署名証明書が配布中の0.1.48と同一（SHA-256 `e74f6219…375d`）、署名はv2のみであることを確認した。`aapt2 dump badging` の出力はバージョン行以外0.1.48と一致した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソースの一致を確認した。同梱ソースの `turnstile-page.ts`・`TurnstileField.tsx`・`AuthPanel.tsx` がリポジトリと一致し、バンドルに `/turnstile.html` が含まれることを確認した。111,358,396バイト、SHA-256 `416dba2b0ffd867df3292b220d62a2afc731b66d452e632cdd5b112218f163d1`。
+- 専用アカウントの非公開R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.49-<sha256>.apk` へ登録し、取得し直したファイルのSHA-256が一致することを確認した。配布情報は `scripts/create-native-release.mjs` で作った。`ANDROID_RELEASE` の切り替えはこのPRのマージ後の本番公開で行う。Android の実機での Turnstile の表示と新規登録は未確認（Turnstile を本番で有効にしたあとに確かめる）。
+
 ## ホストの譲渡とアカウントの削除（2026-10-31。PR で確認中、本番は未反映）
 
 - ホストの譲渡: ホストが「プロジェクトの設定」から別のメンバーにホストを譲れる（Web とアプリ）。相手は管理者になり、前のホストは管理者のまま残る。相手に「ホストの引き継ぎ」のアプリ内通知とプッシュが届く。譲渡のときに容量の上限は確認しない。
