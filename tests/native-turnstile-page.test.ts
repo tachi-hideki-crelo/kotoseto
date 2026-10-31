@@ -32,6 +32,8 @@ it("refuses other pages, origins and look-alike paths", () => {
     "https://kotoseto.com/",
     "https://kotoseto.com/turnstile.html.evil",
     "https://kotoseto.com/turnstile-other",
+    "https://kotoseto.com/turnstile/",
+    "https://kotoseto.com/turnstile#x",
     "https://kotoseto.com/turnstile/x",
     "https://kotoseto.com.evil.example/turnstile",
     "http://kotoseto.com/turnstile",
