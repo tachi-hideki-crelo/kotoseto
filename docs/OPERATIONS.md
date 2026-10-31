@@ -30,7 +30,7 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 
 メールアドレスでの新規登録（`/sign-up/email`）だけ、Turnstileの確認を通った要求を受け付けます。ログイン、パスワード再設定、Google・Appleでの登録は対象外です。Webは登録フォームに確認を表示し、スマホアプリは `https://kotoseto.com/turnstile.html`（`apps/web/public/turnstile.html`。Workers Assets が `/turnstile` へ転送するので、アプリは転送後のURLも同じページとして扱います）をアプリの中（WebView）で表示してトークンを受け取ります。Android の WebView はメッセージの送り元をサイト（`https://kotoseto.com`）だけで知らせるので、アプリはそれも確認ページからのメッセージとして受け付けます。確認の表示は幅300pxなので、それより狭い画面では compact（150×140）で表示します。サーバーは、IPごとの回数制限と入力の確認のあとで、トークンをCloudflareのsiteverifyに送り、成功・`action` が `signup`・`hostname` が `APP_ORIGIN` のホスト名、のすべてを満たすときだけ登録します。トークンは1回限りで、画面は登録を試すたびに確認をやり直します。Cloudflareに接続できないときは登録を断ります（`turnstile_unavailable`）。通らなかった要求は `turnstile_rejected` にCloudflareのエラーコードだけを記録します。
 
-2026-10-31（日本時間）から本番で有効です（結果は `docs/STATUS.md` の「Turnstile を本番で有効にした」）。有効にする手順です。
+2026-10-31（日本時間）から本番で有効です（結果は `docs/STATUS.md` の「Turnstile を本番で有効にした」）。次は、そのとき行った有効にする手順です。キーを作り直すときや、別の環境で有効にするときも同じ手順です。
 
 1. Cloudflareのダッシュボードの「Turnstile」で、ウィジェットを作ります。ホスト名は `kotoseto.com`、モードは「管理」（英語の画面ではManaged）にします。料金はかかりません。
 2. シークレットキーを `cd apps/server && bunx wrangler secret put TURNSTILE_SECRET_KEY` で登録します。値をGit・チャット・ログに含めないでください。
