@@ -149,24 +149,26 @@ async function googleTokens(ctx: Context) {
 }
 // Best effort: a failure is logged without the token or the provider's reply.
 async function revokeGoogle(ctx: Context, tokens: string[]) {
-  for (const token of tokens) {
-    try {
-      const response = await fetch("https://oauth2.googleapis.com/revoke", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          token: await plainToken(ctx, token),
-        }).toString(),
-        redirect: "manual",
-        signal: AbortSignal.timeout(5000),
-      });
-      await response.body?.cancel();
-      if (!response.ok) throw new Error("RevokeRejected");
-    } catch {
-      console.warn(
-        JSON.stringify({ event: "token_revoke_failed", provider: "google" }),
-      );
-    }
+  // In parallel, so each token's timeout does not add to the response time.
+  await Promise.all(tokens.map((token) => revokeToken(ctx, token)));
+}
+async function revokeToken(ctx: Context, token: string) {
+  try {
+    const response = await fetch("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        token: await plainToken(ctx, token),
+      }).toString(),
+      redirect: "manual",
+      signal: AbortSignal.timeout(5000),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error("RevokeRejected");
+  } catch {
+    console.warn(
+      JSON.stringify({ event: "token_revoke_failed", provider: "google" }),
+    );
   }
 }
 
