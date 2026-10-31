@@ -3,7 +3,11 @@ import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { API_ORIGIN } from "../lib/auth";
-import { onTurnstilePage, TURNSTILE_PAGE } from "../lib/turnstile-page";
+import {
+  fromTurnstilePage,
+  onTurnstilePage,
+  TURNSTILE_PAGE,
+} from "../lib/turnstile-page";
 
 // Turnstile does not run natively, so sign-up shows the challenge page served
 // from APP_ORIGIN (the server checks that hostname) and takes its token back.
@@ -22,7 +26,7 @@ export function TurnstileField({
     return () => callbacks.current.onToken(null);
   }, []);
   function receive(event: WebViewMessageEvent) {
-    if (!onTurnstilePage(event.nativeEvent.url)) return;
+    if (!fromTurnstilePage(event.nativeEvent.url)) return;
     let data: { type?: unknown; token?: unknown } | null = null;
     try {
       data = JSON.parse(event.nativeEvent.data);

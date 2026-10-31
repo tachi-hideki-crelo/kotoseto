@@ -21,6 +21,11 @@
         justify-content: center;
         align-items: center;
         min-height: 72px;
+        overflow: hidden;
+      }
+      #box {
+        flex: none;
+        transform-origin: center;
       }
     </style>
   </head>
@@ -31,6 +36,16 @@
         if (window.ReactNativeWebView)
           window.ReactNativeWebView.postMessage(JSON.stringify(message));
       }
+      // The widget is a fixed 300px wide; the sign-up form on a phone can be
+      // narrower, so shrink it to fit instead of cutting off both sides.
+      const WIDGET_WIDTH = 300;
+      function fit() {
+        const scale = Math.min(1, window.innerWidth / WIDGET_WIDTH);
+        document.getElementById("box").style.transform =
+          scale < 1 ? `scale(${scale})` : "";
+      }
+      window.addEventListener("resize", fit);
+      fit();
       // Called by api.js (onload=startTurnstile in its URL).
       window.startTurnstile = () => {
         fetch("/api/config")
