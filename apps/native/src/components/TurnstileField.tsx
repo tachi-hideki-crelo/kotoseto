@@ -1,5 +1,5 @@
 import { TURNSTILE_TOKEN_MAX_LENGTH } from "@taskroom/shared";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { API_ORIGIN } from "../lib/auth";
@@ -20,6 +20,7 @@ export function TurnstileField({
   onError: () => void;
 }) {
   const callbacks = useRef({ onToken, onError });
+  const [width, setWidth] = useState(0);
   callbacks.current = { onToken, onError };
   useEffect(() => {
     callbacks.current.onToken(null);
@@ -47,7 +48,10 @@ export function TurnstileField({
     }
   }
   return (
-    <View style={styles.box}>
+    <View
+      style={[styles.box, width > 0 && width < COMPACT_BELOW && styles.compact]}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+    >
       <WebView
         source={{ uri: TURNSTILE_PAGE }}
         originWhitelist={[
@@ -79,7 +83,11 @@ export function TurnstileField({
     </View>
   );
 }
+// turnstile.html shows the 150x140 compact widget when its page is narrower
+// than the 300px normal one.
+const COMPACT_BELOW = 300;
 const styles = StyleSheet.create({
   box: { height: 72, overflow: "hidden" },
+  compact: { height: 148 },
   web: { backgroundColor: "transparent" },
 });
