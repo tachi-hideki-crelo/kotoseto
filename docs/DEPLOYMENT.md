@@ -65,7 +65,7 @@ Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7
 同意画面（Google Auth Platform）は、2026-10-31（日本時間）に「テスト中」から「本番環境」へ公開しました。テストユーザーへの追加は不要で、Googleアカウントがあれば誰でもGoogleでログインできます。ブランディングには、ホームページ `https://kotoseto.com`、プライバシーポリシー `https://kotoseto.com/privacy`、利用規約 `https://kotoseto.com/terms` を登録しています（ページは `apps/web/src/components/LegalPages.tsx`）。URLを変えるときは、ここも直してください。
 
 - ログイン（openid/email/profile）は、Googleの確認なしで警告も出ません。
-- Googleカレンダー連携の `calendar.app.created`・`calendar.calendarlist.readonly` は、Googleの確認をまだ受けていません。連携するときは「確認されていないアプリ」の警告が出て、許可できる利用者はプロジェクトの全期間で100人までです。確認の申請は、ストアでの公開に合わせて行います（データアクセスへのスコープの登録と、使い方の動画などが必要です）。
+- Googleカレンダー連携の `calendar.app.created`・`calendar.calendarlist.readonly` は、Googleの確認をまだ受けていません。連携するときは「確認されていないアプリ」の警告が出ます。確認が済むまでの間に新たに許可できる利用者は、合計100人までです（この枠はプロジェクトの全期間で数え、リセットされません）。確認の申請は、ストアでの公開に合わせて行います（データアクセスへのスコープの登録と、使い方の動画などが必要です）。
 - 公開時点の検証センターは、ブランディングが「ユーザーに表示されていません」です。ブランドの確認が済むまで、Googleのログイン画面には「コトセト」の名前とロゴが出ず、代わりにドメインが出ます。確認には、`kotoseto.com` をGoogle Search Consoleで所有確認し、ブランディングページから確認を申請します。承認済みドメインに残っている `wild-firefly-c7d4.workers.dev` と `crelo1119.workers.dev` は、申請の前に、使っていないことを確かめて外すことを検討してください。
 
 アプリ側の新規登録は招待なしで誰でもできます。登録すると共通のワークスペースに入りますが、Googleログインだけで未参加プロジェクトを閲覧することはできません。
