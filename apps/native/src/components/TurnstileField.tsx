@@ -4,7 +4,18 @@ import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { API_ORIGIN } from "../lib/auth";
 
+// apps/web/public/turnstile.html. Workers Assets redirects it to
+// "/turnstile" (html_handling auto-trailing-slash), so both URLs are the
+// page; loading the file name keeps it working if that setting changes.
 const PAGE = `${API_ORIGIN}/turnstile.html`;
+const PAGE_URLS = [PAGE, `${API_ORIGIN}/turnstile`];
+
+function onPage(url: string | undefined) {
+  return (
+    !!url &&
+    PAGE_URLS.some((page) => url === page || url.startsWith(`${page}?`))
+  );
+}
 
 // Turnstile does not run natively, so sign-up shows the challenge page served
 // from APP_ORIGIN (the server checks that hostname) and takes its token back.
@@ -23,7 +34,7 @@ export function TurnstileField({
     return () => callbacks.current.onToken(null);
   }, []);
   function receive(event: WebViewMessageEvent) {
-    if (!event.nativeEvent.url?.startsWith(PAGE)) return;
+    if (!onPage(event.nativeEvent.url)) return;
     let data: { type?: unknown; token?: unknown } | null = null;
     try {
       data = JSON.parse(event.nativeEvent.data);
@@ -58,7 +69,7 @@ export function TurnstileField({
         // frame it is, so Cloudflare's challenge URLs are allowed by name.
         onShouldStartLoadWithRequest={(request) =>
           request.isTopFrame === false ||
-          request.url.startsWith(PAGE) ||
+          onPage(request.url) ||
           request.url.startsWith("https://challenges.cloudflare.com/") ||
           request.url === "about:blank" ||
           request.url === "about:srcdoc"
