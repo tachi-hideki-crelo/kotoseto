@@ -43,6 +43,26 @@ test("the terms link to the contact desk in the privacy policy", async ({
   ).toBeInViewport();
 });
 
+test("the deletion clauses point to the deletion page and the retention section", async ({
+  page,
+}) => {
+  await page.goto("/terms");
+  await page
+    .getByRole("link", { name: "プライバシーポリシーの「8. 保存期間と削除」" })
+    .click();
+  await expect(page).toHaveURL(/\/privacy#retention$/);
+  await expect(
+    page.getByRole("heading", { name: "8. 保存期間と削除" }),
+  ).toBeInViewport();
+  await page
+    .getByRole("link", { name: "アカウントの削除（退会）", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/account-deletion$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "アカウントの削除（退会）" }),
+  ).toBeVisible();
+});
+
 test("the login screen opens the terms and the privacy policy in a new tab", async ({
   page,
 }) => {
