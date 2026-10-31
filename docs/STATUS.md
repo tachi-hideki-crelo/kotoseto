@@ -2,7 +2,14 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
-## Android 0.1.49: 新規登録のボット対策（Turnstile）に対応（2026-10-31。配布設定はPRで反映、実機確認待ち）
+## Android 0.1.50: Android でTurnstileのトークンを受け取れない不具合を直す（2026-10-31。配布設定はPRで反映、実機確認待ち）
+
+- Turnstile を本番で有効にしたあと（PR #71）、Android 実機の 0.1.49 では確認が「成功しました!」になるのに、新規登録のボタンが押せないままだった。確認の表示も左右が見切れていた。
+- 原因: react-native-webview 13.16 の Android は、メッセージの送り元を WebMessageListener の origin（`https://kotoseto.com`）だけで知らせる。アプリは確認ページのURLと一致するかを見ていたので、トークンを捨てていた。iOS はURL全体を知らせるので、シミュレーターでは起きなかった。PR #73 で、API_ORIGIN を送り元として受け付けるようにした。幅が 300px 未満のときは、Turnstile の compact 表示（150×140）にした。
+- Android `0.1.50` / versionCode `51` を、PR #73 のマージ後の main から `eas build --local`（preview）で作成した。ビルドは成功した。署名証明書は 0.1.49 と同じ（SHA-256 `e74f6219…375d`）で、署名は v2 だけ。`aapt2 dump badging` の違いはバージョンの行だけだった。`verify-native-bundle.py` で、バンドル・ソースマップ・同梱ソースの一致を確かめた。同梱ソースの `turnstile-page.ts`・`TurnstileField.tsx`・`AuthPanel.tsx` はリポジトリと一致した。111,358,908 バイト、SHA-256 `8a2b8deea17cd69181ad42818af279109ebcf2e54ba8d75f4c7ac775aa741701`。
+- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.50-<sha256>.apk` へ登録し、取得し直したファイルの SHA-256 が一致することを確かめた。`ANDROID_RELEASE` は、このPRのマージ後の本番公開で切り替わる。Android 実機での新規登録は未確認。
+
+## Android 0.1.49: 新規登録のボット対策（Turnstile）に対応（2026-10-31。配布済み。Android の新規登録は 0.1.50 で修正）
 
 - PR #65（Turnstile の確認）と PR #69 を含む。PR #69 は、アプリが開く `https://kotoseto.com/turnstile.html` を Workers Assets が `/turnstile` へ転送するのに、アプリがその転送先を止めていた不具合を直した（直す前は、有効にするとアプリからメールアドレスで新規登録できなかった）。iOS シミュレーター（iOS 26.5、iPhone 17）で、ローカルのサーバーと Cloudflare のテスト用キーを使い、直す前の失敗と直したあとのトークンの受け取りを確かめた。
 - Android `0.1.49` / versionCode `50` を `eas build --local`（EASの認証情報で署名、JDK 17・Android SDK 36）で作成した。`:kotoseto-glance:testReleaseUnitTest` を含むビルドは成功した。署名証明書が配布中の0.1.48と同一（SHA-256 `e74f6219…375d`）、署名はv2のみであることを確認した。`aapt2 dump badging` の出力はバージョン行以外0.1.48と一致した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソースの一致を確認した。同梱ソースの `turnstile-page.ts`・`TurnstileField.tsx`・`AuthPanel.tsx` がリポジトリと一致し、バンドルに `/turnstile.html` が含まれることを確認した。111,358,396バイト、SHA-256 `416dba2b0ffd867df3292b220d62a2afc731b66d452e632cdd5b112218f163d1`。
