@@ -723,9 +723,7 @@ describe("account deletion", () => {
     ).toBe(0);
     expect(
       await count(
-        "SELECT COUNT(*) AS n FROM invitations WHERE lower(email)='leaver@example.test' AND (accepted_by='demo-leaver' OR project_id IN (?,?))",
-        ownerProject,
-        emailProject,
+        "SELECT COUNT(*) AS n FROM invitations WHERE lower(email)='leaver@example.test'",
       ),
     ).toBe(0);
     expect(
@@ -744,8 +742,8 @@ describe("account deletion", () => {
         neverJoinedPending,
       ),
     ).toEqual({
-      email: "leaver@example.test",
-      revoked: 0,
+      email: "deleted-demo-leaver@deleted.invalid",
+      revoked: 1,
       acceptedBy: null,
     });
 
