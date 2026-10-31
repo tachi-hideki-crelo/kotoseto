@@ -170,6 +170,27 @@ async function revokeGoogle(ctx: Context, tokens: string[]) {
   }
 }
 
+// Rows deleted by their user_id column, in this order (user_profiles refers to
+// profile_avatars, so it goes first). tests/account-deletion-schema.test.ts
+// checks every table that references user against this list.
+export const PERSONAL_TABLES = [
+  "user_profiles",
+  "profile_avatars",
+  "personal_notes",
+  "page_layouts",
+  "mobile_page_layouts",
+  "widget_slots",
+  "notifications",
+  "push_devices",
+  "friends",
+  "google_calendar_events",
+  "google_calendar_connections",
+  "storage_limits",
+  "workspace_members",
+  "session",
+  "account",
+] as const;
+
 // Removes what belongs to the person and anonymizes the user row, which stays
 // because messages, tasks and attachments in other projects refer to it.
 // Completion preferences and chat read states go with project_members, and
@@ -183,24 +204,9 @@ function personalDataStatements(ctx: Context, operationId: string, now: Date) {
       now.toISOString(),
       id,
     ),
-    // user_profiles refers to profile_avatars, so it goes first.
-    ...[
-      "user_profiles",
-      "profile_avatars",
-      "personal_notes",
-      "page_layouts",
-      "mobile_page_layouts",
-      "widget_slots",
-      "notifications",
-      "push_devices",
-      "friends",
-      "google_calendar_events",
-      "google_calendar_connections",
-      "storage_limits",
-      "workspace_members",
-      "session",
-      "account",
-    ].map((table) => sql(ctx, `DELETE FROM ${table} WHERE user_id=?`, id)),
+    ...PERSONAL_TABLES.map((table) =>
+      sql(ctx, `DELETE FROM ${table} WHERE user_id=?`, id),
+    ),
     // The user row is kept, so ON DELETE SET NULL never fires for these.
     sql(
       ctx,
@@ -302,6 +308,9 @@ export async function deleteAccount(
     !(await sql(ctx, `SELECT 1 WHERE ${guard.query}`, ...guard.values).first())
   )
     throw conflict();
+  // Read outside the batch, so they may be slightly stale by the time it runs:
+  // the guard inside the batch keeps the data consistent, and these only pick
+  // who gets a live refresh and which Google grants are revoked afterwards.
   // Solo projects have nobody else to tell.
   const shown = [...chosen, ...departures];
   const recipients = await rows<{ userId: string }>(
