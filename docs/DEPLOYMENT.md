@@ -54,7 +54,7 @@ Androidアプリは、接続先を `https://kotoseto.com` にした版（0.1.35�
 
 Google Authのユーザー向けブランディングは「コトセト」と新アイコンに変更済みです。以下のプロジェクト名・クライアント名は管理用の識別子として継続します。
 
-Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7`）です。既存の `Taskroom Web` クライアントの承認済みJavaScript生成元は `https://kotoseto.com`、リダイレクトURIは `https://kotoseto.com/api/auth/callback/google` だけです（2026-10-31に確認。workers.dev のURLは残っていません）。サーバーは `APP_ORIGIN` を基準にリダイレクトURIを作るため（`packages/auth/src/index.ts` の `baseURL: env.APP_ORIGIN`）、Googleから戻る先は常に `kotoseto.com` です。そのため、ブラウザーでのGoogleログインは `https://kotoseto.com` から始めてください。`taskroom.crelo1119.workers.dev` の画面からGoogleログインを始めると、ログインの途中で使うcookie（state）が `workers.dev` 側に保存され、`kotoseto.com` に戻ったときに読めないため、ログインに失敗します。旧URLをクライアントに戻しても、この失敗は直りません。新しいクライアントシークレットをWorkerへ登録し、初期管理者のGoogleログインを確認済みです。旧シークレットは無効化しました（反映に時間がかかる場合があります）。
+Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7`）です。既存の `Taskroom Web` クライアントの承認済みJavaScript生成元は `https://kotoseto.com`、リダイレクトURIは `https://kotoseto.com/api/auth/callback/google` だけです（2026-10-31に確認。workers.dev のURLは残っていません）。サーバーは `APP_ORIGIN` を基準にリダイレクトURIを作るため（`packages/auth/src/index.ts` の `baseURL: env.APP_ORIGIN`）、Googleから戻る先は常に `kotoseto.com` です。そのため、ブラウザーでのGoogleログインは `https://kotoseto.com` から始めてください。`taskroom.crelo1119.workers.dev` の画面からGoogleログインを始めると、ログインの途中で使うcookie（state）が `workers.dev` 側に保存され、`kotoseto.com` に戻ったときに読めないため、ログインに失敗します。Googleから戻る先はクライアントの設定ではなく `APP_ORIGIN` で決まるので、旧URLをクライアントに戻しても、戻る先は変わりません。新しいクライアントシークレットをWorkerへ登録し、初期管理者のGoogleログインを確認済みです。旧シークレットは無効化しました（反映に時間がかかる場合があります）。
 
 [Google Cloud Consoleの認証情報](https://console.cloud.google.com/apis/credentials)で既存の `Taskroom Web` クライアントを管理します。別の環境を新設するときは次のURLを設定します。
 
