@@ -101,7 +101,7 @@ function AccountDeletion() {
       // device and go back to the login screen.
       const cleaned = await workspace.forgetAccount().catch(() => false);
       router.replace("/");
-      if (!cleaned) Alert.alert(deletedButLocalDataKept);
+      if (!cleaned) Alert.alert("端末内のデータ", deletedButLocalDataKept);
     } catch (cause) {
       if (!mounted.current) return;
       if (cause instanceof ORPCError && cause.code === "CONFLICT") {

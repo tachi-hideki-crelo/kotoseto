@@ -7,6 +7,7 @@ import {
 } from "../apps/native/src/lib/account-deletion";
 import {
   clearStoredSession,
+  resetStoredSession,
   sessionStorageKeys,
 } from "../apps/native/src/lib/session-storage";
 import { deletionOutcomeUnknown } from "../packages/shared/src/account-deletion";
@@ -53,6 +54,25 @@ it("resets the stored session cookie and cached session that sign-out left behin
   // Nothing left to clear the second time.
   expect(await clearStoredSession(storage, "kotoseto")).toBe(false);
   expect(await clearStoredSession(memoryStorage({}), "kotoseto")).toBe(false);
+});
+
+it("reports a secure store failure instead of treating it as cleared", async () => {
+  const broken = {
+    getItemAsync: async () => {
+      throw new Error("keychain unavailable");
+    },
+    setItemAsync: async () => undefined,
+  };
+  expect(await resetStoredSession(broken, "kotoseto")).toEqual({
+    left: false,
+    ok: false,
+  });
+  expect(
+    await resetStoredSession(
+      memoryStorage({ kotoseto_cookie: "x" }),
+      "kotoseto",
+    ),
+  ).toEqual({ left: true, ok: true });
 });
 
 it("reports a failed local cleanup with the logout wording", () => {

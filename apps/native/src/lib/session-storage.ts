@@ -25,3 +25,16 @@ export async function clearStoredSession(
   }
   return cleared;
 }
+
+// Never throws: ok is false when the store could not be read or written, so
+// the session may still be on the device.
+export async function resetStoredSession(
+  storage: AsyncStorage,
+  storagePrefix: string,
+) {
+  try {
+    return { left: await clearStoredSession(storage, storagePrefix), ok: true };
+  } catch {
+    return { left: false, ok: false };
+  }
+}

@@ -81,6 +81,7 @@ export default function AccountDeletionDialog({
       if (!mounted.current) return;
       if (cause instanceof ORPCError && cause.code === "CONFLICT") {
         // Membership changed after the plan was prepared: nothing was deleted.
+        operation.reset();
         setChoices({});
         setText("");
         setStep(1);

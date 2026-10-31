@@ -30,7 +30,7 @@ import {
   snapshotTimeoutMs,
 } from "./refresh-policy";
 import { confirmedSessionUserId } from "./session-confirmation";
-import { clearStoredSession } from "./session-storage";
+import { resetStoredSession } from "./session-storage";
 import {
   REFRESH_DEBOUNCE_MS,
   reconnectDelayMs,
@@ -527,11 +527,9 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   const forgetAccount = useCallback(async () => {
     const cleanup = await clearLocalData();
     await authClient.signOut().catch(() => undefined);
-    const left = await clearStoredSession(SecureStore, AUTH_STORAGE_PREFIX)
-      .then((cleared) => cleared)
-      .catch(() => false);
-    if (left) await session.refetch().catch(() => undefined);
-    return !localCleanupFailed(cleanup);
+    const stored = await resetStoredSession(SecureStore, AUTH_STORAGE_PREFIX);
+    if (stored.left) await session.refetch().catch(() => undefined);
+    return stored.ok && !localCleanupFailed(cleanup);
   }, [clearLocalData, session.refetch]);
 
   const confirmSession = useCallback(async () => {
