@@ -32,7 +32,7 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 
 有効にする手順です。
 
-1. Cloudflareのダッシュボードの「Turnstile」で、ウィジェットを作ります。ホスト名は `kotoseto.com`、モードは「マネージド」にします。料金はかかりません。
+1. Cloudflareのダッシュボードの「Turnstile」で、ウィジェットを作ります。ホスト名は `kotoseto.com`、モードは「管理」（英語の画面ではManaged）にします。料金はかかりません。
 2. シークレットキーを `cd apps/server && bunx wrangler secret put TURNSTILE_SECRET_KEY` で登録します。値をGit・チャット・ログに含めないでください。
 3. すぐに、サイトキーを `apps/server/wrangler.jsonc` の `vars` に `TURNSTILE_SITE_KEY` として追加し、PRでデプロイします（サイトキーは公開される値です）。
 4. 両方がそろうと、`/api/config` の `turnstileSiteKey` にサイトキーが出て、確認が始まります。どちらも無いときは確認しません（開発環境とテストはこの状態です）。片方だけのときは、確認なしで登録が通らないように、メールアドレスでの新規登録をすべて断り、`turnstile_misconfigured` を記録します。2と3の間は新規登録ができないので、続けて行ってください。やめるときは、サイトキーを外してデプロイしてから、シークレットキーを消します。
