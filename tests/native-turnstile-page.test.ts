@@ -10,7 +10,9 @@ const { onTurnstilePage, TURNSTILE_PAGE } = await import(
 
 it("loads the page the web app ships", () => {
   expect(TURNSTILE_PAGE).toBe("https://kotoseto.com/turnstile.html");
-  expect(existsSync("apps/web/public/turnstile.html")).toBe(true);
+  expect(
+    existsSync(new URL("../apps/web/public/turnstile.html", import.meta.url)),
+  ).toBe(true);
 });
 
 it("accepts the page and the URL Workers Assets redirects it to", () => {
