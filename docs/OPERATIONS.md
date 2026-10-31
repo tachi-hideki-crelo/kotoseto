@@ -107,7 +107,7 @@ cd apps/server
 bunx wrangler tail
 ```
 
-確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed`、`token_revoke_failed`、`account_deleted` です。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
 
 通知は毎分、完了タスク・添付・端末登録の整理は毎日18:00 UTC（翌日03:00 JST）に実行します。R2へのSQLコピーは別の週次ジョブで、土曜19:00 UTC（日曜04:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大15件で、失敗したファイルは次回再試行します。15件を超える滞留がある場合は次回以降のジョブで削除されます。
 
@@ -277,7 +277,7 @@ CloudflareダッシュボードでWorker CPU時間・エラー・リクエスト
   ON CONFLICT(user_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at;
   ```
   実行は `bunx wrangler d1 execute taskroom --remote --command "..."` で行い、実行前に対象のホストと値を確認します。上限を使用量より小さくしても既存の添付は消えず、新しいアップロードだけが止まります。
-- **ホストが決まっていないプロジェクト:** 管理者が複数いたなどでマイグレーションがホストを決められなかった古いプロジェクトには、添付を追加できません（「このプロジェクトはホストが決まっていないため、添付を追加できません」と出ます）。`SELECT user_id FROM project_members WHERE project_id='<project-id>' AND role='admin'` で管理者を確かめ、ホストにする人を決めてから `UPDATE projects SET host_id='<user-id>' WHERE id='<project-id>'` を実行します。ホストの譲渡は PR 3 で画面から行えるようにします。
+- **ホストが決まっていないプロジェクト:** 管理者が複数いたなどでマイグレーションがホストを決められなかった古いプロジェクトには、添付を追加できません（「このプロジェクトはホストが決まっていないため、添付を追加できません」と出ます）。`SELECT user_id FROM project_members WHERE project_id='<project-id>' AND role='admin'` で管理者を確かめ、ホストにする人を決めてから `UPDATE projects SET host_id='<user-id>' WHERE id='<project-id>'` を実行します。ホストは「プロジェクトの設定」のメンバー一覧から譲れます（下の「退会とホストの譲渡」）。
 - **アプリ全体の上限 `STORAGE_TOTAL_LIMIT_BYTES`:** Worker の環境変数で、添付とアイコンを合わせたサービス全体の上限（バイト）です。未設定、または正の整数でない値のときは、既定の100GiB（107374182400バイト）です。この上限に達すると、ホストの上限に余裕があってもアップロードできなくなり、利用者には「現在アップロードを受け付けられません。時間をおいてお試しください」と出ます。
 - **ログ `storage_total_limit`:** アプリ全体の上限でアップロードを断ったときに、Worker のログへ `{"event":"storage_total_limit"}` が出ます。出たら、R2の実際の容量を確認し、足りるなら `STORAGE_TOTAL_LIMIT_BYTES` を上げて再デプロイします。このログは、ホストごとの上限で断ったときには出ません（その場合は利用者に上限の案内が出ます）。
 
@@ -324,3 +324,41 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 プロジェクト削除はタスク・チャット・添付メタデータ・定期設定・招待・通知・参加権限を同じD1 batchで削除し、個人メモを残します。個人メモから変換したタスクとの関連は解除されます。ウィジェットの選択プロジェクトを解除し、対象プロジェクトと元参加者の同期チャンネルへ通知します。画面内の確認で対象と削除範囲を表示し、通信失敗時は同じ操作IDで再試行します。
 
 添付本体は削除待ち表 `file_deletions` を使い、既存の5分ごとのCronで古い順に最大20件ずつ整理します。R2削除の成功後にだけ待ち表を消し、DB応答が失われても安全に再実行できます。現在利用中（ready=1）の添付本体はこの処理で削除しません。遅延アップロードの失敗時も独立した削除キーを残します。失敗は `FileDeletionCleanupFailed`、`scheduled_job_failed`、`orphan_cleanup_failed` / `orphan_queue_failed` に秘密情報を含めず記録します。定期生成と添付整理は片方が失敗しても他方を実行します。
+
+## 退会とホストの譲渡
+
+### 退会の手順
+
+利用者は「設定 → アカウント → 退会」（ウェブ版とアプリ）から自分で退会できます。手順は3段階です。(1) ホストのプロジェクトのうち、ほかのメンバーもいるものについて、ホストを譲る相手を選ぶか、削除するかを選ぶ。(2) 消えるもの・残るもの・各プロジェクトの扱いを確認する。(3)「退会する」と入力して確定する（前後の空白は無視し、完全一致）。ほかのメンバーがいない（自分だけの）プロジェクトは、選ばなくても退会と同時に削除されます。確定の瞬間に、メンバーが変わっていたなどで選択と実際が食い違うと、何も消さずに「プロジェクトのメンバーが変わりました。退会の画面を開き直してください」と出ます。削除を選んだ共有プロジェクトは、画面に出したメンバーのID一覧を一緒に送り、確定の時点のメンバーと1人でも違えば削除しません（あとから参加した人のデータを、本人が見ていないまま消さないため）。同じ操作IDでの再送は重複して実行しません。ただし、退会が成功したあとの再送は、セッションが消えているため401になります。ウェブ版とアプリは、退会の要求が401で断られたら、ログアウトしたものとして端末のログイン情報を消し、ログイン画面に戻します（「ログインの状態が切れたため、ログイン画面に戻りました。…」）。
+
+公開の案内ページ `/account-deletion`（ログイン不要）に、手順・消えるもの・残るもの・バックアップの扱いを載せています。ページの「ログインして退会する」は `/?settings=account-deletion` を開き、Googleでのログインを挟んでも、ログイン後に退会の画面が開きます（ログイン後に引き継ぐ設定先は `account-deletion` と `google-calendar` だけです）。
+
+### 消えるもの・残るもの
+
+退会の処理は1つのD1 batchで行い、次を消します。`user_profiles`、`profile_avatars`（アイコン本体は `file_deletions` に入れて、既存の整理でR2から消す）、`personal_notes`、`page_layouts`、`mobile_page_layouts`、`widget_slots`、`notifications`、`push_devices`、`friends`、`google_calendar_events`、`google_calendar_connections`、`storage_limits`、`workspace_members`、`session`、`account`、パスワード再設定などの `verification`、過去の操作結果（`operations`。退会の操作の行だけ再送用に残す）。参加していたプロジェクトの `project_members` も消え、完了設定とチャットの既読は外部キーで一緒に消えます。ほかの人のプロジェクトでは、担当は外れ、作った定期設定は停止し、未使用の招待は取り消されます。削除を選んだプロジェクトと自分だけのプロジェクトは、プロジェクト削除と同じ範囲で消えます。ほかの人の「ともだち」の行は `contact_user_id` を外します（メールアドレスで招待し直せます）。招待の送り主の名前は `退会したユーザー` に、退会者宛ての招待と退会者が参加した招待の宛先メールアドレスは `deleted-<user.id>@deleted.invalid` に書き換え、未使用の招待は参加していないプロジェクトのものも取り消します。
+
+残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。匿名にした行は通常は残ります。ログインを一度も確認しておらず、参照も無い場合に限り、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。
+
+退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。トークンはD1 batchの前に読み、batchが成功してから（5秒の待ち時間で）取り消すので、batchが失敗したときはアカウントもGoogleへのアクセスも残ります。取り消しに失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンの取り消しは、Sign in with Apple を足す PR 4 で加えます。
+
+### バックアップ
+
+消したデータは、D1 Time Travel（Workers Paid プランは30日、Free プランは7日）と、R2のSQLコピー（直近4回の週次。最古は約3〜4週間前）の両方から外れるまで残り、最長で約35日後にバックアップからも消えます。案内ページにも同じ期間を載せています。
+
+バックアップから戻す場合は、復元の前に、退会済みのアカウントのIDだけを控えます（`SELECT user_id FROM operations WHERE kind='account.delete'`。個人情報は含まれません）。復元のあと、控えたIDごとに退会の処理をやり直します。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
+
+### 管理者アカウント
+
+環境変数 `OWNER_EMAIL`（小文字にして比べる）のアカウントは退会できません（「このアカウントはサービスの管理者のため、退会できません」）。退会の画面でも同じ文言を表示し、サーバーでも断ります。
+
+### ストアへの登録（持ち主の作業）
+
+Google Play Consoleの「データの削除」欄（アカウントとデータの削除のURL）に `https://kotoseto.com/account-deletion` を登録します。App Store Connectでも、アカウント削除の方法を問われたら、アプリ内の「設定 → アカウント → 退会」と同じURLを案内します。
+
+### 本番への反映
+
+マイグレーション `0025_account_deletion.sql`（`user.deleted_at` を足すだけ）を、マージの前に `bun run db:migrate:remote` で適用します。新しいWorkerは、適用後に公開します。
+
+### ホストの譲渡
+
+プロジェクトのホストだけが、「プロジェクトの設定」のメンバー一覧にある「ホストを譲る」から、同じプロジェクトの別のメンバー1人に譲れます（自分自身には譲れません）。譲ると、`projects.host_id` が相手になり、相手のロールは管理者になります。前のホストは管理者のまま残ります（ホストでなくなるので、退出できるようになります）。相手には、アプリ内の通知「ホストの引き継ぎ」（`<前のホストの名前>さんから、プロジェクト「<名前>」のホストを引き継ぎました`）が届き、プッシュも「プロジェクトのホストを引き継ぎました」と出ます。添付容量の上限はホストごとに数えますが、譲渡のときに容量の確認はしません。譲渡後は、以後のアップロードが新しいホストの上限で数えられ、新しいホストの `storage_limits` が既定の1GiBでも既存の添付は消えません。退会でホストを譲るときも同じ処理（通知を含む）を使います。

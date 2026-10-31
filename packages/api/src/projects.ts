@@ -90,12 +90,12 @@ export async function updateProject(
     operationId: string;
   },
 ) {
-  await member(ctx, input.id, true);
+  await projectHost(ctx, input.id);
   const result = await atomic(
     ctx,
     "project.update",
     input,
-    projectGuard(ctx, input.id, true),
+    projectHostGuard(ctx, input.id),
     { id: input.id },
     [
       sql(
@@ -409,56 +409,153 @@ export async function removeMember(
     input,
     guard,
     { removed: true },
-    departureStatements(ctx, input.projectId, input.userId),
+    departureStatements(ctx, [input.projectId], input.userId),
     true,
   );
   notify(ctx, input.projectId);
   notify(ctx, `user:${input.userId}`);
   return result;
 }
-function departureStatements(ctx: Context, projectId: string, userId: string) {
+// The host check plus "the target is still a member", evaluated inside the
+// batch so a target who left after the pre-check turns the guard to 0.
+export function transferGuard(
+  ctx: Context,
+  projectId: string,
+  toUserId: string,
+) {
+  const guard = projectHostGuard(ctx, projectId);
+  guard.query +=
+    " AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)";
+  guard.values.push(projectId, toUserId);
+  return guard;
+}
+// The previous host is ctx.user, shown as fromName (the display name, or the
+// anonymized name during account deletion); the bind-variable count is constant so the
+// caller may use this once per project in one batch (operationId must then be
+// unique per project, as it becomes the notification's event_key).
+export function transferStatements(
+  ctx: Context,
+  projectId: string,
+  toUserId: string,
+  operationId: string,
+  fromName: string,
+) {
+  return [
+    sql(ctx, "UPDATE projects SET host_id=? WHERE id=?", toUserId, projectId),
+    sql(
+      ctx,
+      "UPDATE project_members SET role='admin' WHERE project_id=? AND user_id=?",
+      projectId,
+      toUserId,
+    ),
+    sql(
+      ctx,
+      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) SELECT ?,?,p.id,'host',?||'さんから、プロジェクト「'||p.name||'」のホストを引き継ぎました','host:'||?,? FROM projects p WHERE p.id=?",
+      crypto.randomUUID(),
+      toUserId,
+      fromName,
+      operationId,
+      new Date().toISOString(),
+      projectId,
+    ),
+  ];
+}
+export async function transferHost(
+  ctx: Context,
+  input: { projectId: string; userId: string; operationId: string },
+) {
+  const prior = await replayOperation<{ projectId: string; hostId: string }>(
+    ctx,
+    "project.transferHost",
+    input,
+  );
+  if (prior) return prior;
+  await projectHost(ctx, input.projectId);
+  if (ctx.user.id === input.userId)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "自分自身にはホストを譲れません",
+    });
+  if (
+    !(await sql(
+      ctx,
+      "SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
+      input.projectId,
+      input.userId,
+    ).first())
+  )
+    throw new ORPCError("NOT_FOUND", {
+      message: "このメンバーはすでにプロジェクトから離れています",
+    });
+  const result = await atomic(
+    ctx,
+    "project.transferHost",
+    input,
+    transferGuard(ctx, input.projectId, input.userId),
+    { projectId: input.projectId, hostId: input.userId },
+    transferStatements(
+      ctx,
+      input.projectId,
+      input.userId,
+      input.operationId,
+      ctx.user.name,
+    ),
+  );
+  notify(ctx, input.projectId);
+  notify(ctx, `user:${input.userId}`);
+  return result;
+}
+// Both lists are bound as a single JSON array so the bind-variable count stays
+// constant however many projects are passed (D1 allows 100 per statement).
+// The first statement must stay the project_members DELETE: removeMember and
+// leaveProject read its changes() through atomic(..., true).
+export function departureStatements(
+  ctx: Context,
+  projectIds: string[],
+  userId: string,
+) {
   const now = new Date().toISOString();
+  const ids = JSON.stringify(projectIds);
   return [
     sql(
       ctx,
-      "DELETE FROM project_members WHERE project_id=? AND user_id=?",
-      projectId,
+      "DELETE FROM project_members WHERE project_id IN (SELECT value FROM json_each(?)) AND user_id=?",
+      ids,
       userId,
     ),
     sql(
       ctx,
-      "UPDATE tasks SET assignee_id=NULL,version=version+1,updated_at=? WHERE project_id=? AND assignee_id=?",
+      "UPDATE tasks SET assignee_id=NULL,version=version+1,updated_at=? WHERE project_id IN (SELECT value FROM json_each(?)) AND assignee_id=?",
       now,
-      projectId,
+      ids,
       userId,
     ),
     sql(
       ctx,
-      "DELETE FROM notifications WHERE project_id=? AND user_id=?",
-      projectId,
+      "DELETE FROM notifications WHERE project_id IN (SELECT value FROM json_each(?)) AND user_id=?",
+      ids,
       userId,
     ),
     sql(
       ctx,
-      "UPDATE invitations SET revoked=1 WHERE project_id=? AND lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
-      projectId,
+      "UPDATE invitations SET revoked=1 WHERE project_id IN (SELECT value FROM json_each(?)) AND lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
+      ids,
       userId,
     ),
     // Links are not bound to an address, so a departing inviter could
     // otherwise rejoin through a pending link they created.
     sql(
       ctx,
-      "UPDATE invitations SET revoked=1 WHERE project_id=? AND inviter_id=? AND accepted_by IS NULL",
-      projectId,
+      "UPDATE invitations SET revoked=1 WHERE project_id IN (SELECT value FROM json_each(?)) AND inviter_id=? AND accepted_by IS NULL",
+      ids,
       userId,
     ),
     sql(
       ctx,
-      "UPDATE recurring_tasks SET active=CASE WHEN creator_id=? THEN 0 ELSE active END,template_json=CASE WHEN json_extract(template_json,'$.assigneeId')=? THEN json_set(template_json,'$.assigneeId',NULL) ELSE template_json END,version=version+1,updated_at=? WHERE project_id=? AND ((creator_id=? AND active=1) OR json_extract(template_json,'$.assigneeId')=?)",
+      "UPDATE recurring_tasks SET active=CASE WHEN creator_id=? THEN 0 ELSE active END,template_json=CASE WHEN json_extract(template_json,'$.assigneeId')=? THEN json_set(template_json,'$.assigneeId',NULL) ELSE template_json END,version=version+1,updated_at=? WHERE project_id IN (SELECT value FROM json_each(?)) AND ((creator_id=? AND active=1) OR json_extract(template_json,'$.assigneeId')=?)",
       userId,
       userId,
       now,
-      projectId,
+      ids,
       userId,
       userId,
     ),
@@ -494,12 +591,82 @@ export async function leaveProject(
     input,
     guard,
     { left: true },
-    departureStatements(ctx, input.projectId, ctx.user.id),
+    departureStatements(ctx, [input.projectId], ctx.user.id),
     true,
   );
   notify(ctx, input.projectId);
   notify(ctx, `user:${ctx.user.id}`);
   return result;
+}
+// Every statement binds the project list as one JSON array, so the
+// bind-variable count is constant however many projects are deleted at once.
+export function projectDeletionStatements(
+  ctx: Context,
+  projectIds: string[],
+  now: string,
+) {
+  const ids = JSON.stringify(projectIds);
+  return [
+    sql(
+      ctx,
+      "INSERT INTO file_deletions(object_key,created_at,size) SELECT object_key,?,size FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) ON CONFLICT(object_key) DO NOTHING",
+      now,
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM attachment_links WHERE attachment_id IN (SELECT id FROM attachments WHERE project_id IN (SELECT value FROM json_each(?))) OR (target_type='task' AND target_id IN (SELECT id FROM tasks WHERE project_id IN (SELECT value FROM json_each(?)))) OR (target_type='message' AND target_id IN (SELECT id FROM messages WHERE project_id IN (SELECT value FROM json_each(?))))",
+      ids,
+      ids,
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM notifications WHERE project_id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+    sql(
+      ctx,
+      "UPDATE widget_slots SET project_id=NULL,updated_at=? WHERE project_id IN (SELECT value FROM json_each(?))",
+      now,
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM tasks WHERE project_id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM messages WHERE project_id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM recurring_tasks WHERE project_id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM attachments WHERE project_id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM invitations WHERE project_id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM project_members WHERE project_id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+    sql(
+      ctx,
+      "DELETE FROM projects WHERE id IN (SELECT value FROM json_each(?))",
+      ids,
+    ),
+  ];
 }
 export async function deleteProject(
   ctx: Context,
@@ -524,35 +691,7 @@ export async function deleteProject(
     input,
     projectHostGuard(ctx, input.id),
     { id: input.id, deleted: true },
-    [
-      sql(
-        ctx,
-        "INSERT INTO file_deletions(object_key,created_at,size) SELECT object_key,?,size FROM attachments WHERE project_id=? ON CONFLICT(object_key) DO NOTHING",
-        now,
-        input.id,
-      ),
-      sql(
-        ctx,
-        "DELETE FROM attachment_links WHERE attachment_id IN (SELECT id FROM attachments WHERE project_id=?) OR (target_type='task' AND target_id IN (SELECT id FROM tasks WHERE project_id=?)) OR (target_type='message' AND target_id IN (SELECT id FROM messages WHERE project_id=?))",
-        input.id,
-        input.id,
-        input.id,
-      ),
-      sql(ctx, "DELETE FROM notifications WHERE project_id=?", input.id),
-      sql(
-        ctx,
-        "UPDATE widget_slots SET project_id=NULL,updated_at=? WHERE project_id=?",
-        now,
-        input.id,
-      ),
-      sql(ctx, "DELETE FROM tasks WHERE project_id=?", input.id),
-      sql(ctx, "DELETE FROM messages WHERE project_id=?", input.id),
-      sql(ctx, "DELETE FROM recurring_tasks WHERE project_id=?", input.id),
-      sql(ctx, "DELETE FROM attachments WHERE project_id=?", input.id),
-      sql(ctx, "DELETE FROM invitations WHERE project_id=?", input.id),
-      sql(ctx, "DELETE FROM project_members WHERE project_id=?", input.id),
-      sql(ctx, "DELETE FROM projects WHERE id=?", input.id),
-    ],
+    projectDeletionStatements(ctx, [input.id], now),
   );
   notify(ctx, input.id);
   for (const recipient of recipients) notify(ctx, `user:${recipient.userId}`);

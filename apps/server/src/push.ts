@@ -4,7 +4,7 @@ interface Delivery {
   notificationId: string;
   deviceId: string;
   token: string;
-  kind: "assignment" | "mention" | "due" | "completion";
+  kind: "assignment" | "mention" | "due" | "completion" | "host";
   attempts: number;
 }
 interface ExpoTicket {
@@ -221,7 +221,9 @@ export async function dispatchPush(env: Env, now = new Date()) {
                 ? "メンバーがタスクを完了しました"
                 : item.kind === "due"
                   ? "タスクの期限です"
-                  : "タスクが割り当てられました",
+                  : item.kind === "host"
+                    ? "プロジェクトのホストを引き継ぎました"
+                    : "タスクが割り当てられました",
           data: { notificationId: item.notificationId },
           collapseId: item.notificationId,
           tag: item.notificationId,

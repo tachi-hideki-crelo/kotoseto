@@ -217,7 +217,7 @@ export function createAuth(
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
         const confirmed = await env.DB.prepare(
-          "SELECT 1 FROM session WHERE id=? AND user_id=? AND email_confirmed=1 AND expires_at>?",
+          "SELECT 1 FROM session s JOIN user u ON u.id=s.user_id WHERE s.id=? AND s.user_id=? AND s.email_confirmed=1 AND s.expires_at>? AND u.deleted_at IS NULL",
         )
           .bind(current.session.id, current.user.id, Date.now())
           .first();

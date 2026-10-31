@@ -73,7 +73,7 @@ function ProjectEditor({ project }: { project?: Project }) {
   const [friendReloadNeeded, setFriendReloadNeeded] = useState(false);
   const friendAdded = workspace.data?.friendUserIds ?? [];
   const [action, setAction] = useState<{
-    kind: "delete" | "leave" | "remove";
+    kind: "delete" | "leave" | "remove" | "transfer";
     userId?: string;
     name?: string;
   } | null>(null);
@@ -179,6 +179,12 @@ function ProjectEditor({ project }: { project?: Project }) {
         await api.projects.delete({ id: project.id, operationId });
       else if (action.kind === "leave")
         await api.projects.leave({ projectId: project.id, operationId });
+      else if (action.userId && action.kind === "transfer")
+        await api.projects.transferHost({
+          projectId: project.id,
+          userId: action.userId,
+          operationId,
+        });
       else if (action.userId)
         await api.projects.removeMember({
           projectId: project.id,
@@ -190,6 +196,7 @@ function ProjectEditor({ project }: { project?: Project }) {
       if (mounted.current) {
         setAction(null);
         if (action.kind === "remove") setNotice("メンバーを追放しました。");
+        else if (action.kind === "transfer") setNotice("ホストを譲りました。");
         else router.replace({ pathname: "/", params: { mode: "page" } });
       }
       const refreshed = await workspace.refresh(true);
@@ -407,6 +414,24 @@ function ProjectEditor({ project }: { project?: Project }) {
                   </Pressable>
                 )}
               </View>
+              {project && canManage && person.id !== workspace.userId && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${person.name}にホストを譲る`}
+                  disabled={disabled}
+                  style={styles.outlineButton}
+                  onPress={() => {
+                    setError(null);
+                    setAction({
+                      kind: "transfer",
+                      userId: person.id,
+                      name: person.name,
+                    });
+                  }}
+                >
+                  <Text style={styles.link}>ホストを譲る</Text>
+                </Pressable>
+              )}
               {project &&
                 canManage &&
                 person.id !== workspace.userId &&
@@ -500,7 +525,9 @@ function ProjectEditor({ project }: { project?: Project }) {
             ? "プロジェクトを削除"
             : action?.kind === "leave"
               ? "プロジェクトから退出"
-              : "メンバーを追放"
+              : action?.kind === "transfer"
+                ? "ホストを譲る"
+                : "メンバーを追放"
         }
         visible={!!action}
         confirmText={
@@ -508,7 +535,9 @@ function ProjectEditor({ project }: { project?: Project }) {
             ? "プロジェクトを削除する"
             : action?.kind === "leave"
               ? "退出する"
-              : "追放する"
+              : action?.kind === "transfer"
+                ? "譲る"
+                : "追放する"
         }
         busy={busy}
         disabled={!workspace.editable}
@@ -517,14 +546,18 @@ function ProjectEditor({ project }: { project?: Project }) {
         onConfirm={() => void runAction()}
       >
         <Text style={styles.label}>
-          {action?.kind === "remove"
-            ? `「${action.name}」を「${project?.name}」から追放しますか？`
-            : `「${project?.name}」${action?.kind === "delete" ? "を削除しますか？" : "から退出しますか？"}`}
+          {action?.kind === "transfer"
+            ? `「${action.name}」にホストを譲りますか？`
+            : action?.kind === "remove"
+              ? `「${action.name}」を「${project?.name}」から追放しますか？`
+              : `「${project?.name}」${action?.kind === "delete" ? "を削除しますか？" : "から退出しますか？"}`}
         </Text>
         <Text style={styles.hint}>
           {action?.kind === "delete"
             ? "タスク・チャット・添付・定期タスク設定が共有データから削除されます。個人メモは残ります。この操作は取り消せません。"
-            : "このプロジェクトへのアクセスを失います。担当タスクは未割り当てになり、このメンバーが作成した定期タスクの自動追加を停止します。再参加にはホストからの新しい招待が必要です。"}
+            : action?.kind === "transfer"
+              ? "譲ったあとは、プロジェクトの設定の変更・削除・メンバーの追放は新しいホストだけが行えます。元に戻すには、新しいホストから譲り返してもらう必要があります。"
+              : "このプロジェクトへのアクセスを失います。担当タスクは未割り当てになり、このメンバーが作成した定期タスクの自動追加を停止します。再参加にはホストからの新しい招待が必要です。"}
         </Text>
       </ConfirmActionSheet>
     </SafeAreaView>

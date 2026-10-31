@@ -17,6 +17,7 @@ import {
   recurrenceRuleSchema,
 } from "./recurrence";
 
+export * from "./account-deletion";
 export {
   calendarDateGrid,
   shiftCalendarMonth,
@@ -107,6 +108,46 @@ export const idSchema = z
   .max(100)
   .regex(/^[\w-]+$/);
 export const operationSchema = z.object({ operationId: z.uuid() });
+export type AccountDeletionPlan = {
+  // The service owner's account (OWNER_EMAIL) cannot be deleted.
+  blocked: boolean;
+  // Hosted projects with other members: each needs a transfer or delete decision.
+  shared: {
+    projectId: string;
+    name: string;
+    members: { id: string; name: string }[];
+  }[];
+  // Hosted projects with no other member: deleted with the account.
+  solo: { projectId: string; name: string }[];
+};
+export const accountDeletionInput = z
+  .object({
+    decisions: z
+      .array(
+        z.discriminatedUnion("action", [
+          z
+            .object({
+              projectId: idSchema,
+              action: z.literal("transfer"),
+              userId: idSchema,
+            })
+            .strict(),
+          // memberIds: the other members shown when deleting was chosen. A
+          // project whose members changed since then is not deleted.
+          z
+            .object({
+              projectId: idSchema,
+              action: z.literal("delete"),
+              memberIds: z.array(idSchema).max(1000),
+            })
+            .strict(),
+        ]),
+      )
+      .max(500),
+    confirmation: z.string().max(100),
+    operationId: z.uuid(),
+  })
+  .strict();
 export const dateOnlySchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -469,7 +510,7 @@ export interface Attachment {
 export interface Notification {
   id: string;
   projectId: string;
-  kind: "assignment" | "mention" | "due" | "completion";
+  kind: "assignment" | "mention" | "due" | "completion" | "host";
   taskId: string | null;
   messageId: string | null;
   title: string;

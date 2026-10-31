@@ -10,6 +10,7 @@ import { ThemeProvider } from "next-themes";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import App from "./App";
+import AccountDeletionInfo from "./components/AccountDeletionInfo";
 import { PrivacyPolicy, TermsOfUse } from "./components/LegalPages";
 import UpdateNotice from "./components/UpdateNotice";
 import "./index.css";
@@ -28,6 +29,11 @@ const resetPasswordRoute = createRoute({
   path: "/reset-password",
   component: App,
 });
+const accountDeletionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/account-deletion",
+  component: AccountDeletionInfo,
+});
 const privacyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/privacy",
@@ -42,6 +48,7 @@ const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
     resetPasswordRoute,
+    accountDeletionRoute,
     privacyRoute,
     termsRoute,
   ]),

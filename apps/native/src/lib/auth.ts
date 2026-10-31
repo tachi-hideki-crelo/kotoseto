@@ -13,13 +13,15 @@ if (
   throw new Error("EXPO_PUBLIC_API_ORIGIN must be an HTTPS origin");
 }
 
+export const AUTH_STORAGE_PREFIX = "kotoseto";
+
 export const authClient = createAuthClient({
   baseURL: `${API_ORIGIN}/api/auth`,
   plugins: [
     inferAdditionalFields({ session: { emailConfirmed: { type: "boolean" } } }),
     expoClient({
       scheme: "kotoseto",
-      storagePrefix: "kotoseto",
+      storagePrefix: AUTH_STORAGE_PREFIX,
       storage: SecureStore,
     }),
   ],

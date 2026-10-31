@@ -10,6 +10,7 @@ import {
   CircleCheck,
   Palette,
   Repeat2,
+  UserMinus,
   UserRound,
   UsersRound,
 } from "lucide-react";
@@ -26,6 +27,7 @@ export default function SettingsDialog({
   onProfile,
   onRecurring,
   onFriends,
+  onAccountDeletion,
   onTheme,
   onCompletedVisibility,
 }: {
@@ -35,6 +37,7 @@ export default function SettingsDialog({
   onProfile: () => void;
   onRecurring: () => void;
   onFriends: () => void;
+  onAccountDeletion: () => void;
   onTheme: (theme: Layout["theme"]) => Promise<void>;
   onCompletedVisibility: (value: CompletedTaskVisibility) => Promise<void>;
 }) {
@@ -91,6 +94,12 @@ export default function SettingsDialog({
               onClick={onProfile}
             />
             <StorageUsageRow />
+            <SettingsRow
+              icon={UserMinus}
+              title="退会"
+              description="アカウントとデータを削除します"
+              onClick={onAccountDeletion}
+            />
             <h3>表示とタスク</h3>
             <SettingsRow
               icon={UsersRound}

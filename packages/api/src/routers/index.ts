@@ -1,5 +1,6 @@
 import { ORPCError, type RouterClient } from "@orpc/server";
 import {
+  accountDeletionInput,
   calendarSettingsSchema,
   completedTaskVisibilitySchema,
   dateOnlySchema,
@@ -18,6 +19,7 @@ import {
   viewSchema,
 } from "@taskroom/shared";
 import { z } from "zod";
+import { deleteAccount, prepareDeletion } from "../account";
 import {
   listChatThreads,
   readChatThread,
@@ -68,6 +70,7 @@ import {
   removeMember,
   resendInvitation,
   saveLayout,
+  transferHost,
   updateProject,
 } from "../projects";
 import {
@@ -300,6 +303,20 @@ export const appRouter = {
             sourceNoteVersion: noteVersion,
           });
         }),
+      ),
+  },
+  account: {
+    prepareDeletion: p.handler(({ context }) =>
+      runService("account.prepareDeletion", context, () =>
+        prepareDeletion(context),
+      ),
+    ),
+    delete: p
+      .input(accountDeletionInput)
+      .handler(({ context, input }) =>
+        runService("account.delete", context, () =>
+          deleteAccount(context, input),
+        ),
       ),
   },
   profile: {
@@ -549,6 +566,13 @@ export const appRouter = {
       .handler(({ context, input }) =>
         runService("member.remove", context, () =>
           removeMember(context, input),
+        ),
+      ),
+    transferHost: p
+      .input(operationSchema.extend({ projectId: idSchema, userId: idSchema }))
+      .handler(({ context, input }) =>
+        runService("project.transferHost", context, () =>
+          transferHost(context, input),
         ),
       ),
   },

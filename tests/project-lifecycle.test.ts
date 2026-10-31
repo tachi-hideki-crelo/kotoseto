@@ -7,6 +7,11 @@ import { cleanupDeletedFiles } from "../apps/server/src/file-deletions";
 import { upload } from "../apps/server/src/files";
 import { generateRecurringTasks } from "../apps/server/src/recurring";
 import type { Context, Env } from "../packages/api/src/context";
+import {
+  departureStatements,
+  projectDeletionStatements,
+  transferGuard,
+} from "../packages/api/src/projects";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import { tokyoDate } from "../packages/shared/src/index";
 
@@ -641,5 +646,207 @@ describe("durable file deletion and in-flight uploads", () => {
     await owner.projects.delete({ id: projectId, operationId: op() });
     expect(await cleanupDeletedFiles(env)).toBe(1);
     expect(await env.FILES.get(key)).toBeNull();
+  });
+});
+
+describe("host transfer", () => {
+  it("only the host can transfer, only to another member, and the old host stays admin", async () => {
+    const id = await project();
+    await expect(
+      member.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-outsider",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-owner",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const operationId = op();
+    expect(
+      await owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId,
+      }),
+    ).toEqual({ projectId: id, hostId: "demo-member" });
+    expect(
+      await owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId,
+      }),
+    ).toEqual({ projectId: id, hostId: "demo-member" });
+    const roles = await db
+      .prepare(
+        "SELECT user_id AS u, role FROM project_members WHERE project_id=? ORDER BY user_id",
+      )
+      .bind(id)
+      .all();
+    expect(roles.results).toEqual([
+      { u: "demo-member", role: "admin" },
+      { u: "demo-owner", role: "admin" },
+    ]);
+    expect(
+      (await member.snapshot()).projects.find((p) => p.id === id)?.hostId,
+    ).toBe("demo-member");
+    const notices = await db
+      .prepare(
+        "SELECT kind,title FROM notifications WHERE user_id='demo-member' AND event_key=?",
+      )
+      .bind(`host:${operationId}`)
+      .all();
+    expect(notices.results).toEqual([
+      {
+        kind: "host",
+        title:
+          "立 秀樹さんから、プロジェクト「削除と権限の検証」のホストを引き継ぎました",
+      },
+    ]);
+    await expect(
+      owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+  it("lets only the new host change the project settings after a transfer", async () => {
+    const id = await project();
+    const fields = {
+      id,
+      name: "譲渡後の名前",
+      description: "",
+      color: "#3b82f6",
+    };
+    await owner.projects.transferHost({
+      projectId: id,
+      userId: "demo-member",
+      operationId: op(),
+    });
+    await expect(
+      owner.projects.update({ ...fields, operationId: op() }),
+    ).rejects.toMatchObject({ status: 403 });
+    await member.projects.update({ ...fields, operationId: op() });
+    expect(
+      await db.prepare("SELECT name FROM projects WHERE id=?").bind(id).first(),
+    ).toEqual({ name: "譲渡後の名前" });
+  });
+  it("names the previous host by display name in the notice", async () => {
+    const id = await project();
+    await db
+      .prepare(
+        "INSERT INTO user_profiles(user_id,name,updated_at) VALUES('demo-owner','表示名の秀樹',?)",
+      )
+      .bind(new Date().toISOString())
+      .run();
+    try {
+      const operationId = op();
+      await owner.projects.transferHost({
+        projectId: id,
+        userId: "demo-member",
+        operationId,
+      });
+      expect(
+        await db
+          .prepare("SELECT title FROM notifications WHERE event_key=?")
+          .bind(`host:${operationId}`)
+          .first(),
+      ).toEqual({
+        title:
+          "表示名の秀樹さんから、プロジェクト「削除と権限の検証」のホストを引き継ぎました",
+      });
+    } finally {
+      await db
+        .prepare("DELETE FROM user_profiles WHERE user_id='demo-owner'")
+        .run();
+    }
+  });
+  it("its batch guard no longer holds once the target has left", async () => {
+    // transferGuard is evaluated inside the batch; a target that left between
+    // the pre-check and the batch makes it 0.
+    const id = await project();
+    const guard = transferGuard(
+      { env: { DB: db }, user: { id: "demo-owner" } } as unknown as Context,
+      id,
+      "demo-member",
+    );
+    expect(
+      await db
+        .prepare(`SELECT (${guard.query}) AS ok`)
+        .bind(...guard.values)
+        .first(),
+    ).toEqual({ ok: 1 });
+    await db
+      .prepare(
+        "DELETE FROM project_members WHERE project_id=? AND user_id='demo-member'",
+      )
+      .bind(id)
+      .run();
+    expect(
+      await db
+        .prepare(`SELECT (${guard.query}) AS ok`)
+        .bind(...guard.values)
+        .first(),
+    ).toEqual({ ok: 0 });
+  });
+  it("runs deletion and departure over a long list of projects in one batch", async () => {
+    const ctx = {
+      env: { DB: db },
+      user: { id: "demo-owner" },
+    } as unknown as Context;
+    const [a, b, kept] = [await project(), await project(), await project()];
+    for (const projectId of [a, b, kept])
+      await owner.tasks.create({ ...fields, projectId, operationId: op() });
+    // 150 ids would blow D1's 100-bind limit if they were bound one by one.
+    const ids = [
+      a,
+      ...Array.from({ length: 148 }, () => crypto.randomUUID()),
+      b,
+    ];
+    const departure = departureStatements(ctx, ids, "demo-member");
+    // The first statement is the one atomic() reads changes() from.
+    const [first] = await db.batch(departure);
+    expect(first?.meta.changes).toBe(2);
+    expect(await count("project_members", a)).toBe(1);
+    expect(await count("project_members", b)).toBe(1);
+    expect(
+      await db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM tasks WHERE project_id IN (?,?,?) AND assignee_id='demo-member'",
+        )
+        .bind(a, b, kept)
+        .first(),
+    ).toEqual({ n: 1 });
+    expect(
+      (await db.batch(departureStatements(ctx, [a], "demo-member")))[0]?.meta
+        .changes,
+    ).toBe(0);
+    await db.batch(
+      projectDeletionStatements(ctx, ids, new Date().toISOString()),
+    );
+    for (const table of ["projects", "tasks", "project_members"])
+      for (const projectId of [a, b])
+        expect(
+          await db
+            .prepare(
+              `SELECT COUNT(*) AS n FROM ${table} WHERE ${table === "projects" ? "id" : "project_id"}=?`,
+            )
+            .bind(projectId)
+            .first(),
+        ).toEqual({ n: 0 });
+    expect(await count("tasks", kept)).toBe(1);
+    expect(await count("project_members", kept)).toBe(2);
   });
 });

@@ -47,6 +47,7 @@ import {
 import { useTheme } from "next-themes";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import AccountDeletionDialog from "./components/AccountDeletionDialog";
 import { AuthPanel } from "./components/AuthPanel";
 import CalendarDayDialog from "./components/CalendarDayDialog";
 import Chat from "./components/Chat";
@@ -167,6 +168,11 @@ export default function App() {
         new URLSearchParams(location.search).get("settings") ===
         "google-calendar",
     ),
+    [accountDeletionOpen, setAccountDeletionOpen] = useState(
+      () =>
+        new URLSearchParams(location.search).get("settings") ===
+        "account-deletion",
+    ),
     [profileOpen, setProfileOpen] = useState(false),
     [profileFromSettings, setProfileFromSettings] = useState(false),
     [recurringOpen, setRecurringOpen] = useState(false);
@@ -233,6 +239,14 @@ export default function App() {
       history.replaceState({}, "", url);
     }
   }, [snapshot, selectedProject, projectDialog]);
+  useEffect(() => {
+    if (!snapshot || !accountDeletionOpen) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get("settings") === "account-deletion") {
+      url.searchParams.delete("settings");
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }, [snapshot, accountDeletionOpen]);
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
@@ -442,25 +456,38 @@ export default function App() {
     setSettingsOpen(false);
     setSidebarOpen(false);
   }
+  function signOutRequest() {
+    return fetch(snapshot?.local ? "/api/dev/session" : "/api/auth/sign-out", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(snapshot?.local ? { userId: "logged-out" } : {}),
+    });
+  }
+  async function leaveSession() {
+    await queryClient.cancelQueries();
+    await clearCache();
+    queryClient.clear();
+    const channel = new BroadcastChannel("taskroom-session");
+    channel.postMessage("logout");
+    channel.close();
+    location.href = "/";
+  }
+  // The server already removed every session, so a failed sign-out is harmless.
+  // Cleanup is best effort: whatever fails, the page must still leave.
+  async function afterAccountDeletion() {
+    try {
+      await signOutRequest().catch(() => undefined);
+      await leaveSession();
+    } finally {
+      location.href = "/";
+    }
+  }
   async function logout() {
     setBusy(true);
     try {
-      const response = await fetch(
-        snapshot?.local ? "/api/dev/session" : "/api/auth/sign-out",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(snapshot?.local ? { userId: "logged-out" } : {}),
-        },
-      );
+      const response = await signOutRequest();
       if (!response.ok) throw new Error("ログアウトできませんでした");
-      await queryClient.cancelQueries();
-      await clearCache();
-      queryClient.clear();
-      const channel = new BroadcastChannel("taskroom-session");
-      channel.postMessage("logout");
-      channel.close();
-      location.href = "/";
+      await leaveSession();
     } catch (err) {
       toast.error(errorMessage(err));
       setBusy(false);
@@ -1448,7 +1475,7 @@ export default function App() {
                       openTaskId(n.taskId);
                     } else {
                       selectProject(n.projectId);
-                      setTab("chat");
+                      if (n.kind !== "host") setTab("chat");
                       if (n.messageId)
                         setChatMessageTarget({
                           projectId: n.projectId,
@@ -1473,7 +1500,9 @@ export default function App() {
                           ? "期限のお知らせ"
                           : n.kind === "completion"
                             ? "タスクの完了"
-                            : "メンション"}
+                            : n.kind === "host"
+                              ? "ホストの引き継ぎ"
+                              : "メンション"}
                     </small>
                     <strong>{n.title}</strong>
                     <time>
@@ -1507,10 +1536,22 @@ export default function App() {
             setSettingsOpen(false);
             setFriendsOpen(true);
           }}
+          onAccountDeletion={() => {
+            setSettingsOpen(false);
+            setAccountDeletionOpen(true);
+          }}
           onTheme={(theme) => saveLayout((layout) => ({ ...layout, theme }))}
           onCompletedVisibility={(completedTaskVisibility) =>
             saveLayout((layout) => ({ ...layout, completedTaskVisibility }))
           }
+        />
+      )}
+      {accountDeletionOpen && (
+        <AccountDeletionDialog
+          key={snapshot.user.id}
+          disabled={disabled}
+          onClose={() => setAccountDeletionOpen(false)}
+          onDeleted={afterAccountDeletion}
         />
       )}
       {profileOpen && (
