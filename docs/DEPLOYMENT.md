@@ -43,7 +43,7 @@ bunx wrangler login --device --scopes account:read user:read workers:write worke
 `kotoseto.com` はCloudflare Registrarで登録し、Worker `taskroom` と同じCloudflareアカウントのDNSで管理します。`APP_ORIGIN` は `https://kotoseto.com` です。公開前に次を行います。
 
 1. CloudflareのWorkers & Pages → `taskroom` → Settings → Domains & Routes で、カスタムドメイン `kotoseto.com` と `www.kotoseto.com` を追加します。デプロイ用APIトークンにゾーン権限を足さなくて済むよう、ドメインの追加はダッシュボードで行います。
-2. Google Cloud Consoleの `Taskroom Web` クライアントに、承認済みJavaScript生成元 `https://kotoseto.com` と、リダイレクトURI `https://kotoseto.com/api/auth/callback/google` を追加します。旧URLは、インストール済みの旧アプリ（0.1.34）が更新されるまで残します。
+2. Google Cloud Consoleの `Taskroom Web` クライアントに、承認済みJavaScript生成元 `https://kotoseto.com` と、リダイレクトURI `https://kotoseto.com/api/auth/callback/google` を追加します。旧URL（`taskroom.crelo1119.workers.dev`）は、2026-10-31の時点でクライアントから外れています（§2）。
 3. 確認メールの差出人 `kotoseto@crelo.dev` は変更しません（`crelo.dev` のDKIM設定のまま）。
 4. `www.kotoseto.com` を `https://kotoseto.com` へ移すため、CloudflareのダッシュボードでRules → Redirect Rules → テンプレート「Redirect from WWW to Root」を作成します（301、パスとクエリを維持）。静的な画面はWorkerを通らずアセット配信から返されるため、Workerのコードでは `www` を移せません。
 5. 公開後、Google Search Consoleに `https://kotoseto.com` を登録し、`https://kotoseto.com/sitemap.xml` を送信します。
@@ -54,7 +54,7 @@ Androidアプリは、接続先を `https://kotoseto.com` にした版（0.1.35�
 
 Google Authのユーザー向けブランディングは「コトセト」と新アイコンに変更済みです。以下のプロジェクト名・クライアント名は管理用の識別子として継続します。
 
-Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7`）です。既存の `Taskroom Web` クライアントには、承認済みJavaScript生成元 `https://taskroom.crelo1119.workers.dev` とリダイレクトURI `https://taskroom.crelo1119.workers.dev/api/auth/callback/google` を保存済みです。旧Cloudflare URLは削除済みです。新しいクライアントシークレットをWorkerへ登録し、初期管理者のGoogleログインを確認済みです。旧シークレットは無効化しました（反映に時間がかかる場合があります）。
+Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7`）です。既存の `Taskroom Web` クライアントの承認済みJavaScript生成元は `https://kotoseto.com`、リダイレクトURIは `https://kotoseto.com/api/auth/callback/google` だけです（2026-10-31に確認。workers.dev のURLは残っていません）。サーバーは `APP_ORIGIN` を基準にリダイレクトURIを作るため、`taskroom.crelo1119.workers.dev` 経由のアクセスでも、Googleから戻る先は `kotoseto.com` です。新しいクライアントシークレットをWorkerへ登録し、初期管理者のGoogleログインを確認済みです。旧シークレットは無効化しました（反映に時間がかかる場合があります）。
 
 [Google Cloud Consoleの認証情報](https://console.cloud.google.com/apis/credentials)で既存の `Taskroom Web` クライアントを管理します。別の環境を新設するときは次のURLを設定します。
 
@@ -66,7 +66,11 @@ Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7
 
 - ログイン（openid/email/profile）は、Googleの確認なしで警告も出ません。
 - Googleカレンダー連携の `calendar.app.created`・`calendar.calendarlist.readonly` は、Googleの確認をまだ受けていません。連携するときは「確認されていないアプリ」の警告が出ます。確認が済むまでの間に新たに許可できる利用者は、合計100人までです（この枠はプロジェクトの全期間で数え、リセットされません）。使った人数は、Google Auth Platformの「対象」ページの「OAuth ユーザー数の上限」に出ます。100人に達すると、新しい人はカレンダー連携を許可できなくなる（ログインは影響を受けない）ので、近づいたら確認の申請を急いでください。確認の申請は、ストアでの公開に合わせて行います（データアクセスへのスコープの登録と、使い方の動画などが必要です）。
-- 公開時点の検証センターは、ブランディングが「ユーザーに表示されていません」です。ブランドの確認が済むまで、Googleのログイン画面には「コトセト」の名前とロゴが出ず、代わりにドメインが出ます。確認には、`kotoseto.com` をGoogle Search Consoleで所有確認し、ブランディングページから確認を申請します。承認済みドメインに残っている `wild-firefly-c7d4.workers.dev` と `crelo1119.workers.dev` は、申請の前に外すことを検討してください。外す前に、`Taskroom Web` クライアントの承認済みJavaScript生成元とリダイレクトURIに、これらのドメインが残っていないことを確かめます（残っていれば、先にクライアントから消します）。
+- ブランドの確認は、2026-10-31（日本時間）に済ませました。検証センターのブランディングは「検証済みで、ユーザーに表示されています」で、Googleのログイン画面には「「コトセト」に移動」と出ます。
+  - `kotoseto.com` は、同じGoogleアカウント（crelo1119@gmail.com）のSearch Consoleで、ドメイン プロパティとして所有確認済みです（方法は「ドメイン名プロバイダ」。CloudflareのDNSに `google-site-verification=` で始まるTXTレコードがあります）。このTXTレコードを消すと、ブランドの確認も外れることがあるので、消さないでください。
+  - 承認済みドメインは `kotoseto.com` だけにしました。どのOAuthクライアントでも使っていなかった `wild-firefly-c7d4.workers.dev` と `crelo1119.workers.dev` は、確認の前に外しました（ブランドの確認には、承認済みドメインがすべてSearch Consoleで所有確認されている必要があり、workers.dev は確認できないため）。新しいドメインをOAuthクライアントに足すときは、先にSearch Consoleで所有確認してください。
+  - 確認は、ブランディングページ右上の「情報と概要」→「ブランディングを確認」で自動で行われ、数分で通りました。通ったあと「ブランディングを公開」を押して、ユーザーに表示しています（確認の結果は、公開しないと7日で切れます）。
+  - アプリ名・ロゴ・ホームページ・プライバシーポリシー・利用規約・承認済みドメインを変えると、もう一度確認が要ります。変えたら、同じ手順で確認して公開してください。Googleから質問のメール（デベロッパーの連絡先 crelo1119@gmail.com 宛て）が来たら、内容を確かめて返信します。
 
 アプリ側の新規登録は招待なしで誰でもできます。登録すると共通のワークスペースに入りますが、Googleログインだけで未参加プロジェクトを閲覧することはできません。
 
