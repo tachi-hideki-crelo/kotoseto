@@ -124,6 +124,54 @@ test("a network failure keeps the dialog open and a changed membership sends it 
   }
 });
 
+test("a deletion refused for want of a session returns to the login screen", async ({
+  page,
+}) => {
+  const name = `退会 ログイン切れ ${crypto.randomUUID().slice(0, 6)}`;
+  const id = await project(name, false);
+  try {
+    await login(page, "demo-leaver");
+    await page.goto("/?settings=account-deletion");
+    const dialog = page.getByRole("dialog", { name: "退会", exact: true });
+    await expect(dialog).toContainText(`${name}（削除されます）`);
+    await dialog.getByRole("button", { name: "次へ", exact: true }).click();
+    await dialog.getByRole("button", { name: "次へ", exact: true }).click();
+    await dialog.getByRole("textbox").fill("退会する");
+    // As after a deletion whose reply was lost: the session is gone. The dev
+    // server treats a request without its cookie as demo-owner, so answer
+    // with the 401 the server sends then.
+    await page.route("**/api/rpc/account/delete", async (route) => {
+      await page.context().clearCookies();
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({
+          json: {
+            defined: false,
+            code: "UNAUTHORIZED",
+            status: 401,
+            message: "Unauthorized",
+          },
+        }),
+      });
+    });
+    await dialog.getByRole("button", { name: "退会する", exact: true }).click();
+    await expect(page.locator(".login-screen")).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    // This request never reached the account, so nothing was deleted.
+    expect(
+      (await client("demo-leaver").snapshot()).projects.some(
+        (p) => p.id === id,
+      ),
+    ).toBe(true);
+  } finally {
+    await client("demo-leaver").projects.delete({
+      id,
+      operationId: crypto.randomUUID(),
+    });
+  }
+});
+
 test("an account is deleted after choosing what happens to each shared project", async ({
   page,
 }) => {

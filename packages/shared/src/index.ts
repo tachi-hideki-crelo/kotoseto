@@ -132,8 +132,14 @@ export const accountDeletionInput = z
               userId: idSchema,
             })
             .strict(),
+          // memberIds: the other members shown when deleting was chosen. A
+          // project whose members changed since then is not deleted.
           z
-            .object({ projectId: idSchema, action: z.literal("delete") })
+            .object({
+              projectId: idSchema,
+              action: z.literal("delete"),
+              memberIds: z.array(idSchema).max(1000),
+            })
             .strict(),
         ]),
       )

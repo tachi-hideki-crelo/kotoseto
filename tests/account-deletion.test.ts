@@ -154,7 +154,7 @@ describe("account deletion", () => {
     deletionId: string;
   let all: (
     | { projectId: string; action: "transfer"; userId: string }
-    | { projectId: string; action: "delete" }
+    | { projectId: string; action: "delete"; memberIds: string[] }
   )[];
   const PERSONAL: [string, string][] = [
     ["session", "user_id"],
@@ -277,7 +277,7 @@ describe("account deletion", () => {
     ).id;
     all = [
       { projectId: sharedA, action: "transfer", userId: "demo-member" },
-      { projectId: sharedB, action: "delete" },
+      { projectId: sharedB, action: "delete", memberIds: ["demo-member"] },
     ];
     const now = new Date().toISOString();
     // Work in demo-owner's project that must survive the departure.
@@ -485,16 +485,32 @@ describe("account deletion", () => {
     ).rejects.toMatchObject({ status: 409, message: CONFLICT_MESSAGE });
     await expect(
       leaver.account.delete({
-        decisions: [...all, { projectId: "project-web", action: "delete" }],
+        decisions: [
+          ...all,
+          { projectId: "project-web", action: "delete", memberIds: [] },
+        ],
         confirmation: "退会する",
         operationId: op(),
       }),
     ).rejects.toMatchObject({ status: 409 });
+    const deleteB = (memberIds: string[]) => ({
+      projectId: sharedB,
+      action: "delete" as const,
+      memberIds,
+    });
     for (const decisions of [
-      [all[0], { projectId: sharedB, action: "delete" as const }, all[1]],
+      [all[0], all[1], all[1]],
+      // Deleting with members other than those shown.
+      [all[0], deleteB([])],
+      [all[0], deleteB(["demo-member", "demo-outsider"])],
+      [all[0], deleteB(["demo-member", "demo-member"])],
       [{ ...all[0], userId: "demo-outsider" }, all[1]],
       [{ ...all[0], userId: "demo-leaver" }, all[1]],
-      [all[0], { projectId: solo, action: "delete" as const }, all[1]],
+      [
+        all[0],
+        { projectId: solo, action: "delete" as const, memberIds: [] },
+        all[1],
+      ],
     ])
       await expect(
         leaver.account.delete({
@@ -528,6 +544,7 @@ describe("account deletion", () => {
     } as unknown as Context;
     const sets = {
       transfers: [{ projectId: sharedA, userId: "demo-member" }],
+      chosen: [{ projectId: sharedB, memberIds: ["demo-member"] }],
       deletions: [sharedB, solo],
       solo: [solo],
       departures: [sharedA, ownerProject, emailProject],
@@ -551,6 +568,26 @@ describe("account deletion", () => {
     await run(
       "DELETE FROM project_members WHERE project_id=? AND user_id='demo-member'",
       solo,
+    );
+    // Someone joined a shared project chosen for deletion.
+    await run(
+      "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-outsider','member')",
+      sharedB,
+    );
+    expect(await evaluate()).toBe(0);
+    await run(
+      "DELETE FROM project_members WHERE project_id=? AND user_id='demo-outsider'",
+      sharedB,
+    );
+    // A member of a project chosen for deletion left.
+    await run(
+      "DELETE FROM project_members WHERE project_id=? AND user_id='demo-member'",
+      sharedB,
+    );
+    expect(await evaluate()).toBe(0);
+    await run(
+      "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-member','member')",
+      sharedB,
     );
     // The transfer target left.
     await run(

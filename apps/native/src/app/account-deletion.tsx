@@ -7,12 +7,14 @@ import {
   ACCOUNT_DELETION_KEPT,
   ACCOUNT_DELETION_NETWORK_ERROR,
   ACCOUNT_DELETION_OWNER_BLOCKED,
+  ACCOUNT_DELETION_SIGNED_OUT,
   type AccountDeletionChoices,
   type AccountDeletionPlan,
   canContinue,
   confirmationMatches,
   decisionsFrom,
   deletionOutcomeUnknown,
+  deletionSignedOut,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
@@ -29,7 +31,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SettingsHeader } from "../components/SettingsMenu";
-import { deletedButLocalDataKept } from "../lib/account-deletion";
+import {
+  deletedButLocalDataKept,
+  loggedOutButLocalDataKept,
+} from "../lib/account-deletion";
 import { api, errorMessage } from "../lib/api";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
@@ -104,7 +109,16 @@ function AccountDeletion() {
       if (!cleaned) Alert.alert("端末内のデータ", deletedButLocalDataKept);
     } catch (cause) {
       if (!mounted.current) return;
-      if (cause instanceof ORPCError && cause.code === "CONFLICT") {
+      if (deletionSignedOut(cause)) {
+        const cleaned = await workspace.forgetAccount().catch(() => false);
+        router.replace("/");
+        Alert.alert(
+          "ログイン",
+          cleaned
+            ? ACCOUNT_DELETION_SIGNED_OUT
+            : `${ACCOUNT_DELETION_SIGNED_OUT}\n${loggedOutButLocalDataKept}`,
+        );
+      } else if (cause instanceof ORPCError && cause.code === "CONFLICT") {
         // Membership changed after the plan was prepared: nothing was deleted.
         pending.current = null;
         setChoices({});

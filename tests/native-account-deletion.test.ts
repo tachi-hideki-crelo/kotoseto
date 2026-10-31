@@ -10,7 +10,10 @@ import {
   resetStoredSession,
   sessionStorageKeys,
 } from "../apps/native/src/lib/session-storage";
-import { deletionOutcomeUnknown } from "../packages/shared/src/account-deletion";
+import {
+  deletionOutcomeUnknown,
+  deletionSignedOut,
+} from "../packages/shared/src/account-deletion";
 
 it("treats anything but a definite server rejection as an unknown outcome", () => {
   expect(deletionOutcomeUnknown(new TypeError("Network request failed"))).toBe(
@@ -24,6 +27,17 @@ it("treats anything but a definite server rejection as an unknown outcome", () =
   expect(deletionOutcomeUnknown(new ORPCError("FORBIDDEN"))).toBe(false);
   expect(deletionOutcomeUnknown(new ORPCError("BAD_REQUEST"))).toBe(false);
   expect(deletionOutcomeUnknown(new ORPCError("CONFLICT"))).toBe(false);
+});
+
+it("leaves like a deletion only when the session is gone", () => {
+  expect(deletionSignedOut(new ORPCError("UNAUTHORIZED"))).toBe(true);
+  expect(deletionSignedOut({ status: 401 })).toBe(true);
+  expect(deletionSignedOut(new TypeError("Network request failed"))).toBe(
+    false,
+  );
+  expect(deletionSignedOut(new ORPCError("INTERNAL_SERVER_ERROR"))).toBe(false);
+  expect(deletionSignedOut(new ORPCError("CONFLICT"))).toBe(false);
+  expect(deletionSignedOut(null)).toBe(false);
 });
 
 function memoryStorage(initial: Record<string, string>) {

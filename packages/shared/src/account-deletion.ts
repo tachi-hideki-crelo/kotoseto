@@ -15,6 +15,15 @@ export function deletionOutcomeUnknown(error: unknown) {
   );
 }
 
+// Refused for want of a session: an earlier attempt whose reply was lost may
+// have deleted the account (and every session), or the session just ended.
+// Either way the device is signed out, so the client leaves like a deletion.
+export function deletionSignedOut(error: unknown) {
+  if (typeof error !== "object" || error === null) return false;
+  const { status, code } = error as { status?: unknown; code?: unknown };
+  return status === 401 || code === "UNAUTHORIZED";
+}
+
 export const ACCOUNT_DELETION_CONFIRMATION = "退会する";
 
 export type AccountDeletionChoice =
@@ -58,7 +67,15 @@ export function decisionsFrom(
   return plan.shared.flatMap((project) => {
     const choice = choices[project.projectId];
     if (!choice || !valid(project, choice)) return [];
-    return [{ projectId: project.projectId, ...choice }];
+    return [
+      choice.action === "delete"
+        ? {
+            projectId: project.projectId,
+            action: "delete" as const,
+            memberIds: project.members.map((m) => m.id),
+          }
+        : { projectId: project.projectId, ...choice },
+    ];
   });
 }
 
@@ -86,6 +103,8 @@ export const ACCOUNT_DELETION_BACKUP_NOTE =
   "消したデータは、最長で約35日後にバックアップからも消えます。";
 export const ACCOUNT_DELETION_NETWORK_ERROR =
   "通信を確認して、もう一度お試しください。ログイン画面に戻った場合は、退会は完了しています";
+export const ACCOUNT_DELETION_SIGNED_OUT =
+  "ログインの状態が切れたため、ログイン画面に戻りました。退会が完了していない場合は、ログインし直して、もう一度お試しください";
 export const ACCOUNT_DELETION_CONFLICT =
   "プロジェクトのメンバーが変わりました。退会の画面を開き直してください";
 export const ACCOUNT_DELETION_OWNER_BLOCKED =

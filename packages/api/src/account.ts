@@ -33,6 +33,14 @@ const conflict = () =>
 // for `projects p`. Binds the user ID twice.
 const hostedSql = `${projectHostSql}=? AND EXISTS(SELECT 1 FROM project_members me WHERE me.project_id=p.id AND me.user_id=?)`;
 
+function sameIds(current: string[], shown: string[]) {
+  const set = new Set(shown);
+  return (
+    set.size === shown.length &&
+    current.length === shown.length &&
+    current.every((id) => set.has(id))
+  );
+}
 function isOwner(ctx: Context) {
   const owner = ctx.env.OWNER_EMAIL?.trim().toLowerCase();
   return Boolean(owner) && ctx.user.email.trim().toLowerCase() === owner;
@@ -69,6 +77,8 @@ export async function prepareDeletion(
 
 export type DeletionSets = {
   transfers: { projectId: string; userId: string }[];
+  // Shared projects chosen for deletion, with the other members shown then.
+  chosen: { projectId: string; memberIds: string[] }[];
   // Projects deleted with the account: the chosen ones plus every solo one.
   deletions: string[];
   solo: string[];
@@ -81,6 +91,7 @@ export type DeletionSets = {
 export function deletionGuard(ctx: Context, sets: DeletionSets) {
   const id = ctx.user.id,
     transfers = JSON.stringify(sets.transfers),
+    chosen = JSON.stringify(sets.chosen),
     deletions = JSON.stringify(sets.deletions),
     solo = JSON.stringify(sets.solo),
     departures = JSON.stringify(sets.departures);
@@ -93,6 +104,9 @@ export function deletionGuard(ctx: Context, sets: DeletionSets) {
       `NOT EXISTS(SELECT 1 FROM (SELECT json_extract(value,'$.projectId') AS id FROM json_each(?) UNION ALL SELECT value FROM json_each(?)) d WHERE NOT EXISTS(SELECT 1 FROM projects p WHERE p.id=d.id AND ${hostedSql}))`,
       // Nobody joined a solo project.
       "NOT EXISTS(SELECT 1 FROM project_members WHERE project_id IN (SELECT value FROM json_each(?)) AND user_id<>?)",
+      // A shared project chosen for deletion still has exactly the members
+      // shown, so nobody's work that the user did not see is deleted.
+      "NOT EXISTS(SELECT 1 FROM json_each(?) d WHERE (SELECT COUNT(*) FROM project_members m WHERE m.project_id=json_extract(d.value,'$.projectId') AND m.user_id<>?)<>json_array_length(d.value,'$.memberIds') OR EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=json_extract(d.value,'$.projectId') AND m.user_id<>? AND m.user_id NOT IN (SELECT value FROM json_each(d.value,'$.memberIds'))))",
       // Every transfer target is still another member of that project.
       "NOT EXISTS(SELECT 1 FROM json_each(?) t WHERE json_extract(t.value,'$.userId')=? OR NOT EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=json_extract(t.value,'$.projectId') AND m.user_id=json_extract(t.value,'$.userId')))",
       // The user's memberships are exactly departures plus deletions.
@@ -110,6 +124,9 @@ export function deletionGuard(ctx: Context, sets: DeletionSets) {
       id,
       id,
       solo,
+      id,
+      chosen,
+      id,
       id,
       transfers,
       id,
@@ -267,8 +284,8 @@ export async function deleteAccount(
       message: `確認のため「${ACCOUNT_DELETION_CONFIRMATION}」と入力してください`,
     });
   const plan = await prepareDeletion(ctx);
-  // Exactly one decision per shared project, and a transfer only to another
-  // current member.
+  // Exactly one decision per shared project, a transfer only to another
+  // current member, and a deletion only with the members that were shown.
   const shared = new Map(plan.shared.map((p) => [p.projectId, p.members]));
   const decided = new Set<string>();
   for (const decision of input.decisions) {
@@ -277,7 +294,12 @@ export async function deleteAccount(
       !members ||
       decided.has(decision.projectId) ||
       (decision.action === "transfer" &&
-        !members.some((m) => m.id === decision.userId))
+        !members.some((m) => m.id === decision.userId)) ||
+      (decision.action === "delete" &&
+        !sameIds(
+          members.map((m) => m.id),
+          decision.memberIds,
+        ))
     )
       throw conflict();
     decided.add(decision.projectId);
@@ -289,9 +311,12 @@ export async function deleteAccount(
       : [],
   );
   const solo = plan.solo.map((project) => project.projectId);
-  const chosen = input.decisions
-    .filter((decision) => decision.action === "delete")
-    .map((decision) => decision.projectId);
+  const chosenSets = input.decisions.flatMap((decision) =>
+    decision.action === "delete"
+      ? [{ projectId: decision.projectId, memberIds: decision.memberIds }]
+      : [],
+  );
+  const chosen = chosenSets.map((set) => set.projectId);
   const deletions = [...chosen, ...solo];
   const deleted = new Set(deletions);
   const departures = (
@@ -303,7 +328,13 @@ export async function deleteAccount(
   )
     .map((row) => row.projectId)
     .filter((projectId) => !deleted.has(projectId));
-  const guard = deletionGuard(ctx, { transfers, deletions, solo, departures });
+  const guard = deletionGuard(ctx, {
+    transfers,
+    chosen: chosenSets,
+    deletions,
+    solo,
+    departures,
+  });
   // Checked once before the batch so a stale plan fails early; the batch
   // checks the same guard again.
   if (

@@ -13,6 +13,7 @@ import {
   confirmationMatches,
   decisionsFrom,
   deletionOutcomeUnknown,
+  deletionSignedOut,
 } from "@taskroom/shared";
 import { LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -79,7 +80,9 @@ export default function AccountDeletionDialog({
       await onDeleted();
     } catch (cause) {
       if (!mounted.current) return;
-      if (cause instanceof ORPCError && cause.code === "CONFLICT") {
+      // Signed out (see deletionSignedOut): the login screen comes next.
+      if (deletionSignedOut(cause)) await onDeleted();
+      else if (cause instanceof ORPCError && cause.code === "CONFLICT") {
         // Membership changed after the plan was prepared: nothing was deleted.
         operation.reset();
         setChoices({});

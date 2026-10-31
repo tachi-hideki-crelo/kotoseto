@@ -88,7 +88,7 @@ it("builds decisions in plan order that satisfy the API schema", () => {
   });
   expect(decisions).toEqual([
     { projectId: "p1", action: "transfer", userId: "u2" },
-    { projectId: "p2", action: "delete" },
+    { projectId: "p2", action: "delete", memberIds: ["u1"] },
   ]);
   expect(
     accountDeletionInput.safeParse({
