@@ -3,8 +3,7 @@ import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { API_ORIGIN } from "../lib/auth";
-
-const PAGE = `${API_ORIGIN}/turnstile.html`;
+import { onTurnstilePage, TURNSTILE_PAGE } from "../lib/turnstile-page";
 
 // Turnstile does not run natively, so sign-up shows the challenge page served
 // from APP_ORIGIN (the server checks that hostname) and takes its token back.
@@ -23,7 +22,7 @@ export function TurnstileField({
     return () => callbacks.current.onToken(null);
   }, []);
   function receive(event: WebViewMessageEvent) {
-    if (!event.nativeEvent.url?.startsWith(PAGE)) return;
+    if (!onTurnstilePage(event.nativeEvent.url)) return;
     let data: { type?: unknown; token?: unknown } | null = null;
     try {
       data = JSON.parse(event.nativeEvent.data);
@@ -46,7 +45,7 @@ export function TurnstileField({
   return (
     <View style={styles.box}>
       <WebView
-        source={{ uri: PAGE }}
+        source={{ uri: TURNSTILE_PAGE }}
         originWhitelist={[
           API_ORIGIN,
           "https://challenges.cloudflare.com",
@@ -58,7 +57,7 @@ export function TurnstileField({
         // frame it is, so Cloudflare's challenge URLs are allowed by name.
         onShouldStartLoadWithRequest={(request) =>
           request.isTopFrame === false ||
-          request.url.startsWith(PAGE) ||
+          onTurnstilePage(request.url) ||
           request.url.startsWith("https://challenges.cloudflare.com/") ||
           request.url === "about:blank" ||
           request.url === "about:srcdoc"

@@ -21,7 +21,7 @@
     "AUTH_EMAIL_ENABLED": "true",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.48\",\"versionCode\":49,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.48/9c88fcb5704f92bcfb8b5f70e7449538f2280b7aaf6dbbad0eab45584bfc836c.apk\",\"sha256\":\"9c88fcb5704f92bcfb8b5f70e7449538f2280b7aaf6dbbad0eab45584bfc836c\",\"notes\":\"タスク名の下の詳細は、進行中・期限・優先度が設定されているものだけ表示するようにしました。メモは横向きやワイド画面で4列になり、タイトルを入力しなくても作成できます（タスクに変換するときはタイトルが必要です）。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.49\",\"versionCode\":50,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.49/416dba2b0ffd867df3292b220d62a2afc731b66d452e632cdd5b112218f163d1.apk\",\"sha256\":\"416dba2b0ffd867df3292b220d62a2afc731b66d452e632cdd5b112218f163d1\",\"notes\":\"メールアドレスで新規登録するときに、ロボットではないことの確認を表示できるようにしました。新規登録をする場合は、この版に更新してください。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },

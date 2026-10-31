@@ -28,7 +28,7 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 
 ### ボット対策（Cloudflare Turnstile）
 
-メールアドレスでの新規登録（`/sign-up/email`）だけ、Turnstileの確認を通った要求を受け付けます。ログイン、パスワード再設定、Google・Appleでの登録は対象外です。Webは登録フォームに確認を表示し、スマホアプリは `https://kotoseto.com/turnstile.html` をアプリの中（WebView）で表示してトークンを受け取ります。サーバーは、IPごとの回数制限と入力の確認のあとで、トークンをCloudflareのsiteverifyに送り、成功・`action` が `signup`・`hostname` が `APP_ORIGIN` のホスト名、のすべてを満たすときだけ登録します。トークンは1回限りで、画面は登録を試すたびに確認をやり直します。Cloudflareに接続できないときは登録を断ります（`turnstile_unavailable`）。通らなかった要求は `turnstile_rejected` にCloudflareのエラーコードだけを記録します。
+メールアドレスでの新規登録（`/sign-up/email`）だけ、Turnstileの確認を通った要求を受け付けます。ログイン、パスワード再設定、Google・Appleでの登録は対象外です。Webは登録フォームに確認を表示し、スマホアプリは `https://kotoseto.com/turnstile.html`（`apps/web/public/turnstile.html`。Workers Assets が `/turnstile` へ転送するので、アプリは転送後のURLも同じページとして扱います）をアプリの中（WebView）で表示してトークンを受け取ります。サーバーは、IPごとの回数制限と入力の確認のあとで、トークンをCloudflareのsiteverifyに送り、成功・`action` が `signup`・`hostname` が `APP_ORIGIN` のホスト名、のすべてを満たすときだけ登録します。トークンは1回限りで、画面は登録を試すたびに確認をやり直します。Cloudflareに接続できないときは登録を断ります（`turnstile_unavailable`）。通らなかった要求は `turnstile_rejected` にCloudflareのエラーコードだけを記録します。
 
 有効にする手順です。
 
