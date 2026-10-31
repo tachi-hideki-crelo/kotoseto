@@ -43,7 +43,7 @@ bunx wrangler login --device --scopes account:read user:read workers:write worke
 `kotoseto.com` はCloudflare Registrarで登録し、Worker `taskroom` と同じCloudflareアカウントのDNSで管理します。`APP_ORIGIN` は `https://kotoseto.com` です。公開前に次を行います。
 
 1. CloudflareのWorkers & Pages → `taskroom` → Settings → Domains & Routes で、カスタムドメイン `kotoseto.com` と `www.kotoseto.com` を追加します。デプロイ用APIトークンにゾーン権限を足さなくて済むよう、ドメインの追加はダッシュボードで行います。
-2. Google Cloud Consoleの `Taskroom Web` クライアントに、承認済みJavaScript生成元 `https://kotoseto.com` と、リダイレクトURI `https://kotoseto.com/api/auth/callback/google` を追加します。旧URL（`taskroom.crelo1119.workers.dev`）は、2026-10-31に確かめた時点で、すでにクライアントから外れていました（「2. Googleログイン」を参照）。サーバーはこのURL経由のアクセスでも `kotoseto.com` 宛てのリダイレクトURIを使うので、旧URLをクライアントに戻す必要はありません。
+2. Google Cloud Consoleの `Taskroom Web` クライアントに、承認済みJavaScript生成元 `https://kotoseto.com` と、リダイレクトURI `https://kotoseto.com/api/auth/callback/google` を追加します。旧URL（`taskroom.crelo1119.workers.dev`）は、2026-10-31に確かめた時点で、すでにクライアントから外れていました（「2. Googleログイン」を参照）。旧URLは、APKの配布とインストール済みアプリのAPI用に残しているもので、ブラウザーでGoogleログインする場所ではありません（理由は「2. Googleログイン」）。
 3. 確認メールの差出人 `kotoseto@crelo.dev` は変更しません（`crelo.dev` のDKIM設定のまま）。
 4. `www.kotoseto.com` を `https://kotoseto.com` へ移すため、CloudflareのダッシュボードでRules → Redirect Rules → テンプレート「Redirect from WWW to Root」を作成します（301、パスとクエリを維持）。静的な画面はWorkerを通らずアセット配信から返されるため、Workerのコードでは `www` を移せません。
 5. 公開後、Google Search Consoleに `https://kotoseto.com` を登録し、`https://kotoseto.com/sitemap.xml` を送信します。
@@ -54,7 +54,7 @@ Androidアプリは、接続先を `https://kotoseto.com` にした版（0.1.35�
 
 Google Authのユーザー向けブランディングは「コトセト」と新アイコンに変更済みです。以下のプロジェクト名・クライアント名は管理用の識別子として継続します。
 
-Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7`）です。既存の `Taskroom Web` クライアントの承認済みJavaScript生成元は `https://kotoseto.com`、リダイレクトURIは `https://kotoseto.com/api/auth/callback/google` だけです（2026-10-31に確認。workers.dev のURLは残っていません）。サーバーは `APP_ORIGIN` を基準にリダイレクトURIを作るため（`packages/auth/src/index.ts` の `baseURL: env.APP_ORIGIN`）、`taskroom.crelo1119.workers.dev` 経由のアクセスでも、Googleから戻る先は `kotoseto.com` です。新しいクライアントシークレットをWorkerへ登録し、初期管理者のGoogleログインを確認済みです。旧シークレットは無効化しました（反映に時間がかかる場合があります）。
+Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7`）です。既存の `Taskroom Web` クライアントの承認済みJavaScript生成元は `https://kotoseto.com`、リダイレクトURIは `https://kotoseto.com/api/auth/callback/google` だけです（2026-10-31に確認。workers.dev のURLは残っていません）。サーバーは `APP_ORIGIN` を基準にリダイレクトURIを作るため（`packages/auth/src/index.ts` の `baseURL: env.APP_ORIGIN`）、Googleから戻る先は常に `kotoseto.com` です。そのため、ブラウザーでのGoogleログインは `https://kotoseto.com` から始めてください。`taskroom.crelo1119.workers.dev` の画面からGoogleログインを始めると、ログインの途中で使うcookie（state）が `workers.dev` 側に保存され、`kotoseto.com` に戻ったときに読めないため、ログインに失敗します。旧URLをクライアントに戻しても、この失敗は直りません。新しいクライアントシークレットをWorkerへ登録し、初期管理者のGoogleログインを確認済みです。旧シークレットは無効化しました（反映に時間がかかる場合があります）。
 
 [Google Cloud Consoleの認証情報](https://console.cloud.google.com/apis/credentials)で既存の `Taskroom Web` クライアントを管理します。別の環境を新設するときは次のURLを設定します。
 
