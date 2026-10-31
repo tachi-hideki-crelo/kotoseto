@@ -43,7 +43,7 @@ bunx wrangler login --device --scopes account:read user:read workers:write worke
 `kotoseto.com` はCloudflare Registrarで登録し、Worker `taskroom` と同じCloudflareアカウントのDNSで管理します。`APP_ORIGIN` は `https://kotoseto.com` です。公開前に次を行います。
 
 1. CloudflareのWorkers & Pages → `taskroom` → Settings → Domains & Routes で、カスタムドメイン `kotoseto.com` と `www.kotoseto.com` を追加します。デプロイ用APIトークンにゾーン権限を足さなくて済むよう、ドメインの追加はダッシュボードで行います。
-2. Google Cloud Consoleの `Taskroom Web` クライアントに、承認済みJavaScript生成元 `https://kotoseto.com` と、リダイレクトURI `https://kotoseto.com/api/auth/callback/google` を追加します。旧URL（`taskroom.crelo1119.workers.dev`）は、2026-10-31に確かめた時点で、すでにクライアントから外れていました（「2. Googleログイン」を参照）。旧URLは、APKの配布とインストール済みアプリのAPI用に残しているもので、ブラウザーでGoogleログインする場所ではありません（理由は「2. Googleログイン」）。
+2. Google Cloud Consoleの `Taskroom Web` クライアントに、承認済みJavaScript生成元 `https://kotoseto.com` と、リダイレクトURI `https://kotoseto.com/api/auth/callback/google` を追加します。旧URL（`taskroom.crelo1119.workers.dev`）はクライアントに登録しません（理由と現状は「2. Googleログイン」）。
 3. 確認メールの差出人 `kotoseto@crelo.dev` は変更しません（`crelo.dev` のDKIM設定のまま）。
 4. `www.kotoseto.com` を `https://kotoseto.com` へ移すため、CloudflareのダッシュボードでRules → Redirect Rules → テンプレート「Redirect from WWW to Root」を作成します（301、パスとクエリを維持）。静的な画面はWorkerを通らずアセット配信から返されるため、Workerのコードでは `www` を移せません。
 5. 公開後、Google Search Consoleに `https://kotoseto.com` を登録し、`https://kotoseto.com/sitemap.xml` を送信します。
