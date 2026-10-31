@@ -9,6 +9,10 @@ import {
   TURNSTILE_PAGE,
 } from "../lib/turnstile-page";
 
+// turnstile.html shows the 150x140 compact widget when its page is narrower
+// than the 300px normal one.
+const COMPACT_BELOW = 300;
+
 // Turnstile does not run natively, so sign-up shows the challenge page served
 // from APP_ORIGIN (the server checks that hostname) and takes its token back.
 // Tokens are single use: the form remounts this (new key) after each attempt.
@@ -54,6 +58,7 @@ export function TurnstileField({
       onLayout={(event) => {
         const next = event.nativeEvent.layout.width;
         // A remount below shows a fresh challenge, so drop the old token.
+        // The first layout (width 0) has no widget or token yet.
         if (width > 0 && next < COMPACT_BELOW !== compact)
           callbacks.current.onToken(null);
         setWidth(next);
@@ -95,9 +100,6 @@ export function TurnstileField({
     </View>
   );
 }
-// turnstile.html shows the 150x140 compact widget when its page is narrower
-// than the 300px normal one.
-const COMPACT_BELOW = 300;
 const styles = StyleSheet.create({
   box: { height: 72, overflow: "hidden" },
   compact: { height: 148 },
