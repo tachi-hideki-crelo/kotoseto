@@ -44,6 +44,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T>(styles: T) => styles },
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: host }));
+vi.mock("react-native-webview", () => ({ WebView: host }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../apps/native/src/lib/auth", () => ({
   API_ORIGIN: "https://kotoseto.example.test",

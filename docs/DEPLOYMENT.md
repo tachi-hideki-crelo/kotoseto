@@ -73,6 +73,8 @@ bunx wrangler secret put BETTER_AUTH_SECRET
 bunx wrangler secret put GOOGLE_CLIENT_ID
 bunx wrangler secret put GOOGLE_CLIENT_SECRET
 bunx wrangler secret put BACKUP_API_TOKEN
+# 新規登録のボット対策を使うときだけ（docs/OPERATIONS.md の「ボット対策」）
+bunx wrangler secret put TURNSTILE_SECRET_KEY
 ```
 
 `BETTER_AUTH_SECRET` は32文字以上の暗号学的な乱数をパスワード管理ツールなどで生成します。開発設定にある公開済みのローカル専用値は使いません。既存の本番秘密鍵を変更すると、セッションや未使用招待リンクに影響します。

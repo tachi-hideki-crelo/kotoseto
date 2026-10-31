@@ -132,6 +132,14 @@ export default function SettingsDialog({
               description="期限付きタスクをGoogleカレンダーへ自動反映します"
               onClick={() => open("calendar")}
             />
+            <p className="legal-links">
+              <a href="/terms" target="_blank" rel="noreferrer">
+                利用規約
+              </a>
+              <a href="/privacy" target="_blank" rel="noreferrer">
+                プライバシーポリシー
+              </a>
+            </p>
           </div>
         ) : (
           <div className="stack-form settings-detail">

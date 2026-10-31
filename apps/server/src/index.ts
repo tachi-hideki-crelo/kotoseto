@@ -101,6 +101,7 @@ app.get("/api/config", (c) =>
     local: isLocal(c.req.raw, c.env),
     googleReady: !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
     emailReady: emailReady(c.env),
+    turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
   }),
 );
 app.post("/api/dev/session", async (c) => {

@@ -17,6 +17,8 @@ export interface Env {
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
   REVIEW_ACCOUNT_EMAIL?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   D1_DATABASE_ID?: string;
   BACKUP_API_TOKEN?: string;

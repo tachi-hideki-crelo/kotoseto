@@ -21,11 +21,17 @@ import {
 } from "../lib/keyboard-safe-area";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
+import { TurnstileField } from "./TurnstileField";
 
-async function request(path: string, body?: Record<string, unknown>) {
+async function request(
+  path: string,
+  body?: Record<string, unknown>,
+  headers?: Record<string, string>,
+) {
   const result = await authClient.$fetch<unknown>(path, {
     method: body ? "POST" : "GET",
     body,
+    headers,
   });
   if (result.error)
     throw new AuthRequestError(result.error.status, result.error.message ?? "");
@@ -69,6 +75,13 @@ export function AuthPanel() {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(0);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileRound, setTurnstileRound] = useState(0);
+  const [turnstileFailed, setTurnstileFailed] = useState(false);
+  // A new challenge starts whenever the sign-up form opens again.
+  useEffect(() => {
+    if (state.mode === "register") setTurnstileFailed(false);
+  }, [state.mode]);
   const scroll = useRef<ScrollView>(null);
   const submitButton = useRef<View>(null);
   const safeEdges = useKeyboardSafeEdges();
@@ -102,10 +115,23 @@ export function AuthPanel() {
   }, [state.confirmation]);
   const confirming = state.mode === "confirm";
   const disabled = state.busy || !workspace.online;
+  const needsTurnstile =
+    state.mode === "register" && !!config?.turnstileSiteKey;
+  const waitingTurnstile = needsTurnstile && !turnstileToken;
   function submit() {
     if (confirming) void flow.verify(code);
     else if (state.mode === "reset") void flow.reset(email);
-    else void flow.credentials(email, password, name);
+    else
+      void flow
+        .credentials(email, password, name, turnstileToken)
+        .then((sent) => {
+          if (sent && needsTurnstile) {
+            // The token was spent; wait for the new widget's one.
+            setTurnstileToken(null);
+            setTurnstileFailed(false);
+            setTurnstileRound((n) => n + 1);
+          }
+        });
   }
   return (
     <SafeAreaView style={styles.page} edges={safeEdges}>
@@ -246,6 +272,25 @@ export function AuthPanel() {
                         />
                       </>
                     )}
+                    {needsTurnstile && (
+                      <>
+                        <TurnstileField
+                          key={turnstileRound}
+                          onToken={(token) => {
+                            setTurnstileToken(token);
+                            if (token) setTurnstileFailed(false);
+                          }}
+                          onError={() => setTurnstileFailed(true)}
+                        />
+                        {waitingTurnstile && (
+                          <Text style={styles.note}>
+                            {turnstileFailed
+                              ? "ロボットではないことの確認を読み込めませんでした。新規登録を開き直してください。"
+                              : "ロボットではないことの確認が済むと登録できます。"}
+                          </Text>
+                        )}
+                      </>
+                    )}
                   </>
                 )}
               </>
@@ -254,11 +299,17 @@ export function AuthPanel() {
               <Pressable
                 ref={submitButton}
                 accessibilityRole="button"
-                disabled={disabled || (confirming && code.length !== 6)}
+                disabled={
+                  disabled ||
+                  (confirming && code.length !== 6) ||
+                  (!confirming && waitingTurnstile)
+                }
                 onPress={submit}
                 style={[
                   styles.primary,
-                  (disabled || (confirming && code.length !== 6)) &&
+                  (disabled ||
+                    (confirming && code.length !== 6) ||
+                    (!confirming && waitingTurnstile)) &&
                     styles.disabled,
                 ]}
               >

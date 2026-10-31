@@ -3,11 +3,18 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { googleCallbackURL } from "../lib/auth-callback";
 import { clearCache } from "../lib/cache";
 import { Button } from "./common";
+import { Turnstile } from "./Turnstile";
 
-async function request(path: string, body?: Record<string, unknown>) {
+async function request(
+  path: string,
+  body?: Record<string, unknown>,
+  headers?: Record<string, string>,
+) {
   const response = await fetch(`/api/auth${path}`, {
     method: body ? "POST" : "GET",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: body
+      ? { "Content-Type": "application/json", ...headers }
+      : headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   const value: unknown = await response.json();
@@ -26,11 +33,13 @@ async function request(path: string, body?: Record<string, unknown>) {
 export function AuthPanel({
   googleReady,
   emailReady,
+  turnstileSiteKey,
   refresh,
   resetToken,
 }: {
   googleReady: boolean;
   emailReady: boolean;
+  turnstileSiteKey?: string | null;
   refresh: () => Promise<unknown>;
   resetToken?: string | null;
 }) {
@@ -83,6 +92,10 @@ export function AuthPanel({
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(0);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileRound, setTurnstileRound] = useState(0);
+  const [turnstileFailed, setTurnstileFailed] = useState(false);
+  const needsTurnstile = state.mode === "register" && !!turnstileSiteKey;
   useEffect(() => {
     if (token) history.replaceState(null, "", "/reset-password");
     void flow.load();
@@ -204,7 +217,16 @@ export function AuthPanel({
                 if (state.mode === "reset") void flow.reset(email);
                 else if (state.mode === "newPassword" && token)
                   void flow.newPassword(token, password);
-                else void flow.credentials(email, password, name);
+                else
+                  void flow
+                    .credentials(email, password, name, turnstileToken)
+                    .then((sent) => {
+                      if (!sent || !needsTurnstile) return;
+                      // The token was spent; wait for the new widget's one.
+                      setTurnstileToken(null);
+                      setTurnstileFailed(false);
+                      setTurnstileRound((n) => n + 1);
+                    });
               }}
             >
               {state.mode === "register" && (
@@ -261,10 +283,30 @@ export function AuthPanel({
                   />
                 </>
               )}
+              {needsTurnstile && turnstileSiteKey && (
+                <>
+                  <Turnstile
+                    key={turnstileRound}
+                    siteKey={turnstileSiteKey}
+                    onToken={(token) => {
+                      setTurnstileToken(token);
+                      if (token) setTurnstileFailed(false);
+                    }}
+                    onError={() => setTurnstileFailed(true)}
+                  />
+                  {!turnstileToken && (
+                    <small role={turnstileFailed ? "alert" : undefined}>
+                      {turnstileFailed
+                        ? "ロボットではないことの確認を読み込めませんでした。ページを読み込み直してください。"
+                        : "ロボットではないことの確認が済むと登録できます。"}
+                    </small>
+                  )}
+                </>
+              )}
               <Button
                 type="submit"
                 className="primary-button"
-                disabled={state.busy}
+                disabled={state.busy || (needsTurnstile && !turnstileToken)}
               >
                 {state.busy
                   ? "確認中…"
@@ -309,6 +351,14 @@ export function AuthPanel({
         (state.mode === "login" || state.mode === "register") && (
           <small>はじめての方は「新規登録」から登録できます。</small>
         )}
+      <small className="legal-links">
+        <a href="/terms" target="_blank" rel="noreferrer">
+          利用規約
+        </a>
+        <a href="/privacy" target="_blank" rel="noreferrer">
+          プライバシーポリシー
+        </a>
+      </small>
     </div>
   );
 }
