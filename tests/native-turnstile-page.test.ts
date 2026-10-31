@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 vi.mock("../apps/native/src/lib/auth", () => ({
   API_ORIGIN: "https://kotoseto.com",
 }));
-const { onTurnstilePage, TURNSTILE_PAGE } = await import(
+const { fromTurnstilePage, onTurnstilePage, TURNSTILE_PAGE } = await import(
   "../apps/native/src/lib/turnstile-page"
 );
 
@@ -40,4 +40,23 @@ it("refuses other pages, origins and look-alike paths", () => {
     "https://evil.example/turnstile.html",
   ])
     expect(onTurnstilePage(url), String(url)).toBe(false);
+});
+
+it("takes messages from the page, including Android's origin-only source", () => {
+  for (const url of [
+    "https://kotoseto.com",
+    "https://kotoseto.com/",
+    "https://kotoseto.com/turnstile",
+    "https://kotoseto.com/turnstile.html?x=1",
+  ])
+    expect(fromTurnstilePage(url), url).toBe(true);
+  for (const url of [
+    undefined,
+    "",
+    "https://challenges.cloudflare.com",
+    "https://kotoseto.com.evil.example",
+    "http://kotoseto.com",
+    "https://kotoseto.com/other",
+  ])
+    expect(fromTurnstilePage(url), String(url)).toBe(false);
 });

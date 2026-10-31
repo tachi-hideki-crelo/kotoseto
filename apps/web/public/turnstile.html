@@ -41,6 +41,12 @@
             window.turnstile.render("#box", {
               sitekey: config.turnstileSiteKey,
               action: "signup",
+              // The normal widget is 300px wide; on a narrower phone form use
+              // the 150x140 compact one (TurnstileField makes room for it).
+              size:
+                document.documentElement.clientWidth < 300
+                  ? "compact"
+                  : "normal",
               language: "ja",
               theme: "auto",
               callback: (token) => {
