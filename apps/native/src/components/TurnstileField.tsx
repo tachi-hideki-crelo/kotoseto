@@ -47,39 +47,51 @@ export function TurnstileField({
       callbacks.current.onError();
     }
   }
+  const compact = width < COMPACT_BELOW;
   return (
     <View
-      style={[styles.box, width > 0 && width < COMPACT_BELOW && styles.compact]}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      style={[styles.box, width > 0 && compact && styles.compact]}
+      onLayout={(event) => {
+        const next = event.nativeEvent.layout.width;
+        // A remount below shows a fresh challenge, so drop the old token.
+        if (width > 0 && next < COMPACT_BELOW !== compact)
+          callbacks.current.onToken(null);
+        setWidth(next);
+      }}
     >
-      <WebView
-        source={{ uri: TURNSTILE_PAGE }}
-        originWhitelist={[
-          API_ORIGIN,
-          "https://challenges.cloudflare.com",
-          "about:blank",
-          "about:srcdoc",
-        ]}
-        // Keep the WebView on the challenge page. iOS also asks about
-        // Turnstile's iframes (isTopFrame false); Android may not say which
-        // frame it is, so Cloudflare's challenge URLs are allowed by name.
-        onShouldStartLoadWithRequest={(request) =>
-          request.isTopFrame === false ||
-          onTurnstilePage(request.url) ||
-          request.url.startsWith("https://challenges.cloudflare.com/") ||
-          request.url === "about:blank" ||
-          request.url === "about:srcdoc"
-        }
-        onMessage={receive}
-        onError={() => callbacks.current.onError()}
-        javaScriptEnabled
-        domStorageEnabled
-        sharedCookiesEnabled
-        thirdPartyCookiesEnabled
-        scrollEnabled={false}
-        style={styles.web}
-        accessibilityLabel="ロボットではないことの確認"
-      />
+      {width > 0 && (
+        <WebView
+          // The page picks the widget size once, from its width: load it after
+          // layout and again if a rotation crosses the compact threshold.
+          key={compact ? "compact" : "normal"}
+          source={{ uri: TURNSTILE_PAGE }}
+          originWhitelist={[
+            API_ORIGIN,
+            "https://challenges.cloudflare.com",
+            "about:blank",
+            "about:srcdoc",
+          ]}
+          // Keep the WebView on the challenge page. iOS also asks about
+          // Turnstile's iframes (isTopFrame false); Android may not say which
+          // frame it is, so Cloudflare's challenge URLs are allowed by name.
+          onShouldStartLoadWithRequest={(request) =>
+            request.isTopFrame === false ||
+            onTurnstilePage(request.url) ||
+            request.url.startsWith("https://challenges.cloudflare.com/") ||
+            request.url === "about:blank" ||
+            request.url === "about:srcdoc"
+          }
+          onMessage={receive}
+          onError={() => callbacks.current.onError()}
+          javaScriptEnabled
+          domStorageEnabled
+          sharedCookiesEnabled
+          thirdPartyCookiesEnabled
+          scrollEnabled={false}
+          style={styles.web}
+          accessibilityLabel="ロボットではないことの確認"
+        />
+      )}
     </View>
   );
 }
