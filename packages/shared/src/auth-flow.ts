@@ -36,6 +36,8 @@ export class AuthRequestError extends Error {
     super(message);
   }
 }
+// authErrorMessage shows only messages that start with Japanese text.
+const PASSWORD_LENGTH_MESSAGE = "パスワードは10〜128文字で入力してください。";
 export function authErrorMessage(cause: unknown) {
   const message = cause instanceof Error ? cause.message : "";
   // Never render arbitrary provider errors, tokens, or SQL details.
@@ -155,14 +157,12 @@ export class AuthFlow {
       const registering = this.state.mode === "register";
       if (!z.email().safeParse(email.trim()).success)
         throw new Error("メールアドレスを確認してください。");
-      if (
-        registering &&
-        (password.length < 10 ||
-          password.length > 128 ||
-          !name.trim() ||
-          name.trim().length > 120)
-      )
-        throw new Error("名前と10〜128文字のパスワードを入力してください。");
+      if (registering && !name.trim())
+        throw new Error("名前を入力してください。");
+      if (registering && name.trim().length > 120)
+        throw new Error("名前は120文字以内で入力してください。");
+      if (registering && (password.length < 10 || password.length > 128))
+        throw new Error(PASSWORD_LENGTH_MESSAGE);
       await this.transport.begin?.();
       sent = true;
       await this.transport.request(
@@ -265,7 +265,7 @@ export class AuthFlow {
   newPassword(token: string, password: string) {
     return this.run(async () => {
       if (password.length < 10 || password.length > 128)
-        throw new Error("10〜128文字のパスワードを入力してください。");
+        throw new Error(PASSWORD_LENGTH_MESSAGE);
       await this.transport.request("/reset-password", {
         token,
         newPassword: password,

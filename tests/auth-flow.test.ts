@@ -142,6 +142,32 @@ describe("shared Web and native authentication flow", () => {
       ),
     ).toBe(true);
   });
+  it("names the field that is wrong when registering", async () => {
+    const { flow, request } = setup();
+    flow.mode("register");
+    for (const [password, name, error] of [
+      ["test-password-123", " ", "名前を入力してください。"],
+      [
+        "test-password-123",
+        "あ".repeat(121),
+        "名前は120文字以内で入力してください。",
+      ],
+      ["short", "テスト", "パスワードは10〜128文字で入力してください。"],
+      [
+        "a".repeat(129),
+        "テスト",
+        "パスワードは10〜128文字で入力してください。",
+      ],
+    ]) {
+      await flow.credentials("test@example.test", password, name, "token");
+      expect(flow.state.error).toBe(error);
+    }
+    expect(request).not.toHaveBeenCalled();
+    await flow.newPassword("reset-token", "short");
+    expect(flow.state.error).toBe(
+      "パスワードは10〜128文字で入力してください。",
+    );
+  });
   it("applies confirmation to Google, and reloads an existing pending session without signing in again", async () => {
     const { flow, google, authenticated } = setup();
     await flow.google();
