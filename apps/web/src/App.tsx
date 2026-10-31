@@ -188,6 +188,7 @@ export default function App() {
       local: boolean;
       googleReady: boolean;
       emailReady: boolean;
+      turnstileSiteKey?: string | null;
     } | null>(null);
   const [invitation, setInvitation] = useState(() => {
     const token = location.hash.startsWith("#invite=")
@@ -517,6 +518,7 @@ export default function App() {
               <AuthPanel
                 googleReady={Boolean(config?.googleReady)}
                 emailReady={Boolean(config?.emailReady)}
+                turnstileSiteKey={config?.turnstileSiteKey}
                 resetToken={passwordResetToken}
                 refresh={async () => {
                   setPasswordResetToken(null);

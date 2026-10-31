@@ -1,9 +1,16 @@
 import { z } from "zod";
 
+// Header carrying the sign-up Turnstile token (read by @taskroom/auth).
+export const TURNSTILE_HEADER = "x-turnstile-token";
+// Cloudflare's documented maximum token length.
+export const TURNSTILE_TOKEN_MAX_LENGTH = 2048;
+
 export const authConfigSchema = z.object({
   local: z.boolean(),
   googleReady: z.boolean(),
   emailReady: z.boolean(),
+  // Older servers omit it; null means sign-ups need no Turnstile token.
+  turnstileSiteKey: z.string().nullish(),
 });
 export const confirmationSchema = z.object({
   required: z.boolean(),
@@ -58,7 +65,11 @@ export interface AuthState {
 }
 export interface AuthTransport {
   begin?: () => Promise<void>;
-  request(path: string, body?: Record<string, unknown>): Promise<unknown>;
+  request(
+    path: string,
+    body?: Record<string, unknown>,
+    headers?: Record<string, string>,
+  ): Promise<unknown>;
   google(): Promise<void>;
   authenticated(): Promise<void>;
   cancel(): Promise<void>;
@@ -131,8 +142,16 @@ export class AuthFlow {
           throw cause;
       }
     });
-  credentials(email: string, password: string, name: string) {
-    return this.run(async () => {
+  // turnstileToken is single use. Resolves to whether the credentials were
+  // sent, so the screen renews its Turnstile widget only when a token was spent.
+  async credentials(
+    email: string,
+    password: string,
+    name: string,
+    turnstileToken?: string | null,
+  ) {
+    let sent = false;
+    await this.run(async () => {
       const registering = this.state.mode === "register";
       if (!z.email().safeParse(email.trim()).success)
         throw new Error("メールアドレスを確認してください。");
@@ -145,6 +164,7 @@ export class AuthFlow {
       )
         throw new Error("名前と10〜128文字のパスワードを入力してください。");
       await this.transport.begin?.();
+      sent = true;
       await this.transport.request(
         registering ? "/sign-up/email" : "/sign-in/email",
         {
@@ -152,9 +172,13 @@ export class AuthFlow {
           password,
           ...(registering ? { name: name.trim() } : {}),
         },
+        registering && turnstileToken
+          ? { [TURNSTILE_HEADER]: turnstileToken }
+          : undefined,
       );
       await this.check();
     });
+    return sent;
   }
   google = () =>
     this.run(async () => {
