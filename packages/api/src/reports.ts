@@ -177,7 +177,11 @@ async function mailOperator(
   }
 }
 
-export async function createReport(ctx: Context, input: ReportInput) {
+export async function createReport(
+  ctx: Context,
+  input: ReportInput,
+  retried = false,
+): Promise<{ id: string }> {
   const prior = await replayOperation<{ id: string }>(
     ctx,
     "report.create",
@@ -252,7 +256,18 @@ export async function createReport(ctx: Context, input: ReportInput) {
       ),
       ...(input.block ? blockStatements(ctx, target.targetId) : []),
     ],
-  );
+  ).catch((cause) => {
+    // Another report won the race for the guard (the last slot of the day, or
+    // the same target). Run once more: the checks above now see that report
+    // and answer with the limit, or with the open report's id.
+    if (!retried && cause instanceof ORPCError && cause.code === "CONFLICT")
+      return createReport(ctx, input, true).then((again) => ({
+        ...again,
+        retried: true as const,
+      }));
+    throw cause;
+  });
+  if ("retried" in result) return { id: result.id };
   if (input.block) notify(ctx, `user:${ctx.user.id}`);
   // A concurrent retry of the same operation returns the other request's id;
   // only the request that stored the report mails the operator.

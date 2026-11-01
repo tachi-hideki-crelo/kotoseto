@@ -33,7 +33,7 @@ export async function generateRecurringTasks(env: Env, now = new Date()) {
 async function generateDueTasks(env: Env, now: Date) {
   const today = tokyoDate(now);
   const due = await env.DB.prepare(
-    `SELECT ${recurringColumns} FROM recurring_tasks r WHERE r.active=1 AND r.next_add_date<=? AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=r.project_id AND m.user_id=r.creator_id) ORDER BY r.next_add_date,r.id LIMIT 10`,
+    `SELECT ${recurringColumns} FROM recurring_tasks r WHERE r.active=1 AND r.next_add_date<=? AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=r.project_id AND m.user_id=r.creator_id) AND NOT EXISTS(SELECT 1 FROM user cu WHERE cu.id=r.creator_id AND cu.suspended_at IS NOT NULL) ORDER BY r.next_add_date,r.id LIMIT 10`,
   )
     .bind(today)
     .all<RecurringRow>();
@@ -57,7 +57,7 @@ async function generateDueTasks(env: Env, now: Date) {
     const results = await env.DB.batch([
       env.DB.prepare(`INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at,recurring_task_id,recurring_occurrence)
         SELECT ?,r.project_id,json_extract(r.template_json,'$.title'),json_extract(r.template_json,'$.description'),'todo',json_extract(r.template_json,'$.priority'),CASE WHEN EXISTS(SELECT 1 FROM project_members a WHERE a.project_id=r.project_id AND a.user_id=json_extract(r.template_json,'$.assigneeId')) THEN json_extract(r.template_json,'$.assigneeId') ELSE NULL END,?,?,?,?,?,1,NULL,?,?,NULL,r.id,?
-        FROM recurring_tasks r WHERE r.id=? AND r.version=? AND r.active=1 AND r.next_occurrence=? AND r.next_add_date<=? AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=r.project_id AND m.user_id=r.creator_id)
+        FROM recurring_tasks r WHERE r.id=? AND r.version=? AND r.active=1 AND r.next_occurrence=? AND r.next_add_date<=? AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=r.project_id AND m.user_id=r.creator_id) AND NOT EXISTS(SELECT 1 FROM user cu WHERE cu.id=r.creator_id AND cu.suspended_at IS NOT NULL)
         ON CONFLICT(recurring_task_id,recurring_occurrence) DO NOTHING`).bind(
         taskId,
         dates.startDate,

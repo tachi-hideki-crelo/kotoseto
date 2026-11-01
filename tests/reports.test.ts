@@ -386,6 +386,37 @@ describe("reports", () => {
     await vi.waitFor(() => expect(reportMails()).toHaveLength(2));
   });
 
+  it("answers the limit, not a conflict, when two reports race for the last slot", async () => {
+    await run("DELETE FROM reports");
+    for (let index = 0; index < 21; index++)
+      await addMessage(`rep-race-${index}`, `投稿 ${index}`);
+    const now = Date.now();
+    for (let index = 0; index < 19; index++)
+      await run(
+        "INSERT INTO reports(id,reporter_id,target_user_id,message_id,project_id,reason,snapshot,created_at) VALUES(?,'demo-owner','demo-member',?,'project-web','spam','{}',?)",
+        `race-${index}`,
+        `rep-race-${index}`,
+        new Date(now - 3_600_000).toISOString(),
+      );
+    const outcomes = await Promise.all(
+      [19, 20].map((index) =>
+        owner.reports
+          .create({
+            targetUserId: "demo-member",
+            messageId: `rep-race-${index}`,
+            reason: "spam",
+            operationId: op(),
+          })
+          .then(
+            () => "created",
+            (error: { code?: string }) => error.code,
+          ),
+      ),
+    );
+    expect(outcomes.sort()).toEqual(["TOO_MANY_REQUESTS", "created"]);
+    await run("DELETE FROM reports");
+  });
+
   it("limits reports to 20 per day", async () => {
     for (let index = 0; index < 22; index++)
       await addMessage(`rep-limit-${index}`, `投稿 ${index}`);

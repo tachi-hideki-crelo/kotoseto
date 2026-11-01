@@ -304,6 +304,43 @@ describe("notifications from blocked users", () => {
     expect(await deliveries()).toBe(1);
   });
 
+  it("pauses recurring tasks created by a suspended user until unsuspended", async () => {
+    const projectId = await project();
+    const rule: RecurrenceRule = { unit: "month", interval: 1, advanceDays: 1 };
+    const [year, month] = tokyoDate().split("-").map(Number);
+    const anchor = new Date(Date.UTC(year, month, 1))
+      .toISOString()
+      .slice(0, 10);
+    const second = recurrenceDates({ dueDate: anchor }, rule, 1);
+    if (!second) throw new Error("Missing recurrence dates");
+    for (const user of [member, outsider]) {
+      await user.tasks.create({
+        ...taskFields(projectId, "demo-owner"),
+        dueDate: anchor,
+        recurrence: rule,
+        operationId: op(),
+      });
+    }
+    await db
+      .prepare("UPDATE user SET suspended_at=? WHERE id='demo-member'")
+      .bind(Date.now())
+      .run();
+    const at = new Date(`${second.addDate}T00:00:00+09:00`);
+    try {
+      // Only the outsider's series advances while the member is suspended.
+      expect(await generateRecurringTasks(env, at)).toBe(1);
+      await db
+        .prepare("UPDATE user SET suspended_at=NULL WHERE id='demo-member'")
+        .run();
+      // After the suspension is lifted, the member's series catches up.
+      expect(await generateRecurringTasks(env, at)).toBe(1);
+    } finally {
+      await db
+        .prepare("UPDATE user SET suspended_at=NULL WHERE id='demo-member'")
+        .run();
+    }
+  });
+
   it("drops the host transfer notice from a blocked user", async () => {
     const projectId = await project();
     await owner.projects.transferHost({

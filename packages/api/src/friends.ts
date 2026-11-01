@@ -156,9 +156,17 @@ export async function addFriend(
     candidate.userId === ctx.user.id
   )
     throw new ORPCError("BAD_REQUEST", { message: "自分自身は追加できません" });
+  // The block check above runs before the batch; the guard repeats it so a
+  // block that lands in between still keeps the person out.
   guard.query +=
-    " AND ((SELECT COUNT(*) FROM friends WHERE user_id=?)<1000 OR EXISTS(SELECT 1 FROM friends WHERE user_id=? AND email=?))";
-  guard.values.push(ctx.user.id, ctx.user.id, candidate.email.toLowerCase());
+    " AND ((SELECT COUNT(*) FROM friends WHERE user_id=?)<1000 OR EXISTS(SELECT 1 FROM friends WHERE user_id=? AND email=?)) AND NOT EXISTS(SELECT 1 FROM user_blocks b JOIN user u ON u.id=b.blocked_id WHERE b.blocker_id=? AND lower(u.email)=?)";
+  guard.values.push(
+    ctx.user.id,
+    ctx.user.id,
+    candidate.email.toLowerCase(),
+    ctx.user.id,
+    candidate.email.toLowerCase(),
+  );
   const result = await atomic(
     ctx,
     "friend.add",
