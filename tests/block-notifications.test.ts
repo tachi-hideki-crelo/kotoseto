@@ -196,6 +196,22 @@ describe("notifications from blocked users", () => {
     expect(await deliveries()).toBe(1);
   });
 
+  it("sends no push to a suspended user, even with a session left behind", async () => {
+    const projectId = await project();
+    await post(member, projectId, ["demo-owner"]);
+    await db
+      .prepare("UPDATE user SET suspended_at=? WHERE id='demo-owner'")
+      .bind(Date.now())
+      .run();
+    try {
+      expect(await deliveries()).toBe(0);
+    } finally {
+      await db
+        .prepare("UPDATE user SET suspended_at=NULL WHERE id='demo-owner'")
+        .run();
+    }
+  });
+
   it("drops mentions from a blocked user", async () => {
     const projectId = await project();
     await blockMember();
