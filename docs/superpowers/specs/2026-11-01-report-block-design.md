@@ -54,7 +54,8 @@ Google Play のユーザー作成コンテンツの方針も、同じ内容で�
   - `status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','resolved','dismissed'))`
   - `resolution TEXT NOT NULL DEFAULT ''`、`created_at TEXT NOT NULL`、`closed_at TEXT`
   - 索引 `(status, created_at)`、`(reporter_id, created_at)`
-- `user.suspended_at TEXT`（利用停止の日時。NULL なら利用できる）
+- `user.suspended_at INTEGER`（利用停止の日時。ミリ秒のエポック時刻で、`deleted_at` と同じ形。NULL なら利用できる）
+- 日時の形: `reports.created_at`・`reports.closed_at`・`user_blocks.created_at` は ISO 形式のテキスト（`new Date().toISOString()`）。掃除は `closed_at` を ISO のテキストとして比べる
 - `notifications.actor_id TEXT`（通知のもとになった人。NULL を許す。これから作る通知だけに入れる）
 
 退会（`packages/api/src/account.ts`）との関係:
@@ -117,7 +118,7 @@ Google Play のユーザー作成コンテンツの方針も、同じ内容で�
 ### 運営者への知らせ
 
 - 通報を保存したあと、`REPORT_MAIL_TO`（`wrangler.jsonc` の vars。値は `info@crelo.dev`）に、Resend でメールを送る。件名は「【コトセト】通報 <理由>」。本文は、通報の ID、理由、詳しい内容、写し、通報した人と通報された人の ID、対応のコマンドの例。
-- メールの送信に失敗しても、通報は保存したまま成功を返す。ログに `report.mail_failed`（通報の ID だけ。中身は書かない）を出す。
+- メールの送信に失敗しても、通報は保存したまま成功を返す。ログに `report_mail_failed`（通報の ID だけ。中身は書かない）を出す。メールの枠を超えたときや設定が無いときは、メールを送らずに `report_mail_skipped` を出す。
 - `REPORT_MAIL_TO` かメールの設定が無い環境（ローカルなど）では、送らずにログだけ出す。
 
 ## 4. 持ち主の対応
