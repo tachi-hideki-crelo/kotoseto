@@ -1,11 +1,58 @@
 import { ORPCError } from "@orpc/server";
 import type { Context } from "./context";
-import { profilePersonJoins } from "./profile";
+import { profileImageSql, profilePersonJoins } from "./profile";
 import { atomic, notify, replayOperation, rows, sql } from "./services";
 
 const NOT_FOUND = "見つかりません";
-const imageSql =
-  "CASE WHEN a.ready=1 AND a.user_id=u.id THEN '/api/profile/avatars/'||a.id ELSE u.image END";
+
+// Whether blockerId has blocked blockedId.
+export async function isBlocking(
+  ctx: Context,
+  blockerId: string,
+  blockedId: string,
+) {
+  return Boolean(
+    await sql(
+      ctx,
+      "SELECT 1 FROM user_blocks WHERE blocker_id=? AND blocked_id=?",
+      blockerId,
+      blockedId,
+    ).first(),
+  );
+}
+
+// Whether blockerId has blocked the account registered under this address (a
+// pending invitation or an email-only friend row has no user id yet).
+export async function isBlockingEmail(
+  ctx: Context,
+  blockerId: string,
+  email: string,
+) {
+  return Boolean(
+    await sql(
+      ctx,
+      "SELECT 1 FROM user_blocks b JOIN user u ON u.id=b.blocked_id WHERE b.blocker_id=? AND lower(u.email)=?",
+      blockerId,
+      email.toLowerCase(),
+    ).first(),
+  );
+}
+
+// Whether the account registered under this address has blocked blockedId.
+export async function emailBlocksUser(
+  ctx: Context,
+  email: string,
+  blockedId: string,
+) {
+  return Boolean(
+    await sql(
+      ctx,
+      "SELECT 1 FROM user u JOIN user_blocks b ON b.blocker_id=u.id AND b.blocked_id=? WHERE lower(u.email)=?",
+      blockedId,
+      email.toLowerCase(),
+    ).first(),
+  );
+}
 
 // True when the viewer may block this person: they share a project now, are in
 // the viewer's friends, hold a pending invitation addressed to the viewer's
@@ -72,7 +119,7 @@ export async function listBlocks(ctx: Context) {
     createdAt: string;
   }>(
     ctx,
-    `SELECT b.blocked_id AS userId,COALESCE(p.name,u.name) AS name,${imageSql} AS image,b.created_at AS createdAt FROM user_blocks b JOIN user u ON u.id=b.blocked_id ${profilePersonJoins} WHERE b.blocker_id=? ORDER BY b.created_at DESC,b.blocked_id`,
+    `SELECT b.blocked_id AS userId,COALESCE(p.name,u.name) AS name,${profileImageSql} AS image,b.created_at AS createdAt FROM user_blocks b JOIN user u ON u.id=b.blocked_id ${profilePersonJoins} WHERE b.blocker_id=? ORDER BY b.created_at DESC,b.blocked_id`,
     ctx.user.id,
   );
 }

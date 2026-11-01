@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { deliverEmail, emailReady, reserveMail } from "@taskroom/auth/email";
 import { APIError } from "better-auth/api";
+import { emailBlocksUser } from "./blocks";
 import type { Context } from "./context";
 import { digest, member, sql } from "./services";
 
@@ -100,12 +101,11 @@ export async function deliverInvitation(ctx: Context, id: string, url: string) {
     // A recipient who blocked the sender gets no mail, but every check, cap and
     // status update above and below runs exactly as for any other address, so
     // the sender cannot tell the difference from the result.
-    const suppressed = await sql(
+    const suppressed = await emailBlocksUser(
       ctx,
-      "SELECT 1 FROM user u JOIN user_blocks b ON b.blocker_id=u.id AND b.blocked_id=? WHERE lower(u.email)=?",
+      invitation.email,
       ctx.user.id,
-      invitation.email.toLowerCase(),
-    ).first();
+    );
     if (!suppressed)
       await deliverEmail(ctx.env, {
         email: invitation.email,

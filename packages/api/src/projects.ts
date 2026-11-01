@@ -7,6 +7,7 @@ import {
   normalizeSummaryCards,
   type Project,
 } from "@taskroom/shared";
+import { emailBlocksUser } from "./blocks";
 import type { Context } from "./context";
 import { invitationFriend } from "./friends";
 import { deliverInvitation } from "./invitation-mail";
@@ -196,12 +197,7 @@ export async function createInvitation(
   const url = `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, result.id)}`;
   // A recipient who blocked the sender gets no mail (deliverInvitation skips
   // only the send, keeping every limit and status change) and no live update.
-  const blocked = await sql(
-    ctx,
-    "SELECT 1 FROM user u JOIN user_blocks b ON b.blocker_id=u.id AND b.blocked_id=? WHERE lower(u.email)=?",
-    ctx.user.id,
-    email,
-  ).first();
+  const blocked = await emailBlocksUser(ctx, email, ctx.user.id);
   const delivery = await deliverInvitation(ctx, result.id, url);
   const { userId: _, ...friendCandidate } = await invitationFriend(
     ctx,

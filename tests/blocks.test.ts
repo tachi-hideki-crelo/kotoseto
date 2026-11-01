@@ -3,6 +3,12 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { Miniflare, Response as RuntimeResponse } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  emailBlocksUser,
+  isBlocking,
+  isBlockingEmail,
+} from "../packages/api/src/blocks";
+import type { Context } from "../packages/api/src/context";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 
 const op = () => crypto.randomUUID();
@@ -345,6 +351,38 @@ describe("blocks", () => {
       message: "自分はブロックできません",
     });
     expect(await count("SELECT COUNT(*) AS n FROM user_blocks")).toBe(0);
+  });
+
+  it("answers block lookups in both directions", async () => {
+    const ctx = { env: { DB: db } } as unknown as Context;
+    expect(await isBlocking(ctx, "demo-owner", "demo-member")).toBe(false);
+    expect(
+      await emailBlocksUser(ctx, "owner@example.test", "demo-member"),
+    ).toBe(false);
+    await owner.blocks.add({ userId: "demo-member", operationId: op() });
+    expect(await isBlocking(ctx, "demo-owner", "demo-member")).toBe(true);
+    // Not symmetric.
+    expect(await isBlocking(ctx, "demo-member", "demo-owner")).toBe(false);
+    // By the blocked person's address, any case.
+    expect(
+      await isBlockingEmail(ctx, "demo-owner", "Member@Example.test"),
+    ).toBe(true);
+    expect(
+      await isBlockingEmail(ctx, "demo-member", "owner@example.test"),
+    ).toBe(false);
+    // The account with that email (any case) blocked the user.
+    expect(
+      await emailBlocksUser(ctx, "Owner@Example.test", "demo-member"),
+    ).toBe(true);
+    expect(await emailBlocksUser(ctx, "owner@example.test", "demo-owner")).toBe(
+      false,
+    );
+    expect(
+      await emailBlocksUser(ctx, "member@example.test", "demo-owner"),
+    ).toBe(false);
+    expect(
+      await emailBlocksUser(ctx, "nobody@example.test", "demo-member"),
+    ).toBe(false);
   });
 
   it("unblocks", async () => {

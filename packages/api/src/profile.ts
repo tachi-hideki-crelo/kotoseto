@@ -4,8 +4,12 @@ import type { z } from "zod";
 import type { Context } from "./context";
 import { atomic, notify, rows, sql } from "./services";
 
+// The uploaded avatar when it is ready, else the Google image. Needs the
+// profilePersonJoins aliases (u, a).
+export const profileImageSql =
+  "CASE WHEN a.ready=1 AND a.user_id=u.id THEN '/api/profile/avatars/'||a.id ELSE u.image END";
 export const profilePersonColumns = `u.id,COALESCE(p.name,u.name) AS name,u.email,
-  CASE WHEN a.ready=1 AND a.user_id=u.id THEN '/api/profile/avatars/'||a.id ELSE u.image END AS image`;
+  ${profileImageSql} AS image`;
 export const profilePersonJoins = `LEFT JOIN user_profiles p ON p.user_id=u.id
   LEFT JOIN profile_avatars a ON a.id=p.avatar_id`;
 
