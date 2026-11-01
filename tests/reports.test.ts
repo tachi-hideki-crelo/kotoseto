@@ -604,9 +604,9 @@ describe("reports", () => {
         perRecipient: false,
       }),
     ).rejects.toMatchObject({ status: "TOO_MANY_REQUESTS" });
-    // Every count the refused reservation took is given back.
+    // The refused reservation counted nothing.
     expect(await count(service)).toBe(70);
-    expect(await count(pool)).toBe(0);
+    expect((await count(pool)) ?? 0).toBe(0);
     // Login codes may still use the reserve.
     await reserveMail(env as never, "member@example.test", now, "login");
     expect(await count(service)).toBe(71);
@@ -700,6 +700,32 @@ describe("reports", () => {
         )
       )[0]?.count,
     ).toBe(90);
+  });
+
+  it("never lets a reservation refused by a later cap hold the recipient's slot", async () => {
+    const env = { DB: db, BETTER_AUTH_SECRET: SECRET };
+    const now = Date.now();
+    const service = `mail:service:day:${Math.floor(now / 86_400_000)}`;
+    await run("DELETE FROM request_limits");
+    // Non-login mail is at its ceiling of 70, so a reset is refused there.
+    await run(
+      "INSERT INTO request_limits(key,count,expires_at) VALUES(?,70,?)",
+      service,
+      now + 86_400_000,
+    );
+    const outcome = (promise: Promise<unknown>) =>
+      promise.then(
+        () => "sent",
+        () => "refused",
+      );
+    const resets = Array.from({ length: 4 }, () =>
+      outcome(reserveMail(env as never, "same@example.test", now, "reset")),
+    );
+    const login = outcome(
+      reserveMail(env as never, "same@example.test", now, "login"),
+    );
+    expect(await Promise.all(resets)).toEqual(Array(4).fill("refused"));
+    expect(await login).toBe("sent");
   });
 
   it("drops reports a year after closing but keeps them on account deletion", async () => {

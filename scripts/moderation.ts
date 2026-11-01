@@ -309,7 +309,7 @@ export async function runCommand(
           inlineSql("SELECT name,email FROM user WHERE id=?", [command.id]),
         ]),
       );
-      who = `\n対象の名前: ${safeText(String(row?.name ?? "（不明）"))}  メールアドレス: ${safeText(String(row?.email ?? "（不明）"))}`;
+      who = `\n対象の名前: ${oneLineText(String(row?.name ?? "（不明）"))}  メールアドレス: ${oneLineText(String(row?.email ?? "（不明）"))}`;
     }
     const question = `${describeWrite(command)}${who}\n${CONFIRM_QUESTION}`;
     if (!confirm || !(await confirm(question)))
@@ -408,6 +408,15 @@ export function safeText(text: string): string {
     /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
     (char) => `\\u{${char.codePointAt(0)?.toString(16).padStart(4, "0")}}`,
   );
+}
+
+// safeText on one line: newlines and tabs become visible too, for values
+// that must not be able to start a line of their own (the confirmation).
+export function oneLineText(text: string): string {
+  return safeText(text)
+    .replaceAll("\r", "\\r")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\t", "\\t");
 }
 
 const cell = (value: unknown) =>

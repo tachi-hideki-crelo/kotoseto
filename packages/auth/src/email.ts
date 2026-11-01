@@ -78,9 +78,6 @@ export async function reserveMail(
     ? await codeDigest(env.BETTER_AUTH_SECRET, `mail:${email.toLowerCase()}`)
     : "";
   const cap = POOL_CAPS[pool];
-  // A rejected request gives back every count it took, so a pool or global cap
-  // never uses up the recipient's own minute and hour limits.
-  const counted: string[] = [];
   const limits: (readonly [string, number, number])[] = [
     ...(perRecipient
       ? ([
@@ -93,32 +90,31 @@ export async function reserveMail(
       : ([[`mail:pool:${pool}:day`, 86_400_000, cap]] as const)),
     ["mail:service:day", 86_400_000, SERVICE_CEILING[pool]],
   ];
-  for (const [prefix, window, max] of limits) {
-    const key = `${prefix}:${Math.floor(now / window)}`;
-    // The count only goes up while it is below the limit, in one statement,
-    // so a refused reservation never holds a slot (not even briefly) that a
-    // concurrent login code could otherwise have used.
-    const row = await env.DB.prepare(
-      "INSERT INTO request_limits(key,count,expires_at) SELECT ?,1,? WHERE ?>=1 ON CONFLICT(key) DO UPDATE SET count=count+1 WHERE count<? RETURNING count",
-    )
-      .bind(key, now + window * 2, max, max)
-      .first<{ count: number }>();
-    if (row) counted.push(key);
-    if (!row || row.count > max) {
-      if (counted.length)
-        await env.DB.batch(
-          counted.map((taken) =>
-            env.DB.prepare(
-              "UPDATE request_limits SET count=count-1 WHERE key=? AND count>0",
-            ).bind(taken),
-          ),
-        );
-      throw new APIError("TOO_MANY_REQUESTS", {
-        message:
-          "確認メールの送信回数が上限に達しました。時間をおいて再試行してください。",
-      });
-    }
-  }
+  // Every limit is checked and counted in one statement: either all counts go
+  // up (each one was below its limit) or none does. A refused reservation so
+  // never holds a slot, not even briefly, that a concurrent login code for the
+  // same recipient, or anyone's under the shared daily total, could have used.
+  // (SQLite reads the whole SELECT before inserting, because it reads the
+  // table it inserts into.)
+  const keys = limits.map(([prefix, window, max]) => ({
+    key: `${prefix}:${Math.floor(now / window)}`,
+    expiresAt: now + window * 2,
+    max,
+  }));
+  const counted = await env.DB.prepare(
+    `WITH wanted(key,expires_at,max) AS (VALUES ${keys.map(() => "(?,?,?)").join(",")})
+    INSERT INTO request_limits(key,count,expires_at)
+    SELECT key,1,expires_at FROM wanted
+    WHERE NOT EXISTS(SELECT 1 FROM wanted w LEFT JOIN request_limits r ON r.key=w.key WHERE COALESCE(r.count,0)>=w.max)
+    ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING key`,
+  )
+    .bind(...keys.flatMap(({ key, expiresAt, max }) => [key, expiresAt, max]))
+    .all<{ key: string }>();
+  if (counted.results.length !== keys.length)
+    throw new APIError("TOO_MANY_REQUESTS", {
+      message:
+        "確認メールの送信回数が上限に達しました。時間をおいて再試行してください。",
+    });
 }
 type AuthMail = { email: string; id: string } & (
   | { purpose: "confirmation"; code: string; pool: "login" | "signup" }

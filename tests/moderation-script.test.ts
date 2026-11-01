@@ -811,6 +811,35 @@ describe("confirmation before a production write", () => {
     expect(ABORTED_MESSAGE).toBe("中止しました。何も変更していません");
   });
 
+  it("shows the account on one line, so a name cannot fake another line", async () => {
+    const asked: string[] = [];
+    const run: SqlRunner = async (statements, mode) => {
+      if (mode === "write") return [];
+      if (statements[0]?.startsWith("SELECT name,email FROM user"))
+        return [
+          {
+            results: [
+              {
+                name: "偽名\n対象の名前: 運営者\tメールアドレス: owner@example.test",
+                email: "x@example.test",
+              },
+            ],
+          },
+        ];
+      return [{ results: [{ n: 1 }] }];
+    };
+    await runCommand(parse("suspend", "u1", "reason"), NOW, run, async (q) => {
+      asked.push(q);
+      return false;
+    });
+    const lines = asked[0].split("\n");
+    expect(lines.filter((line) => line.startsWith("対象の名前"))).toHaveLength(
+      1,
+    );
+    expect(asked[0]).not.toContain("\t");
+    expect(asked[0]).toContain("偽名\\n対象の名前");
+  });
+
   it("never asks for --local, and never for reads", async () => {
     for (const command of [
       parse("close", "r1", "resolved", "memo", "--local"),
