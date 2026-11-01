@@ -20,6 +20,7 @@ import {
 } from "@taskroom/shared";
 import { z } from "zod";
 import { deleteAccount, prepareDeletion } from "../account";
+import { addBlock, listBlocks, removeBlock } from "../blocks";
 import {
   listChatThreads,
   readChatThread,
@@ -303,6 +304,21 @@ export const appRouter = {
             sourceNoteVersion: noteVersion,
           });
         }),
+      ),
+  },
+  blocks: {
+    list: p.handler(({ context }) =>
+      runService("block.list", context, () => listBlocks(context)),
+    ),
+    add: p
+      .input(operationSchema.extend({ userId: idSchema }).strict())
+      .handler(({ context, input }) =>
+        runService("block.add", context, () => addBlock(context, input)),
+      ),
+    remove: p
+      .input(operationSchema.extend({ userId: idSchema }).strict())
+      .handler(({ context, input }) =>
+        runService("block.remove", context, () => removeBlock(context, input)),
       ),
   },
   account: {

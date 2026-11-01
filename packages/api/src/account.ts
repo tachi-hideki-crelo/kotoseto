@@ -226,6 +226,13 @@ function personalDataStatements(ctx: Context, operationId: string, now: Date) {
     ...PERSONAL_TABLES.map((table) =>
       sql(ctx, `DELETE FROM ${table} WHERE user_id=?`, id),
     ),
+    // Both sides of a block go; the user row stays, so no cascade fires.
+    sql(
+      ctx,
+      "DELETE FROM user_blocks WHERE blocker_id=? OR blocked_id=?",
+      id,
+      id,
+    ),
     // The user row is kept, so ON DELETE SET NULL never fires for these.
     sql(
       ctx,
