@@ -234,7 +234,7 @@ export async function invitationCandidates(
     `SELECT i.id,i.created_at AS createdAt,COALESCE(u.email,i.email) AS email,COALESCE(p.name,u.name,i.email) AS name,${profileImageSql} AS image,
     EXISTS(SELECT 1 FROM friends f WHERE f.user_id=? AND (f.email=lower(COALESCE(u.email,i.email)) OR f.contact_user_id=u.id)) AS isFriend,u.id IS NOT NULL AS resolved
     FROM invitations i LEFT JOIN user u ON u.id=CASE WHEN i.inviter_id=? THEN i.accepted_by ELSE i.inviter_id END ${profilePersonJoins}
-    WHERE i.inviter_id IS NOT NULL AND (i.inviter_id=? OR (i.accepted_by=? AND lower(i.email)=?)) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=u.id) ${input.cursor ? "AND (i.created_at<? OR (i.created_at=? AND i.id<?))" : ""} ORDER BY i.created_at DESC,i.id DESC LIMIT 51`,
+    WHERE i.inviter_id IS NOT NULL AND (i.inviter_id=? OR (i.accepted_by=? AND lower(i.email)=?)) AND NOT EXISTS(SELECT 1 FROM user_blocks b JOIN user bu ON bu.id=b.blocked_id WHERE b.blocker_id=? AND (bu.id=u.id OR lower(bu.email)=lower(COALESCE(u.email,i.email)))) ${input.cursor ? "AND (i.created_at<? OR (i.created_at=? AND i.id<?))" : ""} ORDER BY i.created_at DESC,i.id DESC LIMIT 51`,
     ctx.user.id,
     ctx.user.id,
     ctx.user.id,

@@ -390,4 +390,28 @@ describe("suspension with a real session", () => {
     expect(again.status).toBe(200);
     expect(await sessions()).toEqual({ n: 1 });
   });
+  it("refuses the login confirmation for a session left behind by a suspension", async () => {
+    const email = "suspended-confirm@example.test";
+    const { cookie, id } = await signUp(email);
+    mail.delete(email);
+    // A session that slipped in around the suspension.
+    await run(
+      realDb,
+      "UPDATE user SET suspended_at=? WHERE id=?",
+      Date.now(),
+      id,
+    );
+    for (const [path, body] of [
+      ["/auth/confirmation/status", undefined],
+      ["/auth/confirmation/send", {}],
+      ["/auth/confirmation/verify", { code: "123456" }],
+    ] as const) {
+      const response = await request(path, body, cookie);
+      expect({ path, status: response.status }).toEqual({ path, status: 403 });
+      expect(((await response.json()) as { message: string }).message).toBe(
+        SUSPENDED_MESSAGE,
+      );
+    }
+    expect(mail.has(email)).toBe(false);
+  });
 });

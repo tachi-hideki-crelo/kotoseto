@@ -11,7 +11,7 @@ import {
   widgetCalendarInput,
   widgetDayInput,
 } from "@taskroom/api/widget-calendar";
-import { createAuth } from "@taskroom/auth";
+import { createAuth, SUSPENDED_MESSAGE } from "@taskroom/auth";
 import { emailReady } from "@taskroom/auth/email";
 import {
   confirmationStatus,
@@ -165,6 +165,13 @@ app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
     logConfirmation(c.req.param("action"), "no_session");
     return c.json({ message: "ログインをやり直してください。" }, 401);
   }
+  // A session that slipped in around a suspension cannot send or check codes.
+  const suspended = await c.env.DB.prepare(
+    "SELECT 1 FROM user WHERE id=? AND suspended_at IS NOT NULL",
+  )
+    .bind(session.user.id)
+    .first();
+  if (suspended) return c.json({ message: SUSPENDED_MESSAGE }, 403);
   const identity = {
     sessionId: session.session.id,
     userId: session.user.id,

@@ -359,6 +359,23 @@ describe("blocked users' invitations and friend requests", () => {
     });
   });
 
+  it("hides a pending invitation to a blocked person from the candidates", async () => {
+    const invite = await owner.invitations.create({
+      projectId: await project(owner),
+      email: "Member@example.test",
+      operationId: op(),
+    });
+    const candidates = async () =>
+      (await owner.friends.candidates({})).candidates.map(
+        (c) => "invitationId" in c.source && c.source.invitationId,
+      );
+    expect(await candidates()).toContain(invite.id);
+    await owner.blocks.add({ userId: "demo-member", operationId: op() });
+    expect(await candidates()).not.toContain(invite.id);
+    await owner.blocks.remove({ userId: "demo-member", operationId: op() });
+    expect(await candidates()).toContain(invite.id);
+  });
+
   it("hides an invitation sent before the block, and shows it again after unblocking", async () => {
     const invite = await member.invitations.create({
       projectId: await project(member),

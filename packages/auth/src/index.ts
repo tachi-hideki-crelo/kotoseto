@@ -19,6 +19,9 @@ import {
 } from "./email";
 import { turnstileEnabled, verifyTurnstile } from "./turnstile";
 
+// Shown when a suspended account tries to sign in or use a leftover session.
+export const SUSPENDED_MESSAGE =
+  "このアカウントは利用停止中です。お問い合わせ: info@crelo.dev";
 const DAILY_SIGNUP_CAP = 50;
 const signupDayKey = (now: number) =>
   `signup:service:day:${Math.floor(now / 86_400_000)}`;
@@ -278,10 +281,7 @@ export function createAuth(
               .bind(session.userId)
               .first<{ suspended_at: number | null }>();
             if (suspended?.suspended_at != null)
-              throw new APIError("FORBIDDEN", {
-                message:
-                  "このアカウントは利用停止中です。お問い合わせ: info@crelo.dev",
-              });
+              throw new APIError("FORBIDDEN", { message: SUSPENDED_MESSAGE });
             if (!confirmationEnabled(env))
               return { data: { ...session, emailConfirmed: true } };
             // Store reviewers cannot receive the code: exactly one configured,
