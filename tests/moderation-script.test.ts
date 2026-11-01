@@ -14,6 +14,7 @@ import {
   runCommand,
   type SqlRunner,
   safeText,
+  UNREADABLE_CHECK_MESSAGE,
 } from "../scripts/moderation";
 
 const NOW = new Date("2026-11-02T03:04:05.678Z");
@@ -463,6 +464,47 @@ describe("commands that match no row", () => {
       code: 1,
       out: NOT_FOUND_MESSAGE,
     });
+    await run("DELETE FROM reports");
+  });
+
+  it("fails closed when the pre-check output cannot be read", async () => {
+    await addReport("mod-fc", "2026-11-01T00:00:00.000Z");
+    const outputs: unknown[] = [
+      [{ results: [] }],
+      [{}],
+      [],
+      [{ results: [{ n: "x" }] }],
+      [{ results: [{ n: Number.NaN }] }],
+      [{ results: [{}] }],
+      undefined,
+    ];
+    for (const output of outputs)
+      for (const command of [
+        parse("close", "mod-fc", "resolved", "m"),
+        parse("delete-message", "mod-fc"),
+        parse("suspend", "demo-owner", "r"),
+        parse("unsuspend", "demo-owner"),
+      ]) {
+        const calls: string[][] = [];
+        const outcome = await runCommand(command, NOW, async (statements) => {
+          calls.push(statements);
+          return output as never;
+        });
+        expect(outcome).toEqual({ code: 1, out: UNREADABLE_CHECK_MESSAGE });
+        expect(calls).toHaveLength(1);
+      }
+    // A runner that throws on the pre-check also writes nothing.
+    let calls = 0;
+    await expect(
+      runCommand(parse("close", "mod-fc", "resolved", "m"), NOW, async () => {
+        calls++;
+        throw new Error("wrangler failed");
+      }),
+    ).rejects.toThrow("wrangler failed");
+    expect(calls).toBe(1);
+    expect(await first("SELECT status FROM reports WHERE id='mod-fc'")).toEqual(
+      { status: "open" },
+    );
     await run("DELETE FROM reports");
   });
 

@@ -40,6 +40,8 @@ export const USAGE = [
 ].join("\n");
 
 export const NOT_FOUND_MESSAGE = "対象が見つからないか、すでに処理済みです";
+export const UNREADABLE_CHECK_MESSAGE =
+  "確認の結果を読めませんでした。何も変更していません";
 
 const ID_PATTERN = /^[\w-]{1,100}$/;
 const TEXT_MAX_LENGTH = 500;
@@ -267,8 +269,15 @@ export async function runCommand(
   }
   const check = precheckSql(command);
   if (check) {
-    const [row] = rowsOf(await run([check]));
-    if (Number(row?.n) < 1) return { code: 1, out: NOT_FOUND_MESSAGE };
+    // Fail closed: write only when the pre-check returned a row whose `n` is
+    // a finite number of at least 1. Anything else changes nothing.
+    const checked: unknown = await run([check]);
+    const n = Array.isArray(checked)
+      ? (checked[0] as SqlResult | undefined)?.results?.[0]?.n
+      : undefined;
+    if (typeof n !== "number" || !Number.isFinite(n))
+      return { code: 1, out: UNREADABLE_CHECK_MESSAGE };
+    if (n < 1) return { code: 1, out: NOT_FOUND_MESSAGE };
   }
   const statements = commandStatements(command, now);
   const results = await run(statements);
