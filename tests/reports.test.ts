@@ -652,11 +652,13 @@ describe("reports", () => {
       ["gone", at(366)],
       ["kept-recent", at(364)],
       ["kept-open", null],
+      // Only a closed report goes: an open one keeps a stray closed_at.
+      ["kept-open-stale", at(366)],
     ] as const)
       await run(
         "INSERT INTO reports(id,reporter_id,target_user_id,reason,snapshot,status,created_at,closed_at) VALUES(?,'demo-owner','demo-member','spam','{}',?,?,?)",
         id,
-        closed ? "resolved" : "open",
+        closed && id !== "kept-open-stale" ? "resolved" : "open",
         at(400),
         closed,
       );
@@ -669,7 +671,7 @@ describe("reports", () => {
       (await all<{ id: string }>("SELECT id FROM reports ORDER BY id")).map(
         (row) => row.id,
       ),
-    ).toEqual(["kept-open", "kept-recent"]);
+    ).toEqual(["kept-open", "kept-open-stale", "kept-recent"]);
 
     // demo-leaver is reachable through an invitation, reports and then leaves.
     await owner.invitations.create({

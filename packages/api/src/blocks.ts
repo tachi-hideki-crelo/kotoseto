@@ -56,7 +56,8 @@ export async function emailBlocksUser(
 
 // True when the viewer may block this person: they share a project now, are in
 // the viewer's friends, hold a pending invitation addressed to the viewer's
-// email, or wrote a message in a project the viewer belongs to. Anyone else is
+// email, or wrote a message (deleted ones too) in a project the viewer belongs
+// to, so a former member who posted there can still be blocked. Anyone else is
 // indistinguishable from an account that does not exist.
 export function relatedPerson(
   viewerId: string,

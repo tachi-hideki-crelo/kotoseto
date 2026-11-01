@@ -200,7 +200,7 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
 export async function cleanupClosedReports(env: Env, now = new Date()) {
   try {
     await env.DB.prepare(
-      "DELETE FROM reports WHERE closed_at IS NOT NULL AND closed_at<?",
+      "DELETE FROM reports WHERE status<>'open' AND closed_at IS NOT NULL AND closed_at<?",
     )
       .bind(new Date(now.getTime() - 365 * 86_400_000).toISOString())
       .run();
