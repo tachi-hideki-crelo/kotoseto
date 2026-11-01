@@ -42,6 +42,17 @@ export async function listFriends(ctx: Context, input: { cursor?: Cursor }) {
   };
 }
 
+const NOT_FOUND = "見つかりません";
+const blockedByMe = async (ctx: Context, userId: string) =>
+  Boolean(
+    await sql(
+      ctx,
+      "SELECT 1 FROM user_blocks WHERE blocker_id=? AND blocked_id=?",
+      ctx.user.id,
+      userId,
+    ).first(),
+  );
+
 // A contact can only come from a server-verified shared project or an invitation
 // involving this account. There is no lookup of arbitrary registered addresses.
 export async function invitationFriend(
@@ -66,6 +77,8 @@ export async function invitationFriend(
     });
   const sent = row.inviterId === ctx.user.id;
   const userId = sent ? row.acceptedBy : row.inviterId;
+  if (userId && (await blockedByMe(ctx, userId)))
+    throw new ORPCError("NOT_FOUND", { message: NOT_FOUND });
   const person = userId
     ? await sql(
         ctx,
@@ -130,6 +143,8 @@ export async function addFriend(
       throw new ORPCError("FORBIDDEN", {
         message: "このメンバーを追加できません",
       });
+    if (await blockedByMe(ctx, person.userId))
+      throw new ORPCError("NOT_FOUND", { message: NOT_FOUND });
     candidate = {
       ...person,
       source: { projectId: input.projectId, userId: input.userId },
@@ -215,12 +230,13 @@ export async function invitationCandidates(
     `SELECT i.id,i.created_at AS createdAt,COALESCE(u.email,i.email) AS email,COALESCE(p.name,u.name,i.email) AS name,${imageSql} AS image,
     EXISTS(SELECT 1 FROM friends f WHERE f.user_id=? AND (f.email=lower(COALESCE(u.email,i.email)) OR f.contact_user_id=u.id)) AS isFriend,u.id IS NOT NULL AS resolved
     FROM invitations i LEFT JOIN user u ON u.id=CASE WHEN i.inviter_id=? THEN i.accepted_by ELSE i.inviter_id END ${profilePersonJoins}
-    WHERE i.inviter_id IS NOT NULL AND (i.inviter_id=? OR (i.accepted_by=? AND lower(i.email)=?)) ${input.cursor ? "AND (i.created_at<? OR (i.created_at=? AND i.id<?))" : ""} ORDER BY i.created_at DESC,i.id DESC LIMIT 51`,
+    WHERE i.inviter_id IS NOT NULL AND (i.inviter_id=? OR (i.accepted_by=? AND lower(i.email)=?)) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=u.id) ${input.cursor ? "AND (i.created_at<? OR (i.created_at=? AND i.id<?))" : ""} ORDER BY i.created_at DESC,i.id DESC LIMIT 51`,
     ctx.user.id,
     ctx.user.id,
     ctx.user.id,
     ctx.user.id,
     ctx.user.email.toLowerCase(),
+    ctx.user.id,
     ...(input.cursor
       ? [input.cursor.createdAt, input.cursor.createdAt, input.cursor.id]
       : []),
@@ -254,9 +270,10 @@ export async function receivedInvitations(
     }
   >(
     ctx,
-    `SELECT i.id,pj.name AS projectName,i.expires_at AS expiresAt,i.inviter_id AS inviterId,u.email,COALESCE(p.name,u.name) AS name,${imageSql} AS image FROM invitations i JOIN projects pj ON pj.id=i.project_id LEFT JOIN user u ON u.id=i.inviter_id ${profilePersonJoins} WHERE lower(i.email)=? AND i.accepted_by IS NULL AND i.revoked=0 AND i.expires_at>? AND NOT EXISTS(SELECT 1 FROM project_members WHERE project_id=i.project_id AND user_id=?) ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,
+    `SELECT i.id,pj.name AS projectName,i.expires_at AS expiresAt,i.inviter_id AS inviterId,u.email,COALESCE(p.name,u.name) AS name,${imageSql} AS image FROM invitations i JOIN projects pj ON pj.id=i.project_id LEFT JOIN user u ON u.id=i.inviter_id ${profilePersonJoins} WHERE lower(i.email)=? AND i.accepted_by IS NULL AND i.revoked=0 AND i.expires_at>? AND NOT EXISTS(SELECT 1 FROM project_members WHERE project_id=i.project_id AND user_id=?) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=i.inviter_id) ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,
     ctx.user.email.toLowerCase(),
     new Date().toISOString(),
+    ctx.user.id,
     ctx.user.id,
   );
   return {

@@ -194,17 +194,37 @@ export async function createInvitation(
     ],
   );
   const url = `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, result.id)}`;
-  const delivery = await deliverInvitation(ctx, result.id, url);
+  // A recipient who blocked the sender gets no mail and no live update, but the
+  // sender sees exactly what an ordinary send returns. The link itself stays
+  // valid; the invitation is only hidden from the blocker's received list.
+  const blocked = await sql(
+    ctx,
+    "SELECT 1 FROM user u JOIN user_blocks b ON b.blocker_id=u.id AND b.blocked_id=? WHERE lower(u.email)=?",
+    ctx.user.id,
+    email,
+  ).first();
+  let delivery: Awaited<ReturnType<typeof deliverInvitation>>;
+  if (blocked) {
+    await sql(
+      ctx,
+      "UPDATE invitations SET mail_status='sent',mail_attempted_at=? WHERE id=?",
+      new Date().toISOString(),
+      result.id,
+    ).run();
+    delivery = { mailStatus: "sent", mailError: null, mailRetryable: false };
+  } else delivery = await deliverInvitation(ctx, result.id, url);
   const { userId: _, ...friendCandidate } = await invitationFriend(
     ctx,
     result.id,
   );
-  const recipient = await sql(
-    ctx,
-    "SELECT id FROM user WHERE lower(email)=?",
-    email,
-  ).first<{ id: string }>();
-  if (recipient) notify(ctx, `user:${recipient.id}`);
+  if (!blocked) {
+    const recipient = await sql(
+      ctx,
+      "SELECT id FROM user WHERE lower(email)=?",
+      email,
+    ).first<{ id: string }>();
+    if (recipient) notify(ctx, `user:${recipient.id}`);
+  }
   return {
     ...result,
     url,
@@ -348,22 +368,26 @@ async function acceptInvitationRecord(
 async function invitationResult(ctx: Context, id: string, projectId: string) {
   const row = await sql(
     ctx,
-    "SELECT inviter_id AS inviterId,accepted_by AS acceptedBy,lower(email)=? AS emailMatches FROM invitations WHERE id=?",
+    "SELECT inviter_id AS inviterId,accepted_by AS acceptedBy,lower(email)=? AS emailMatches,EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id=? AND blocked_id=invitations.inviter_id) AS blocked FROM invitations WHERE id=?",
     ctx.user.email.toLowerCase(),
+    ctx.user.id,
     id,
   ).first<{
     inviterId: string | null;
     acceptedBy: string | null;
     emailMatches: number;
+    blocked: number;
   }>();
   // Only the account that consumed an invitation sent to its own email can
   // add the inviter as a friend (see invitationFriend). Link holders with a
   // different email, and members who merely opened the link, get no prompt.
+  // A blocked inviter is never offered either.
   const canAddFriend =
     row?.inviterId &&
     row.inviterId !== ctx.user.id &&
     row.acceptedBy === ctx.user.id &&
-    row.emailMatches;
+    row.emailMatches &&
+    !row.blocked;
   return {
     projectId,
     friendCandidate: canAddFriend
