@@ -479,7 +479,12 @@ describe("commands that match no row", () => {
     // suspension time.
     await run("UPDATE user SET suspended_at=NULL WHERE id='demo-outsider'");
     expect(
-      await runCommand(parse("suspend", "demo-outsider", "r"), NOW, runner, yes),
+      await runCommand(
+        parse("suspend", "demo-outsider", "r"),
+        NOW,
+        runner,
+        yes,
+      ),
     ).toMatchObject({ code: 0 });
     const suspendedAt = await first(
       "SELECT suspended_at FROM user WHERE id='demo-outsider'",
