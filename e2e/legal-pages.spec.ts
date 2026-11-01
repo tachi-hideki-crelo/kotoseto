@@ -80,12 +80,18 @@ test("the login screen opens the terms and the privacy policy in a new tab", asy
   await expect(page.getByRole("button", { name: /Googleで/ })).toBeVisible();
 });
 
-test("terms forbid abuse and promise a 24-hour review", async ({ page }) => {
+test("terms forbid abuse and aim to review reports within a day", async ({
+  page,
+}) => {
   await page.goto("/terms");
   await expect(
     page.getByRole("heading", { name: "第4条（通報とブロック）" }),
   ).toBeVisible();
-  await expect(page.getByText("通報を24時間以内に確認し")).toBeVisible();
+  await expect(
+    page.getByText(
+      "通報をできるだけ早く（目安として24時間以内に）確認し、必要に応じて",
+    ),
+  ).toBeVisible();
   for (const abuse of [
     "嫌がらせ・いじめ",
     "差別",
