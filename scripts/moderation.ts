@@ -260,6 +260,8 @@ export type Outcome = { code: 0 | 1; out: string };
 export type Confirm = (question: string) => Promise<boolean>;
 
 export const ABORTED_MESSAGE = "中止しました。何も変更していません";
+export const CLOSE_RACE_MESSAGE =
+  "この通報は、先に別の操作で閉じられていました。メモは保存していません。show で確かめてください";
 export const CONFIRM_QUESTION =
   "本番の D1 に書き込みます。よろしいですか？ (y/N)";
 
@@ -303,6 +305,25 @@ export async function runCommand(
       return { code: 1, out: ABORTED_MESSAGE };
   }
   await run(commandStatements(command, now), "write");
+  // The pre-check and the write are separate calls, so another close may land
+  // in between; then this UPDATE changed nothing. Read the row back and only
+  // claim the close when it carries this command's time and memo.
+  if (command.name === "close") {
+    const [row] = rowsOf(
+      await run([
+        inlineSql(
+          "SELECT status,resolution,closed_at FROM reports WHERE id=?",
+          [command.id],
+        ),
+      ]),
+    );
+    if (
+      row?.status !== command.status ||
+      row?.resolution !== command.memo ||
+      row?.closed_at !== now.toISOString()
+    )
+      return { code: 1, out: CLOSE_RACE_MESSAGE };
+  }
   return { code: 0, out: doneMessage(command) };
 }
 

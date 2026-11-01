@@ -6,6 +6,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ABORTED_MESSAGE,
+  CLOSE_RACE_MESSAGE,
   type Confirm,
   commandSql,
   commandStatements,
@@ -568,6 +569,29 @@ describe("commands that match no row", () => {
     await run("DELETE FROM reports");
   });
 
+  it("does not claim a close that another operation beat", async () => {
+    await addReport("mod-race", "2026-11-01T00:00:00.000Z");
+    // Someone else closes the report between the pre-check and the write.
+    const racing: SqlRunner = async (statements, mode) => {
+      if (mode === "write")
+        await run(
+          "UPDATE reports SET status='dismissed',resolution='先の対応',closed_at='2026-11-02T00:00:00.000Z' WHERE id='mod-race'",
+        );
+      return runner(statements);
+    };
+    const outcome = await runCommand(
+      parse("close", "mod-race", "resolved", "あとの対応"),
+      NOW,
+      racing,
+      yes,
+    );
+    expect(outcome).toEqual({ code: 1, out: CLOSE_RACE_MESSAGE });
+    expect(
+      await first("SELECT status,resolution FROM reports WHERE id='mod-race'"),
+    ).toEqual({ status: "dismissed", resolution: "先の対応" });
+    await run("DELETE FROM reports");
+  });
+
   it("surfaces a failed write and does not claim success", async () => {
     await addReport("mod-bad", "2026-11-01T00:00:00.000Z");
     const failing: SqlRunner = async (statements, mode) => {
@@ -718,12 +742,31 @@ describe("terminal-safe output", () => {
 describe("confirmation before a production write", () => {
   const spyRunner = () => {
     const modes: (string | undefined)[] = [];
-    const run: SqlRunner = async (_statements, mode) => {
+    const run: SqlRunner = async (statements, mode) => {
       modes.push(mode);
-      return mode === "write" ? [] : [{ results: [{ n: 1 }] }];
+      if (mode === "write") return [];
+      // The read-back after a close: the row this close just wrote.
+      if (statements[0]?.startsWith("SELECT status,resolution,closed_at"))
+        return [
+          {
+            results: [
+              {
+                status: "resolved",
+                resolution: "memo",
+                closed_at: NOW.toISOString(),
+              },
+            ],
+          },
+        ];
+      return [{ results: [{ n: 1 }] }];
     };
     return { run, modes };
   };
+  // A close reads its row back after the write; the other writes do not.
+  const writeModes = (command: ModerationCommand) =>
+    command.name === "close"
+      ? [undefined, "write", undefined]
+      : [undefined, "write"];
   const commands = [
     parse("close", "r1", "resolved", "memo"),
     parse("delete-message", "m1"),
@@ -740,7 +783,7 @@ describe("confirmation before a production write", () => {
         return true;
       });
       expect(outcome.code).toBe(0);
-      expect(modes).toEqual([undefined, "write"]);
+      expect(modes).toEqual(writeModes(command));
       expect(asked).toHaveLength(1);
       expect(asked[0]).toContain(command.name);
       expect(asked[0]).toContain(
@@ -775,7 +818,7 @@ describe("confirmation before a production write", () => {
         throw new Error("must not ask");
       };
       expect((await runCommand(command, NOW, run, confirm)).code).toBe(0);
-      expect(modes).toEqual([undefined, "write"]);
+      expect(modes).toEqual(writeModes(command));
     }
     const confirm: Confirm = async () => {
       throw new Error("must not ask");
