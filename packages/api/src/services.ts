@@ -34,6 +34,10 @@ import { completionNotice } from "./completion-notifications";
 import type { Context } from "./context";
 import { queueCalendarProject } from "./google-calendar";
 import {
+  MESSAGE_DELETION_SQL,
+  messageDeletionValues,
+} from "./message-deletion";
+import {
   profilePersonColumns,
   profilePersonJoins,
   readProfile,
@@ -1490,6 +1494,8 @@ export async function deleteMessage(
   if (previous) return previous;
   if (message.deletedAt) throw new ORPCError("NOT_FOUND");
   const now = new Date().toISOString();
+  const [deleteUpdate, deleteLinks, deleteNotifications] = MESSAGE_DELETION_SQL;
+  const deleteValues = messageDeletionValues(input.id, now);
   const result = await atomic(
     ctx,
     "message.delete",
@@ -1501,21 +1507,14 @@ export async function deleteMessage(
       // tasks survive. Erase the original text and mention identities.
       sql(
         ctx,
-        "UPDATE messages SET body=?,mentions='[]',deleted_at=?,updated_at=?,version=version+1 WHERE id=? AND project_id=? AND author_id=? AND version=? AND deleted_at IS NULL",
-        "このメッセージは削除されました。",
-        now,
-        now,
-        input.id,
+        `${deleteUpdate} AND project_id=? AND author_id=? AND version=?`,
+        ...deleteValues[0],
         message.projectId,
         ctx.user.id,
         input.version,
       ),
-      sql(
-        ctx,
-        "DELETE FROM attachment_links WHERE target_type='message' AND target_id=?",
-        input.id,
-      ),
-      sql(ctx, "DELETE FROM notifications WHERE message_id=?", input.id),
+      sql(ctx, deleteLinks, ...deleteValues[1]),
+      sql(ctx, deleteNotifications, ...deleteValues[2]),
     ],
     true,
   );
