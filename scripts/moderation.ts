@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
   MESSAGE_DELETION_SQL,
@@ -40,6 +41,7 @@ export const USAGE = [
   '  suspend <利用者ID> "<理由>"                   利用停止にする',
   "  unsuspend <利用者ID>                          利用停止を解除する",
   "--local を付けると、本番ではなくローカルの D1 に対して実行します。",
+  "本番への書き込み（close・delete-message・suspend・unsuspend）は、実行前に y/N を聞かれます。",
 ].join("\n");
 
 export const NOT_FOUND_MESSAGE = "対象が見つからないか、すでに処理済みです";
@@ -254,6 +256,12 @@ export type SqlRunner = (
   mode?: "read" | "write",
 ) => Promise<SqlResult[]>;
 export type Outcome = { code: 0 | 1; out: string };
+// Asks the operator a yes/no question and resolves true only for a clear yes.
+export type Confirm = (question: string) => Promise<boolean>;
+
+export const ABORTED_MESSAGE = "中止しました。何も変更していません";
+export const CONFIRM_QUESTION =
+  "本番の D1 に書き込みます。よろしいですか？ (y/N)";
 
 const rowsOf = (results: SqlResult[], index = 0) =>
   results[index]?.results ?? [];
@@ -262,6 +270,9 @@ export async function runCommand(
   command: ModerationCommand,
   now: Date,
   run: SqlRunner,
+  // Asked before a write to the production D1 (never for --local). Without
+  // one, a production write is refused: fail closed.
+  confirm?: Confirm,
 ): Promise<Outcome> {
   if (command.name === "list") {
     return {
@@ -286,8 +297,53 @@ export async function runCommand(
       return { code: 1, out: UNREADABLE_CHECK_MESSAGE };
     if (n < 1) return { code: 1, out: NOT_FOUND_MESSAGE };
   }
+  if (!command.local) {
+    const question = `${describeWrite(command)}\n${CONFIRM_QUESTION}`;
+    if (!confirm || !(await confirm(question)))
+      return { code: 1, out: ABORTED_MESSAGE };
+  }
   await run(commandStatements(command, now), "write");
   return { code: 0, out: doneMessage(command) };
+}
+
+// What the operator is about to do, shown before the confirmation question.
+function describeWrite(command: ModerationCommand): string {
+  switch (command.name) {
+    case "close":
+      return `命令: close  対象の通報: ${command.id}  状態: ${command.status}\nメモ: ${safeText(command.memo)}`;
+    case "delete-message":
+      return `命令: delete-message  対象の投稿: ${command.id}`;
+    case "suspend":
+      return `命令: suspend  対象の利用者: ${command.id}\n理由: ${safeText(command.reason)}`;
+    case "unsuspend":
+      return `命令: unsuspend  対象の利用者: ${command.id}`;
+    default:
+      return "";
+  }
+}
+
+export type PromptIo = {
+  input: NodeJS.ReadableStream & { isTTY?: boolean };
+  output: NodeJS.WritableStream;
+};
+
+// Reads one line from the terminal. No terminal, end of input or anything
+// other than y/yes (any case) is a no.
+export async function terminalConfirm(
+  question: string,
+  io: PromptIo = { input: process.stdin, output: process.stderr },
+): Promise<boolean> {
+  if (!io.input.isTTY) return false;
+  const rl = createInterface({ input: io.input, output: io.output });
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      rl.once("close", () => resolve(""));
+      rl.question(`${question} `, resolve);
+    });
+    return /^(y|yes)$/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
 }
 
 function doneMessage(command: ModerationCommand): string {
@@ -519,6 +575,7 @@ if (import.meta.main) {
       command,
       new Date(),
       wranglerRunner(command.local),
+      terminalConfirm,
     );
     (code === 0 ? console.log : console.error)(out);
     process.exit(code);

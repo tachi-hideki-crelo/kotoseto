@@ -1,9 +1,12 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
+import { PassThrough } from "node:stream";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  ABORTED_MESSAGE,
+  type Confirm,
   commandSql,
   commandStatements,
   formatList,
@@ -16,6 +19,7 @@ import {
   runCommand,
   type SqlRunner,
   safeText,
+  terminalConfirm,
   UNREADABLE_CHECK_MESSAGE,
   WRITE_FAILED_MESSAGE,
   type WranglerExec,
@@ -56,6 +60,7 @@ const first = <T>(query: string, ...values: unknown[]) =>
 const runner: SqlRunner = async (statements) =>
   (await db.batch(statements.map((s) => db.prepare(s)))) as never;
 const parse = (...argv: string[]) => parseCommand(argv);
+const yes: Confirm = async () => true;
 
 async function addMessage(id: string, body = "不適切な本文") {
   const at = "2026-11-01T00:00:00.000Z";
@@ -344,7 +349,7 @@ describe("generated SQL against D1", () => {
     expect(before.out).toContain("通報ID: mod-sh-r");
     expect(before.out).toContain("まだ削除されていません");
     expect(before.out).toContain('"targetName": "メンバー"');
-    await runCommand(parse("delete-message", "mod-sh1"), NOW, runner);
+    await runCommand(parse("delete-message", "mod-sh1"), NOW, runner, yes);
     const after = await runCommand(parse("show", "mod-sh-r"), NOW, runner);
     expect(after.out).toContain(`削除済み: ${NOW.toISOString()}`);
     expect(await runCommand(parse("show", "no-such"), NOW, runner)).toEqual({
@@ -439,7 +444,7 @@ describe("commands that match no row", () => {
       parse("suspend", "nope", "r"),
       parse("unsuspend", "nope"),
     ]) {
-      const outcome = await runCommand(command, NOW, spy);
+      const outcome = await runCommand(command, NOW, spy, yes);
       expect(outcome).toEqual({ code: 1, out: NOT_FOUND_MESSAGE });
     }
     // Only the pre-checks ran: each one is a SELECT.
@@ -459,12 +464,12 @@ describe("commands that match no row", () => {
     });
     // A second delete of the same message is reported, not silently accepted.
     expect(
-      await runCommand(parse("delete-message", "mod-n1"), NOW, runner),
+      await runCommand(parse("delete-message", "mod-n1"), NOW, runner, yes),
     ).toMatchObject({
       code: 0,
     });
     expect(
-      await runCommand(parse("delete-message", "mod-n1"), NOW, runner),
+      await runCommand(parse("delete-message", "mod-n1"), NOW, runner, yes),
     ).toEqual({
       code: 1,
       out: NOT_FOUND_MESSAGE,
@@ -491,20 +496,30 @@ describe("commands that match no row", () => {
         parse("unsuspend", "demo-owner"),
       ]) {
         const calls: string[][] = [];
-        const outcome = await runCommand(command, NOW, async (statements) => {
-          calls.push(statements);
-          return output as never;
-        });
+        const outcome = await runCommand(
+          command,
+          NOW,
+          async (statements) => {
+            calls.push(statements);
+            return output as never;
+          },
+          yes,
+        );
         expect(outcome).toEqual({ code: 1, out: UNREADABLE_CHECK_MESSAGE });
         expect(calls).toHaveLength(1);
       }
     // A runner that throws on the pre-check also writes nothing.
     let calls = 0;
     await expect(
-      runCommand(parse("close", "mod-fc", "resolved", "m"), NOW, async () => {
-        calls++;
-        throw new Error("wrangler failed");
-      }),
+      runCommand(
+        parse("close", "mod-fc", "resolved", "m"),
+        NOW,
+        async () => {
+          calls++;
+          throw new Error("wrangler failed");
+        },
+        yes,
+      ),
     ).rejects.toThrow("wrangler failed");
     expect(calls).toBe(1);
     expect(await first("SELECT status FROM reports WHERE id='mod-fc'")).toEqual(
@@ -519,6 +534,7 @@ describe("commands that match no row", () => {
       parse("close", "mod-ok", "resolved", "対応済み"),
       NOW,
       runner,
+      yes,
     );
     expect(outcome.code).toBe(0);
     expect(outcome.out).toContain("mod-ok");
@@ -532,7 +548,7 @@ describe("commands that match no row", () => {
       return runner(statements);
     };
     await expect(
-      runCommand(parse("close", "mod-bad", "resolved", "m"), NOW, failing),
+      runCommand(parse("close", "mod-bad", "resolved", "m"), NOW, failing, yes),
     ).rejects.toThrow(WRITE_FAILED_MESSAGE);
     expect(
       await first("SELECT status FROM reports WHERE id='mod-bad'"),
@@ -639,7 +655,11 @@ describe("wrangler runner", () => {
       return { code: 0, stdout: '[{"results":[{"n":1}]}]' };
     };
     await expect(
-      runCommand(parse("unsuspend", "u1"), NOW, wranglerRunner(true, exec)),
+      runCommand(
+        parse("unsuspend", "u1", "--local"),
+        NOW,
+        wranglerRunner(true, exec),
+      ),
     ).rejects.toThrow(WRITE_FAILED_MESSAGE);
     expect(writes).toBe(1);
   });
@@ -665,5 +685,122 @@ describe("terminal-safe output", () => {
     expect(
       formatList([{ id: "r\u001b1", created_at: "t", reason: "spam" }]),
     ).not.toContain("\u001b");
+  });
+});
+
+describe("confirmation before a production write", () => {
+  const spyRunner = () => {
+    const modes: (string | undefined)[] = [];
+    const run: SqlRunner = async (_statements, mode) => {
+      modes.push(mode);
+      return mode === "write" ? [] : [{ results: [{ n: 1 }] }];
+    };
+    return { run, modes };
+  };
+  const commands = [
+    parse("close", "r1", "resolved", "memo"),
+    parse("delete-message", "m1"),
+    parse("suspend", "u1", "reason"),
+    parse("unsuspend", "u1"),
+  ];
+
+  it("writes after a yes and shows the command and target first", async () => {
+    for (const command of commands) {
+      const { run, modes } = spyRunner();
+      const asked: string[] = [];
+      const outcome = await runCommand(command, NOW, run, async (question) => {
+        asked.push(question);
+        return true;
+      });
+      expect(outcome.code).toBe(0);
+      expect(modes).toEqual([undefined, "write"]);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain(command.name);
+      expect(asked[0]).toContain(
+        "本番の D1 に書き込みます。よろしいですか？ (y/N)",
+      );
+    }
+  });
+
+  it("does not write after a no, and refuses when no prompt is given", async () => {
+    for (const command of commands) {
+      for (const confirm of [async () => false, undefined]) {
+        const { run, modes } = spyRunner();
+        expect(await runCommand(command, NOW, run, confirm)).toEqual({
+          code: 1,
+          out: ABORTED_MESSAGE,
+        });
+        expect(modes).toEqual([undefined]);
+      }
+    }
+    expect(ABORTED_MESSAGE).toBe("中止しました。何も変更していません");
+  });
+
+  it("never asks for --local, and never for reads", async () => {
+    for (const command of [
+      parse("close", "r1", "resolved", "memo", "--local"),
+      parse("delete-message", "m1", "--local"),
+      parse("suspend", "u1", "reason", "--local"),
+      parse("unsuspend", "u1", "--local"),
+    ]) {
+      const { run, modes } = spyRunner();
+      const confirm: Confirm = async () => {
+        throw new Error("must not ask");
+      };
+      expect((await runCommand(command, NOW, run, confirm)).code).toBe(0);
+      expect(modes).toEqual([undefined, "write"]);
+    }
+    const confirm: Confirm = async () => {
+      throw new Error("must not ask");
+    };
+    await runCommand(
+      parse("list"),
+      NOW,
+      async () => [{ results: [] }],
+      confirm,
+    );
+    await runCommand(
+      parse("show", "r1"),
+      NOW,
+      async () => [{ results: [] }],
+      confirm,
+    );
+  });
+
+  it("does not ask when the pre-check finds nothing to change", async () => {
+    const confirm: Confirm = async () => {
+      throw new Error("must not ask");
+    };
+    const outcome = await runCommand(
+      parse("unsuspend", "nope"),
+      NOW,
+      async () => [{ results: [{ n: 0 }] }],
+      confirm,
+    );
+    expect(outcome).toEqual({ code: 1, out: NOT_FOUND_MESSAGE });
+  });
+
+  describe("terminalConfirm", () => {
+    const ask = async (lines: string | null, isTTY = true) => {
+      const input = new PassThrough() as PassThrough & { isTTY?: boolean };
+      input.isTTY = isTTY;
+      const output = new PassThrough();
+      const result = terminalConfirm("確認?", { input, output });
+      if (lines === null) input.end();
+      else input.write(lines);
+      return result;
+    };
+    it("accepts y and yes in any case only", async () => {
+      expect(await ask("y\n")).toBe(true);
+      expect(await ask("YES\n")).toBe(true);
+      expect(await ask(" Yes \n")).toBe(true);
+      expect(await ask("n\n")).toBe(false);
+      expect(await ask("\n")).toBe(false);
+      expect(await ask("yep\n")).toBe(false);
+      expect(await ask(null)).toBe(false);
+    });
+    it("is a no without a terminal", async () => {
+      expect(await ask("y\n", false)).toBe(false);
+    });
   });
 });
