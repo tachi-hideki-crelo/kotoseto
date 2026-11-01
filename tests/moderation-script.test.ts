@@ -740,6 +740,10 @@ describe("confirmation before a production write", () => {
       modes.push(mode);
       if (mode === "write") return [];
       // The read-back after a close: the row this close just wrote.
+      if (statements[0]?.startsWith("SELECT name,email FROM user"))
+        return [
+          { results: [{ name: "対象の人", email: "target@example.test" }] },
+        ];
       if (statements[0]?.startsWith("SELECT status,resolution,closed_at"))
         return [
           {
@@ -756,11 +760,15 @@ describe("confirmation before a production write", () => {
     };
     return { run, modes };
   };
-  // A close reads its row back after the write; the other writes do not.
+  // A close reads its row back after the write; before a production write an
+  // account command also reads who the account is.
   const writeModes = (command: ModerationCommand) =>
     command.name === "close"
       ? [undefined, "write", undefined]
-      : [undefined, "write"];
+      : !command.local &&
+          (command.name === "suspend" || command.name === "unsuspend")
+        ? [undefined, undefined, "write"]
+        : [undefined, "write"];
   const commands = [
     parse("close", "r1", "resolved", "memo"),
     parse("delete-message", "m1"),
@@ -780,6 +788,8 @@ describe("confirmation before a production write", () => {
       expect(modes).toEqual(writeModes(command));
       expect(asked).toHaveLength(1);
       expect(asked[0]).toContain(command.name);
+      if (command.name === "suspend" || command.name === "unsuspend")
+        expect(asked[0]).toContain("target@example.test");
       expect(asked[0]).toContain(
         "本番の D1 に書き込みます。よろしいですか？ (y/N)",
       );
@@ -794,7 +804,8 @@ describe("confirmation before a production write", () => {
           code: 1,
           out: ABORTED_MESSAGE,
         });
-        expect(modes).toEqual([undefined]);
+        // Only reads ran: the pre-check, and who the account is.
+        expect(modes).not.toContain("write");
       }
     }
     expect(ABORTED_MESSAGE).toBe("中止しました。何も変更していません");

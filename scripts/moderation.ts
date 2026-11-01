@@ -300,7 +300,18 @@ export async function runCommand(
     if (n < 1) return { code: 1, out: NOT_FOUND_MESSAGE };
   }
   if (!command.local) {
-    const question = `${describeWrite(command)}\n${CONFIRM_QUESTION}`;
+    // For an account, show who it is, so the operator never suspends the
+    // wrong person (or their own account) by a mistyped id.
+    let who = "";
+    if (command.name === "suspend" || command.name === "unsuspend") {
+      const [row] = rowsOf(
+        await run([
+          inlineSql("SELECT name,email FROM user WHERE id=?", [command.id]),
+        ]),
+      );
+      who = `\n対象の名前: ${safeText(String(row?.name ?? "（不明）"))}  メールアドレス: ${safeText(String(row?.email ?? "（不明）"))}`;
+    }
+    const question = `${describeWrite(command)}${who}\n${CONFIRM_QUESTION}`;
     if (!confirm || !(await confirm(question)))
       return { code: 1, out: ABORTED_MESSAGE };
   }
