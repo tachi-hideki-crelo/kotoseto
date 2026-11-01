@@ -489,7 +489,7 @@ export async function readChatStates(ctx: Context, projectId?: string) {
     ctx,
     `SELECT pm.project_id AS projectId, COALESCE(r.last_read_sequence,0) AS lastReadSequence,
       COALESCE(MAX(mp.sequence),0) AS latestSequence,
-      SUM(CASE WHEN mp.sequence>COALESCE(r.last_read_sequence,0) AND m.author_id!=pm.user_id AND m.deleted_at IS NULL THEN 1 ELSE 0 END) AS unread
+      SUM(CASE WHEN mp.sequence>COALESCE(r.last_read_sequence,0) AND m.author_id!=pm.user_id AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=pm.user_id AND b.blocked_id=m.author_id) THEN 1 ELSE 0 END) AS unread
     FROM project_members pm
     LEFT JOIN chat_read_states r ON r.project_id=pm.project_id AND r.user_id=pm.user_id
     LEFT JOIN messages m ON m.project_id=pm.project_id
@@ -804,7 +804,7 @@ function assignment(
   return [
     sql(
       ctx,
-      "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at) VALUES(?,?,?,'assignment',?,?,?,?)",
+      "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at,actor_id) SELECT ?,?,?,'assignment',?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=?)",
       crypto.randomUUID(),
       task.assigneeId,
       task.projectId,
@@ -812,6 +812,9 @@ function assignment(
       task.title,
       `assignment:${operationId}`,
       task.updatedAt,
+      ctx.user.id,
+      task.assigneeId,
+      ctx.user.id,
     ),
   ];
 }
@@ -845,13 +848,16 @@ function recurringRegistrationStatements(
     ),
     sql(
       ctx,
-      `INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at)
-       SELECT json_extract(o.value,'$.notificationId'),t.assignee_id,t.project_id,'assignment',t.id,t.title,'recurring:'||t.recurring_task_id||':'||t.recurring_occurrence,?
+      `INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at,actor_id)
+       SELECT json_extract(o.value,'$.notificationId'),t.assignee_id,t.project_id,'assignment',t.id,t.title,'recurring:'||t.recurring_task_id||':'||t.recurring_occurrence,?,?
        FROM json_each(?) o JOIN tasks t ON t.id=json_extract(o.value,'$.id')
-       WHERE t.recurring_task_id=? AND t.assignee_id IS NOT NULL AND t.assignee_id!=?`,
+       WHERE t.recurring_task_id=? AND t.assignee_id IS NOT NULL AND t.assignee_id!=?
+       AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=t.assignee_id AND b.blocked_id=?)`,
       now,
+      ctx.user.id,
       occurrences,
       recurringId,
+      ctx.user.id,
       ctx.user.id,
     ),
   ];
@@ -1403,7 +1409,7 @@ export async function createMessage(
       .map((u) =>
         sql(
           ctx,
-          "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?,?)",
+          "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at,actor_id) SELECT ?,?,?,'mention',?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=?)",
           crypto.randomUUID(),
           u,
           input.projectId,
@@ -1411,6 +1417,9 @@ export async function createMessage(
           `${ctx.user.name}さんからメンション`,
           `mention:${id}:${u}`,
           now,
+          ctx.user.id,
+          u,
+          ctx.user.id,
         ),
       ),
   ]);

@@ -88,13 +88,15 @@ async function generateDueTasks(env: Env, now: Date) {
         row.nextOccurrence,
       ),
       env.DB.prepare(
-        "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at) SELECT ?,t.assignee_id,t.project_id,'assignment',t.id,t.title,?,? FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=t.assignee_id WHERE t.id=? AND t.created_at=? AND t.assignee_id IS NOT NULL AND t.assignee_id!=?",
+        "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at,actor_id) SELECT ?,t.assignee_id,t.project_id,'assignment',t.id,t.title,?,?,? FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=t.assignee_id WHERE t.id=? AND t.created_at=? AND t.assignee_id IS NOT NULL AND t.assignee_id!=? AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=t.assignee_id AND b.blocked_id=?)",
       ).bind(
         crypto.randomUUID(),
         `recurring:${row.id}:${row.nextOccurrence}`,
         timestamp,
+        row.creatorId,
         taskId,
         timestamp,
+        row.creatorId,
         row.creatorId,
       ),
     ]);

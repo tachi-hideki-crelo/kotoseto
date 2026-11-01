@@ -450,13 +450,16 @@ export function transferStatements(
     ),
     sql(
       ctx,
-      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) SELECT ?,?,p.id,'host',?||'さんから、プロジェクト「'||p.name||'」のホストを引き継ぎました','host:'||?,? FROM projects p WHERE p.id=?",
+      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at,actor_id) SELECT ?,?,p.id,'host',?||'さんから、プロジェクト「'||p.name||'」のホストを引き継ぎました','host:'||?,?,? FROM projects p WHERE p.id=? AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=?)",
       crypto.randomUUID(),
       toUserId,
       fromName,
       operationId,
       new Date().toISOString(),
+      ctx.user.id,
       projectId,
+      toUserId,
+      ctx.user.id,
     ),
   ];
 }
