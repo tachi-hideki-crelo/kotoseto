@@ -196,7 +196,11 @@ describe("account suspension", () => {
       "workspace-main",
     );
 
-    await batch(db, UNSUSPEND_SQL, [["demo-member"]]);
+    await batch(
+      db,
+      UNSUSPEND_SQL,
+      UNSUSPEND_SQL.map(() => ["demo-member"]),
+    );
     expect((await client("demo-member").snapshot()).workspace?.id).toBe(
       "workspace-main",
     );
@@ -222,6 +226,44 @@ describe("account suspension", () => {
     } finally {
       await run(db, "UPDATE user SET deleted_at=NULL WHERE id='demo-leaver'");
     }
+  });
+  it("drops a session that slipped in during the suspension when it is lifted", async () => {
+    const unsuspend = (id: string) =>
+      batch(
+        db,
+        UNSUSPEND_SQL,
+        UNSUSPEND_SQL.map(() => [id]),
+      );
+    const session = (id: string, user: string) =>
+      run(
+        db,
+        "INSERT INTO session(id,token,user_id,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?)",
+        id,
+        `${id}-token`,
+        user,
+        Date.now(),
+        Date.now(),
+        Date.now() + 86_400_000,
+      );
+    await batch(db, SUSPEND_SQL, [
+      [7, "demo-outsider"],
+      ["demo-outsider"],
+      ["demo-outsider"],
+    ]);
+    // A sign-in that passed the check just before the suspension landed.
+    await session("race-session", "demo-outsider");
+    await session("owner-session", "demo-owner");
+    // Lifting a suspension that is not there touches nothing.
+    await unsuspend("demo-owner");
+    await unsuspend("demo-outsider");
+    expect(
+      await db
+        .prepare(
+          "SELECT (SELECT suspended_at FROM user WHERE id='demo-outsider') AS s,(SELECT COUNT(*) FROM session WHERE id='race-session') AS race,(SELECT COUNT(*) FROM session WHERE id='owner-session') AS owner",
+        )
+        .first(),
+    ).toEqual({ s: null, race: 0, owner: 1 });
+    await run(db, "DELETE FROM session WHERE id='owner-session'");
   });
 });
 
@@ -336,7 +378,11 @@ describe("suspension with a real session", () => {
     );
     expect(await sessions()).toEqual({ n: 0 });
 
-    await batch(realDb, UNSUSPEND_SQL, [[id]]);
+    await batch(
+      realDb,
+      UNSUSPEND_SQL,
+      UNSUSPEND_SQL.map(() => [id]),
+    );
     const again = await request("/auth/sign-in/email", {
       email,
       password: "test-only-password-42",

@@ -35,7 +35,12 @@ export const SUSPEND_SQL: readonly string[] = [
   "UPDATE invitations SET revoked=1 WHERE inviter_id=? AND accepted_by IS NULL AND revoked=0",
 ];
 
-// Lift a suspension. Arguments: [userId]. Revoked invitations stay revoked.
+// Lift a suspension. Arguments per statement: [userId], [userId]. A sign-in
+// that passed the check just before the suspension can still have written a
+// session after SUSPEND_SQL removed them, so the sessions go again here; only
+// when the first statement lifted a suspension (changes(), as atomic() uses).
+// Revoked invitations stay revoked.
 export const UNSUSPEND_SQL: readonly string[] = [
   "UPDATE user SET suspended_at=NULL WHERE id=? AND suspended_at IS NOT NULL",
+  "DELETE FROM session WHERE user_id=? AND changes()>0",
 ];
