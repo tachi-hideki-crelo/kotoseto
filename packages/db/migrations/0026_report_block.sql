@@ -1,6 +1,7 @@
 -- Blocking and reporting. user_blocks rows go with either user (CASCADE).
--- Reports outlive the people in them: the ids are cleared (SET NULL) while the
--- snapshot of the post stays as the operator's record. message_id and
+-- Reports outlive the people in them. Account deletion only anonymizes the
+-- user row, so the ids stay; they are cleared (SET NULL) only if a user row is
+-- actually deleted, and the snapshot of the post stays as the operator's record. message_id and
 -- project_id carry no foreign key so a report outlives the post and project.
 CREATE TABLE `reports` (
 	`id` text PRIMARY KEY,
