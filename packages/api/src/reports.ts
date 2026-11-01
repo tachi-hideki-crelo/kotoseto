@@ -37,7 +37,8 @@ async function personName(ctx: Context, userId: string) {
 
 // The server builds the record from what is stored now; nothing the client
 // sends except the ids is trusted. Anything the reporter cannot see, or has no
-// reason to report, is "not found" so a guess reveals nothing.
+// reason to report (a deleted post included), is "not found" so a guess
+// reveals nothing.
 async function resolveTarget(ctx: Context, input: ReportInput) {
   if (input.messageId === undefined) {
     if (input.targetUserId === ctx.user.id)
@@ -47,12 +48,14 @@ async function resolveTarget(ctx: Context, input: ReportInput) {
       input.targetUserId,
       ctx.user.email,
     );
-    const name = await personName(ctx, input.targetUserId);
-    const allowed = await sql(
-      ctx,
-      `SELECT 1 AS ok WHERE ${related.sql}`,
-      ...related.values,
-    ).first();
+    const [name, allowed] = await Promise.all([
+      personName(ctx, input.targetUserId),
+      sql(
+        ctx,
+        `SELECT 1 AS ok WHERE ${related.sql}`,
+        ...related.values,
+      ).first(),
+    ]);
     if (!allowed || name === null)
       throw new ORPCError("NOT_FOUND", { message: NOT_FOUND });
     return {
@@ -72,7 +75,7 @@ async function resolveTarget(ctx: Context, input: ReportInput) {
     `SELECT m.project_id AS projectId,m.author_id AS authorId,m.body,p.name AS projectName
     FROM messages m JOIN projects p ON p.id=m.project_id
     JOIN project_members pm ON pm.project_id=m.project_id AND pm.user_id=?
-    WHERE m.id=?`,
+    WHERE m.id=? AND m.deleted_at IS NULL`,
     ctx.user.id,
     input.messageId,
   ).first<{

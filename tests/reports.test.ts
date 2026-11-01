@@ -289,6 +289,25 @@ describe("reports", () => {
     expect(await all("SELECT id FROM reports")).toHaveLength(1);
   });
 
+  it("treats a deleted message as not found", async () => {
+    await addMessage("rep-msg-deleted", "削除前の本文");
+    await run(
+      "UPDATE messages SET body='このメッセージは削除されました',deleted_at=? WHERE id='rep-msg-deleted'",
+      new Date().toISOString(),
+    );
+    await expect(
+      owner.reports.create({
+        targetUserId: "demo-member",
+        messageId: "rep-msg-deleted",
+        reason: "spam",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND", message: "見つかりません" });
+    expect(
+      await all("SELECT id FROM reports WHERE message_id='rep-msg-deleted'"),
+    ).toHaveLength(0);
+  });
+
   it("reports a person reachable by invitation", async () => {
     await outsider.invitations.create({
       projectId: "project-private",
