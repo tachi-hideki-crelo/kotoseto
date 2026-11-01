@@ -127,3 +127,17 @@ it("creates the report and block tables", async () => {
     notnull: 0,
   });
 });
+
+it("indexes messages by author for the block relation lookup", async () => {
+  const { results } = await db
+    .prepare("PRAGMA index_list(messages)")
+    .all<{ name: string }>();
+  expect(results.map((index) => index.name)).toContain("message_author_idx");
+  const { results: columns } = await db
+    .prepare("PRAGMA index_info(message_author_idx)")
+    .all<{ name: string }>();
+  expect(columns.map((column) => column.name)).toEqual([
+    "author_id",
+    "project_id",
+  ]);
+});

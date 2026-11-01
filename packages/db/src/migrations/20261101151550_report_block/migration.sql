@@ -29,6 +29,7 @@ CREATE TABLE `user_blocks` (
 --> statement-breakpoint
 ALTER TABLE `notifications` ADD `actor_id` text;--> statement-breakpoint
 ALTER TABLE `user` ADD `suspended_at` integer;--> statement-breakpoint
+CREATE INDEX `message_author_idx` ON `messages` (`author_id`,`project_id`);--> statement-breakpoint
 CREATE INDEX `report_status_idx` ON `reports` (`status`,`created_at`);--> statement-breakpoint
 CREATE INDEX `report_reporter_idx` ON `reports` (`reporter_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `user_block_blocked_idx` ON `user_blocks` (`blocked_id`);

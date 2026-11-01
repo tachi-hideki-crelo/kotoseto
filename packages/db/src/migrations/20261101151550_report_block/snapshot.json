@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "fc09a17b-ff4c-4066-8ae1-4f60331fc6da",
+  "id": "41a9574b-196b-48bb-8ce1-e13d03ac7866",
   "prevIds": ["a8961746-b9ab-45f7-99a3-d5b8dbecb048"],
   "ddl": [
     {
@@ -4017,6 +4017,24 @@
       "where": null,
       "origin": "manual",
       "name": "message_project_date_idx",
+      "entityType": "indexes",
+      "table": "messages"
+    },
+    {
+      "columns": [
+        {
+          "value": "author_id",
+          "isExpression": false
+        },
+        {
+          "value": "project_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "message_author_idx",
       "entityType": "indexes",
       "table": "messages"
     },

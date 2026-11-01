@@ -43,3 +43,7 @@ CREATE INDEX `report_status_idx` ON `reports` (`status`,`created_at`);
 CREATE INDEX `report_reporter_idx` ON `reports` (`reporter_id`,`created_at`);
 --> statement-breakpoint
 CREATE INDEX `user_block_blocked_idx` ON `user_blocks` (`blocked_id`);
+
+--> statement-breakpoint
+-- relatedPerson looks up the messages a person wrote in the viewer's projects.
+CREATE INDEX `message_author_idx` ON `messages` (`author_id`,`project_id`);

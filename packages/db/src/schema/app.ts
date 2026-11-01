@@ -289,6 +289,7 @@ export const messages = sqliteTable(
   },
   (t) => [
     index("message_project_date_idx").on(t.projectId, t.createdAt),
+    index("message_author_idx").on(t.authorId, t.projectId),
     uniqueIndex("message_id_project_unique").on(t.id, t.projectId),
   ],
 );
