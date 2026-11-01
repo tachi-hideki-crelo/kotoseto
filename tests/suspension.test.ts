@@ -165,10 +165,16 @@ describe("account suspension", () => {
       },
     ];
     const production = { DB: db, APP_ENV: "production" } as Env;
+    const development = { DB: db, APP_ENV: "development" } as Env;
+    // The local dev session switcher connects with sessionId 'local'.
+    const local = [{ ...connections[0], sessionId: "local" }];
     expect((await client("demo-member").snapshot()).workspace?.id).toBe(
       "workspace-main",
     );
     expect(await authorizedSyncConnections(production, connections)).toEqual(
+      new Set([0]),
+    );
+    expect(await authorizedSyncConnections(development, local)).toEqual(
       new Set([0]),
     );
 
@@ -182,6 +188,9 @@ describe("account suspension", () => {
       status: 401,
     });
     expect(await authorizedSyncConnections(production, connections)).toEqual(
+      new Set(),
+    );
+    expect(await authorizedSyncConnections(development, local)).toEqual(
       new Set(),
     );
     expect(
