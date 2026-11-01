@@ -31,9 +31,12 @@ CREATE TABLE `user_blocks` (
 	CONSTRAINT "user_block_not_self" CHECK("blocker_id"<>"blocked_id")
 );
 --> statement-breakpoint
--- Who a notification came from; plain text, no foreign key. Only new
--- notifications carry it.
+-- Who a notification came from; plain text, no foreign key. New notifications
+-- carry it; existing mentions get their post's author below so a block removes
+-- them too. Older notifications of other kinds stay NULL.
 ALTER TABLE `notifications` ADD `actor_id` text;
+--> statement-breakpoint
+UPDATE `notifications` SET `actor_id`=(SELECT `author_id` FROM `messages` WHERE `messages`.`id`=`notifications`.`message_id`) WHERE `kind`='mention' AND `actor_id` IS NULL;
 --> statement-breakpoint
 -- Set (ms since epoch, like deleted_at) when an operator suspends the account.
 ALTER TABLE `user` ADD `suspended_at` integer;

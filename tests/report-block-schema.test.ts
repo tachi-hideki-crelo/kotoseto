@@ -141,3 +141,56 @@ it("indexes messages by author for the block relation lookup", async () => {
     "project_id",
   ]);
 });
+
+// Mentions written before 0026 have no actor_id; the migration fills it in
+// from the post's author so a block removes them too. Other kinds stay NULL.
+it("fills in who sent the mentions made before the migration", async () => {
+  const old = new Miniflare({
+    modules: true,
+    script: "export default { fetch() { return new Response('ok'); } }",
+    compatibilityDate: "2026-07-30",
+    d1Databases: ["DB"],
+  });
+  try {
+    const legacy = (await old.getD1Database("DB")) as unknown as D1Database;
+    const run = async (sql: string) => {
+      for (const statement of sql
+        .split("--> statement-breakpoint")
+        .map((s) => s.trim())
+        .filter(Boolean))
+        await legacy.prepare(statement).run();
+    };
+    const files = (await readdir("packages/db/migrations"))
+      .filter((file) => file.endsWith(".sql"))
+      .sort();
+    const at = files.indexOf("0026_report_block.sql");
+    for (const file of files.slice(0, at))
+      await run(await readFile(`packages/db/migrations/${file}`, "utf8"));
+    await run(await readFile("scripts/seed.sql", "utf8").then(splitSeed));
+    const now = new Date().toISOString();
+    await legacy
+      .prepare(
+        "INSERT INTO messages(id,project_id,author_id,body,created_at,updated_at) VALUES('legacy-post','project-web','demo-member','@owner',?,?)",
+      )
+      .bind(now, now)
+      .run();
+    await legacy
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at) VALUES('legacy-mention','demo-owner','project-web','mention','legacy-post','mention','legacy:1',?),('legacy-gone','demo-owner','project-web','mention','missing-post','gone','legacy:2',?),('legacy-assigned','demo-owner','project-web','assigned',NULL,'assigned','legacy:3',?)",
+      )
+      .bind(now, now, now)
+      .run();
+    for (const file of files.slice(at))
+      await run(await readFile(`packages/db/migrations/${file}`, "utf8"));
+    const { results } = await legacy
+      .prepare("SELECT id,actor_id AS actorId FROM notifications ORDER BY id")
+      .all();
+    expect(results).toEqual([
+      { id: "legacy-assigned", actorId: null },
+      { id: "legacy-gone", actorId: null },
+      { id: "legacy-mention", actorId: "demo-member" },
+    ]);
+  } finally {
+    await old.dispose();
+  }
+});

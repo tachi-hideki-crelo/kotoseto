@@ -56,7 +56,7 @@ Google Play のユーザー作成コンテンツの方針も、同じ内容で�
   - 索引 `(status, created_at)`、`(reporter_id, created_at)`
 - `user.suspended_at INTEGER`（利用停止の日時。ミリ秒のエポック時刻で、`deleted_at` と同じ形。NULL なら利用できる）
 - 日時の形: `reports.created_at`・`reports.closed_at`・`user_blocks.created_at` は ISO 形式のテキスト（`new Date().toISOString()`）。掃除は `closed_at` を ISO のテキストとして比べる
-- `notifications.actor_id TEXT`（通知のもとになった人。NULL を許す。これから作る通知だけに入れる）
+- `notifications.actor_id TEXT`（通知のもとになった人。NULL を許す。これから作る通知に入れる。0026 より前のメンションの通知は、投稿の書き手で補う。ほかの種類の古い通知は NULL のまま）
 
 退会（`packages/api/src/account.ts`）との関係:
 
