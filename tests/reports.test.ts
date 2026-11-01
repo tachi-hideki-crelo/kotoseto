@@ -644,6 +644,46 @@ describe("reports", () => {
     ).rejects.toMatchObject({ status: "TOO_MANY_REQUESTS" });
   });
 
+  it("never lets refused reservations at the ceiling take a login code's slot", async () => {
+    const env = { DB: db, BETTER_AUTH_SECRET: SECRET };
+    const now = Date.now();
+    const service = `mail:service:day:${Math.floor(now / 86_400_000)}`;
+    await run("DELETE FROM request_limits");
+    // One slot left in the whole day, and it belongs to login codes.
+    await run(
+      "INSERT INTO request_limits(key,count,expires_at) VALUES(?,89,?)",
+      service,
+      now + 86_400_000,
+    );
+    const refused = Array.from({ length: 8 }, () =>
+      reserveMail(env as never, "ops@example.test", now, "report", {
+        perRecipient: false,
+      }).then(
+        () => "sent",
+        () => "refused",
+      ),
+    );
+    const login = reserveMail(
+      env as never,
+      "racer@example.test",
+      now,
+      "login",
+    ).then(
+      () => "sent",
+      () => "refused",
+    );
+    expect(await Promise.all(refused)).toEqual(Array(8).fill("refused"));
+    expect(await login).toBe("sent");
+    expect(
+      (
+        await all<{ count: number }>(
+          "SELECT count FROM request_limits WHERE key=?",
+          service,
+        )
+      )[0]?.count,
+    ).toBe(90);
+  });
+
   it("drops reports a year after closing but keeps them on account deletion", async () => {
     const day = 86_400_000;
     const at = (days: number) =>

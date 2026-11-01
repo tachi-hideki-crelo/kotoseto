@@ -95,10 +95,13 @@ export async function reserveMail(
   ];
   for (const [prefix, window, max] of limits) {
     const key = `${prefix}:${Math.floor(now / window)}`;
+    // The count only goes up while it is below the limit, in one statement,
+    // so a refused reservation never holds a slot (not even briefly) that a
+    // concurrent login code could otherwise have used.
     const row = await env.DB.prepare(
-      "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+      "INSERT INTO request_limits(key,count,expires_at) SELECT ?,1,? WHERE ?>=1 ON CONFLICT(key) DO UPDATE SET count=count+1 WHERE count<? RETURNING count",
     )
-      .bind(key, now + window * 2)
+      .bind(key, now + window * 2, max, max)
       .first<{ count: number }>();
     if (row) counted.push(key);
     if (!row || row.count > max) {
