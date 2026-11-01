@@ -11,14 +11,17 @@ const mails = new Map<
   { to: string[]; subject: string; text: string }
 >();
 let mf: Miniflare, db: D1Database;
-function client(user = "demo-owner"): AppRouterClient {
+function client(
+  user = "demo-owner",
+  target: () => Miniflare = () => mf,
+): AppRouterClient {
   return createORPCClient(
     new RPCLink({
       url: "http://localhost/api/rpc",
       fetch: async (request, init) => {
         const input = new Request(request, init);
         input.headers.set("Cookie", `taskroom_dev=${user}`);
-        return mf.dispatchFetch(input.url, {
+        return target().dispatchFetch(input.url, {
           method: input.method,
           headers: Object.fromEntries(input.headers),
           body: input.method === "GET" ? undefined : await input.arrayBuffer(),
@@ -33,8 +36,8 @@ const owner = client("demo-owner"),
 const OWNER_EMAIL = "owner@example.test";
 const NOT_FOUND = { code: "NOT_FOUND", message: "見つかりません" };
 
-beforeAll(async () => {
-  mf = new Miniflare({
+async function boot(emailEnabled: boolean) {
+  const instance = new Miniflare({
     modules: [{ type: "ESModule", path: "apps/server/dist/index.js" }],
     compatibilityDate: "2026-07-30",
     compatibilityFlags: ["nodejs_compat"],
@@ -46,9 +49,13 @@ beforeAll(async () => {
       APP_ORIGIN: "http://localhost",
       BETTER_AUTH_SECRET: "local-only-block-test-secret-not-a-production-key",
       OWNER_EMAIL,
-      RESEND_API_KEY: "test-only-resend-key",
-      AUTH_MAIL_FROM: "mail@example.test",
-      AUTH_EMAIL_ENABLED: "true",
+      ...(emailEnabled
+        ? {
+            RESEND_API_KEY: "test-only-resend-key",
+            AUTH_MAIL_FROM: "mail@example.test",
+            AUTH_EMAIL_ENABLED: "true",
+          }
+        : {}),
     },
     outboundService: async (request: {
       url: string;
@@ -71,7 +78,9 @@ beforeAll(async () => {
       });
     },
   });
-  db = (await mf.getD1Database("DB")) as unknown as D1Database;
+  const database = (await instance.getD1Database(
+    "DB",
+  )) as unknown as D1Database;
   for (const file of (await readdir("packages/db/migrations"))
     .filter((file) => file.endsWith(".sql"))
     .sort())
@@ -81,15 +90,22 @@ beforeAll(async () => {
       .split("--> statement-breakpoint")
       .map((value) => value.trim())
       .filter(Boolean))
-      await db.prepare(statement).run();
+      await database.prepare(statement).run();
   for (const statement of (await readFile("scripts/seed.sql", "utf8"))
     .split(";")
     .map((value) => value.trim())
     .filter(Boolean))
-    await db.prepare(statement).run();
+    await database.prepare(statement).run();
+  return { instance, database };
+}
+let previewMf: Miniflare;
+beforeAll(async () => {
+  ({ instance: mf, database: db } = await boot(true));
+  ({ instance: previewMf } = await boot(false));
 });
 afterAll(async () => {
   await mf?.dispose();
+  await previewMf?.dispose();
 });
 beforeEach(async () => {
   mails.clear();
@@ -134,6 +150,8 @@ describe("blocked users' invitations and friend requests", () => {
     ).toBe("sent");
     expect(mailsTo(OWNER_EMAIL)).toHaveLength(0);
 
+    // Same address again: clear the per-recipient limit the first send used.
+    await db.prepare("DELETE FROM request_limits").run();
     const open = await outsider.invitations.create({
       projectId: await project(outsider, "workspace-private"),
       email: OWNER_EMAIL,
@@ -153,7 +171,7 @@ describe("blocked users' invitations and friend requests", () => {
     });
     const open = await outsider.invitations.create({
       projectId: await project(outsider, "workspace-private"),
-      email: OWNER_EMAIL,
+      email: "newcomer@example.test",
       operationId: op(),
     });
     expect(Object.keys(blocked).sort()).toEqual(Object.keys(open).sort());
@@ -164,18 +182,89 @@ describe("blocked users' invitations and friend requests", () => {
       Object.keys(open.friendCandidate).sort(),
     );
     expect(blocked.url).toMatch(/#invite=/);
+    expect(mailsTo(OWNER_EMAIL)).toHaveLength(0);
+    expect(mailsTo("newcomer@example.test")).toHaveLength(1);
     // Replaying the same operation keeps returning the same answer.
     const input = {
       projectId: await project(member),
-      email: OWNER_EMAIL,
+      email: "outsider@example.test",
       operationId: op(),
     };
     const first = await member.invitations.create(input);
-    expect(await member.invitations.create(input)).toMatchObject({
-      id: first.id,
-      mailStatus: "sent",
+    expect(await member.invitations.create(input)).toEqual(first);
+  });
+
+  it("applies the same recipient limits to a blocked recipient", async () => {
+    await owner.blocks.add({ userId: "demo-member", operationId: op() });
+    const sendTwice = async (
+      sender: AppRouterClient,
+      workspaceId: string,
+      email: string,
+    ) => {
+      const projectId = await project(sender, workspaceId);
+      const first = await sender.invitations.create({
+        projectId,
+        email,
+        operationId: op(),
+      });
+      const second = await sender.invitations.create({
+        projectId,
+        email,
+        operationId: op(),
+      });
+      return { first, second };
+    };
+    // No limit reset between the two sends: the second one trips the
+    // per-recipient limit for an ordinary address, so it must for a blocker.
+    const blocked = await sendTwice(member, "workspace-main", OWNER_EMAIL);
+    const open = await sendTwice(
+      outsider,
+      "workspace-private",
+      "newcomer@example.test",
+    );
+    expect(open.first.mailStatus).toBe("sent");
+    expect(open.second.mailStatus).toBe("failed");
+    for (const key of ["mailStatus", "mailError", "mailRetryable"] as const) {
+      expect(blocked.first[key]).toBe(open.first[key]);
+      expect(blocked.second[key]).toBe(open.second[key]);
+    }
+    expect(mailsTo(OWNER_EMAIL)).toHaveLength(0);
+    expect(mailsTo("newcomer@example.test")).toHaveLength(1);
+    // A resend answers the same way as for an ordinary address.
+    const resent = (inv: { id: string }, who: AppRouterClient) =>
+      who.invitations.resend({ id: inv.id });
+    expect(await resent(blocked.second, member)).toEqual(
+      await resent(open.second, outsider),
+    );
+    expect(mailsTo(OWNER_EMAIL)).toHaveLength(0);
+  });
+
+  it("answers a blocked recipient like any other when mail is not configured", async () => {
+    const as = (user: string) => client(user, () => previewMf);
+    const [o, m, out] = [
+      as("demo-owner"),
+      as("demo-member"),
+      as("demo-outsider"),
+    ];
+    await o.blocks.add({ userId: "demo-member", operationId: op() });
+    const blocked = await m.invitations.create({
+      projectId: await project(m),
+      email: OWNER_EMAIL,
+      operationId: op(),
     });
-    expect(mailsTo(OWNER_EMAIL)).toHaveLength(1);
+    const open = await out.invitations.create({
+      projectId: await project(out, "workspace-private"),
+      email: "newcomer@example.test",
+      operationId: op(),
+    });
+    expect(open.mailStatus).toBe("preview");
+    expect(blocked.mailStatus).toBe(open.mailStatus);
+    expect(blocked.mailError).toBe(open.mailError);
+    expect(blocked.mailRetryable).toBe(open.mailRetryable);
+    expect(
+      (await o.invitations.received({})).invitations.map((i) => i.id),
+    ).not.toContain(blocked.id);
+    expect(mailsTo(OWNER_EMAIL)).toHaveLength(0);
   });
 
   it("keeps the invitation link usable", async () => {

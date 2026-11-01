@@ -97,12 +97,22 @@ export async function deliverInvitation(ctx: Context, id: string, url: string) {
         });
     }
     await reserveMail(ctx.env, invitation.email, now.getTime(), "invitation");
-    await deliverEmail(ctx.env, {
-      email: invitation.email,
-      id: `invitation-${id}`,
-      subject: "コトセトのプロジェクトへの招待",
-      text: `${invitation.inviterName}さんから、コトセトの「${invitation.projectName}」に招待されました。\n\n次のリンクを開いてログインまたは登録すると参加できます。\n${url}\n\nリンクは、最初に開いてログインした1人が1回だけ使えます。有効期限は7日間です。心当たりがない場合は、このメールを破棄してください。`,
-    });
+    // A recipient who blocked the sender gets no mail, but every check, cap and
+    // status update above and below runs exactly as for any other address, so
+    // the sender cannot tell the difference from the result.
+    const suppressed = await sql(
+      ctx,
+      "SELECT 1 FROM user u JOIN user_blocks b ON b.blocker_id=u.id AND b.blocked_id=? WHERE lower(u.email)=?",
+      ctx.user.id,
+      invitation.email.toLowerCase(),
+    ).first();
+    if (!suppressed)
+      await deliverEmail(ctx.env, {
+        email: invitation.email,
+        id: `invitation-${id}`,
+        subject: "コトセトのプロジェクトへの招待",
+        text: `${invitation.inviterName}さんから、コトセトの「${invitation.projectName}」に招待されました。\n\n次のリンクを開いてログインまたは登録すると参加できます。\n${url}\n\nリンクは、最初に開いてログインした1人が1回だけ使えます。有効期限は7日間です。心当たりがない場合は、このメールを破棄してください。`,
+      });
     await sql(
       ctx,
       "UPDATE invitations SET mail_status='sent' WHERE id=? AND inviter_id=?",

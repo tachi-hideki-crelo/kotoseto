@@ -194,25 +194,15 @@ export async function createInvitation(
     ],
   );
   const url = `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, result.id)}`;
-  // A recipient who blocked the sender gets no mail and no live update, but the
-  // sender sees exactly what an ordinary send returns. The link itself stays
-  // valid; the invitation is only hidden from the blocker's received list.
+  // A recipient who blocked the sender gets no mail (deliverInvitation skips
+  // only the send, keeping every limit and status change) and no live update.
   const blocked = await sql(
     ctx,
     "SELECT 1 FROM user u JOIN user_blocks b ON b.blocker_id=u.id AND b.blocked_id=? WHERE lower(u.email)=?",
     ctx.user.id,
     email,
   ).first();
-  let delivery: Awaited<ReturnType<typeof deliverInvitation>>;
-  if (blocked) {
-    await sql(
-      ctx,
-      "UPDATE invitations SET mail_status='sent',mail_attempted_at=? WHERE id=?",
-      new Date().toISOString(),
-      result.id,
-    ).run();
-    delivery = { mailStatus: "sent", mailError: null, mailRetryable: false };
-  } else delivery = await deliverInvitation(ctx, result.id, url);
+  const delivery = await deliverInvitation(ctx, result.id, url);
   const { userId: _, ...friendCandidate } = await invitationFriend(
     ctx,
     result.id,
