@@ -524,6 +524,7 @@ export interface Snapshot {
   projects: Project[];
   people: (Person & { projectId: string; role: string })[];
   friendUserIds?: string[];
+  blockedUserIds?: string[];
   tasks: Task[];
   messages: Message[];
   attachments: Attachment[];

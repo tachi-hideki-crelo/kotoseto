@@ -428,6 +428,8 @@ export const notifications = sqliteTable(
     }).notNull(),
     taskId: text("task_id"),
     messageId: text("message_id"),
+    // Who the notification came from; plain text on purpose (no foreign key).
+    actorId: text("actor_id"),
     title: text().notNull(),
     eventKey: text("event_key").notNull().unique(),
     readAt: text("read_at"),
@@ -558,6 +560,58 @@ export const friends = sqliteTable(
       "friend_not_self",
       sql`${t.contactUserId} IS NULL OR ${t.contactUserId}!=${t.userId}`,
     ),
+  ],
+);
+export const userBlocks = sqliteTable(
+  "user_blocks",
+  {
+    blockerId: text("blocker_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.blockerId, t.blockedId] }),
+    index("user_block_blocked_idx").on(t.blockedId),
+    check("user_block_not_self", sql`${t.blockerId}<>${t.blockedId}`),
+  ],
+);
+export const reports = sqliteTable(
+  "reports",
+  {
+    id: text().primaryKey(),
+    reporterId: text("reporter_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    targetUserId: text("target_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    // No foreign keys: a report outlives the post and project it points at.
+    messageId: text("message_id"),
+    projectId: text("project_id"),
+    reason: text({
+      enum: ["spam", "harassment", "inappropriate", "other"],
+    }).notNull(),
+    note: text().notNull().default(""),
+    snapshot: text().notNull(),
+    status: text({ enum: ["open", "resolved", "dismissed"] })
+      .notNull()
+      .default("open"),
+    resolution: text().notNull().default(""),
+    createdAt: text("created_at").notNull(),
+    closedAt: text("closed_at"),
+  },
+  (t) => [
+    index("report_status_idx").on(t.status, t.createdAt),
+    index("report_reporter_idx").on(t.reporterId, t.createdAt),
+    check(
+      "report_reason",
+      sql`${t.reason} IN ('spam','harassment','inappropriate','other')`,
+    ),
+    check("report_status", sql`${t.status} IN ('open','resolved','dismissed')`),
   ],
 );
 export const operations = sqliteTable(

@@ -14,6 +14,13 @@ const KEPT: Record<string, string> = {
   "projects.host_id": "hosted projects are transferred or deleted first",
   "project_members.user_id": "removed by departure or project deletion",
   "friends.contact_user_id": "set to NULL explicitly",
+  "reports.reporter_id": "reports stay as operator records; SET NULL on delete",
+  "reports.target_user_id":
+    "reports stay as operator records; SET NULL on delete",
+  "user_blocks.blocker_id":
+    "rows deleted explicitly on account deletion (both sides)",
+  "user_blocks.blocked_id":
+    "rows deleted explicitly on account deletion (both sides)",
 };
 
 it("handles every table that references user", () => {

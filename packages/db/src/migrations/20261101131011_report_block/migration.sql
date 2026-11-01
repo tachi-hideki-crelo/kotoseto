@@ -1,0 +1,34 @@
+CREATE TABLE `reports` (
+	`id` text PRIMARY KEY,
+	`reporter_id` text,
+	`target_user_id` text,
+	`message_id` text,
+	`project_id` text,
+	`reason` text NOT NULL,
+	`note` text DEFAULT '' NOT NULL,
+	`snapshot` text NOT NULL,
+	`status` text DEFAULT 'open' NOT NULL,
+	`resolution` text DEFAULT '' NOT NULL,
+	`created_at` text NOT NULL,
+	`closed_at` text,
+	CONSTRAINT `fk_reports_reporter_id_user_id_fk` FOREIGN KEY (`reporter_id`) REFERENCES `user`(`id`) ON DELETE SET NULL,
+	CONSTRAINT `fk_reports_target_user_id_user_id_fk` FOREIGN KEY (`target_user_id`) REFERENCES `user`(`id`) ON DELETE SET NULL,
+	CONSTRAINT "report_reason" CHECK("reason" IN ('spam','harassment','inappropriate','other')),
+	CONSTRAINT "report_status" CHECK("status" IN ('open','resolved','dismissed'))
+);
+--> statement-breakpoint
+CREATE TABLE `user_blocks` (
+	`blocker_id` text NOT NULL,
+	`blocked_id` text NOT NULL,
+	`created_at` text NOT NULL,
+	CONSTRAINT `user_blocks_pk` PRIMARY KEY(`blocker_id`, `blocked_id`),
+	CONSTRAINT `fk_user_blocks_blocker_id_user_id_fk` FOREIGN KEY (`blocker_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_user_blocks_blocked_id_user_id_fk` FOREIGN KEY (`blocked_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
+	CONSTRAINT "user_block_not_self" CHECK("blocker_id"<>"blocked_id")
+);
+--> statement-breakpoint
+ALTER TABLE `notifications` ADD `actor_id` text;--> statement-breakpoint
+ALTER TABLE `user` ADD `suspended_at` integer;--> statement-breakpoint
+CREATE INDEX `report_status_idx` ON `reports` (`status`,`created_at`);--> statement-breakpoint
+CREATE INDEX `report_reporter_idx` ON `reports` (`reporter_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `user_block_blocked_idx` ON `user_blocks` (`blocked_id`);

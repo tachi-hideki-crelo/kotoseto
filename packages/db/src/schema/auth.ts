@@ -19,6 +19,8 @@ export const user = sqliteTable("user", {
   loginConfirmedAt: integer("login_confirmed_at", { mode: "timestamp_ms" }),
   // Set when the account was deleted; the row stays, anonymized, for references.
   deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  // Set when an operator suspended the account; NULL means it can sign in.
+  suspendedAt: integer("suspended_at", { mode: "timestamp_ms" }),
   // Created before open registration (through an invitation).
   invitedEra: integer("invited_era", { mode: "boolean" })
     .default(false)
