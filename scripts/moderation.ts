@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   MESSAGE_DELETION_SQL,
@@ -243,9 +246,13 @@ export type SqlResult = {
   results?: Record<string, unknown>[];
   success?: boolean;
 };
-// Runs statements in order and returns one result per statement, in the shape
-// of `wrangler d1 execute --json`.
-export type SqlRunner = (statements: string[]) => Promise<SqlResult[]>;
+// Runs statements in order. "read" returns one result per statement, in the
+// shape of `wrangler d1 execute --json`; "write" resolves once everything was
+// applied (its result is not used) and rejects when it was not.
+export type SqlRunner = (
+  statements: string[],
+  mode?: "read" | "write",
+) => Promise<SqlResult[]>;
 export type Outcome = { code: 0 | 1; out: string };
 
 const rowsOf = (results: SqlResult[], index = 0) =>
@@ -279,13 +286,7 @@ export async function runCommand(
       return { code: 1, out: UNREADABLE_CHECK_MESSAGE };
     if (n < 1) return { code: 1, out: NOT_FOUND_MESSAGE };
   }
-  const statements = commandStatements(command, now);
-  const results = await run(statements);
-  if (
-    results.length !== statements.length ||
-    results.some((result) => result.success === false)
-  )
-    throw new Error("D1 の実行結果が想定と違います。状態を確認してください");
+  await run(commandStatements(command, now), "write");
   return { code: 0, out: doneMessage(command) };
 }
 
@@ -408,56 +409,92 @@ const WRANGLER = fileURLToPath(
 );
 const CONFIG = "apps/server/wrangler.jsonc";
 
-export function wranglerRunner(local: boolean): SqlRunner {
-  return (statements) =>
-    new Promise((resolve, reject) => {
-      const child = spawn(
-        "node",
-        [
-          WRANGLER,
+export type WranglerExec = (
+  args: string[],
+) => Promise<{ code: number | null; stdout: string }>;
+
+const execWrangler: WranglerExec = (args) =>
+  new Promise((resolve, reject) => {
+    const child = spawn("node", [WRANGLER, ...args], {
+      cwd: ROOT,
+      // stdin and stderr stay with the operator in case wrangler asks.
+      stdio: ["inherit", "pipe", "inherit"],
+      env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+    });
+    let stdout = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, stdout }));
+  });
+
+export const WRITE_FAILED_MESSAGE =
+  "書き込みの途中で止まりました。変更は反映されていない可能性が高いですが、確実ではありません。show か list で状態を確かめてから、もう一度実行してください";
+
+// Reads (list, show, the pre-check) go through `--command --json`. Writes go
+// through `--file`: wrangler runs a remote SQL file as one unit and rolls the
+// database back if it fails, which a multi-statement `--command` is not
+// documented to do. The file lives in a fresh 0700 directory that is always
+// removed afterwards.
+export function wranglerRunner(
+  local: boolean,
+  exec: WranglerExec = execWrangler,
+): SqlRunner {
+  const target = local ? "--local" : "--remote";
+  return async (statements, mode = "read") => {
+    if (mode === "write") {
+      const dir = await mkdtemp(join(tmpdir(), "moderation-"));
+      try {
+        const file = join(dir, "write.sql");
+        await writeFile(file, `${statements.join(";\n")};\n`, { mode: 0o600 });
+        const { code, stdout } = await exec([
           "d1",
           "execute",
           "taskroom",
-          local ? "--local" : "--remote",
-          "--json",
-          "--command",
-          statements.join(";"),
+          target,
+          "--file",
+          file,
+          // Without -y a remote file run stops to ask for confirmation.
+          "-y",
           "--config",
           CONFIG,
-        ],
-        {
-          cwd: ROOT,
-          // stdin and stderr stay with the operator in case wrangler asks.
-          stdio: ["inherit", "pipe", "inherit"],
-          env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-        },
-      );
-      let stdout = "";
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => {
-        stdout += chunk;
-      });
-      child.on("error", reject);
-      child.on("close", (code) => {
+        ]);
         if (code !== 0)
-          return reject(
-            new Error(
-              `wrangler が失敗しました (終了コード ${code})${stdout.trim() ? `\n${safeText(stdout.trim())}` : ""}`,
-            ),
+          throw new Error(
+            `wrangler が失敗しました (終了コード ${code})\n${WRITE_FAILED_MESSAGE}${stdout.trim() ? `\n${safeText(stdout.trim())}` : ""}`,
           );
-        try {
-          const parsed: unknown = JSON.parse(stdout);
-          if (!Array.isArray(parsed)) throw new Error("not an array");
-          resolve(parsed as SqlResult[]);
-        } catch {
-          reject(
-            new Error(
-              `wrangler の出力を読めませんでした\n${safeText(stdout.trim())}`,
-            ),
-          );
-        }
-      });
-    });
+        return [];
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+    const { code, stdout } = await exec([
+      "d1",
+      "execute",
+      "taskroom",
+      target,
+      "--json",
+      "--command",
+      statements.join(";"),
+      "--config",
+      CONFIG,
+    ]);
+    if (code !== 0)
+      throw new Error(
+        `wrangler が失敗しました (終了コード ${code})${stdout.trim() ? `\n${safeText(stdout.trim())}` : ""}`,
+      );
+    try {
+      const parsed: unknown = JSON.parse(stdout);
+      if (!Array.isArray(parsed)) throw new Error("not an array");
+      return parsed as SqlResult[];
+    } catch {
+      throw new Error(
+        `wrangler の出力を読めませんでした\n${safeText(stdout.trim())}`,
+      );
+    }
+  };
 }
 
 function parseOrExit(argv: string[]): ModerationCommand {

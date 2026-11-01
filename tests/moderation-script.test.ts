@@ -1,4 +1,6 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -15,6 +17,9 @@ import {
   type SqlRunner,
   safeText,
   UNREADABLE_CHECK_MESSAGE,
+  WRITE_FAILED_MESSAGE,
+  type WranglerExec,
+  wranglerRunner,
 } from "../scripts/moderation";
 
 const NOW = new Date("2026-11-02T03:04:05.678Z");
@@ -520,16 +525,123 @@ describe("commands that match no row", () => {
     await run("DELETE FROM reports");
   });
 
-  it("fails when D1 reports an unsuccessful statement", async () => {
+  it("surfaces a failed write and does not claim success", async () => {
     await addReport("mod-bad", "2026-11-01T00:00:00.000Z");
-    const failing: SqlRunner = async (statements) =>
-      statements.length === 1 && statements[0].startsWith("SELECT")
-        ? runner(statements)
-        : [{ success: false }];
+    const failing: SqlRunner = async (statements, mode) => {
+      if (mode === "write") throw new Error(WRITE_FAILED_MESSAGE);
+      return runner(statements);
+    };
     await expect(
       runCommand(parse("close", "mod-bad", "resolved", "m"), NOW, failing),
-    ).rejects.toThrow(Error);
+    ).rejects.toThrow(WRITE_FAILED_MESSAGE);
+    expect(
+      await first("SELECT status FROM reports WHERE id='mod-bad'"),
+    ).toEqual({ status: "open" });
     await run("DELETE FROM reports");
+  });
+});
+
+describe("wrangler runner", () => {
+  const gone = (path: string) =>
+    stat(path).then(
+      () => false,
+      () => true,
+    );
+  type Seen = {
+    args: string[];
+    file?: string;
+    dir?: string;
+    content?: string;
+    fileMode?: number;
+  };
+  function fakeExec(code: number, stdout: (args: string[]) => string) {
+    const seen: Seen[] = [];
+    const exec: WranglerExec = async (args) => {
+      const entry: Seen = { args };
+      const at = args.indexOf("--file");
+      if (at >= 0) {
+        entry.file = args[at + 1];
+        entry.dir = dirname(entry.file);
+        entry.content = await readFile(entry.file, "utf8");
+        entry.fileMode = (await stat(entry.file)).mode & 0o777;
+      }
+      seen.push(entry);
+      return { code, stdout: stdout(args) };
+    };
+    return { exec, seen };
+  }
+
+  it("reads with --command and writes with --file in a removed temp dir", async () => {
+    const { exec, seen } = fakeExec(0, (args) =>
+      args.includes("--json") ? '[{"results":[{"n":1}],"success":true}]' : "",
+    );
+    const outcome = await runCommand(
+      parse("delete-message", "m-seam", "--local"),
+      NOW,
+      wranglerRunner(true, exec),
+    );
+    expect(outcome.code).toBe(0);
+    expect(seen).toHaveLength(2);
+    // The pre-check is a read.
+    expect(seen[0].args).toContain("--command");
+    expect(seen[0].args).toContain("--json");
+    expect(seen[0].args).not.toContain("--file");
+    // The write is a file, never --command.
+    const write = seen[1];
+    expect(write.args).toContain("--file");
+    expect(write.args).not.toContain("--command");
+    expect(write.args).toContain("--local");
+    expect(write.args).toContain("-y");
+    expect(write.args).not.toContain("--remote");
+    expect(write.file?.startsWith(tmpdir())).toBe(true);
+    expect(write.fileMode).toBe(0o600);
+    expect(write.content).toBe(
+      `${commandStatements(parse("delete-message", "m-seam"), NOW).join(";\n")};\n`,
+    );
+    expect(write.content?.split(";\n").filter(Boolean)).toHaveLength(3);
+    expect(await gone(write.dir as string)).toBe(true);
+  });
+
+  it("targets --remote only when not local, still via --file", async () => {
+    const { exec, seen } = fakeExec(0, () => "");
+    await wranglerRunner(false, exec)(["UPDATE x SET y=1"], "write");
+    expect(seen[0].args).toContain("--remote");
+    expect(seen[0].args).toContain("--file");
+    expect(seen[0].args).not.toContain("--local");
+    expect(await gone(seen[0].dir as string)).toBe(true);
+  });
+
+  it("removes the temp dir and reports when wrangler fails or throws", async () => {
+    const failed = fakeExec(1, () => "boom");
+    await expect(
+      wranglerRunner(true, failed.exec)(["UPDATE x SET y=1"], "write"),
+    ).rejects.toThrow(WRITE_FAILED_MESSAGE);
+    expect(await gone(failed.seen[0].dir as string)).toBe(true);
+
+    let dir = "";
+    const throwing: WranglerExec = async (args) => {
+      dir = dirname(args[args.indexOf("--file") + 1]);
+      throw new Error("spawn failed");
+    };
+    await expect(
+      wranglerRunner(true, throwing)(["UPDATE x SET y=1"], "write"),
+    ).rejects.toThrow("spawn failed");
+    expect(await gone(dir)).toBe(true);
+  });
+
+  it("does not report success for a failed write through runCommand", async () => {
+    let writes = 0;
+    const exec: WranglerExec = async (args) => {
+      if (args.includes("--file")) {
+        writes++;
+        return { code: 1, stdout: "" };
+      }
+      return { code: 0, stdout: '[{"results":[{"n":1}]}]' };
+    };
+    await expect(
+      runCommand(parse("unsuspend", "u1"), NOW, wranglerRunner(true, exec)),
+    ).rejects.toThrow(WRITE_FAILED_MESSAGE);
+    expect(writes).toBe(1);
   });
 });
 
