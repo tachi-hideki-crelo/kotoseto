@@ -1,0 +1,515 @@
+import { readdir, readFile } from "node:fs/promises";
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  commandSql,
+  commandStatements,
+  formatList,
+  formatReport,
+  inlineSql,
+  type ModerationCommand,
+  NOT_FOUND_MESSAGE,
+  parseCommand,
+  precheckSql,
+  runCommand,
+  type SqlRunner,
+  safeText,
+} from "../scripts/moderation";
+
+const NOW = new Date("2026-11-02T03:04:05.678Z");
+let mf: Miniflare, db: D1Database;
+
+async function migrate(target: D1Database) {
+  for (const file of (await readdir("packages/db/migrations"))
+    .filter((file) => file.endsWith(".sql"))
+    .sort())
+    for (const statement of (
+      await readFile(`packages/db/migrations/${file}`, "utf8")
+    )
+      .split("--> statement-breakpoint")
+      .map((s) => s.trim())
+      .filter(Boolean))
+      await target.prepare(statement).run();
+  for (const statement of (await readFile("scripts/seed.sql", "utf8"))
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await target.prepare(statement).run();
+}
+const run = (query: string, ...values: unknown[]) =>
+  db
+    .prepare(query)
+    .bind(...values)
+    .run();
+const first = <T>(query: string, ...values: unknown[]) =>
+  db
+    .prepare(query)
+    .bind(...values)
+    .first<T>();
+// The same shape `wrangler d1 execute --json` prints: one result per statement.
+const runner: SqlRunner = async (statements) =>
+  (await db.batch(statements.map((s) => db.prepare(s)))) as never;
+const parse = (...argv: string[]) => parseCommand(argv);
+
+async function addMessage(id: string, body = "不適切な本文") {
+  const at = "2026-11-01T00:00:00.000Z";
+  await run(
+    "INSERT INTO messages(id,project_id,author_id,body,mentions,created_at,updated_at) VALUES(?,'project-web','demo-member',?,'[\"demo-owner\"]',?,?)",
+    id,
+    body,
+    at,
+    at,
+  );
+}
+async function addReport(
+  id: string,
+  createdAt: string,
+  extra: { messageId?: string | null; status?: string } = {},
+) {
+  await run(
+    "INSERT INTO reports(id,reporter_id,target_user_id,message_id,project_id,reason,note,snapshot,status,created_at) VALUES(?,'demo-owner','demo-member',?,'project-web','harassment','ひどい内容',?,?,?)",
+    id,
+    extra.messageId ?? null,
+    JSON.stringify({ targetName: "メンバー", body: "不適切な本文" }),
+    extra.status ?? "open",
+    createdAt,
+  );
+}
+
+beforeAll(async () => {
+  mf = new Miniflare({
+    modules: true,
+    script: "export default { fetch() { return new Response('ok'); } }",
+    compatibilityDate: "2026-07-30",
+    d1Databases: ["DB"],
+  });
+  db = (await mf.getD1Database("DB")) as unknown as D1Database;
+  await migrate(db);
+});
+afterAll(async () => {
+  await mf?.dispose();
+});
+
+describe("moderation argument parsing", () => {
+  it("rejects unsafe ids and control characters", () => {
+    expect(() => parse("delete-message", "a'; DROP TABLE user;--")).toThrow(
+      Error,
+    );
+    expect(() => parse("delete-message", "a b")).toThrow(Error);
+    expect(() => parse("delete-message", "")).toThrow(Error);
+    expect(() => parse("delete-message", "x".repeat(101))).toThrow(Error);
+    expect(() => parse("show", "id\n")).toThrow(Error);
+    expect(() => parse("close", "r1", "resolved", "一行目\n二行目")).toThrow(
+      Error,
+    );
+    for (const bad of [
+      "a\tb",
+      "a\rb",
+      "a\u0000b",
+      "a\u007fb",
+      "a\u009bb",
+      "a\u202eb",
+    ])
+      expect(() => parse("suspend", "u1", bad)).toThrow(Error);
+    expect(() => parse("suspend", "u1", "x".repeat(501))).toThrow(Error);
+    expect(() => parse("suspend", "u1", "")).toThrow(Error);
+    expect(parse("suspend", "u1", "あ".repeat(500))).toMatchObject({
+      name: "suspend",
+    });
+  });
+
+  it("parses every command and the trailing --local", () => {
+    expect(parse("list")).toEqual({ name: "list", local: false });
+    expect(parse("list", "--local")).toEqual({ name: "list", local: true });
+    expect(parse("show", "rep-1_a")).toEqual({
+      name: "show",
+      id: "rep-1_a",
+      local: false,
+    });
+    expect(parse("close", "r1", "dismissed", "問題なし", "--local")).toEqual({
+      name: "close",
+      id: "r1",
+      status: "dismissed",
+      memo: "問題なし",
+      local: true,
+    });
+    expect(parse("delete-message", "m1")).toMatchObject({
+      name: "delete-message",
+      id: "m1",
+    });
+    expect(parse("suspend", "u1", "繰り返しの嫌がらせ")).toMatchObject({
+      name: "suspend",
+      reason: "繰り返しの嫌がらせ",
+    });
+    expect(parse("unsuspend", "u1")).toMatchObject({ name: "unsuspend" });
+  });
+
+  it("rejects unknown commands, wrong arity and bad statuses", () => {
+    expect(() => parseCommand([])).toThrow(Error);
+    expect(() => parse("nope")).toThrow(Error);
+    expect(() => parse("list", "extra")).toThrow(Error);
+    expect(() => parse("show")).toThrow(Error);
+    expect(() => parse("close", "r1", "done", "memo")).toThrow(Error);
+    expect(() => parse("close", "r1", "resolved")).toThrow(Error);
+    expect(() => parse("--local", "list")).toThrow(Error);
+  });
+});
+
+describe("inlineSql", () => {
+  it("escapes quotes in notes", () => {
+    expect(inlineSql("SELECT ?", ["it's"])).toBe("SELECT 'it''s'");
+    expect(inlineSql("SELECT ?", ["';DROP TABLE user;--"])).toBe(
+      "SELECT ''';DROP TABLE user;--'",
+    );
+  });
+
+  it("inlines numbers and null, and never re-scans values", () => {
+    expect(inlineSql("SELECT ?,?,?", [12, null, "a?b"])).toBe(
+      "SELECT 12,NULL,'a?b'",
+    );
+    expect(inlineSql("SELECT ?,?", ["?", "x"])).toBe("SELECT '?','x'");
+  });
+
+  it("refuses a mismatched count, bad numbers and control characters", () => {
+    expect(() => inlineSql("SELECT ?", [])).toThrow(Error);
+    expect(() => inlineSql("SELECT ?", ["a", "b"])).toThrow(Error);
+    expect(() => inlineSql("SELECT ?", [Number.NaN])).toThrow(Error);
+    expect(() => inlineSql("SELECT ?", ["a\nb"])).toThrow(Error);
+  });
+});
+
+describe("generated SQL against D1", () => {
+  it("runs the generated SQL against D1", async () => {
+    // delete-message
+    await addMessage("mod-m1");
+    await run(
+      "INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES('mod-att','project-web','demo-member','a.png','image/png',10,'objects/mod-att','h1',1,?)",
+      NOW.toISOString(),
+    );
+    await run(
+      "INSERT INTO attachment_links(attachment_id,target_type,target_id) VALUES('mod-att','message','mod-m1')",
+    );
+    await run(
+      "INSERT INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at) VALUES('mod-note','demo-owner','project-web','mention','mod-m1','通知','mod-note',?)",
+      NOW.toISOString(),
+    );
+    await db.exec(commandSql(parse("delete-message", "mod-m1"), NOW));
+    expect(
+      await first(
+        "SELECT body,mentions,deleted_at AS deletedAt,updated_at AS updatedAt,version FROM messages WHERE id='mod-m1'",
+      ),
+    ).toEqual({
+      body: "このメッセージは削除されました。",
+      mentions: "[]",
+      deletedAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+      version: 2,
+    });
+    expect(
+      await first(
+        "SELECT COUNT(*) AS n FROM attachment_links WHERE target_id='mod-m1'",
+      ),
+    ).toEqual({ n: 0 });
+    expect(
+      await first(
+        "SELECT COUNT(*) AS n FROM notifications WHERE message_id='mod-m1'",
+      ),
+    ).toEqual({ n: 0 });
+
+    // suspend: sessions and the person's unaccepted invitations go
+    await run(
+      "INSERT INTO session(id,expires_at,token,updated_at,user_id) VALUES('mod-s1',?,'mod-t1',?,'demo-member')",
+      Date.now() + 1e6,
+      Date.now(),
+    );
+    await run(
+      "INSERT INTO session(id,expires_at,token,updated_at,user_id) VALUES('mod-s2',?,'mod-t2',?,'demo-owner')",
+      Date.now() + 1e6,
+      Date.now(),
+    );
+    for (const [id, accepted] of [
+      ["mod-i1", null],
+      ["mod-i2", "demo-newcomer"],
+    ])
+      await run(
+        "INSERT INTO invitations(id,project_id,email,token_hash,expires_at,accepted_by,inviter_id,created_at) VALUES(?,'project-web',?,?,?,?,'demo-member',?)",
+        id,
+        `${id}@example.test`,
+        `hash-${id}`,
+        "2027-01-01T00:00:00.000Z",
+        accepted,
+        NOW.toISOString(),
+      );
+    await db.exec(
+      commandSql(parse("suspend", "demo-member", "it's; -- a 'reason'"), NOW),
+    );
+    expect(
+      await first<{ suspended_at: number }>(
+        "SELECT suspended_at FROM user WHERE id='demo-member'",
+      ),
+    ).toEqual({ suspended_at: NOW.getTime() });
+    expect(
+      await first(
+        "SELECT COUNT(*) AS n FROM session WHERE user_id='demo-member'",
+      ),
+    ).toEqual({ n: 0 });
+    expect(
+      await first(
+        "SELECT COUNT(*) AS n FROM session WHERE user_id='demo-owner'",
+      ),
+    ).toEqual({ n: 1 });
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT id,revoked FROM invitations WHERE id LIKE 'mod-i%' ORDER BY id",
+          )
+          .all()
+      ).results,
+    ).toEqual([
+      { id: "mod-i1", revoked: 1 },
+      { id: "mod-i2", revoked: 0 },
+    ]);
+
+    // unsuspend
+    await db.exec(commandSql(parse("unsuspend", "demo-member"), NOW));
+    expect(
+      await first("SELECT suspended_at FROM user WHERE id='demo-member'"),
+    ).toEqual({ suspended_at: null });
+
+    // close: ISO closed_at, the memo verbatim (quotes, semicolons, comment marks)
+    await addReport("mod-r1", "2026-11-01T01:00:00.000Z");
+    const memo = 'it\'s "fine"; -- ? done';
+    await db.exec(commandSql(parse("close", "mod-r1", "resolved", memo), NOW));
+    expect(
+      await first(
+        "SELECT status,resolution,closed_at AS closedAt FROM reports WHERE id='mod-r1'",
+      ),
+    ).toEqual({
+      status: "resolved",
+      resolution: memo,
+      closedAt: "2026-11-02T03:04:05.678Z",
+    });
+  });
+
+  it("lists only open reports, oldest first", async () => {
+    await run("DELETE FROM reports");
+    await addReport("mod-l3", "2026-11-01T03:00:00.000Z");
+    await addReport("mod-l1", "2026-11-01T01:00:00.000Z", {
+      messageId: "mod-m1",
+    });
+    await addReport("mod-l2", "2026-11-01T02:00:00.000Z");
+    await addReport("mod-lx", "2026-11-01T00:00:00.000Z", {
+      status: "dismissed",
+    });
+    const results = await runner(commandStatements(parse("list"), NOW));
+    expect(results[0].results?.map((r) => r.id)).toEqual([
+      "mod-l1",
+      "mod-l2",
+      "mod-l3",
+    ]);
+    expect(Object.keys(results[0].results?.[0] ?? {})).toEqual([
+      "id",
+      "created_at",
+      "reason",
+      "target_user_id",
+      "message_id",
+    ]);
+    const out = await runCommand(parse("list"), NOW, runner);
+    expect(out.code).toBe(0);
+    expect(
+      out.out.split("\n").filter((l) => l.startsWith("mod-l")),
+    ).toHaveLength(3);
+    await run("DELETE FROM reports");
+    expect(await runCommand(parse("list"), NOW, runner)).toEqual({
+      code: 0,
+      out: "開いている通報はありません",
+    });
+  });
+
+  it("shows a report with the message's current state", async () => {
+    await run("DELETE FROM reports");
+    await addMessage("mod-sh1");
+    await addReport("mod-sh-r", "2026-11-01T01:00:00.000Z", {
+      messageId: "mod-sh1",
+    });
+    const before = await runCommand(parse("show", "mod-sh-r"), NOW, runner);
+    expect(before.code).toBe(0);
+    expect(before.out).toContain("通報ID: mod-sh-r");
+    expect(before.out).toContain("まだ削除されていません");
+    expect(before.out).toContain('"targetName": "メンバー"');
+    await runCommand(parse("delete-message", "mod-sh1"), NOW, runner);
+    const after = await runCommand(parse("show", "mod-sh-r"), NOW, runner);
+    expect(after.out).toContain(`削除済み: ${NOW.toISOString()}`);
+    expect(await runCommand(parse("show", "no-such"), NOW, runner)).toEqual({
+      code: 1,
+      out: "通報が見つかりません",
+    });
+    await run("DELETE FROM reports");
+  });
+});
+
+describe("commands that match no row", () => {
+  // The first statement of each write command must change exactly the rows the
+  // pre-check counts, so the CLI never reports a success that did nothing.
+  async function changesOfFirst(command: ModerationCommand) {
+    const statements = commandStatements(command, NOW);
+    const [result] = await db.batch([db.prepare(statements[0])]);
+    return result.meta.changes;
+  }
+  async function precheck(command: ModerationCommand) {
+    const sql = precheckSql(command);
+    if (!sql) throw new Error("no pre-check");
+    return (await first<{ n: number }>(sql))?.n;
+  }
+
+  it("agrees with the first statement for every write command", async () => {
+    await run("DELETE FROM reports");
+    await addMessage("mod-z1");
+    await addMessage("mod-z2");
+    await run(
+      "UPDATE messages SET deleted_at='2026-11-01T00:00:00.000Z' WHERE id='mod-z2'",
+    );
+    await addReport("mod-zr-open", "2026-11-01T00:00:00.000Z");
+    await addReport("mod-zr-done", "2026-11-01T00:00:00.000Z", {
+      status: "resolved",
+    });
+    await run("UPDATE user SET suspended_at=1 WHERE id='demo-leaver'");
+    await run("UPDATE user SET deleted_at=1 WHERE id='demo-newcomer'");
+    const cases: [string, ModerationCommand, number][] = [
+      ["unknown message", parse("delete-message", "nope"), 0],
+      ["deleted message", parse("delete-message", "mod-z2"), 0],
+      ["live message", parse("delete-message", "mod-z1"), 1],
+      ["unknown report", parse("close", "nope", "resolved", "m"), 0],
+      ["closed report", parse("close", "mod-zr-done", "dismissed", "m"), 0],
+      ["open report", parse("close", "mod-zr-open", "dismissed", "m"), 1],
+      ["unknown user", parse("suspend", "nope", "r"), 0],
+      ["deleted user", parse("suspend", "demo-newcomer", "r"), 0],
+      ["live user", parse("suspend", "demo-outsider", "r"), 1],
+      ["unknown user (unsuspend)", parse("unsuspend", "nope"), 0],
+      ["not suspended", parse("unsuspend", "demo-owner"), 0],
+      ["suspended", parse("unsuspend", "demo-leaver"), 1],
+    ];
+    for (const [label, command, expected] of cases) {
+      expect({ label, n: await precheck(command) }).toEqual({
+        label,
+        n: expected,
+      });
+    }
+    // Statement 1 itself: 0 rows for the no-op cases, 1 for the live ones.
+    // (Run after the pre-checks because they change the data.)
+    for (const [label, command, expected] of cases) {
+      if (
+        command.name === "unsuspend" &&
+        expected === 0 &&
+        label === "not suspended"
+      )
+        continue; // UPDATE ... WHERE id=? matches the row even when already NULL
+      expect({ label, changes: await changesOfFirst(command) }).toEqual({
+        label,
+        changes: expected,
+      });
+    }
+  });
+
+  it("prints a clear message, exits 1 and writes nothing", async () => {
+    await run("DELETE FROM reports");
+    await addMessage("mod-n1");
+    await addReport("mod-n-closed", "2026-11-01T00:00:00.000Z", {
+      status: "dismissed",
+    });
+    await run(
+      "UPDATE reports SET resolution='元のメモ',closed_at='2026-10-31T00:00:00.000Z' WHERE id='mod-n-closed'",
+    );
+    const writes: string[][] = [];
+    const spy: SqlRunner = (statements) => {
+      writes.push(statements);
+      return runner(statements);
+    };
+    for (const command of [
+      parse("delete-message", "nope"),
+      parse("close", "nope", "resolved", "m"),
+      parse("close", "mod-n-closed", "resolved", "上書き"),
+      parse("suspend", "nope", "r"),
+      parse("unsuspend", "nope"),
+    ]) {
+      const outcome = await runCommand(command, NOW, spy);
+      expect(outcome).toEqual({ code: 1, out: NOT_FOUND_MESSAGE });
+    }
+    // Only the pre-checks ran: each one is a SELECT.
+    expect(writes).toHaveLength(5);
+    for (const statements of writes) {
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toMatch(/^SELECT COUNT/);
+    }
+    expect(
+      await first(
+        "SELECT status,resolution,closed_at AS closedAt FROM reports WHERE id='mod-n-closed'",
+      ),
+    ).toEqual({
+      status: "dismissed",
+      resolution: "元のメモ",
+      closedAt: "2026-10-31T00:00:00.000Z",
+    });
+    // A second delete of the same message is reported, not silently accepted.
+    expect(
+      await runCommand(parse("delete-message", "mod-n1"), NOW, runner),
+    ).toMatchObject({
+      code: 0,
+    });
+    expect(
+      await runCommand(parse("delete-message", "mod-n1"), NOW, runner),
+    ).toEqual({
+      code: 1,
+      out: NOT_FOUND_MESSAGE,
+    });
+    await run("DELETE FROM reports");
+  });
+
+  it("reports success for matching rows", async () => {
+    await addReport("mod-ok", "2026-11-01T00:00:00.000Z");
+    const outcome = await runCommand(
+      parse("close", "mod-ok", "resolved", "対応済み"),
+      NOW,
+      runner,
+    );
+    expect(outcome.code).toBe(0);
+    expect(outcome.out).toContain("mod-ok");
+    await run("DELETE FROM reports");
+  });
+
+  it("fails when D1 reports an unsuccessful statement", async () => {
+    await addReport("mod-bad", "2026-11-01T00:00:00.000Z");
+    const failing: SqlRunner = async (statements) =>
+      statements.length === 1 && statements[0].startsWith("SELECT")
+        ? runner(statements)
+        : [{ success: false }];
+    await expect(
+      runCommand(parse("close", "mod-bad", "resolved", "m"), NOW, failing),
+    ).rejects.toThrow(Error);
+    await run("DELETE FROM reports");
+  });
+});
+
+describe("terminal-safe output", () => {
+  it("shows control characters as visible escapes", () => {
+    expect(safeText("a\u001b[31mred\u009b\u202eb")).toBe(
+      "a\\u{001b}[31mred\\u{009b}\\u{202e}b",
+    );
+    expect(safeText("一行目\n二行目\t字下げ")).toBe("一行目\n二行目\t字下げ");
+    const out = formatReport({
+      id: "r1",
+      status: "open",
+      reason: "other",
+      note: "\u001b]0;pwned\u0007",
+      snapshot: JSON.stringify({ body: "x\u009by" }),
+      message_id: null,
+      target_user_id: "u1",
+    });
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: asserting none are left
+    expect(out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+    expect(
+      formatList([{ id: "r\u001b1", created_at: "t", reason: "spam" }]),
+    ).not.toContain("\u001b");
+  });
+});
