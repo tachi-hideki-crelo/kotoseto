@@ -43,10 +43,10 @@ export async function codeDigest(secret: string, value: string) {
 }
 // Count reservations, including uncertain delivery, to stay below Resend Free's
 // daily quota. Recipient keys contain a keyed hash rather than an address.
-// Anonymous-reachable pools have daily sub-caps (30+15+25) so at least 20 of
-// the shared 90 always remain for verified users' login codes. Operator report
-// notices (pool cap 20) add to the shared count but stop at 70 of 90, so the
-// 20 reserved for login codes stay intact even when every pool is used.
+// Every pool except login also stops at 70 of the shared 90 (the pool caps
+// 30+15+25 for the anonymous-reachable pools and 20 for operator report
+// notices only bound each pool), so at least 20 of the 90 always remain for
+// verified users' login codes, whatever order the other pools fill in.
 export type MailPool = "login" | "signup" | "reset" | "invitation" | "report";
 const POOL_CAPS: Record<MailPool, number | null> = {
   login: null,
@@ -57,8 +57,15 @@ const POOL_CAPS: Record<MailPool, number | null> = {
   // pass perRecipient:false and only the pool and service caps apply.
   report: 20,
 };
-// Pools that must leave part of the shared daily count to login codes.
-const SERVICE_CEILING: Partial<Record<MailPool, number>> = { report: 70 };
+// Only login may use the last 20 of the shared daily 90.
+const SERVICE_CAP = 90;
+const SERVICE_CEILING: Record<MailPool, number> = {
+  login: SERVICE_CAP,
+  signup: SERVICE_CAP - 20,
+  reset: SERVICE_CAP - 20,
+  invitation: SERVICE_CAP - 20,
+  report: SERVICE_CAP - 20,
+};
 export async function reserveMail(
   env: EmailConfig,
   email: string,
@@ -84,7 +91,7 @@ export async function reserveMail(
     ...(cap === null
       ? []
       : ([[`mail:pool:${pool}:day`, 86_400_000, cap]] as const)),
-    ["mail:service:day", 86_400_000, SERVICE_CEILING[pool] ?? 90],
+    ["mail:service:day", 86_400_000, SERVICE_CEILING[pool]],
   ];
   for (const [prefix, window, max] of limits) {
     const key = `${prefix}:${Math.floor(now / window)}`;

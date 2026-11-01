@@ -582,6 +582,49 @@ describe("reports", () => {
     expect(await count(pool)).toBe(1);
   });
 
+  it("keeps the login reserve whichever order the other pools fill in", async () => {
+    const env = { DB: db, BETTER_AUTH_SECRET: SECRET };
+    const now = Date.now();
+    const service = `mail:service:day:${Math.floor(now / 86_400_000)}`;
+    const serviceCount = async () =>
+      (
+        await all<{ count: number }>(
+          "SELECT count FROM request_limits WHERE key=?",
+          service,
+        )
+      )[0]?.count;
+    for (let index = 0; index < 20; index++)
+      await reserveMail(env as never, "ops@example.test", now, "report", {
+        perRecipient: false,
+      });
+    for (const [pool, cap] of [
+      ["signup", 30],
+      ["reset", 15],
+      ["invitation", 25],
+    ] as const)
+      for (let index = 0; index <= cap; index++)
+        await reserveMail(
+          env as never,
+          `order-${pool}-${index}@example.test`,
+          now,
+          pool,
+        ).catch(() => undefined);
+    // 20 report mails left room for only 50 of the anonymous pools' 70.
+    expect(await serviceCount()).toBe(70);
+    await reserveMail(env as never, "login-0@example.test", now, "login");
+    for (let index = 1; index < 20; index++)
+      await reserveMail(
+        env as never,
+        `login-${index}@example.test`,
+        now,
+        "login",
+      );
+    expect(await serviceCount()).toBe(90);
+    await expect(
+      reserveMail(env as never, "login-20@example.test", now, "login"),
+    ).rejects.toMatchObject({ status: "TOO_MANY_REQUESTS" });
+  });
+
   it("drops reports a year after closing but keeps them on account deletion", async () => {
     const day = 86_400_000;
     const at = (days: number) =>
