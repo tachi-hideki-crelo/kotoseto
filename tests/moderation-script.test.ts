@@ -412,12 +412,6 @@ describe("commands that match no row", () => {
     // Statement 1 itself: 0 rows for the no-op cases, 1 for the live ones.
     // (Run after the pre-checks because they change the data.)
     for (const [label, command, expected] of cases) {
-      if (
-        command.name === "unsuspend" &&
-        expected === 0 &&
-        label === "not suspended"
-      )
-        continue; // UPDATE ... WHERE id=? matches the row even when already NULL
       expect({ label, changes: await changesOfFirst(command) }).toEqual({
         label,
         changes: expected,

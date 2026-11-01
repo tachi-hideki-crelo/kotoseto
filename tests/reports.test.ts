@@ -455,6 +455,24 @@ describe("reports", () => {
       operationId: op(),
     });
     expect(await all("SELECT 1 FROM user_blocks")).toHaveLength(0);
+    // Sending the same open report again with block adds only the block.
+    const again = await owner.reports.create({
+      targetUserId: "demo-member",
+      messageId: "rep-msg-5",
+      reason: "harassment",
+      block: true,
+      operationId: op(),
+    });
+    expect(
+      await all<{ id: string }>(
+        "SELECT id FROM reports WHERE message_id='rep-msg-5'",
+      ),
+    ).toEqual([{ id: again.id }]);
+    expect(
+      await all(
+        "SELECT 1 FROM user_blocks WHERE blocker_id='demo-owner' AND blocked_id='demo-member'",
+      ),
+    ).toHaveLength(1);
   });
 
   it("keeps the report when the mail fails and logs no content", async () => {

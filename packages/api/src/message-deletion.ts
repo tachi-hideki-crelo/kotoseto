@@ -37,5 +37,5 @@ export const SUSPEND_SQL: readonly string[] = [
 
 // Lift a suspension. Arguments: [userId]. Revoked invitations stay revoked.
 export const UNSUSPEND_SQL: readonly string[] = [
-  "UPDATE user SET suspended_at=NULL WHERE id=?",
+  "UPDATE user SET suspended_at=NULL WHERE id=? AND suspended_at IS NOT NULL",
 ];
