@@ -8,7 +8,7 @@
 - ブロックしても、相手の招待は取り消さない（相手に知られないため）。ブロックされた人が送った招待は、ふつうの上限を数えたうえで、メールを送らず、ブロックした人の「届いた招待」にも出さない。
 - 通報のメールの枠は1日20通。確認コード以外のメール（登録・再設定・招待・通報）は、全体の90通のうち70通で止まり、確認コード用の20通を残す。枠を超えた日の通報は、保存したままメールを出さない（`report_mail_skipped`）ので、毎日 `bun run moderation list` で確かめる。
 - 未確認: 通報・ブロックの画面は、この PR に含まない。Web は PR 2、アプリ（iOS と Android）は PR 3 で入れる。それまで、利用者が通報とブロックを使う手段は無い。ログイン画面の同意の文と、利用停止中のログインの文の画面での確認も、PR 2・3 で行う。
-- 未確認: 本番のメールの実際の届き方（Resend 経由で `info@crelo.dev` に通報の知らせが届くこと、迷惑メールに入らないこと）。本番に反映したあと、持ち主のテスト通報で確かめる。本番への反映は、マージの前にマイグレーション `0026_report_block.sql` を `bun run db:migrate:remote` で適用し、そのあとに新しい Worker を公開する。
+- 未確認: 本番のメールの実際の届き方（Resend 経由で `info@crelo.dev` に通報の知らせが届くこと、迷惑メールに入らないこと）。本番に反映したあと、持ち主のテスト通報で確かめる。本番への反映は、マージの前にマイグレーション `packages/db/migrations/0026_report_block.sql` を `bun run db:migrate:remote` で適用し、そのあとに新しい Worker を公開する（`db:migrate:remote` が流すのは `apps/server/wrangler.jsonc` の `migrations_dir` にある `packages/db/migrations/` だけ。drizzle 側の `packages/db/src/migrations/20261101151550_report_block/` は、スキーマの差分を作るための生成物で、本番には流さない）。
 
 ## Turnstile を本番で有効にした（2026-10-31。Web と Android 実機で確認済み、iOS 実機は未確認）
 
