@@ -55,8 +55,10 @@ export function blockStatements(ctx: Context, blockedId: string) {
     ),
     sql(
       ctx,
-      "DELETE FROM friends WHERE user_id=? AND contact_user_id=?",
+      // Rows saved only by address (a pending invitation) carry no user id.
+      "DELETE FROM friends WHERE user_id=? AND (contact_user_id=? OR lower(email)=(SELECT lower(email) FROM user WHERE id=?))",
       ctx.user.id,
+      blockedId,
       blockedId,
     ),
   ];

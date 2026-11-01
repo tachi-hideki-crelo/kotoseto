@@ -162,6 +162,28 @@ describe("blocked users' invitations and friend requests", () => {
     expect(await received()).toContain(open.id);
   });
 
+  it("refuses to add an email-only candidate who belongs to a blocked user", async () => {
+    // A pending invitation has no user id yet, only the address.
+    const invite = await owner.invitations.create({
+      projectId: await project(owner),
+      email: "member@example.test",
+      operationId: op(),
+    });
+    await owner.blocks.add({ userId: "demo-member", operationId: op() });
+    await expect(
+      owner.friends.add({ invitationId: invite.id, operationId: op() }),
+    ).rejects.toMatchObject(NOT_FOUND);
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM friends WHERE user_id='demo-owner'",
+          )
+          .first<{ n: number }>()
+      )?.n,
+    ).toBe(0);
+  });
+
   it("shows the same result to the inviter as an unblocked invite", async () => {
     await owner.blocks.add({ userId: "demo-member", operationId: op() });
     const blocked = await member.invitations.create({

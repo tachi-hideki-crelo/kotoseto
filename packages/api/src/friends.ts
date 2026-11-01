@@ -155,6 +155,17 @@ export async function addFriend(
       values: [input.projectId, ctx.user.id, input.projectId, input.userId],
     };
   }
+  // A pending invitation has no user id yet; refuse by address as well.
+  if (
+    !candidate.userId &&
+    (await sql(
+      ctx,
+      "SELECT 1 FROM user_blocks b JOIN user u ON u.id=b.blocked_id WHERE b.blocker_id=? AND lower(u.email)=?",
+      ctx.user.id,
+      candidate.email.toLowerCase(),
+    ).first())
+  )
+    throw new ORPCError("NOT_FOUND", { message: NOT_FOUND });
   if (
     candidate.email.toLowerCase() === ctx.user.email.toLowerCase() ||
     candidate.userId === ctx.user.id

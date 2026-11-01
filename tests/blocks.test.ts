@@ -126,6 +126,24 @@ describe("blocks", () => {
     expect((await client("demo-member").snapshot()).blockedUserIds).toEqual([]);
   });
 
+  it("removes friend rows stored only by the blocked person's email", async () => {
+    const now = new Date().toISOString();
+    await run(
+      "INSERT INTO friends(id,user_id,email,contact_user_id,created_at) VALUES('friend-email-only','demo-owner','Member@Example.test',NULL,?),('friend-email-keep','demo-owner','outsider@example.test',NULL,?),('friend-email-reverse','demo-member','owner@example.test',NULL,?)",
+      now,
+      now,
+      now,
+    );
+    await owner.blocks.add({ userId: "demo-member", operationId: op() });
+    expect(
+      (
+        await all<{ id: string }>(
+          "SELECT id FROM friends WHERE id LIKE 'friend-email-%' ORDER BY id",
+        )
+      ).map((r) => r.id),
+    ).toEqual(["friend-email-keep", "friend-email-reverse"]);
+  });
+
   it("removes the friend row and the blocked user's notifications", async () => {
     const now = new Date().toISOString();
     await run(
