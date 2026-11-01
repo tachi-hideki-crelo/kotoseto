@@ -283,11 +283,20 @@ describe("generated SQL against D1", () => {
       { id: "mod-i2", revoked: 0 },
     ]);
 
-    // unsuspend
+    // unsuspend: a session that slipped in during the suspension goes, and
+    // changes() also works when the statements run as one script
+    await run(
+      "INSERT INTO session(id,expires_at,token,updated_at,user_id) VALUES('mod-s3',?,'mod-t3',?,'demo-member')",
+      Date.now() + 1e6,
+      Date.now(),
+    );
+    await db.exec(commandSql(parse("unsuspend", "demo-owner"), NOW));
     await db.exec(commandSql(parse("unsuspend", "demo-member"), NOW));
     expect(
-      await first("SELECT suspended_at FROM user WHERE id='demo-member'"),
-    ).toEqual({ suspended_at: null });
+      await first(
+        "SELECT (SELECT suspended_at FROM user WHERE id='demo-member') AS s,(SELECT COUNT(*) FROM session WHERE user_id='demo-member') AS member,(SELECT COUNT(*) FROM session WHERE user_id='demo-owner') AS owner",
+      ),
+    ).toEqual({ s: null, member: 0, owner: 1 });
 
     // close: ISO closed_at, the memo verbatim (quotes, semicolons, comment marks)
     await addReport("mod-r1", "2026-11-01T01:00:00.000Z");
