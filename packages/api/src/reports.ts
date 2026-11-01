@@ -111,6 +111,24 @@ async function resolveTarget(ctx: Context, input: ReportInput) {
   };
 }
 
+// What users typed (the note, the post, names) goes into the mail on one line:
+// line breaks, tabs and other control or direction characters are shown as
+// escapes, so a reporter cannot fake the id or command lines below.
+function oneLine(text: string): string {
+  return text.replace(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+    /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+    (char) =>
+      char === "\n"
+        ? "\\n"
+        : char === "\r"
+          ? "\\r"
+          : char === "\t"
+            ? "\\t"
+            : `\\u{${char.codePointAt(0)?.toString(16).padStart(4, "0")}}`,
+  );
+}
+
 function mailText(
   id: string,
   input: ReportInput,
@@ -121,12 +139,12 @@ function mailText(
   return [
     `通報ID: ${id}`,
     `理由: ${REPORT_REASON_LABELS[input.reason]}`,
-    `詳しい内容: ${input.note || "（なし）"}`,
+    `詳しい内容: ${input.note ? oneLine(input.note) : "（なし）"}`,
     "",
-    `通報された人: ${snapshot.targetName}`,
-    `プロジェクト: ${snapshot.projectName ?? "（なし）"}`,
-    `投稿の本文: ${snapshot.body ?? "（投稿なし）"}`,
-    `添付: ${snapshot.attachments.length ? snapshot.attachments.join("、") : "（なし）"}`,
+    `通報された人: ${oneLine(snapshot.targetName)}`,
+    `プロジェクト: ${snapshot.projectName === null ? "（なし）" : oneLine(snapshot.projectName)}`,
+    `投稿の本文: ${snapshot.body === null ? "（投稿なし）" : oneLine(snapshot.body)}`,
+    `添付: ${snapshot.attachments.length ? snapshot.attachments.map(oneLine).join("、") : "（なし）"}`,
     "",
     `reporter_id: ${reporterId}`,
     `target_user_id: ${target.targetId}`,

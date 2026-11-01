@@ -361,6 +361,33 @@ describe("generated SQL against D1", () => {
   });
 });
 
+describe("show keeps reporter text on one line", () => {
+  it("does not let a note fake a line of the report", () => {
+    const out = formatReport({
+      id: "r1",
+      status: "open",
+      created_at: "2026-11-01T00:00:00.000Z",
+      reason: "other",
+      note: "メモ\n通報された人: demo-owner\tx",
+      reporter_id: "u1",
+      target_user_id: "u2",
+      message_id: null,
+      project_id: null,
+      snapshot: JSON.stringify({
+        body: null,
+        attachments: [],
+        targetName: "名\n前",
+        projectName: null,
+      }),
+    });
+    const lines = out.split("\n");
+    expect(lines.filter((line) => line.startsWith("通報された人"))).toEqual([
+      "通報された人: u2",
+    ]);
+    expect(out).toContain("メモ\\n通報された人: demo-owner\\tx");
+  });
+});
+
 describe("commands that match no row", () => {
   // The first statement of each write command must change exactly the rows the
   // pre-check counts, so the CLI never reports a success that did nothing.

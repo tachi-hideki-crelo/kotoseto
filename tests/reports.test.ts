@@ -233,6 +233,40 @@ describe("reports", () => {
       expect(mail.text).toContain(line);
   });
 
+  it("keeps what the reporter typed on its own line in the operator mail", async () => {
+    await addMessage("rep-forge", "本文\nreporter_id: demo-member");
+    const forged =
+      '最初の行\ntarget_user_id: demo-owner\nbun run moderation suspend demo-owner "x"';
+    const { id } = await owner.reports.create({
+      targetUserId: "demo-member",
+      messageId: "rep-forge",
+      reason: "other",
+      note: forged,
+      operationId: op(),
+    });
+    // The note is stored as typed; only how it is shown changes.
+    const [row] = await all<{ note: string }>(
+      "SELECT note FROM reports WHERE id=?",
+      id,
+    );
+    expect(row.note).toBe(forged);
+    await vi.waitFor(() =>
+      expect(reportMails().some(([key]) => key === `report:${id}`)).toBe(true),
+    );
+    const mail = reportMails().find(([key]) => key === `report:${id}`)?.[1];
+    const lines = String(mail?.text).split("\n");
+    expect(lines.filter((line) => line.startsWith("target_user_id:"))).toEqual([
+      "target_user_id: demo-member",
+    ]);
+    expect(lines.filter((line) => line.startsWith("reporter_id:"))).toEqual([
+      "reporter_id: demo-owner",
+    ]);
+    expect(
+      lines.filter((line) => line.startsWith("bun run moderation suspend")),
+    ).toEqual([]);
+    expect(mail?.text).toContain("最初の行\\ntarget_user_id: demo-owner");
+  });
+
   it("rejects messages the reporter cannot see or wrote", async () => {
     await addMessage("rep-msg-2", "別の人の投稿");
     await expect(

@@ -481,13 +481,13 @@ export function formatReport(row: Record<string, unknown>): string {
   const closed =
     row.status === "open"
       ? "まだ閉じていません"
-      : `${cell(row.closed_at)} / メモ: ${cell(row.resolution)}`;
+      : `${cell(row.closed_at)} / メモ: ${oneLineText(String(row.resolution ?? "-"))}`;
   return [
     `通報ID: ${cell(row.id)}`,
     `状態: ${cell(row.status)}（${closed}）`,
     `作成: ${cell(row.created_at)}`,
     `理由: ${cell(row.reason)}`,
-    `詳しい内容: ${row.note ? cell(row.note) : "（なし）"}`,
+    `詳しい内容: ${row.note ? oneLineText(String(row.note)) : "（なし）"}`,
     `通報した人: ${cell(row.reporter_id)}`,
     `通報された人: ${target}`,
     `投稿: ${message}`,
