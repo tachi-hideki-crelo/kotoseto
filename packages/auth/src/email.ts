@@ -45,35 +45,44 @@ export async function codeDigest(secret: string, value: string) {
 // daily quota. Recipient keys contain a keyed hash rather than an address.
 // Anonymous-reachable pools have daily sub-caps (30+15+25) so at least 20 of
 // the shared 90 always remain for verified users' login codes.
-export type MailPool = "login" | "signup" | "reset" | "invitation";
+export type MailPool = "login" | "signup" | "reset" | "invitation" | "report";
 const POOL_CAPS: Record<MailPool, number | null> = {
   login: null,
   signup: 30,
   reset: 15,
   invitation: 25,
+  // Operator notices for user reports; sent to one fixed address, so callers
+  // pass perRecipient:false and only the pool and service caps apply.
+  report: 20,
 };
 export async function reserveMail(
   env: EmailConfig,
   email: string,
   now: number,
   pool: MailPool,
+  options: { perRecipient?: boolean } = {},
 ) {
-  const recipient = await codeDigest(
-    env.BETTER_AUTH_SECRET,
-    `mail:${email.toLowerCase()}`,
-  );
+  const perRecipient = options.perRecipient !== false;
+  const recipient = perRecipient
+    ? await codeDigest(env.BETTER_AUTH_SECRET, `mail:${email.toLowerCase()}`)
+    : "";
   const cap = POOL_CAPS[pool];
   // A rejected request gives back every count it took, so a pool or global cap
   // never uses up the recipient's own minute and hour limits.
   const counted: string[] = [];
-  for (const [prefix, window, max] of [
-    [`mail:recipient:${recipient}:minute`, 60_000, 1],
-    [`mail:recipient:${recipient}:hour`, 3_600_000, 5],
+  const limits: (readonly [string, number, number])[] = [
+    ...(perRecipient
+      ? ([
+          [`mail:recipient:${recipient}:minute`, 60_000, 1],
+          [`mail:recipient:${recipient}:hour`, 3_600_000, 5],
+        ] as const)
+      : []),
     ...(cap === null
       ? []
       : ([[`mail:pool:${pool}:day`, 86_400_000, cap]] as const)),
     ["mail:service:day", 86_400_000, 90],
-  ] as const) {
+  ];
+  for (const [prefix, window, max] of limits) {
     const key = `${prefix}:${Math.floor(now / window)}`;
     const row = await env.DB.prepare(
       "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",

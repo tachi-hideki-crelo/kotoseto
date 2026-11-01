@@ -12,6 +12,7 @@ const config = z
       APP_ENV: z.literal("production"),
       APP_ORIGIN: z.url(),
       OWNER_EMAIL: z.email(),
+      REPORT_MAIL_TO: z.email(),
       CLOUDFLARE_ACCOUNT_ID: z
         .string()
         .regex(/^[a-f0-9]{32}$/)

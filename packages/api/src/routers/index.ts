@@ -12,6 +12,7 @@ import {
   operationSchema,
   profileSaveSchema,
   projectEmojiSchema,
+  REPORT_REASONS,
   SUMMARY_CARD_COMPAT_IDS,
   statusSchema,
   taskCreationSchema,
@@ -79,6 +80,7 @@ import {
   listRecurringTasks,
   setRecurringActive,
 } from "../recurring";
+import { createReport } from "../reports";
 import {
   activeAttachmentLinkSql,
   attachmentCutoff,
@@ -319,6 +321,25 @@ export const appRouter = {
       .input(operationSchema.extend({ userId: idSchema }).strict())
       .handler(({ context, input }) =>
         runService("block.remove", context, () => removeBlock(context, input)),
+      ),
+  },
+  reports: {
+    create: p
+      .input(
+        operationSchema
+          .extend({
+            targetUserId: idSchema,
+            messageId: idSchema.optional(),
+            reason: z.enum(REPORT_REASONS),
+            note: z.string().trim().max(1000).default(""),
+            block: z.boolean().default(false),
+          })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("report.create", context, () =>
+          createReport(context, input),
+        ),
       ),
   },
   account: {

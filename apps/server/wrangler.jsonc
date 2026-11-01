@@ -19,6 +19,7 @@
     "OWNER_EMAIL": "crelo1119@gmail.com",
     "AUTH_MAIL_FROM": "kotoseto@crelo.dev",
     "AUTH_EMAIL_ENABLED": "true",
+    "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
     "ANDROID_RELEASE": "{\"version\":\"0.1.50\",\"versionCode\":51,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.50/8a2b8deea17cd69181ad42818af279109ebcf2e54ba8d75f4c7ac775aa741701.apk\",\"sha256\":\"8a2b8deea17cd69181ad42818af279109ebcf2e54ba8d75f4c7ac775aa741701\",\"notes\":\"Android でメールアドレスの新規登録ができなかった不具合を直しました。ロボットではないことの確認が、画面からはみ出さないようにしました。\"}",

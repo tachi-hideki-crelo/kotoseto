@@ -196,6 +196,20 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
     .run();
 }
 
+// Reports are the operator's record; a year after being closed they go.
+export async function cleanupClosedReports(env: Env, now = new Date()) {
+  try {
+    await env.DB.prepare(
+      "DELETE FROM reports WHERE closed_at IS NOT NULL AND closed_at<?",
+    )
+      .bind(new Date(now.getTime() - 365 * 86_400_000).toISOString())
+      .run();
+  } catch {
+    console.error(JSON.stringify({ event: "report_cleanup_failed" }));
+    throw new Error("ReportCleanupFailed");
+  }
+}
+
 export async function dailyMaintenance(env: Env) {
   const failed: string[] = [];
   for (const step of [
@@ -204,6 +218,7 @@ export async function dailyMaintenance(env: Env) {
     { name: "mobile", run: cleanupMobile },
     { name: "profile_avatars", run: cleanupProfileAvatars },
     { name: "unconfirmed_users", run: cleanupUnconfirmedUsers },
+    { name: "closed_reports", run: cleanupClosedReports },
   ]) {
     try {
       await step.run(env);
@@ -239,6 +254,7 @@ export function maintenanceErrorCode(error: unknown) {
       "AttachmentCleanupFailed",
       "ProfileAvatarCleanupFailed",
       "TaskCleanupFailed",
+      "ReportCleanupFailed",
       "BackupConfigurationMissing",
       "BackupEmptyExport",
       "BackupExportFailed",

@@ -16,6 +16,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
+  REPORT_MAIL_TO?: string;
   REVIEW_ACCOUNT_EMAIL?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
