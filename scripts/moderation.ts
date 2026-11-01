@@ -228,7 +228,7 @@ export function precheckSql(command: ModerationCommand): string | null {
       );
     case "suspend":
       return inlineSql(
-        "SELECT COUNT(*) AS n FROM user WHERE id=? AND deleted_at IS NULL",
+        "SELECT COUNT(*) AS n FROM user WHERE id=? AND deleted_at IS NULL AND suspended_at IS NULL",
         [command.id],
       );
     case "unsuspend":

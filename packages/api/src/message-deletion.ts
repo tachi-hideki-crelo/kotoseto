@@ -30,7 +30,7 @@ export function messageDeletionValues(
 // Sessions go so a signed-in client is cut off at once; pending invitations the
 // person sent are revoked so nothing from them can still be accepted.
 export const SUSPEND_SQL: readonly string[] = [
-  "UPDATE user SET suspended_at=? WHERE id=? AND deleted_at IS NULL",
+  "UPDATE user SET suspended_at=? WHERE id=? AND deleted_at IS NULL AND suspended_at IS NULL",
   "DELETE FROM session WHERE user_id=?",
   "UPDATE invitations SET revoked=1 WHERE inviter_id=? AND accepted_by IS NULL AND revoked=0",
 ];

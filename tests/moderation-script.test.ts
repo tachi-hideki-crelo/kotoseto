@@ -397,6 +397,7 @@ describe("commands that match no row", () => {
       ["unknown user", parse("suspend", "nope", "r"), 0],
       ["deleted user", parse("suspend", "demo-newcomer", "r"), 0],
       ["live user", parse("suspend", "demo-outsider", "r"), 1],
+      ["already suspended", parse("suspend", "demo-leaver", "r"), 0],
       ["unknown user (unsuspend)", parse("unsuspend", "nope"), 0],
       ["not suspended", parse("unsuspend", "demo-owner"), 0],
       ["suspended", parse("unsuspend", "demo-leaver"), 1],
@@ -474,6 +475,27 @@ describe("commands that match no row", () => {
       code: 1,
       out: NOT_FOUND_MESSAGE,
     });
+    // Suspending an already-suspended account is refused and keeps the first
+    // suspension time.
+    await run("UPDATE user SET suspended_at=NULL WHERE id='demo-outsider'");
+    expect(
+      await runCommand(parse("suspend", "demo-outsider", "r"), NOW, runner, yes),
+    ).toMatchObject({ code: 0 });
+    const suspendedAt = await first(
+      "SELECT suspended_at FROM user WHERE id='demo-outsider'",
+    );
+    expect(
+      await runCommand(
+        parse("suspend", "demo-outsider", "r"),
+        new Date(NOW.getTime() + 60_000),
+        runner,
+        yes,
+      ),
+    ).toEqual({ code: 1, out: NOT_FOUND_MESSAGE });
+    expect(
+      await first("SELECT suspended_at FROM user WHERE id='demo-outsider'"),
+    ).toEqual(suspendedAt);
+    await run("UPDATE user SET suspended_at=NULL WHERE id='demo-outsider'");
     await run("DELETE FROM reports");
   });
 
