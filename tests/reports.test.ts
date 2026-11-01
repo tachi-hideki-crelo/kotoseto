@@ -545,6 +545,43 @@ describe("reports", () => {
     ).rejects.toMatchObject({ status: "TOO_MANY_REQUESTS" });
   });
 
+  it("keeps the 20 login-code reserve: reports stop at 70 of the daily 90", async () => {
+    const env = { DB: db, BETTER_AUTH_SECRET: SECRET };
+    const now = Date.now();
+    const service = `mail:service:day:${Math.floor(now / 86_400_000)}`;
+    const pool = `mail:pool:report:day:${Math.floor(now / 86_400_000)}`;
+    const count = async (key: string) =>
+      (
+        await all<{ count: number }>(
+          "SELECT count FROM request_limits WHERE key=?",
+          key,
+        )
+      )[0]?.count;
+    await run(
+      "INSERT INTO request_limits(key,count,expires_at) VALUES(?,70,?)",
+      service,
+      now + 86_400_000,
+    );
+    await expect(
+      reserveMail(env as never, "ops@example.test", now, "report", {
+        perRecipient: false,
+      }),
+    ).rejects.toMatchObject({ status: "TOO_MANY_REQUESTS" });
+    // Every count the refused reservation took is given back.
+    expect(await count(service)).toBe(70);
+    expect(await count(pool)).toBe(0);
+    // Login codes may still use the reserve.
+    await reserveMail(env as never, "member@example.test", now, "login");
+    expect(await count(service)).toBe(71);
+    // Below the ceiling a report reservation still succeeds and counts.
+    await run("UPDATE request_limits SET count=69 WHERE key=?", service);
+    await reserveMail(env as never, "ops@example.test", now, "report", {
+      perRecipient: false,
+    });
+    expect(await count(service)).toBe(70);
+    expect(await count(pool)).toBe(1);
+  });
+
   it("drops reports a year after closing but keeps them on account deletion", async () => {
     const day = 86_400_000;
     const at = (days: number) =>
