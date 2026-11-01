@@ -281,7 +281,11 @@ export function PrivacyPolicy() {
         このポリシーは、必要に応じて改定することがあります。大切な変更は、本サービスの画面などでお知らせします。
       </p>
 
-      <p className="legal-date">制定日：2026年10月31日</p>
+      <p className="legal-date">
+        制定日：2026年10月31日
+        <br />
+        2026年11月1日改定
+      </p>
     </LegalPage>
   );
 }
