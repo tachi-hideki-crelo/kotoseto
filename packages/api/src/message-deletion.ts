@@ -39,6 +39,8 @@ export const SUSPEND_SQL: readonly string[] = [
 // that passed the check just before the suspension can still have written a
 // session after SUSPEND_SQL removed them, so the sessions go again here; only
 // when the first statement lifted a suspension (changes(), as atomic() uses).
+// A session written after this batch is a sign-in to an account that is no
+// longer suspended, so it is left alone.
 // Revoked invitations stay revoked.
 export const UNSUSPEND_SQL: readonly string[] = [
   "UPDATE user SET suspended_at=NULL WHERE id=? AND suspended_at IS NOT NULL",
