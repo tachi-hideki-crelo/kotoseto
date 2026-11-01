@@ -504,7 +504,11 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WRANGLER = fileURLToPath(
   new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url),
 );
-const CONFIG = "apps/server/wrangler.jsonc";
+// --local works on the same database as the dev server (bun run dev).
+const database = (local: boolean) =>
+  local
+    ? { name: "taskroom-local", config: "apps/server/wrangler.dev.jsonc" }
+    : { name: "taskroom", config: "apps/server/wrangler.jsonc" };
 
 export type WranglerExec = (
   args: string[],
@@ -540,6 +544,7 @@ export function wranglerRunner(
   exec: WranglerExec = execWrangler,
 ): SqlRunner {
   const target = local ? "--local" : "--remote";
+  const db = database(local);
   return async (statements, mode = "read") => {
     if (mode === "write") {
       const dir = await mkdtemp(join(tmpdir(), "moderation-"));
@@ -549,14 +554,14 @@ export function wranglerRunner(
         const { code, stdout } = await exec([
           "d1",
           "execute",
-          "taskroom",
+          db.name,
           target,
           "--file",
           file,
           // Without -y a remote file run stops to ask for confirmation.
           "-y",
           "--config",
-          CONFIG,
+          db.config,
         ]);
         if (code !== 0)
           throw new Error(
@@ -570,13 +575,13 @@ export function wranglerRunner(
     const { code, stdout } = await exec([
       "d1",
       "execute",
-      "taskroom",
+      db.name,
       target,
       "--json",
       "--command",
       statements.join(";"),
       "--config",
-      CONFIG,
+      db.config,
     ]);
     if (code !== 0)
       throw new Error(

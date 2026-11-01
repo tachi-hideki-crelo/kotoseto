@@ -663,6 +663,27 @@ describe("wrangler runner", () => {
     expect(await gone(write.dir as string)).toBe(true);
   });
 
+  it("uses the dev server's database for --local and production otherwise", async () => {
+    const pick = (args: string[]) => ({
+      database: args[2],
+      config: args[args.indexOf("--config") + 1],
+    });
+    for (const mode of [undefined, "write"] as const) {
+      const local = fakeExec(0, () => '[{"results":[],"success":true}]');
+      await wranglerRunner(true, local.exec)(["SELECT 1"], mode);
+      expect(pick(local.seen[0].args)).toEqual({
+        database: "taskroom-local",
+        config: "apps/server/wrangler.dev.jsonc",
+      });
+      const remote = fakeExec(0, () => '[{"results":[],"success":true}]');
+      await wranglerRunner(false, remote.exec)(["SELECT 1"], mode);
+      expect(pick(remote.seen[0].args)).toEqual({
+        database: "taskroom",
+        config: "apps/server/wrangler.jsonc",
+      });
+    }
+  });
+
   it("targets --remote only when not local, still via --file", async () => {
     const { exec, seen } = fakeExec(0, () => "");
     await wranglerRunner(false, exec)(["UPDATE x SET y=1"], "write");

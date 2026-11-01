@@ -381,7 +381,7 @@ Google Play Consoleの「データの削除」欄（アカウントとデータ�
 
 ### 対応のコマンド
 
-`bun run moderation <命令> [--local]`（`scripts/moderation.ts`）。何も付けないと本番の D1（`wrangler d1 execute taskroom --remote`）に、`--local` を付けるとローカルの D1 に実行します。本番で実行する前に、`[本番の D1 に対して実行します]` の表示を確かめます。本番への書き込み（`close`・`delete-message`・`suspend`・`unsuspend`）は、対象を確かめたあと、書き込む前に、命令と対象を表示して「本番の D1 に書き込みます。よろしいですか？ (y/N)」と聞かれます。`y` か `yes`（大文字小文字は問いません）だけが進み、それ以外（Enter だけ、端末が無い、入力が途中で終わる）は「中止しました。何も変更していません」で終了コード1になり、何も書きません。`suspend`・`unsuspend` では、対象の名前とメールアドレスも表示するので、自分のアカウントなど違う人でないことを確かめてから答えます。`--local` では聞かれません。
+`bun run moderation <命令> [--local]`（`scripts/moderation.ts`）。何も付けないと本番の D1（`wrangler d1 execute taskroom --remote`）に、`--local` を付けると、開発サーバー（`bun run dev`）と同じローカルの D1（`taskroom-local`、`apps/server/wrangler.dev.jsonc`）に実行します。本番で実行する前に、`[本番の D1 に対して実行します]` の表示を確かめます。本番への書き込み（`close`・`delete-message`・`suspend`・`unsuspend`）は、対象を確かめたあと、書き込む前に、命令と対象を表示して「本番の D1 に書き込みます。よろしいですか？ (y/N)」と聞かれます。`y` か `yes`（大文字小文字は問いません）だけが進み、それ以外（Enter だけ、端末が無い、入力が途中で終わる）は「中止しました。何も変更していません」で終了コード1になり、何も書きません。`suspend`・`unsuspend` では、対象の名前とメールアドレスも表示するので、自分のアカウントなど違う人でないことを確かめてから答えます。`--local` では聞かれません。
 
 | 命令 | すること |
 |---|---|
