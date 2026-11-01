@@ -165,7 +165,8 @@ export async function downloadAvatar(ctx: Context, id: string) {
   });
 }
 export async function cleanupProfileAvatars(env: Env, now = new Date()) {
-  // 11 D1 queries at most: the existing daily steps consume at most 39.
+  // 11 D1 queries at most: the other daily steps (closed reports included)
+  // consume at most 38.
   // Keep the combined maintenance invocation within the free-tier limit of 50.
   const old =
     await env.DB.prepare(`SELECT a.id,a.object_key FROM profile_avatars a

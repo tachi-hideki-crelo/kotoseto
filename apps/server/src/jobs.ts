@@ -50,8 +50,9 @@ export async function reminders(env: Env, now = new Date()) {
 }
 export async function cleanupAttachments(env: Env, now = new Date()) {
   // Sized so the whole daily maintenance (including the unconfirmed-account
-  // step) stays within the free plan's 50 D1 statements per invocation.
-  const cleanupBatchSize = 13;
+  // and closed-report steps) stays within the free plan's 50 D1 statements per
+  // invocation. Each file takes two statements.
+  const cleanupBatchSize = 12;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,
   ).toISOString();
