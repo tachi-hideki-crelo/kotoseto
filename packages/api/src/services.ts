@@ -312,21 +312,25 @@ export async function snapshot(
   summaryCardsVersion?: 2,
 ): Promise<Snapshot> {
   await bootstrapWorkspace(ctx);
-  const blocked = rows<{ userId: string }>(
-    ctx,
-    "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
-    ctx.user.id,
-  );
-  const projects = await rows<Project>(
-    ctx,
-    `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,
-    ctx.user.id,
-  );
-  const workspace = await sql(
-    ctx,
-    "SELECT w.id,w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.id LIMIT 1",
-    ctx.user.id,
-  ).first<{ id: string; name: string }>();
+  // Started together and awaited together so a failure in one can never leave
+  // another query rejecting unhandled.
+  const [blocked, projects, workspace] = await Promise.all([
+    rows<{ userId: string }>(
+      ctx,
+      "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
+      ctx.user.id,
+    ),
+    rows<Project>(
+      ctx,
+      `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,
+      ctx.user.id,
+    ),
+    sql(
+      ctx,
+      "SELECT w.id,w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.id LIMIT 1",
+      ctx.user.id,
+    ).first<{ id: string; name: string }>(),
+  ]);
   const layoutRecord = workspace
     ? await sql(
         ctx,
@@ -361,7 +365,7 @@ export async function snapshot(
     })),
     people: [],
     friendUserIds: [],
-    blockedUserIds: (await blocked).map((row) => row.userId),
+    blockedUserIds: blocked.map((row) => row.userId),
     tasks: [],
     messages: [],
     attachments: [],
