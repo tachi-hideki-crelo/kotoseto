@@ -94,6 +94,7 @@ beforeEach(async () => {
     "DELETE FROM friends WHERE user_id IN ('demo-owner','demo-member')",
   );
   await run("DELETE FROM notifications WHERE id LIKE 'note-%'");
+  await run("DELETE FROM invitations WHERE id LIKE 'inv-%'");
 });
 
 describe("blocks", () => {
@@ -157,7 +158,7 @@ describe("blocks", () => {
     ).toEqual(["note-no-actor", "note-from-other", "note-to-member"].sort());
   });
 
-  it("revokes pending email invitations from the blocked user only", async () => {
+  it("keeps pending invitations from the blocked user unrevoked", async () => {
     const now = new Date();
     const future = new Date(now.getTime() + 86_400_000).toISOString();
     const invite = (
@@ -195,9 +196,10 @@ describe("blocks", () => {
         )
       ).map((r) => [r.id, r.revoked]),
     );
+    // Revoking would show the inviter that they were blocked.
     expect(states).toEqual({
-      "inv-to-owner": 1,
-      "inv-to-owner-case": 1,
+      "inv-to-owner": 0,
+      "inv-to-owner-case": 0,
       "inv-to-other": 0,
       "inv-from-other": 0,
       "inv-accepted": 0,
@@ -262,6 +264,52 @@ describe("blocks", () => {
       ).resolves.toEqual({ ok: true });
     } finally {
       await run("DELETE FROM friends WHERE id='friend-only'");
+    }
+  });
+
+  it("lets the blocker still fetch the blocked person's avatar", async () => {
+    const id = "7b1c1f43-3f8e-4b3a-9a3a-0a1b2c3d4e5f";
+    await (await mf.getR2Bucket("FILES")).put(
+      "profiles/block-test/avatar",
+      new Uint8Array([1, 2, 3]),
+    );
+    const now = new Date().toISOString();
+    await run(
+      "INSERT INTO profile_avatars(id,user_id,mime,size,object_key,hash,ready,created_at) VALUES(?,'demo-outsider','image/png',3,'profiles/block-test/avatar','hash',1,?)",
+      id,
+      now,
+    );
+    await run(
+      "INSERT INTO user_profiles(user_id,name,avatar_id,version,updated_at) VALUES('demo-outsider',NULL,?,1,?)",
+      id,
+      now,
+    );
+    await run(
+      "INSERT INTO friends(id,user_id,email,contact_user_id,created_at) VALUES('friend-avatar','demo-owner','outsider@example.test','demo-outsider',?)",
+      now,
+    );
+    const get = async (user: string, url: string) => {
+      const response = await mf.dispatchFetch(`http://localhost${url}`, {
+        headers: { Cookie: `taskroom_dev=${user}` },
+      });
+      await response.arrayBuffer();
+      return response.status;
+    };
+    try {
+      await owner.blocks.add({ userId: "demo-outsider", operationId: op() });
+      // Blocking removed the friend row, the only relation they had.
+      expect(
+        await count(
+          "SELECT COUNT(*) AS n FROM friends WHERE id='friend-avatar'",
+        ),
+      ).toBe(0);
+      const [blocked] = await owner.blocks.list();
+      expect(blocked.image).toBe(`/api/profile/avatars/${id}`);
+      expect(await get("demo-owner", blocked.image ?? "")).toBe(200);
+      expect(await get("demo-newcomer", blocked.image ?? "")).toBe(404);
+    } finally {
+      await run("DELETE FROM user_profiles WHERE user_id='demo-outsider'");
+      await run("DELETE FROM profile_avatars WHERE user_id='demo-outsider'");
     }
   });
 

@@ -36,7 +36,8 @@ export function relatedPerson(
 }
 
 // Blocking is one batch: record it, drop what the person caused for the
-// viewer, withdraw their pending email invitations and remove the friend row.
+// viewer and remove the friend row. Their pending invitations are left alone
+// (revoking would show them the block); they are only hidden from the viewer.
 export function blockStatements(ctx: Context, blockedId: string) {
   return [
     sql(
@@ -50,12 +51,6 @@ export function blockStatements(ctx: Context, blockedId: string) {
       ctx,
       "DELETE FROM notifications WHERE user_id=? AND actor_id=?",
       ctx.user.id,
-      blockedId,
-    ),
-    sql(
-      ctx,
-      "UPDATE invitations SET revoked=1 WHERE lower(email)=? AND inviter_id=? AND accepted_by IS NULL AND revoked=0",
-      ctx.user.email.toLowerCase(),
       blockedId,
     ),
     sql(

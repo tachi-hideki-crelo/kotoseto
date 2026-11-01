@@ -31,7 +31,7 @@
 ## Review Focus
 
 - 退会したあとの人（`退会したユーザー`）が書いた、残っている投稿の投稿者をブロック・通報する: 投稿のプロジェクトに自分がいれば成功すること（Task 2、Task 5）。
-- ブロックした相手が、ブロックの前に送った、まだ受け入れていない招待のリンク（`#invite=`）: リンクから自分で参加するのは止めないので、取り消しはメールアドレスあての招待だけにすること（Task 4）。
+- ブロックした相手が、ブロックの前に送った、まだ受け入れていない招待のリンク（`#invite=`）: リンクから自分で参加するのは止めない。メールアドレスあての招待も取り消さず、「届いた招待」に出さないだけにすること（Task 4）。
 - 利用停止の人が Google でログインし直す: セッションの作成で拒否され、ログインできないこと（Task 6）。
 - 同じ通報を、通信のやり直しで 2 回送る（同じ `operationId`）／違う `operationId` で 2 回送る: どちらも通報は 1 件、メールは 1 通であること（Task 5）。
 - 持ち主のコマンドに、引用符や改行を含むメモ・理由を渡す: SQL が壊れず、そのままの文字が保存されること（Task 7）。
@@ -45,7 +45,7 @@
 3. **ブロックできる相手**: 「同じプロジェクトにいる」「友だち」「その人からの招待が届いている」「自分がいるプロジェクトにその人の投稿がある」のどれか。設計書の「相手が退会済みでもできる」は、4 つ目で満たす。通報の「人」も同じ条件にする。
 4. **通報のメールの送信の上限**: 既存の `reserveMail` は宛先ごとに 1 分 1 通・1 時間 5 通で、宛先が持ち主の 1 つだけの通報では足りない。プール `report`（1 日 20 通）を足し、`reserveMail` に `{ perRecipient: false }` を渡せるようにする（サービス全体の 1 日 90 通は数える）。上限を超えたら送らず、ログに `report_mail_skipped` を出す（通報は保存したまま）。
 5. **ブロックした相手からの招待**: 招待の行は作り、`mail_status` は `sent` にする（相手の画面で、ふつうに送れたように見せるため）。実際にはメールを送らず、受け取る人への同期の知らせも送らない。
-6. **ブロックで取り消す招待**: 自分のメールアドレスあて（`lower(email)=自分`）で、相手が送った、受け入れていないもの。リンクの招待は宛先が分からないので取り消さない。
+6. **ブロックでは招待を取り消さない**: 取り消すと、相手の画面で再送が失敗したりリンクが断られたりして、ブロックを知られてしまう。相手が自分のメールアドレスあて（`lower(email)=自分`）に送った、受け入れていない招待は、行も状態も変えず、ブロックした側の「届いた招待」に出さないだけにする（Task 4）。
 7. **ログの名前**: 設計書の `report.mail_failed` は、既存の流儀に合わせて `report_mail_failed` にする。
 8. **持ち主のコマンドの文字の入れ方**: `wrangler d1 execute --command` はバインド変数を受け付けない。ID は `^[\w-]{1,100}$` だけを受け付け、メモと理由は 500 文字まで・制御文字を拒否し、`'` を `''` にして SQL の文字列にする。SQL の雛形は `?` で書き、`inlineSql(template, values)` で埋める（雛形は Worker と共通）。
 9. **ソーシャルログインの利用停止の文**: Google のコールバックで拒否したときは、Better Auth がエラーの種類だけを付けてログイン画面へ戻す。文の表示は PR 2・3 で行い、この PR ではセッションを作らないことだけを確かめる。
@@ -87,14 +87,14 @@
 **Interfaces:**
 - Produces:
   - `relatedPersonSql`: `EXISTS(...)` の SQL 片と、その引数を返す `relatedPerson(viewerId: string, userId: string, viewerEmail: string): { sql: string; values: unknown[] }`。決定 3 の 4 つの条件。Task 5 も使う。
-  - `blockStatements(ctx: Context, blockedId: string): D1PreparedStatement[]` — 設計書 2章の 1〜4（入れる、通知を消す、招待を取り消す、友だちを消す）。Task 5 も使う。
+  - `blockStatements(ctx: Context, blockedId: string): D1PreparedStatement[]` — 設計書 2章の 1、2、4（入れる、通知を消す、友だちを消す。招待は取り消さない）。Task 5 も使う。
   - oRPC: `blocks.list()` → `{ userId: string; name: string; image: string | null; createdAt: string }[]`、`blocks.add({ userId, operationId })` → `{ ok: true }`、`blocks.remove({ userId, operationId })` → `{ ok: true }`。入力は `operationSchema.extend({ userId: idSchema }).strict()`。
   - スナップショット: `blockedUserIds: string[]`（`SELECT blocked_id FROM user_blocks WHERE blocker_id=?`）。
 
 - [ ] **Step 1: 失敗するテストを書く** — `tests/blocks.test.ts`:
   - `it("blocks a co-member, lists them and syncs the id")`: owner が member をブロック → `blocks.list()` に member、`snapshot` の `blockedUserIds` が `["demo-member"]`。2 回目の `add` も成功し、行は 1 つ。
   - `it("removes the friend row and the blocked user's notifications")`: 事前に owner の `friends` に member の行と、`actor_id='demo-member'` の owner あての通知を入れておく → ブロック後にどちらも無い。`actor_id` が NULL の通知は残る。
-  - `it("revokes pending email invitations from the blocked user only")`: member が owner のメールアドレスあてに送った未受け入れの招待は `revoked=1`、別の人あてのものは 0 のまま。
+  - `it("keeps pending invitations from the blocked user unrevoked")`: member が owner のメールアドレスあてに送った未受け入れの招待は、ブロック後も `revoked=0` のまま。
   - `it("allows blocking the author of a remaining message after they leave")`: member が投稿してから退出 → owner はブロックできる。
   - `it("hides whether a stranger exists")`: outsider（関係なし）と、存在しない ID の両方が `NOT_FOUND` `見つかりません`。自分は `BAD_REQUEST` `自分はブロックできません`。
   - `it("unblocks")`: `remove` で一覧と `blockedUserIds` から消える。
