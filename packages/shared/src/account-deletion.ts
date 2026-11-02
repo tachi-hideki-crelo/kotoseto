@@ -96,7 +96,7 @@ export const ACCOUNT_DELETION_ERASED = [
   "削除を選んだプロジェクト",
 ] as const;
 export const ACCOUNT_DELETION_KEPT =
-  "ほかの人のプロジェクトでの投稿・作ったタスク・添付（「退会したユーザー」と表示されます）";
+  "ほかの人のプロジェクトでの投稿・作ったタスク・添付（「退会したユーザー」と表示されます）。運営者への通報の記録は、対応のために残り、閉じてから1年で消します。";
 export const ACCOUNT_DELETION_GOOGLE_NOTE =
   "コトセトが作った専用カレンダーは、Google カレンダーに残ります。不要な場合は、Google カレンダー側で削除してください。";
 export const ACCOUNT_DELETION_BACKUP_NOTE =

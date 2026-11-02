@@ -382,9 +382,10 @@ describe("suspension with a real session", () => {
       password: "test-only-password-42",
     });
     expect(login.status).toBe(403);
-    expect(((await login.json()) as { message: string }).message).toBe(
-      SUSPENDED_MESSAGE,
-    );
+    expect(await login.json()).toMatchObject({
+      code: "ACCOUNT_SUSPENDED",
+      message: SUSPENDED_MESSAGE,
+    });
     expect(await sessions()).toEqual({ n: 0 });
 
     await batch(

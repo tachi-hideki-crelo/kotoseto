@@ -23,7 +23,7 @@ export interface ReceivedInvitation {
   id: string;
   projectName: string;
   expiresAt: string;
-  inviter: FriendCandidate | null;
+  inviter: (FriendCandidate & { id: string }) | null;
 }
 export function friendPerson(friend: Friend | FriendCandidate): Person {
   return {

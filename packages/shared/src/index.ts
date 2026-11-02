@@ -18,6 +18,12 @@ import {
 } from "./recurrence";
 
 export * from "./account-deletion";
+
+// Shown when a suspended account tries to sign in or use a leftover session.
+export const SUSPENDED_MESSAGE =
+  "このアカウントは利用停止中です。お問い合わせ: info@crelo.dev";
+// The sign-in refusal carries this code so the login screen can tell it apart.
+export const ACCOUNT_SUSPENDED_CODE = "ACCOUNT_SUSPENDED";
 export {
   calendarDateGrid,
   shiftCalendarMonth,
