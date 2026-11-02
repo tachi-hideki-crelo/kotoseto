@@ -71,9 +71,13 @@ export async function reserveMail(
   email: string,
   now: number,
   pool: MailPool,
-  options: { perRecipient?: boolean } = {},
+  // suppressed: no mail goes out (the recipient blocked the sender). The same
+  // limits apply, so the sender sees the same answers, but on recipient keys of
+  // their own that a login code for that address never uses.
+  options: { perRecipient?: boolean; suppressed?: boolean } = {},
 ) {
   const perRecipient = options.perRecipient !== false;
+  const scope = options.suppressed ? "recipient-suppressed" : "recipient";
   const recipient = perRecipient
     ? await codeDigest(env.BETTER_AUTH_SECRET, `mail:${email.toLowerCase()}`)
     : "";
@@ -81,8 +85,8 @@ export async function reserveMail(
   const limits: (readonly [string, number, number])[] = [
     ...(perRecipient
       ? ([
-          [`mail:recipient:${recipient}:minute`, 60_000, 1],
-          [`mail:recipient:${recipient}:hour`, 3_600_000, 5],
+          [`mail:${scope}:${recipient}:minute`, 60_000, 1],
+          [`mail:${scope}:${recipient}:hour`, 3_600_000, 5],
         ] as const)
       : []),
     ...(cap === null

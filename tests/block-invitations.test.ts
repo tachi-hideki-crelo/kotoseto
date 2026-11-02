@@ -261,6 +261,32 @@ describe("blocked users' invitations and friend requests", () => {
     expect(mailsTo(OWNER_EMAIL)).toHaveLength(0);
   });
 
+  it("keeps a blocked inviter off the recipient limits that login codes share", async () => {
+    await owner.blocks.add({ userId: "demo-member", operationId: op() });
+    const keys = async (prefix: string) =>
+      (
+        await db
+          .prepare("SELECT COUNT(*) AS n FROM request_limits WHERE key LIKE ?")
+          .bind(`${prefix}%`)
+          .first<{ n: number }>()
+      )?.n;
+    await member.invitations.create({
+      projectId: await project(member),
+      email: OWNER_EMAIL,
+      operationId: op(),
+    });
+    // The suppressed mail is counted on keys of its own (same limits, so the
+    // inviter sees the same answers), never on the ones a login code uses.
+    expect(await keys("mail:recipient:")).toBe(0);
+    expect(await keys("mail:recipient-suppressed:")).toBe(2);
+    await outsider.invitations.create({
+      projectId: await project(outsider, "workspace-private"),
+      email: "newcomer@example.test",
+      operationId: op(),
+    });
+    expect(await keys("mail:recipient:")).toBe(2);
+  });
+
   it("answers a blocked recipient like any other when mail is not configured", async () => {
     const as = (user: string) => client(user, () => previewMf);
     const [o, m, out] = [

@@ -97,15 +97,19 @@ export async function deliverInvitation(ctx: Context, id: string, url: string) {
             "招待メールの送信回数が上限に達しました。時間をおいて再試行してください。",
         });
     }
-    await reserveMail(ctx.env, invitation.email, now.getTime(), "invitation");
     // A recipient who blocked the sender gets no mail, but every check, cap and
     // status update above and below runs exactly as for any other address, so
-    // the sender cannot tell the difference from the result.
+    // the sender cannot tell the difference from the result. The recipient
+    // limits are counted apart, so the sender cannot use up the slots the
+    // recipient's own login codes need.
     const suppressed = await emailBlocksUser(
       ctx,
       invitation.email,
       ctx.user.id,
     );
+    await reserveMail(ctx.env, invitation.email, now.getTime(), "invitation", {
+      suppressed,
+    });
     if (!suppressed)
       await deliverEmail(ctx.env, {
         email: invitation.email,
