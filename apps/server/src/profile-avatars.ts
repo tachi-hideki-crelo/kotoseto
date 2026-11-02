@@ -139,8 +139,10 @@ export async function downloadAvatar(ctx: Context, id: string) {
     JOIN user_profiles p ON p.avatar_id=a.id AND p.user_id=a.user_id WHERE a.id=? AND a.ready=1
     AND (a.user_id=? OR EXISTS(SELECT 1 FROM project_members mine JOIN project_members peer ON peer.project_id=mine.project_id WHERE mine.user_id=? AND peer.user_id=a.user_id)
       OR EXISTS(SELECT 1 FROM friends f WHERE f.user_id=? AND f.contact_user_id=a.user_id)
+      OR EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=a.user_id)
       OR EXISTS(SELECT 1 FROM invitations i WHERE i.inviter_id=a.user_id AND lower(i.email)=? AND i.revoked=0 AND i.accepted_by IS NULL AND i.expires_at>?))`,
     id,
+    ctx.user.id,
     ctx.user.id,
     ctx.user.id,
     ctx.user.id,
@@ -163,7 +165,8 @@ export async function downloadAvatar(ctx: Context, id: string) {
   });
 }
 export async function cleanupProfileAvatars(env: Env, now = new Date()) {
-  // 11 D1 queries at most: the existing daily steps consume at most 39.
+  // 11 D1 queries at most: the other daily steps (closed reports included)
+  // consume at most 37 (48 in all).
   // Keep the combined maintenance invocation within the free-tier limit of 50.
   const old =
     await env.DB.prepare(`SELECT a.id,a.object_key FROM profile_avatars a

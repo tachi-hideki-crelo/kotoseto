@@ -5,18 +5,17 @@ import type {
   FriendSource,
   ReceivedInvitation,
 } from "@taskroom/shared";
+import { isBlocking, isBlockingEmail } from "./blocks";
 import type { Context } from "./context";
-import { profilePersonJoins } from "./profile";
+import { profileImageSql, profilePersonJoins } from "./profile";
 import { atomic, member, notify, rows, sql } from "./services";
 
 type Cursor = { createdAt: string; id: string };
-const imageSql =
-  "CASE WHEN a.ready=1 AND a.user_id=u.id THEN '/api/profile/avatars/'||a.id ELSE u.image END";
 export async function getFriend(ctx: Context, input: { id: string }) {
   return {
     friend: await sql(
       ctx,
-      `SELECT f.id,COALESCE(u.email,f.email) AS email,COALESCE(p.name,u.name,f.email) AS name,${imageSql} AS image,f.contact_user_id AS userId,f.created_at AS createdAt FROM friends f LEFT JOIN user u ON u.id=f.contact_user_id ${profilePersonJoins} WHERE f.user_id=? AND f.id=?`,
+      `SELECT f.id,COALESCE(u.email,f.email) AS email,COALESCE(p.name,u.name,f.email) AS name,${profileImageSql} AS image,f.contact_user_id AS userId,f.created_at AS createdAt FROM friends f LEFT JOIN user u ON u.id=f.contact_user_id ${profilePersonJoins} WHERE f.user_id=? AND f.id=?`,
       ctx.user.id,
       input.id,
     ).first<Friend>(),
@@ -25,7 +24,7 @@ export async function getFriend(ctx: Context, input: { id: string }) {
 export async function listFriends(ctx: Context, input: { cursor?: Cursor }) {
   const records = await rows<Friend>(
     ctx,
-    `SELECT f.id,COALESCE(u.email,f.email) AS email,COALESCE(p.name,u.name,f.email) AS name,${imageSql} AS image,f.contact_user_id AS userId,f.created_at AS createdAt FROM friends f LEFT JOIN user u ON u.id=f.contact_user_id ${profilePersonJoins} WHERE f.user_id=? ${input.cursor ? "AND (f.created_at<? OR (f.created_at=? AND f.id<?))" : ""} ORDER BY f.created_at DESC,f.id DESC LIMIT 51`,
+    `SELECT f.id,COALESCE(u.email,f.email) AS email,COALESCE(p.name,u.name,f.email) AS name,${profileImageSql} AS image,f.contact_user_id AS userId,f.created_at AS createdAt FROM friends f LEFT JOIN user u ON u.id=f.contact_user_id ${profilePersonJoins} WHERE f.user_id=? ${input.cursor ? "AND (f.created_at<? OR (f.created_at=? AND f.id<?))" : ""} ORDER BY f.created_at DESC,f.id DESC LIMIT 51`,
     ctx.user.id,
     ...(input.cursor
       ? [input.cursor.createdAt, input.cursor.createdAt, input.cursor.id]
@@ -41,6 +40,8 @@ export async function listFriends(ctx: Context, input: { cursor?: Cursor }) {
         : null,
   };
 }
+
+const NOT_FOUND = "見つかりません";
 
 // A contact can only come from a server-verified shared project or an invitation
 // involving this account. There is no lookup of arbitrary registered addresses.
@@ -66,10 +67,12 @@ export async function invitationFriend(
     });
   const sent = row.inviterId === ctx.user.id;
   const userId = sent ? row.acceptedBy : row.inviterId;
+  if (userId && (await isBlocking(ctx, ctx.user.id, userId)))
+    throw new ORPCError("NOT_FOUND", { message: NOT_FOUND });
   const person = userId
     ? await sql(
         ctx,
-        `SELECT u.email,COALESCE(p.name,u.name) AS name,${imageSql} AS image FROM user u ${profilePersonJoins} WHERE u.id=?`,
+        `SELECT u.email,COALESCE(p.name,u.name) AS name,${profileImageSql} AS image FROM user u ${profilePersonJoins} WHERE u.id=?`,
         userId,
       ).first<{ email: string; name: string; image: string | null }>()
     : null;
@@ -117,7 +120,7 @@ export async function addFriend(
     await member(ctx, input.projectId);
     const person = await sql(
       ctx,
-      `SELECT u.id AS userId,u.email,COALESCE(p.name,u.name) AS name,${imageSql} AS image FROM user u JOIN project_members m ON m.user_id=u.id ${profilePersonJoins} WHERE m.project_id=? AND u.id=?`,
+      `SELECT u.id AS userId,u.email,COALESCE(p.name,u.name) AS name,${profileImageSql} AS image FROM user u JOIN project_members m ON m.user_id=u.id ${profilePersonJoins} WHERE m.project_id=? AND u.id=?`,
       input.projectId,
       input.userId,
     ).first<{
@@ -130,6 +133,8 @@ export async function addFriend(
       throw new ORPCError("FORBIDDEN", {
         message: "このメンバーを追加できません",
       });
+    if (await isBlocking(ctx, ctx.user.id, person.userId))
+      throw new ORPCError("NOT_FOUND", { message: NOT_FOUND });
     candidate = {
       ...person,
       source: { projectId: input.projectId, userId: input.userId },
@@ -140,14 +145,28 @@ export async function addFriend(
       values: [input.projectId, ctx.user.id, input.projectId, input.userId],
     };
   }
+  // A pending invitation has no user id yet; refuse by address as well.
+  if (
+    !candidate.userId &&
+    (await isBlockingEmail(ctx, ctx.user.id, candidate.email))
+  )
+    throw new ORPCError("NOT_FOUND", { message: NOT_FOUND });
   if (
     candidate.email.toLowerCase() === ctx.user.email.toLowerCase() ||
     candidate.userId === ctx.user.id
   )
     throw new ORPCError("BAD_REQUEST", { message: "自分自身は追加できません" });
+  // The block check above runs before the batch; the guard repeats it so a
+  // block that lands in between still keeps the person out.
   guard.query +=
-    " AND ((SELECT COUNT(*) FROM friends WHERE user_id=?)<1000 OR EXISTS(SELECT 1 FROM friends WHERE user_id=? AND email=?))";
-  guard.values.push(ctx.user.id, ctx.user.id, candidate.email.toLowerCase());
+    " AND ((SELECT COUNT(*) FROM friends WHERE user_id=?)<1000 OR EXISTS(SELECT 1 FROM friends WHERE user_id=? AND email=?)) AND NOT EXISTS(SELECT 1 FROM user_blocks b JOIN user u ON u.id=b.blocked_id WHERE b.blocker_id=? AND lower(u.email)=?)";
+  guard.values.push(
+    ctx.user.id,
+    ctx.user.id,
+    candidate.email.toLowerCase(),
+    ctx.user.id,
+    candidate.email.toLowerCase(),
+  );
   const result = await atomic(
     ctx,
     "friend.add",
@@ -212,15 +231,16 @@ export async function invitationCandidates(
     resolved: number;
   }>(
     ctx,
-    `SELECT i.id,i.created_at AS createdAt,COALESCE(u.email,i.email) AS email,COALESCE(p.name,u.name,i.email) AS name,${imageSql} AS image,
+    `SELECT i.id,i.created_at AS createdAt,COALESCE(u.email,i.email) AS email,COALESCE(p.name,u.name,i.email) AS name,${profileImageSql} AS image,
     EXISTS(SELECT 1 FROM friends f WHERE f.user_id=? AND (f.email=lower(COALESCE(u.email,i.email)) OR f.contact_user_id=u.id)) AS isFriend,u.id IS NOT NULL AS resolved
     FROM invitations i LEFT JOIN user u ON u.id=CASE WHEN i.inviter_id=? THEN i.accepted_by ELSE i.inviter_id END ${profilePersonJoins}
-    WHERE i.inviter_id IS NOT NULL AND (i.inviter_id=? OR (i.accepted_by=? AND lower(i.email)=?)) ${input.cursor ? "AND (i.created_at<? OR (i.created_at=? AND i.id<?))" : ""} ORDER BY i.created_at DESC,i.id DESC LIMIT 51`,
+    WHERE i.inviter_id IS NOT NULL AND (i.inviter_id=? OR (i.accepted_by=? AND lower(i.email)=?)) AND NOT EXISTS(SELECT 1 FROM user_blocks b JOIN user bu ON bu.id=b.blocked_id WHERE b.blocker_id=? AND (bu.id=u.id OR lower(bu.email)=lower(COALESCE(u.email,i.email)))) ${input.cursor ? "AND (i.created_at<? OR (i.created_at=? AND i.id<?))" : ""} ORDER BY i.created_at DESC,i.id DESC LIMIT 51`,
     ctx.user.id,
     ctx.user.id,
     ctx.user.id,
     ctx.user.id,
     ctx.user.email.toLowerCase(),
+    ctx.user.id,
     ...(input.cursor
       ? [input.cursor.createdAt, input.cursor.createdAt, input.cursor.id]
       : []),
@@ -254,9 +274,10 @@ export async function receivedInvitations(
     }
   >(
     ctx,
-    `SELECT i.id,pj.name AS projectName,i.expires_at AS expiresAt,i.inviter_id AS inviterId,u.email,COALESCE(p.name,u.name) AS name,${imageSql} AS image FROM invitations i JOIN projects pj ON pj.id=i.project_id LEFT JOIN user u ON u.id=i.inviter_id ${profilePersonJoins} WHERE lower(i.email)=? AND i.accepted_by IS NULL AND i.revoked=0 AND i.expires_at>? AND NOT EXISTS(SELECT 1 FROM project_members WHERE project_id=i.project_id AND user_id=?) ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,
+    `SELECT i.id,pj.name AS projectName,i.expires_at AS expiresAt,i.inviter_id AS inviterId,u.email,COALESCE(p.name,u.name) AS name,${profileImageSql} AS image FROM invitations i JOIN projects pj ON pj.id=i.project_id LEFT JOIN user u ON u.id=i.inviter_id ${profilePersonJoins} WHERE lower(i.email)=? AND i.accepted_by IS NULL AND i.revoked=0 AND i.expires_at>? AND NOT EXISTS(SELECT 1 FROM project_members WHERE project_id=i.project_id AND user_id=?) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=i.inviter_id) ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,
     ctx.user.email.toLowerCase(),
     new Date().toISOString(),
+    ctx.user.id,
     ctx.user.id,
   );
   return {

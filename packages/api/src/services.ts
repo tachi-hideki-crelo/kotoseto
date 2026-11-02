@@ -34,6 +34,10 @@ import { completionNotice } from "./completion-notifications";
 import type { Context } from "./context";
 import { queueCalendarProject } from "./google-calendar";
 import {
+  MESSAGE_DELETION_SQL,
+  messageDeletionValues,
+} from "./message-deletion";
+import {
   profilePersonColumns,
   profilePersonJoins,
   readProfile,
@@ -308,16 +312,25 @@ export async function snapshot(
   summaryCardsVersion?: 2,
 ): Promise<Snapshot> {
   await bootstrapWorkspace(ctx);
-  const projects = await rows<Project>(
-    ctx,
-    `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,
-    ctx.user.id,
-  );
-  const workspace = await sql(
-    ctx,
-    "SELECT w.id,w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.id LIMIT 1",
-    ctx.user.id,
-  ).first<{ id: string; name: string }>();
+  // Started together and awaited together so a failure in one can never leave
+  // another query rejecting unhandled.
+  const [blocked, projects, workspace] = await Promise.all([
+    rows<{ userId: string }>(
+      ctx,
+      "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
+      ctx.user.id,
+    ),
+    rows<Project>(
+      ctx,
+      `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,
+      ctx.user.id,
+    ),
+    sql(
+      ctx,
+      "SELECT w.id,w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.id LIMIT 1",
+      ctx.user.id,
+    ).first<{ id: string; name: string }>(),
+  ]);
   const layoutRecord = workspace
     ? await sql(
         ctx,
@@ -352,6 +365,7 @@ export async function snapshot(
     })),
     people: [],
     friendUserIds: [],
+    blockedUserIds: blocked.map((row) => row.userId),
     tasks: [],
     messages: [],
     attachments: [],
@@ -483,7 +497,7 @@ export async function readChatStates(ctx: Context, projectId?: string) {
     ctx,
     `SELECT pm.project_id AS projectId, COALESCE(r.last_read_sequence,0) AS lastReadSequence,
       COALESCE(MAX(mp.sequence),0) AS latestSequence,
-      SUM(CASE WHEN mp.sequence>COALESCE(r.last_read_sequence,0) AND m.author_id!=pm.user_id AND m.deleted_at IS NULL THEN 1 ELSE 0 END) AS unread
+      SUM(CASE WHEN mp.sequence>COALESCE(r.last_read_sequence,0) AND m.author_id!=pm.user_id AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=pm.user_id AND b.blocked_id=m.author_id) THEN 1 ELSE 0 END) AS unread
     FROM project_members pm
     LEFT JOIN chat_read_states r ON r.project_id=pm.project_id AND r.user_id=pm.user_id
     LEFT JOIN messages m ON m.project_id=pm.project_id
@@ -798,7 +812,7 @@ function assignment(
   return [
     sql(
       ctx,
-      "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at) VALUES(?,?,?,'assignment',?,?,?,?)",
+      "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at,actor_id) SELECT ?,?,?,'assignment',?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=?)",
       crypto.randomUUID(),
       task.assigneeId,
       task.projectId,
@@ -806,6 +820,9 @@ function assignment(
       task.title,
       `assignment:${operationId}`,
       task.updatedAt,
+      ctx.user.id,
+      task.assigneeId,
+      ctx.user.id,
     ),
   ];
 }
@@ -839,13 +856,16 @@ function recurringRegistrationStatements(
     ),
     sql(
       ctx,
-      `INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at)
-       SELECT json_extract(o.value,'$.notificationId'),t.assignee_id,t.project_id,'assignment',t.id,t.title,'recurring:'||t.recurring_task_id||':'||t.recurring_occurrence,?
+      `INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at,actor_id)
+       SELECT json_extract(o.value,'$.notificationId'),t.assignee_id,t.project_id,'assignment',t.id,t.title,'recurring:'||t.recurring_task_id||':'||t.recurring_occurrence,?,?
        FROM json_each(?) o JOIN tasks t ON t.id=json_extract(o.value,'$.id')
-       WHERE t.recurring_task_id=? AND t.assignee_id IS NOT NULL AND t.assignee_id!=?`,
+       WHERE t.recurring_task_id=? AND t.assignee_id IS NOT NULL AND t.assignee_id!=?
+       AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=t.assignee_id AND b.blocked_id=?)`,
       now,
+      ctx.user.id,
       occurrences,
       recurringId,
+      ctx.user.id,
       ctx.user.id,
     ),
   ];
@@ -1397,7 +1417,7 @@ export async function createMessage(
       .map((u) =>
         sql(
           ctx,
-          "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at) VALUES(?,?,?,'mention',?,?,?,?)",
+          "INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,message_id,title,event_key,created_at,actor_id) SELECT ?,?,?,'mention',?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=?)",
           crypto.randomUUID(),
           u,
           input.projectId,
@@ -1405,6 +1425,9 @@ export async function createMessage(
           `${ctx.user.name}さんからメンション`,
           `mention:${id}:${u}`,
           now,
+          ctx.user.id,
+          u,
+          ctx.user.id,
         ),
       ),
   ]);
@@ -1475,6 +1498,8 @@ export async function deleteMessage(
   if (previous) return previous;
   if (message.deletedAt) throw new ORPCError("NOT_FOUND");
   const now = new Date().toISOString();
+  const [deleteUpdate, deleteLinks, deleteNotifications] = MESSAGE_DELETION_SQL;
+  const deleteValues = messageDeletionValues(input.id, now);
   const result = await atomic(
     ctx,
     "message.delete",
@@ -1486,21 +1511,14 @@ export async function deleteMessage(
       // tasks survive. Erase the original text and mention identities.
       sql(
         ctx,
-        "UPDATE messages SET body=?,mentions='[]',deleted_at=?,updated_at=?,version=version+1 WHERE id=? AND project_id=? AND author_id=? AND version=? AND deleted_at IS NULL",
-        "このメッセージは削除されました。",
-        now,
-        now,
-        input.id,
+        `${deleteUpdate} AND project_id=? AND author_id=? AND version=?`,
+        ...deleteValues[0],
         message.projectId,
         ctx.user.id,
         input.version,
       ),
-      sql(
-        ctx,
-        "DELETE FROM attachment_links WHERE target_type='message' AND target_id=?",
-        input.id,
-      ),
-      sql(ctx, "DELETE FROM notifications WHERE message_id=?", input.id),
+      sql(ctx, deleteLinks, ...deleteValues[1]),
+      sql(ctx, deleteNotifications, ...deleteValues[2]),
     ],
     true,
   );

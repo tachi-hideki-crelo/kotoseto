@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { deliverEmail, emailReady, reserveMail } from "@taskroom/auth/email";
 import { APIError } from "better-auth/api";
+import { emailBlocksUser } from "./blocks";
 import type { Context } from "./context";
 import { digest, member, sql } from "./services";
 
@@ -96,13 +97,26 @@ export async function deliverInvitation(ctx: Context, id: string, url: string) {
             "招待メールの送信回数が上限に達しました。時間をおいて再試行してください。",
         });
     }
-    await reserveMail(ctx.env, invitation.email, now.getTime(), "invitation");
-    await deliverEmail(ctx.env, {
-      email: invitation.email,
-      id: `invitation-${id}`,
-      subject: "コトセトのプロジェクトへの招待",
-      text: `${invitation.inviterName}さんから、コトセトの「${invitation.projectName}」に招待されました。\n\n次のリンクを開いてログインまたは登録すると参加できます。\n${url}\n\nリンクは、最初に開いてログインした1人が1回だけ使えます。有効期限は7日間です。心当たりがない場合は、このメールを破棄してください。`,
+    // A recipient who blocked the sender gets no mail, but every check, cap and
+    // status update above and below runs exactly as for any other address, so
+    // the sender cannot tell the difference from the result. The recipient
+    // limits are counted apart, so the sender cannot use up the slots the
+    // recipient's own login codes need.
+    const suppressed = await emailBlocksUser(
+      ctx,
+      invitation.email,
+      ctx.user.id,
+    );
+    await reserveMail(ctx.env, invitation.email, now.getTime(), "invitation", {
+      suppressed,
     });
+    if (!suppressed)
+      await deliverEmail(ctx.env, {
+        email: invitation.email,
+        id: `invitation-${id}`,
+        subject: "コトセトのプロジェクトへの招待",
+        text: `${invitation.inviterName}さんから、コトセトの「${invitation.projectName}」に招待されました。\n\n次のリンクを開いてログインまたは登録すると参加できます。\n${url}\n\nリンクは、最初に開いてログインした1人が1回だけ使えます。有効期限は7日間です。心当たりがない場合は、このメールを破棄してください。`,
+      });
     await sql(
       ctx,
       "UPDATE invitations SET mail_status='sent' WHERE id=? AND inviter_id=?",

@@ -79,3 +79,43 @@ test("the login screen opens the terms and the privacy policy in a new tab", asy
   }
   await expect(page.getByRole("button", { name: /Googleで/ })).toBeVisible();
 });
+
+test("terms forbid abuse and aim to review reports within a day", async ({
+  page,
+}) => {
+  await page.goto("/terms");
+  await expect(
+    page.getByRole("heading", { name: "第4条（通報とブロック）" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "通報をできるだけ早く（目安として24時間以内に）確認し、必要に応じて",
+    ),
+  ).toBeVisible();
+  for (const abuse of [
+    "嫌がらせ・いじめ",
+    "差別",
+    "性的・暴力的な内容",
+    "なりすまし",
+  ]) {
+    await expect(
+      page.getByRole("listitem").filter({ hasText: abuse }).first(),
+    ).toBeVisible();
+  }
+  await expect(page.getByText("2026年11月2日改定")).toBeVisible();
+});
+
+test("the privacy policy covers reports and blocks and their retention", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await expect(
+    page.getByRole("heading", { name: "通報とブロック" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("通報は、対応を終えてから1年で削除します。"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("ブロックの記録は、解除か退会で削除します。"),
+  ).toBeVisible();
+});

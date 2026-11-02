@@ -46,7 +46,8 @@
     "deploy": "bun run preflight && bun run build && bun run --cwd apps/server deploy",
     "db:migrate:remote": "bun run --cwd apps/server db:migrate:remote",
     "test:e2e:only": "playwright test",
-    "preflight": "bun scripts/preflight.ts"
+    "preflight": "bun scripts/preflight.ts",
+    "moderation": "bun scripts/moderation.ts"
   },
   "dependencies": {
     "zod": "catalog:"

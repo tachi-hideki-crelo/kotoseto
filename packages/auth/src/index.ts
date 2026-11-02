@@ -19,6 +19,9 @@ import {
 } from "./email";
 import { turnstileEnabled, verifyTurnstile } from "./turnstile";
 
+// Shown when a suspended account tries to sign in or use a leftover session.
+export const SUSPENDED_MESSAGE =
+  "このアカウントは利用停止中です。お問い合わせ: info@crelo.dev";
 const DAILY_SIGNUP_CAP = 50;
 const signupDayKey = (now: number) =>
   `signup:service:day:${Math.floor(now / 86_400_000)}`;
@@ -217,7 +220,7 @@ export function createAuth(
         const current = await getSessionFromCtx(ctx);
         if (!current) return;
         const confirmed = await env.DB.prepare(
-          "SELECT 1 FROM session s JOIN user u ON u.id=s.user_id WHERE s.id=? AND s.user_id=? AND s.email_confirmed=1 AND s.expires_at>? AND u.deleted_at IS NULL",
+          "SELECT 1 FROM session s JOIN user u ON u.id=s.user_id WHERE s.id=? AND s.user_id=? AND s.email_confirmed=1 AND s.expires_at>? AND u.deleted_at IS NULL AND u.suspended_at IS NULL",
         )
           .bind(current.session.id, current.user.id, Date.now())
           .first();
@@ -270,6 +273,15 @@ export function createAuth(
       session: {
         create: {
           before: async (session, context) => {
+            // A suspended account never gets a session, whatever the sign-in
+            // method, so a sign-in is refused before any code is sent.
+            const suspended = await env.DB.prepare(
+              "SELECT suspended_at FROM user WHERE id=?",
+            )
+              .bind(session.userId)
+              .first<{ suspended_at: number | null }>();
+            if (suspended?.suspended_at != null)
+              throw new APIError("FORBIDDEN", { message: SUSPENDED_MESSAGE });
             if (!confirmationEnabled(env))
               return { data: { ...session, emailConfirmed: true } };
             // Store reviewers cannot receive the code: exactly one configured,

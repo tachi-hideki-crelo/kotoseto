@@ -101,18 +101,21 @@ export function completionNotice(
 ) {
   return sql(
     ctx,
-    `INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at)
-     SELECT lower(hex(randomblob(16))),m.user_id,m.project_id,'completion',?,?, 'completion:'||?||':'||m.user_id,?
+    `INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at,actor_id)
+     SELECT lower(hex(randomblob(16))),m.user_id,m.project_id,'completion',?,?, 'completion:'||?||':'||m.user_id,?,?
      FROM project_members m
      LEFT JOIN project_completion_preferences p ON p.user_id=m.user_id AND p.project_id=m.project_id
      LEFT JOIN task_completion_preferences t ON t.user_id=m.user_id AND t.task_id=? AND t.project_id=m.project_id
-     WHERE m.project_id=? AND m.user_id!=? AND COALESCE(t.enabled,p.enabled,0)=1`,
+     WHERE m.project_id=? AND m.user_id!=? AND COALESCE(t.enabled,p.enabled,0)=1
+     AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=m.user_id AND b.blocked_id=?)`,
     task.id,
     `${ctx.user.name}さんが「${task.title}」を完了しました`,
     operationId,
     now,
+    ctx.user.id,
     task.id,
     task.projectId,
+    ctx.user.id,
     ctx.user.id,
   );
 }

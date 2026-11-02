@@ -7,6 +7,7 @@ import {
   normalizeSummaryCards,
   type Project,
 } from "@taskroom/shared";
+import { emailBlocksUser } from "./blocks";
 import type { Context } from "./context";
 import { invitationFriend } from "./friends";
 import { deliverInvitation } from "./invitation-mail";
@@ -194,17 +195,22 @@ export async function createInvitation(
     ],
   );
   const url = `${ctx.env.APP_ORIGIN}/#invite=${await invitationToken(ctx, result.id)}`;
+  // A recipient who blocked the sender gets no mail (deliverInvitation skips
+  // only the send, keeping every limit and status change) and no live update.
+  const blocked = await emailBlocksUser(ctx, email, ctx.user.id);
   const delivery = await deliverInvitation(ctx, result.id, url);
   const { userId: _, ...friendCandidate } = await invitationFriend(
     ctx,
     result.id,
   );
-  const recipient = await sql(
-    ctx,
-    "SELECT id FROM user WHERE lower(email)=?",
-    email,
-  ).first<{ id: string }>();
-  if (recipient) notify(ctx, `user:${recipient.id}`);
+  if (!blocked) {
+    const recipient = await sql(
+      ctx,
+      "SELECT id FROM user WHERE lower(email)=?",
+      email,
+    ).first<{ id: string }>();
+    if (recipient) notify(ctx, `user:${recipient.id}`);
+  }
   return {
     ...result,
     url,
@@ -348,22 +354,26 @@ async function acceptInvitationRecord(
 async function invitationResult(ctx: Context, id: string, projectId: string) {
   const row = await sql(
     ctx,
-    "SELECT inviter_id AS inviterId,accepted_by AS acceptedBy,lower(email)=? AS emailMatches FROM invitations WHERE id=?",
+    "SELECT inviter_id AS inviterId,accepted_by AS acceptedBy,lower(email)=? AS emailMatches,EXISTS(SELECT 1 FROM user_blocks WHERE blocker_id=? AND blocked_id=invitations.inviter_id) AS blocked FROM invitations WHERE id=?",
     ctx.user.email.toLowerCase(),
+    ctx.user.id,
     id,
   ).first<{
     inviterId: string | null;
     acceptedBy: string | null;
     emailMatches: number;
+    blocked: number;
   }>();
   // Only the account that consumed an invitation sent to its own email can
   // add the inviter as a friend (see invitationFriend). Link holders with a
   // different email, and members who merely opened the link, get no prompt.
+  // A blocked inviter is never offered either.
   const canAddFriend =
     row?.inviterId &&
     row.inviterId !== ctx.user.id &&
     row.acceptedBy === ctx.user.id &&
-    row.emailMatches;
+    row.emailMatches &&
+    !row.blocked;
   return {
     projectId,
     friendCandidate: canAddFriend
@@ -450,13 +460,16 @@ export function transferStatements(
     ),
     sql(
       ctx,
-      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) SELECT ?,?,p.id,'host',?||'さんから、プロジェクト「'||p.name||'」のホストを引き継ぎました','host:'||?,? FROM projects p WHERE p.id=?",
+      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at,actor_id) SELECT ?,?,p.id,'host',?||'さんから、プロジェクト「'||p.name||'」のホストを引き継ぎました','host:'||?,?,? FROM projects p WHERE p.id=? AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE b.blocker_id=? AND b.blocked_id=?)",
       crypto.randomUUID(),
       toUserId,
       fromName,
       operationId,
       new Date().toISOString(),
+      ctx.user.id,
       projectId,
+      toUserId,
+      ctx.user.id,
     ),
   ];
 }

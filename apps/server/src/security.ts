@@ -25,7 +25,7 @@ export async function authorizedSyncConnections(
   for (let offset = 0; offset < connections.length; offset += batchSize) {
     const batch = connections.slice(offset, offset + batchSize);
     const result = await env.DB.prepare(
-      "SELECT CAST(c.key AS INTEGER) AS connectionIndex FROM json_each(?) c WHERE ((?=1 AND json_extract(c.value,'$.sessionId')='local') OR EXISTS(SELECT 1 FROM session s JOIN user u ON u.id=s.user_id AND u.email_verified=1 AND u.deleted_at IS NULL WHERE s.id=json_extract(c.value,'$.sessionId') AND s.user_id=json_extract(c.value,'$.userId') AND s.expires_at>? AND s.email_confirmed=1)) AND (json_extract(c.value,'$.projectId') IS NULL OR EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=json_extract(c.value,'$.projectId') AND m.user_id=json_extract(c.value,'$.userId')))",
+      "SELECT CAST(c.key AS INTEGER) AS connectionIndex FROM json_each(?) c WHERE ((?=1 AND json_extract(c.value,'$.sessionId')='local' AND EXISTS(SELECT 1 FROM user lu WHERE lu.id=json_extract(c.value,'$.userId') AND lu.deleted_at IS NULL AND lu.suspended_at IS NULL)) OR EXISTS(SELECT 1 FROM session s JOIN user u ON u.id=s.user_id AND u.email_verified=1 AND u.deleted_at IS NULL AND u.suspended_at IS NULL WHERE s.id=json_extract(c.value,'$.sessionId') AND s.user_id=json_extract(c.value,'$.userId') AND s.expires_at>? AND s.email_confirmed=1)) AND (json_extract(c.value,'$.projectId') IS NULL OR EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=json_extract(c.value,'$.projectId') AND m.user_id=json_extract(c.value,'$.userId')))",
     )
       .bind(
         JSON.stringify(batch),
@@ -64,7 +64,7 @@ export async function getIdentity(
         ?.match(/(?:^|;\s*)taskroom_dev=([^;]+)/)?.[1] ?? "demo-owner";
     if (!DEV_USER_IDS.includes(requested)) return null;
     const user = await env.DB.prepare(
-      `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=? AND u.deleted_at IS NULL`,
+      `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=? AND u.deleted_at IS NULL AND u.suspended_at IS NULL`,
     )
       .bind(requested)
       .first<Person>();
@@ -77,13 +77,13 @@ export async function getIdentity(
   });
   if (!session?.user.emailVerified) return null;
   const confirmed = await env.DB.prepare(
-    "SELECT 1 FROM session s JOIN user u ON u.id=s.user_id WHERE s.id=? AND s.user_id=? AND s.email_confirmed=1 AND s.expires_at>? AND u.deleted_at IS NULL",
+    "SELECT 1 FROM session s JOIN user u ON u.id=s.user_id WHERE s.id=? AND s.user_id=? AND s.email_confirmed=1 AND s.expires_at>? AND u.deleted_at IS NULL AND u.suspended_at IS NULL",
   )
     .bind(session.session.id, session.user.id, Date.now())
     .first();
   if (!confirmed) return null;
   const person = await env.DB.prepare(
-    `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=? AND u.deleted_at IS NULL`,
+    `SELECT ${profilePersonColumns} FROM user u ${profilePersonJoins} WHERE u.id=? AND u.deleted_at IS NULL AND u.suspended_at IS NULL`,
   )
     .bind(session.user.id)
     .first<Person>();

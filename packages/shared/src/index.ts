@@ -108,6 +108,19 @@ export const idSchema = z
   .max(100)
   .regex(/^[\w-]+$/);
 export const operationSchema = z.object({ operationId: z.uuid() });
+export const REPORT_REASONS = [
+  "spam",
+  "harassment",
+  "inappropriate",
+  "other",
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
+  spam: "スパム",
+  harassment: "嫌がらせ・いじめ",
+  inappropriate: "性的・暴力的など不適切な内容",
+  other: "その他",
+};
 export type AccountDeletionPlan = {
   // The service owner's account (OWNER_EMAIL) cannot be deleted.
   blocked: boolean;
@@ -524,6 +537,7 @@ export interface Snapshot {
   projects: Project[];
   people: (Person & { projectId: string; role: string })[];
   friendUserIds?: string[];
+  blockedUserIds?: string[];
   tasks: Task[];
   messages: Message[];
   attachments: Attachment[];

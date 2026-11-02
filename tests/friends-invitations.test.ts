@@ -499,10 +499,12 @@ describe("personal friends and invitation delivery", () => {
     expect(mails.size - before).toBe(1);
   });
   it("reserves the last available shared mail slot atomically under concurrent sends", async () => {
+    // Invitations stop at 70 of the shared 90 (the rest is the login reserve),
+    // so 69 leaves exactly one slot for them.
     const key = `mail:service:day:${Math.floor(Date.now() / 86400000)}`;
     await db
       .prepare(
-        "INSERT INTO request_limits(key,count,expires_at) VALUES(?,89,?)",
+        "INSERT INTO request_limits(key,count,expires_at) VALUES(?,69,?)",
       )
       .bind(key, Date.now() + 86400000)
       .run();

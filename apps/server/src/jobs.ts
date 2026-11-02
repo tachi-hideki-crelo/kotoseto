@@ -50,8 +50,9 @@ export async function reminders(env: Env, now = new Date()) {
 }
 export async function cleanupAttachments(env: Env, now = new Date()) {
   // Sized so the whole daily maintenance (including the unconfirmed-account
-  // step) stays within the free plan's 50 D1 statements per invocation.
-  const cleanupBatchSize = 13;
+  // and closed-report steps) stays within the free plan's 50 D1 statements per
+  // invocation. Each file takes two statements.
+  const cleanupBatchSize = 12;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,
   ).toISOString();
@@ -175,6 +176,8 @@ export const USER_RESTRICT_REFERENCES = [
 // Up to 200 accounts a day; keep this above DAILY_SIGNUP_CAP (packages/auth)
 // so the cleanup keeps pace if that cap is raised.
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
+  // A suspended account is kept: deleting it would lift the suspension and
+  // free the email address for a new sign-up.
   // Without login codes sessions are confirmed automatically and
   // login_confirmed_at is never set, so every real user would look unused.
   if (!confirmationEnabled(env)) return;
@@ -190,10 +193,24 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
     )
     .join(" AND ");
   await env.DB.prepare(
-    `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND created_at<=? AND ${unused} LIMIT 200)`,
+    `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND suspended_at IS NULL AND created_at<=? AND ${unused} LIMIT 200)`,
   )
     .bind(now.getTime() - 7 * 86_400_000, now.getTime())
     .run();
+}
+
+// Reports are the operator's record; a year after being closed they go.
+export async function cleanupClosedReports(env: Env, now = new Date()) {
+  try {
+    await env.DB.prepare(
+      "DELETE FROM reports WHERE status<>'open' AND closed_at IS NOT NULL AND closed_at<?",
+    )
+      .bind(new Date(now.getTime() - 365 * 86_400_000).toISOString())
+      .run();
+  } catch {
+    console.error(JSON.stringify({ event: "report_cleanup_failed" }));
+    throw new Error("ReportCleanupFailed");
+  }
 }
 
 export async function dailyMaintenance(env: Env) {
@@ -204,6 +221,7 @@ export async function dailyMaintenance(env: Env) {
     { name: "mobile", run: cleanupMobile },
     { name: "profile_avatars", run: cleanupProfileAvatars },
     { name: "unconfirmed_users", run: cleanupUnconfirmedUsers },
+    { name: "closed_reports", run: cleanupClosedReports },
   ]) {
     try {
       await step.run(env);
@@ -239,6 +257,7 @@ export function maintenanceErrorCode(error: unknown) {
       "AttachmentCleanupFailed",
       "ProfileAvatarCleanupFailed",
       "TaskCleanupFailed",
+      "ReportCleanupFailed",
       "BackupConfigurationMissing",
       "BackupEmptyExport",
       "BackupExportFailed",
