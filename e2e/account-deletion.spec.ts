@@ -270,6 +270,8 @@ test("the info page link survives login screen, Google sign-in callback and a de
   const body = (await request).postDataJSON();
   expect(body.provider).toBe("google");
   expect(body.callbackURL).toMatch(/\/\?settings=account-deletion$/);
+  // A refused sign-in still comes back to the login screen, not the deletion screen.
+  expect(body.errorCallbackURL).toBe(`${new URL(page.url()).origin}/`);
 
   // After signing in the same URL opens the deletion screen.
   await login(page, "demo-newcomer");
