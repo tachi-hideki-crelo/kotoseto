@@ -119,10 +119,11 @@ const rememberFriend = async (
   if (found) friendIds.push(found.id);
 };
 test.afterEach(async () => {
-  await client().blocks.remove({
-    userId: "demo-member",
-    operationId: crypto.randomUUID(),
-  });
+  for (const userId of ["demo-member", "demo-outsider"])
+    await client().blocks.remove({
+      userId,
+      operationId: crypto.randomUUID(),
+    });
   for (const id of friendIds.splice(0))
     await client()
       .friends.remove({ id, operationId: crypto.randomUUID() })
@@ -988,13 +989,25 @@ const rpcError = (message: string) => ({
 test("lists blocked people in settings and unblocks one", async ({ page }) => {
   const root = await post(projectId, ROOT_TEXT);
   await block();
+  // The sync socket never notifies, so only the unblock's own reload can
+  // refresh the snapshot.
+  await page.routeWebSocket(/\/api\/sync(?:\?|$)/, (socket) => {
+    socket.onMessage((message) => {
+      if (message === "ping") socket.send("pong");
+    });
+  });
   await login(page, `/?project=${projectId}&tab=chat`);
   const message = page.locator(`#message-${root.id}`);
   await expect(foldButton(message)).toBeVisible();
   const settings = await openBlockedUsers(page);
   const row = settings.locator(".member-row").filter({ hasText: MEMBER });
   await expect(row).toBeVisible();
+  await expect(row.locator(".avatar")).toHaveAttribute("title", MEMBER);
+  await expect(row.locator(".avatar")).toHaveText(MEMBER.slice(0, 1));
+  await expect(unblockButton(settings)).toHaveText("解除");
+  const reloaded = page.waitForRequest("**/api/rpc/snapshot");
   await unblockButton(settings).click();
+  await reloaded;
   await expect(row).toHaveCount(0);
   await expect(settings.getByText(EMPTY_BLOCKS)).toBeVisible();
   // No toast is sent from inside a dialog: it would be covered.
@@ -1073,4 +1086,84 @@ test("the unblock button is disabled while offline", async ({
   await expect(unblockButton(settings)).toBeDisabled();
   await context.setOffline(false);
   await expect(unblockButton(settings)).toBeEnabled();
+});
+
+test("two blocked people unblock independently, each with its own operation id", async ({
+  page,
+}) => {
+  const invite = await client().invitations.create({
+    projectId,
+    email: "outsider@example.test",
+    operationId: crypto.randomUUID(),
+  });
+  await client("demo-outsider").invitations.accept({
+    token: new URL(invite.url).hash.slice("#invite=".length),
+    operationId: crypto.randomUUID(),
+  });
+  const OTHER = (await client().snapshot()).people.find(
+    (person) => person.id === "demo-outsider" && person.projectId === projectId,
+  )?.name;
+  if (!OTHER) throw new Error("Expected invited member");
+  await block();
+  await client().blocks.add({
+    userId: "demo-outsider",
+    operationId: crypto.randomUUID(),
+  });
+  const calls: { userId: string; operationId: string }[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/rpc/blocks/remove", async (route) => {
+    const { userId, operationId } = route.request().postDataJSON().json;
+    calls.push({ userId, operationId });
+    if (
+      userId === "demo-member" &&
+      calls.filter((call) => call.userId === userId).length === 1
+    ) {
+      await held;
+      await route.fulfill(rpcError("解除できませんでした。"));
+    } else await route.continue();
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const settings = await openBlockedUsers(page);
+  const rowOf = (name: string) =>
+    settings.locator(".member-row").filter({ hasText: name });
+  const buttonOf = (name: string) =>
+    settings.getByRole("button", {
+      name: `${name}のブロックを解除`,
+      exact: true,
+    });
+  await expect(rowOf(MEMBER).locator(".avatar")).toHaveAttribute(
+    "title",
+    MEMBER,
+  );
+  await expect(rowOf(OTHER).locator(".avatar")).toHaveAttribute("title", OTHER);
+
+  // A is pending; B is not affected and unblocks on its own.
+  await buttonOf(MEMBER).click();
+  await expect(buttonOf(MEMBER)).toBeDisabled();
+  await expect(buttonOf(OTHER)).toBeEnabled();
+  await buttonOf(OTHER).click();
+  await expect(rowOf(OTHER)).toHaveCount(0);
+  await expect(buttonOf(MEMBER)).toBeDisabled();
+
+  // A fails; the error names A and keeps its row.
+  release();
+  await expect(settings.getByRole("alert")).toContainText(MEMBER);
+  await expect(settings.getByRole("alert")).not.toContainText(OTHER);
+  await expect(rowOf(MEMBER)).toBeVisible();
+  await expect(buttonOf(MEMBER)).toBeEnabled();
+
+  // Retrying A reuses A's operation id, though B was unblocked in between.
+  await buttonOf(MEMBER).click();
+  await expect(rowOf(MEMBER)).toHaveCount(0);
+  await expect(settings.getByText(EMPTY_BLOCKS)).toBeVisible();
+  await expect(settings.getByRole("alert")).toHaveCount(0);
+  const ids = calls.filter((call) => call.userId === "demo-member");
+  expect(ids).toHaveLength(2);
+  expect(ids[1].operationId).toBe(ids[0].operationId);
+  const other = calls.filter((call) => call.userId === "demo-outsider");
+  expect(other).toHaveLength(1);
+  expect(other[0].operationId).not.toBe(ids[0].operationId);
 });

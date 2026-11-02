@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Snapshot } from "@taskroom/shared";
 import { useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { useOperation } from "../lib/workspace";
 import { Avatar, Button } from "./common";
 import { refreshAfterSafetyChange } from "./SafetyMenu";
 
@@ -20,32 +19,39 @@ export default function BlockedUsersSettings({
     queryFn: () => api.blocks.list(),
     refetchOnMount: "always",
   });
-  const [pending, setPending] = useState<string | null>(null),
-    [error, setError] = useState<string | null>(null);
-  // One unblock at a time per row; a different row is not blocked by it.
+  const [pending, setPending] = useState<string[]>([]),
+    [errors, setErrors] = useState<Record<string, string>>({});
+  // One request at a time per person; another row is not held up by it.
   const locked = useRef(new Set<string>());
-  // A retry of the same person after a failure reuses the operation id.
-  const operation = useOperation();
-  async function unblock(target: string) {
-    if (disabled || locked.current.has(target)) return;
-    locked.current.add(target);
-    setPending(target);
-    setError(null);
+  // One operation id per person: a retry after a failure reuses it, and a
+  // request for someone else does not replace it.
+  const operations = useRef(new Map<string, string>());
+  async function unblock(target: { userId: string; name: string }) {
+    const { userId: id, name } = target;
+    if (disabled || locked.current.has(id)) return;
+    locked.current.add(id);
+    setPending((ids) => [...ids, id]);
+    setErrors(({ [id]: _cleared, ...rest }) => rest);
+    let operationId = operations.current.get(id);
+    if (!operationId) {
+      operationId = crypto.randomUUID();
+      operations.current.set(id, operationId);
+    }
     try {
-      await api.blocks.remove({
-        userId: target,
-        operationId: operation({ unblock: target }),
-      });
-      operation.reset();
+      await api.blocks.remove({ userId: id, operationId });
+      operations.current.delete(id);
       queryClient.setQueryData<typeof blocks.data>(["blocks", userId], (list) =>
-        list?.filter((block) => block.userId !== target),
+        list?.filter((block) => block.userId !== id),
       );
       await refreshAfterSafetyChange(queryClient, userId);
     } catch (cause) {
-      setError(errorMessage(cause));
+      setErrors((current) => ({
+        ...current,
+        [id]: `${name}のブロックを解除できませんでした。${errorMessage(cause)}`,
+      }));
     } finally {
-      locked.current.delete(target);
-      setPending((current) => (current === target ? null : current));
+      locked.current.delete(id);
+      setPending((ids) => ids.filter((pendingId) => pendingId !== id));
     }
   }
   return (
@@ -77,20 +83,20 @@ export default function BlockedUsersSettings({
             </div>
             <Button
               variant="ghost"
-              disabled={disabled || pending === block.userId}
+              disabled={disabled || pending.includes(block.userId)}
               aria-label={`${block.name}のブロックを解除`}
-              onClick={() => void unblock(block.userId)}
+              onClick={() => void unblock(block)}
             >
-              ブロックを解除
+              解除
             </Button>
           </div>
         ))
       )}
-      {error && (
-        <p className="form-error" role="alert">
-          ブロックを解除できませんでした。{error}
+      {Object.entries(errors).map(([id, text]) => (
+        <p className="form-error" role="alert" key={id}>
+          {text}
         </p>
-      )}
+      ))}
     </>
   );
 }
