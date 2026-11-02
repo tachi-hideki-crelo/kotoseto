@@ -2644,6 +2644,34 @@ dialog::backdrop {
 .chat-message-own .converted-task {
   background: var(--card);
 }
+.message-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.message-fold-button {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  border: 1px dashed var(--input);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: left;
+}
+.message-fold-button span:last-child {
+  color: var(--primary);
+  font-weight: 600;
+}
+.message-fold-button:hover {
+  background: var(--accent);
+}
 .composer {
   min-width: 0;
   border: 1px solid var(--input);

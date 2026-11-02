@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Snapshot } from "@taskroom/shared";
 import { api, errorMessage } from "../lib/api";
+import { messageFoldLabel, useReportedMessage } from "../lib/reported-messages";
 import { AttachmentList, Avatar, MessageText, Modal } from "./common";
+import { MessageFold } from "./MessageFold";
 export default function SourceDialog({
   id,
   snapshot,
@@ -18,6 +20,23 @@ export default function SourceDialog({
     queryFn: ({ signal }) => api.messages.get({ id }, { signal }),
     retry: false,
   });
+  const reported = useReportedMessage(snapshot.user.id, id);
+  const foldLabel = data
+    ? messageFoldLabel({
+        own: data.message.authorId === snapshot.user.id,
+        deleted: !!data.message.deletedAt,
+        blocked: !!snapshot.blockedUserIds?.includes(data.message.authorId),
+        reported,
+      })
+    : null;
+  const content = data && (
+    <>
+      <p className="message-body">
+        <MessageText body={data.message.body} />
+      </p>
+      <AttachmentList attachments={data.attachments} />
+    </>
+  );
   return (
     <Modal title="元のチャット" onClose={onClose}>
       <div className="modal-body stack-form">
@@ -46,10 +65,11 @@ export default function SourceDialog({
                   })}
                 </time>
               </div>
-              <p className="message-body">
-                <MessageText body={data.message.body} />
-              </p>
-              <AttachmentList attachments={data.attachments} />
+              {foldLabel ? (
+                <MessageFold label={foldLabel}>{content}</MessageFold>
+              ) : (
+                content
+              )}
               <p className="form-hint">
                 {
                   snapshot.projects.find((p) => p.id === data.message.projectId)
