@@ -18,6 +18,7 @@ import { refreshWorkspaceSnapshot } from "../lib/refresh-workspace";
 import { useOperation } from "../lib/workspace";
 import { Avatar, Button, Modal } from "./common";
 import { FriendPrompt } from "./FriendPrompt";
+import { SafetyMenu } from "./SafetyMenu";
 
 type Cursor = { createdAt: string; id: string } | null;
 export function FriendsDialog({
@@ -190,6 +191,15 @@ export function FriendsDialog({
                   >
                     リストから外す
                   </Button>
+                  {friend.userId && (
+                    <SafetyMenu
+                      snapshot={snapshot}
+                      targetUserId={friend.userId}
+                      targetName={friend.name}
+                      disabled={disabled}
+                      triggerLabel={`${friend.name}の通報・ブロック`}
+                    />
+                  )}
                 </div>
               ))
             )}
@@ -245,6 +255,15 @@ export function FriendsDialog({
                   >
                     参加する
                   </Button>
+                  {invite.inviter && (
+                    <SafetyMenu
+                      snapshot={snapshot}
+                      targetUserId={invite.inviter.id}
+                      targetName={invite.inviter.name}
+                      disabled={disabled}
+                      triggerLabel={`${invite.inviter.name}の通報・ブロック`}
+                    />
+                  )}
                 </div>
               ))
             )}

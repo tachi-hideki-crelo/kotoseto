@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Snapshot } from "@taskroom/shared";
+import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { messageFoldLabel, useReportedMessage } from "../lib/reported-messages";
 import { AttachmentList, Avatar, MessageText, Modal } from "./common";
@@ -21,6 +22,7 @@ export default function SourceDialog({
     retry: false,
   });
   const reported = useReportedMessage(snapshot.user.id, id);
+  const [open, setOpen] = useState(false);
   const foldLabel = data
     ? messageFoldLabel({
         own: data.message.authorId === snapshot.user.id,
@@ -66,7 +68,13 @@ export default function SourceDialog({
                 </time>
               </div>
               {foldLabel ? (
-                <MessageFold label={foldLabel}>{content}</MessageFold>
+                <MessageFold
+                  label={foldLabel}
+                  open={open}
+                  onOpenChange={setOpen}
+                >
+                  {content}
+                </MessageFold>
               ) : (
                 content
               )}

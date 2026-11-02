@@ -2672,6 +2672,38 @@ dialog::backdrop {
 .message-fold-button:hover {
   background: var(--accent);
 }
+.safety-dialog {
+  display: grid;
+  gap: 12px;
+}
+.safety-reasons {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.safety-reasons legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.safety-reason {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.safety-reason input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  accent-color: var(--primary);
+}
 .composer {
   min-width: 0;
   border: 1px solid var(--input);

@@ -1,6 +1,6 @@
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 
 function client(user = "demo-owner"): AppRouterClient {
@@ -27,6 +27,23 @@ const post = (
     rootMessageId,
     operationId: crypto.randomUUID(),
   });
+const upload = async (project: string, user = "demo-member") => {
+  const response = await fetch(
+    `${test.info().project.use.baseURL}/api/files/${project}`,
+    {
+      method: "POST",
+      headers: {
+        Cookie: `taskroom_dev=${user}`,
+        "Content-Type": "application/pdf",
+        "X-File-Name": encodeURIComponent("hidden-notes.pdf"),
+        "X-Upload-Id": crypto.randomUUID(),
+      },
+      body: Buffer.from("%PDF-1.7\nTest file"),
+    },
+  );
+  if (!response.ok) throw new Error(`upload failed: ${response.status}`);
+  return ((await response.json()) as { id: string }).id;
+};
 const block = () =>
   client().blocks.add({
     userId: "demo-member",
@@ -51,6 +68,24 @@ const foldButton = (scope: ReturnType<Page["locator"]>) =>
     name: "ブロック中のユーザーの投稿 表示する",
     exact: true,
   });
+const MEMBER = "佐藤 美咲";
+const SENT = "通報を受け付けました。できるだけ早く確認します。";
+const trigger = (scope: ReturnType<Page["locator"]>) =>
+  scope.getByRole("button", {
+    name: "このメッセージの通報・ブロック",
+    exact: true,
+  });
+const menu = (page: Page, name = MEMBER) =>
+  page.getByRole("dialog", { name: `${name}について`, exact: true });
+const reportDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "通報する", exact: true });
+const blockDialog = (page: Page, name = MEMBER) =>
+  page.getByRole("dialog", {
+    name: `${name}をブロックしますか？`,
+    exact: true,
+  });
+const taskButton = (scope: ReturnType<Page["locator"]>) =>
+  scope.getByRole("button", { name: "タスクにする", exact: true });
 const ROOT_TEXT = "ブロックした人の最初の投稿です";
 const REPLY_TEXT = "ブロックした人のスレッド返信です";
 
@@ -74,11 +109,23 @@ test.beforeEach(async () => {
     operationId: crypto.randomUUID(),
   });
 });
+const friendIds: string[] = [];
+// Remember the friend this test added, to remove it afterwards.
+const rememberFriend = async (
+  match: (friend: { userId: string | null; email: string }) => boolean,
+) => {
+  const found = (await client().friends.list({})).friends.find(match);
+  if (found) friendIds.push(found.id);
+};
 test.afterEach(async () => {
   await client().blocks.remove({
     userId: "demo-member",
     operationId: crypto.randomUUID(),
   });
+  for (const id of friendIds.splice(0))
+    await client()
+      .friends.remove({ id, operationId: crypto.randomUUID() })
+      .catch(() => undefined);
 });
 
 test("folds a blocked person's post, reply, and search result, and reveals it in place", async ({
@@ -188,4 +235,500 @@ test("shows everything when the server sends no blockedUserIds", async ({
   await expect(rootMessage.getByText(ROOT_TEXT)).toBeVisible();
   await expect(foldButton(rootMessage)).toHaveCount(0);
   expect(stripped).toBeGreaterThan(0);
+});
+
+test("reports a post and blocks the author by default", async ({ page }) => {
+  const root = await post(projectId, "通報してブロックする投稿です");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  const dialog = reportDialog(page);
+  const reasons = dialog.getByRole("radio");
+  await expect(reasons).toHaveCount(4);
+  await expect(dialog.getByRole("radio", { name: "スパム" })).toBeVisible();
+  await expect(
+    dialog.getByRole("radio", { name: "嫌がらせ・いじめ" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("radio", { name: "性的・暴力的など不適切な内容" }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: "その他" })).toBeVisible();
+  const note = dialog.getByLabel("詳しい内容（任意）");
+  await expect(note).toHaveAttribute("maxlength", "1000");
+  const blockBox = dialog.getByRole("checkbox", {
+    name: "この人もブロックする",
+  });
+  await expect(blockBox).toBeChecked();
+  const submit = dialog.getByRole("button", {
+    name: "通報を送信",
+    exact: true,
+  });
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole("radio", { name: "スパム" }).check();
+  await note.fill("宣伝ばかり送ってきます");
+  const sent = page.waitForRequest("**/api/rpc/reports/create");
+  await submit.click();
+  expect((await sent).postDataJSON().json).toMatchObject({
+    targetUserId: "demo-member",
+    messageId: root.id,
+    reason: "spam",
+    note: "宣伝ばかり送ってきます",
+    block: true,
+  });
+  await expect(page.getByText(SENT)).toBeVisible();
+  await expect(reportDialog(page)).toHaveCount(0);
+  await expect(foldButton(message)).toBeVisible();
+  expect((await client().blocks.list()).map((b) => b.userId)).toContain(
+    "demo-member",
+  );
+});
+
+test("reports a post without blocking and folds only that post", async ({
+  page,
+}) => {
+  const reported = await post(projectId, "通報だけする投稿です");
+  const other = await post(projectId, "同じ人の別の投稿です");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${reported.id}`);
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  const dialog = reportDialog(page);
+  await dialog.getByRole("radio", { name: "その他" }).check();
+  await dialog
+    .getByRole("checkbox", { name: "この人もブロックする" })
+    .uncheck();
+  const sent = page.waitForRequest("**/api/rpc/reports/create");
+  await dialog.getByRole("button", { name: "通報を送信", exact: true }).click();
+  expect((await sent).postDataJSON().json).toMatchObject({
+    reason: "other",
+    block: false,
+  });
+  await expect(page.getByText(SENT)).toBeVisible();
+  const reportedFold = message.getByRole("button", {
+    name: "通報した投稿 表示する",
+    exact: true,
+  });
+  await expect(reportedFold).toBeVisible();
+  await expect(page.locator(`#message-${other.id}`)).toContainText(
+    "同じ人の別の投稿です",
+  );
+  await expect(
+    page.locator(`#message-${other.id}`).getByRole("button", {
+      name: /表示する/,
+    }),
+  ).toHaveCount(0);
+  expect(await client().blocks.list()).toEqual([]);
+  await page.reload();
+  await expect(reportedFold).toBeVisible();
+  await expect(
+    page.locator(`#message-${other.id}`).getByRole("button", {
+      name: /表示する/,
+    }),
+  ).toHaveCount(0);
+});
+
+test("offers no menu on my own post or a deleted post", async ({ page }) => {
+  const mine = await post(
+    projectId,
+    "自分の投稿にはメニューが出ません",
+    undefined,
+    "demo-owner",
+  );
+  const gone = await post(projectId, "あとで削除する投稿です");
+  await client("demo-member").messages.delete({
+    id: gone.id,
+    version: 1,
+    operationId: crypto.randomUUID(),
+  });
+  const live = await post(projectId, "メニューが出る投稿です");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  await expect(trigger(page.locator(`#message-${live.id}`))).toBeVisible();
+  await expect(page.locator(`#message-${mine.id}`)).toContainText(
+    "自分の投稿にはメニューが出ません",
+  );
+  await expect(trigger(page.locator(`#message-${mine.id}`))).toHaveCount(0);
+  await expect(page.locator(`#message-${gone.id}`)).toContainText(
+    "このメッセージは削除されました。",
+  );
+  await expect(trigger(page.locator(`#message-${gone.id}`))).toHaveCount(0);
+});
+
+async function openFriendList(page: Page) {
+  await page.getByRole("button", { name: "設定を開く", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "設定", exact: true })
+    .getByRole("button", { name: "ともだちリスト", exact: true })
+    .click();
+  return page.getByRole("dialog", { name: "ともだちリスト", exact: true });
+}
+// Block from the open menu: the confirmation names the person and explains it.
+async function confirmBlock(page: Page, name = MEMBER) {
+  await menu(page, name)
+    .getByRole("button", { name: "ブロックする", exact: true })
+    .click();
+  const confirm = blockDialog(page, name);
+  await expect(confirm).toContainText(
+    "相手の投稿は畳んで表示され、相手からの通知と招待が届かなくなります。タスクやプロジェクトの共有はそのままです。相手には知らされません。解除は「設定」→「ブロック中のユーザー」からできます。",
+  );
+  await confirm
+    .getByRole("button", { name: "ブロックする", exact: true })
+    .click();
+  await expect(page.getByText("ブロックしました")).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect((await client().blocks.list()).map((b) => b.userId)).toEqual([
+    "demo-member",
+  ]);
+}
+// Once blocked, the menu has no block action and the report has no block option.
+async function expectBlockedMenu(page: Page, opener: Locator) {
+  await opener.click();
+  await expect(menu(page)).toBeVisible();
+  await expect(
+    menu(page).getByRole("button", { name: "ブロックする", exact: true }),
+  ).toHaveCount(0);
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await expect(reportDialog(page)).toBeVisible();
+  await expect(
+    reportDialog(page).getByRole("checkbox", { name: "この人もブロックする" }),
+  ).toHaveCount(0);
+  await reportDialog(page).getByRole("radio", { name: "スパム" }).check();
+  const sent = page.waitForRequest("**/api/rpc/reports/create");
+  await reportDialog(page)
+    .getByRole("button", { name: "通報を送信", exact: true })
+    .click();
+  expect((await sent).postDataJSON().json).toMatchObject({ block: false });
+  await expect(page.getByText(SENT)).toBeVisible();
+}
+
+test("blocks a person from the member list", async ({ page }) => {
+  await login(page, `/?project=${projectId}`);
+  await page
+    .getByRole("button", { name: "プロジェクトの設定", exact: true })
+    .click();
+  const settings = page.getByRole("dialog", {
+    name: "プロジェクトの設定",
+    exact: true,
+  });
+  const opener = settings.getByRole("button", {
+    name: `${MEMBER}の通報・ブロック`,
+    exact: true,
+  });
+  await opener.click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await expect(
+    reportDialog(page).getByRole("checkbox", { name: "この人もブロックする" }),
+  ).toBeVisible();
+  await reportDialog(page)
+    .getByRole("button", { name: "戻る", exact: true })
+    .click();
+  await confirmBlock(page);
+  await expectBlockedMenu(page, opener);
+});
+
+test("blocks a saved friend from the friend list and drops the row", async ({
+  page,
+}) => {
+  await client().friends.add({
+    projectId,
+    userId: "demo-member",
+    operationId: crypto.randomUUID(),
+  });
+  await rememberFriend((friend) => friend.userId === "demo-member");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const row = list
+    .locator(".member-row")
+    .filter({ has: page.getByRole("button", { name: /リストから外す/ }) })
+    .filter({ hasText: MEMBER });
+  await row
+    .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
+    .click();
+  await confirmBlock(page);
+  // Blocking removes the friend row.
+  await expect(row).toHaveCount(0);
+});
+
+test("blocks the sender of a received invitation and hides the invitation", async ({
+  page,
+}) => {
+  const other = await client("demo-member").projects.create({
+    workspaceId: "workspace-main",
+    name: "招待を届けるプロジェクト",
+    color: "#725bd4",
+    operationId: crypto.randomUUID(),
+  });
+  await client("demo-member").invitations.create({
+    projectId: other.id,
+    email: "owner@example.test",
+    operationId: crypto.randomUUID(),
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const invitation = list
+    .locator(".friend-invitation")
+    .filter({ hasText: "招待を届けるプロジェクト" });
+  await expect(invitation).toContainText(`${MEMBER}さんからの招待`);
+  await invitation
+    .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
+    .click();
+  await confirmBlock(page);
+  // A blocked sender's invitation no longer arrives.
+  await expect(invitation).toHaveCount(0);
+});
+
+test("offers no menu on a friend without an account", async ({ page }) => {
+  const invite = await client().invitations.create({
+    projectId,
+    email: "no-account@example.test",
+    operationId: crypto.randomUUID(),
+  });
+  await client().friends.add({
+    invitationId: invite.id,
+    operationId: crypto.randomUUID(),
+  });
+  await rememberFriend((friend) => friend.email === "no-account@example.test");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const row = list
+    .locator(".member-row")
+    .filter({ hasText: "no-account@example.test" })
+    .filter({ has: page.getByRole("button", { name: /リストから外す/ }) });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("button", { name: /通報・ブロック/ })).toHaveCount(
+    0,
+  );
+});
+
+test("keeps the form and shows the error when a report is refused", async ({
+  page,
+}) => {
+  const root = await post(projectId, "通報が断られる投稿です");
+  await page.route("**/api/rpc/reports/create", (route) =>
+    route.fulfill({
+      status: 429,
+      contentType: "application/json",
+      body: JSON.stringify({
+        json: {
+          defined: false,
+          code: "TOO_MANY_REQUESTS",
+          status: 429,
+          message: "通報の上限に達しました。時間をおいてお試しください。",
+        },
+      }),
+    }),
+  );
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  const dialog = reportDialog(page);
+  await dialog.getByRole("radio", { name: "嫌がらせ・いじめ" }).check();
+  await dialog.getByLabel("詳しい内容（任意）").fill("書きかけの内容");
+  await dialog.getByRole("button", { name: "通報を送信", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "通報の上限に達しました。時間をおいてお試しください。",
+  );
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("詳しい内容（任意）")).toHaveValue(
+    "書きかけの内容",
+  );
+  await expect(
+    dialog.getByRole("radio", { name: "嫌がらせ・いじめ" }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByRole("button", { name: "通報を送信", exact: true }),
+  ).toBeEnabled();
+  await expect(page.getByText(SENT)).toHaveCount(0);
+  await expect(foldButton(message)).toHaveCount(0);
+});
+
+test("retries a failed report with the same operation id and sends one request per tap", async ({
+  page,
+}) => {
+  const root = await post(projectId, "通報をやり直す投稿です");
+  const ids: string[] = [];
+  await page.route("**/api/rpc/reports/create", async (route) => {
+    ids.push(route.request().postDataJSON().json.operationId);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (ids.length === 1) await route.abort();
+    else await route.continue();
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  const dialog = reportDialog(page);
+  await dialog.getByRole("radio", { name: "スパム" }).check();
+  const submit = dialog.getByRole("button", {
+    name: "通報を送信",
+    exact: true,
+  });
+  await submit.click();
+  await expect(
+    dialog.getByRole("button", { name: "送信中…", exact: true }),
+  ).toBeDisabled();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(submit).toBeEnabled();
+  // A double tap still sends one request.
+  await submit.dblclick();
+  await expect(page.getByText(SENT)).toBeVisible();
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).toBe(ids[0]);
+});
+
+test("a post revealed before it was reported or blocked folds again, without the task button", async ({
+  page,
+}) => {
+  const first = await post(projectId, "通報してから開く投稿です");
+  await block();
+  const second = await post(projectId, "ブロック済みで開く投稿です");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  // Reveal a blocked post, then report it: it folds again.
+  const blocked = page.locator(`#message-${second.id}`);
+  await foldButton(blocked).click();
+  await expect(taskButton(blocked)).toBeVisible();
+  await trigger(blocked).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await reportDialog(page).getByRole("radio", { name: "スパム" }).check();
+  await reportDialog(page)
+    .getByRole("button", { name: "通報を送信", exact: true })
+    .click();
+  await expect(page.getByText(SENT)).toBeVisible();
+  await expect(foldButton(blocked)).toHaveAttribute("aria-expanded", "false");
+  await expect(blocked.getByText("ブロック済みで開く投稿です")).toHaveCount(0);
+  await expect(taskButton(blocked)).toHaveCount(0);
+  // Reveal a post that is only reported, then block its author: it folds again.
+  const reportedOnly = page.locator(`#message-${first.id}`);
+  await client().blocks.remove({
+    userId: "demo-member",
+    operationId: crypto.randomUUID(),
+  });
+  await page.reload();
+  await expect(
+    reportedOnly.getByText("通報してから開く投稿です"),
+  ).toBeVisible();
+  await trigger(reportedOnly).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await reportDialog(page).getByRole("radio", { name: "スパム" }).check();
+  await reportDialog(page)
+    .getByRole("checkbox", { name: "この人もブロックする" })
+    .uncheck();
+  await reportDialog(page)
+    .getByRole("button", { name: "通報を送信", exact: true })
+    .click();
+  await expect(
+    reportedOnly.getByRole("button", { name: "通報した投稿 表示する" }),
+  ).toBeVisible();
+  await reportedOnly
+    .getByRole("button", { name: "通報した投稿 表示する" })
+    .click();
+  await expect(taskButton(reportedOnly)).toBeVisible();
+  await trigger(reportedOnly).click();
+  await confirmBlock(page);
+  await expect(foldButton(reportedOnly)).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(taskButton(reportedOnly)).toHaveCount(0);
+});
+
+test("a folded post keeps its attachment hidden until it is opened", async ({
+  page,
+}) => {
+  const attachmentId = await upload(projectId);
+  const root = await client("demo-member").messages.create({
+    projectId,
+    body: "添付つきでブロックされた投稿です",
+    attachmentIds: [attachmentId],
+    operationId: crypto.randomUUID(),
+  });
+  await block();
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await expect(foldButton(message)).toBeVisible();
+  await expect(message.locator(".attachment-link")).toHaveCount(0);
+  await expect(message.getByText("hidden-notes.pdf")).toHaveCount(0);
+  await foldButton(message).click();
+  await expect(message.locator(".attachment-link")).toContainText(
+    "hidden-notes.pdf",
+  );
+});
+
+test("the menu opens on a folded post and is disabled while offline", async ({
+  page,
+  context,
+}) => {
+  const root = await post(projectId, "畳んだ投稿でもメニューを開けます");
+  await block();
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await expect(foldButton(message)).toBeVisible();
+  await expect(trigger(message)).toBeEnabled();
+  await context.setOffline(true);
+  await expect(page.locator(".offline-banner")).toBeVisible();
+  await expect(trigger(message)).toBeDisabled();
+  await context.setOffline(false);
+  await expect(trigger(message)).toBeEnabled();
+});
+
+test("a dialog opened from the project settings closes alone", async ({
+  page,
+}) => {
+  await login(page, `/?project=${projectId}`);
+  await page
+    .getByRole("button", { name: "プロジェクトの設定", exact: true })
+    .click();
+  const settings = page.getByRole("dialog", {
+    name: "プロジェクトの設定",
+    exact: true,
+  });
+  const opener = settings.getByRole("button", {
+    name: `${MEMBER}の通報・ブロック`,
+    exact: true,
+  });
+  await opener.click();
+  await expect(menu(page)).toBeVisible();
+  // A click inside the inner dialog leaves both open; Escape closes the top one.
+  await menu(page).getByRole("heading").click();
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  await expect(opener).toBeFocused();
+  // The inner backdrop closes only the inner dialog.
+  await opener.click();
+  await expect(menu(page)).toBeVisible();
+  await page.mouse.click(2, 2);
+  await expect(menu(page)).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  // The inner close button as well.
+  await opener.click();
+  await menu(page).getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(menu(page)).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  // Deeper still: the report dialog is a view of the same dialog.
+  await opener.click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(reportDialog(page)).toHaveCount(0);
+  await expect(settings).toBeVisible();
 });

@@ -16,6 +16,7 @@ import { useState } from "react";
 import { messageFoldLabel, useReportedMessage } from "../lib/reported-messages";
 import { AttachmentList, Avatar, MessageText } from "./common";
 import { MessageFold } from "./MessageFold";
+import { SafetyMenu } from "./SafetyMenu";
 
 export function ChatMessage({
   message,
@@ -50,13 +51,19 @@ export function ChatMessage({
     snapshot.tasks.find((task) => task.sourceMessageId === message.id)?.id ??
     message.taskId;
   const reported = useReportedMessage(snapshot.user.id, message.id);
-  const [revealed, setRevealed] = useState(false);
   const foldLabel = messageFoldLabel({
     own,
     deleted: !!message.deletedAt,
     blocked: !!snapshot.blockedUserIds?.includes(message.authorId),
     reported,
   });
+  // 開いた投稿も、通報やブロックで畳み方が変わったら畳み直す。
+  const [revealed, setRevealed] = useState(false);
+  const [foldKey, setFoldKey] = useState(`${foldLabel}:${reported}`);
+  if (foldKey !== `${foldLabel}:${reported}`) {
+    setFoldKey(`${foldLabel}:${reported}`);
+    setRevealed(false);
+  }
   const content = (
     <>
       <p
@@ -116,7 +123,11 @@ export function ChatMessage({
         </div>
         <div className="message-content">
           {foldLabel ? (
-            <MessageFold label={foldLabel} onOpenChange={setRevealed}>
+            <MessageFold
+              label={foldLabel}
+              open={revealed}
+              onOpenChange={setRevealed}
+            >
               {content}
             </MessageFold>
           ) : (
@@ -149,6 +160,16 @@ export function ChatMessage({
               {taskId ? <ArrowUpRight size={13} /> : <ListPlus size={13} />}
               <span>{taskId ? "タスクを開く" : "タスクにする"}</span>
             </button>
+          )}
+          {!message.deletedAt && !own && (
+            <SafetyMenu
+              snapshot={snapshot}
+              targetUserId={message.authorId}
+              targetName={person?.name ?? "元メンバー"}
+              messageId={message.id}
+              disabled={disabled}
+              triggerLabel="このメッセージの通報・ブロック"
+            />
           )}
           {!message.deletedAt && own && (
             <>

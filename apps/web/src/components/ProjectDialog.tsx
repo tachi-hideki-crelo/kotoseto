@@ -16,6 +16,7 @@ import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import { ConfirmAction } from "./ConfirmAction";
 import { Avatar, Button, Field, Modal } from "./common";
 import { ProjectInvitation } from "./ProjectInvitation";
+import { SafetyMenu } from "./SafetyMenu";
 export default function ProjectDialog({
   snapshot,
   project,
@@ -393,6 +394,15 @@ export default function ProjectDialog({
                           <Trash2 size={14} />
                         </button>
                       )}
+                    {p.id !== snapshot.user.id && (
+                      <SafetyMenu
+                        snapshot={snapshot}
+                        targetUserId={p.id}
+                        targetName={p.name}
+                        disabled={disabled}
+                        triggerLabel={`${p.name}の通報・ブロック`}
+                      />
+                    )}
                   </div>
                 ))}
               {canManage && (
