@@ -452,17 +452,19 @@ test("blocks a saved friend from the friend list and drops the row", async ({
   await row
     .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
     .click();
-  await confirmBlock(page, MEMBER, false);
-  // Blocking removes the friend row.
+  await confirmBlock(page);
+  // Blocking removes the friend row; the outcome stays on the dialog.
   await expect(row).toHaveCount(0);
+  await expect(list.getByRole("status")).toHaveText("ブロックしました");
 });
 
 test("blocks the sender of a received invitation and hides the invitation", async ({
   page,
 }) => {
+  const inviteName = `招待を届ける ${crypto.randomUUID().slice(0, 6)}`;
   const other = await client("demo-member").projects.create({
     workspaceId: "workspace-main",
-    name: "招待を届けるプロジェクト",
+    name: inviteName,
     color: "#725bd4",
     operationId: crypto.randomUUID(),
   });
@@ -475,14 +477,87 @@ test("blocks the sender of a received invitation and hides the invitation", asyn
   const list = await openFriendList(page);
   const invitation = list
     .locator(".friend-invitation")
-    .filter({ hasText: "招待を届けるプロジェクト" });
+    .filter({ hasText: inviteName });
   await expect(invitation).toContainText(`${MEMBER}さんからの招待`);
   await invitation
     .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
     .click();
-  await confirmBlock(page, MEMBER, false);
+  await confirmBlock(page);
   // A blocked sender's invitation no longer arrives.
   await expect(invitation).toHaveCount(0);
+  await expect(list.getByRole("status")).toHaveText("ブロックしました");
+});
+
+// Report with the block option left on: the row goes away, the text stays.
+async function reportAndBlock(page: Page, opener: Locator) {
+  await opener.click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await reportDialog(page).getByRole("radio", { name: "スパム" }).check();
+  await expect(
+    reportDialog(page).getByRole("checkbox", { name: "この人もブロックする" }),
+  ).toBeChecked();
+  await reportDialog(page)
+    .getByRole("button", { name: "通報を送信", exact: true })
+    .click();
+}
+
+test("a report with block from a friend row leaves its confirmation after the row is gone", async ({
+  page,
+}) => {
+  await client().friends.add({
+    projectId,
+    userId: "demo-member",
+    operationId: crypto.randomUUID(),
+  });
+  await rememberFriend((friend) => friend.userId === "demo-member");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const row = list
+    .locator(".member-row")
+    .filter({ has: page.getByRole("button", { name: /リストから外す/ }) })
+    .filter({ hasText: MEMBER });
+  await reportAndBlock(
+    page,
+    row.getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true }),
+  );
+  await expect(row).toHaveCount(0);
+  await expect(list.getByRole("status")).toHaveText(SENT);
+  expect((await client().blocks.list()).map((b) => b.userId)).toEqual([
+    "demo-member",
+  ]);
+});
+
+test("a report with block from a received invitation leaves its confirmation after the invitation is gone", async ({
+  page,
+}) => {
+  const inviteName = `招待を届ける ${crypto.randomUUID().slice(0, 6)}`;
+  const other = await client("demo-member").projects.create({
+    workspaceId: "workspace-main",
+    name: inviteName,
+    color: "#725bd4",
+    operationId: crypto.randomUUID(),
+  });
+  await client("demo-member").invitations.create({
+    projectId: other.id,
+    email: "owner@example.test",
+    operationId: crypto.randomUUID(),
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const invitation = list
+    .locator(".friend-invitation")
+    .filter({ hasText: inviteName });
+  await reportAndBlock(
+    page,
+    invitation.getByRole("button", {
+      name: `${MEMBER}の通報・ブロック`,
+      exact: true,
+    }),
+  );
+  await expect(invitation).toHaveCount(0);
+  await expect(list.getByRole("status")).toHaveText(SENT);
 });
 
 test("offers no menu on a friend without an account", async ({ page }) => {

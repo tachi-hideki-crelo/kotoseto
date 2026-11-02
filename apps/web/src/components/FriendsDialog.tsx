@@ -66,7 +66,8 @@ export function FriendsDialog({
   const [prompt, setPrompt] = useState<FriendCandidate | null>(null),
     [busy, setBusy] = useState(false),
     [reloadError, setReloadError] = useState(false),
-    [error, setError] = useState<string | null>(null);
+    [error, setError] = useState<string | null>(null),
+    [notice, setNotice] = useState<string | null>(null);
   const lock = useRef(false),
     operation = useOperation();
   const saved = friends.data?.pages.flatMap((page) => page.friends) ?? [];
@@ -135,6 +136,11 @@ export function FriendsDialog({
           <p className="form-hint">
             自分専用のリストです。プロジェクトへの招待で選択できます。
           </p>
+          {notice && (
+            <p className="safety-notice" role="status">
+              {notice}
+            </p>
+          )}
           {error && (
             <p className="form-error" role="alert">
               {error}
@@ -197,6 +203,7 @@ export function FriendsDialog({
                       targetUserId={friend.userId}
                       targetName={friend.name}
                       disabled={disabled}
+                      onNotice={setNotice}
                       triggerLabel={`${friend.name}の通報・ブロック`}
                     />
                   )}
@@ -261,6 +268,7 @@ export function FriendsDialog({
                       targetUserId={invite.inviter.id}
                       targetName={invite.inviter.name}
                       disabled={disabled}
+                      onNotice={setNotice}
                       triggerLabel={`${invite.inviter.name}の通報・ブロック`}
                     />
                   )}

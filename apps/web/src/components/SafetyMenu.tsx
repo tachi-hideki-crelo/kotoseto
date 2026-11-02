@@ -43,6 +43,7 @@ export function SafetyMenu({
   messageId,
   disabled,
   triggerLabel,
+  onNotice,
 }: {
   snapshot: Snapshot;
   targetUserId: string;
@@ -50,6 +51,8 @@ export function SafetyMenu({
   messageId?: string;
   disabled: boolean;
   triggerLabel: string;
+  // 行が消える画面では、呼び出し側が結果の文を持つ。
+  onNotice?: (text: string) => void;
 }) {
   const queryClient = useQueryClient();
   const userId = snapshot.user.id;
@@ -80,7 +83,9 @@ export function SafetyMenu({
   // A toast sits under the backdrop of a dialog this menu is opened from, so
   // inside a dialog the outcome is shown next to the trigger instead.
   function announce(text: string) {
-    if (trigger.current?.closest("dialog")) setNotice(text);
+    // The caller's callback also works after this row has unmounted.
+    if (onNotice) onNotice(text);
+    else if (trigger.current?.closest("dialog")) setNotice(text);
     else toast.success(text);
   }
   async function run(send: () => Promise<string>) {
@@ -88,6 +93,7 @@ export function SafetyMenu({
     lock.current = true;
     setBusy(true);
     setError(null);
+    setNotice(null);
     let sent = false;
     try {
       announce(await send());
