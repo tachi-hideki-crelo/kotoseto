@@ -22,9 +22,11 @@ export function oauthLoginError(search: string) {
     : "Googleでログインできませんでした。もう一度お試しください。";
 }
 
+// A URL object, not a path string: history.replaceState reads "//evil.test/"
+// as another host and throws, but a URL always stays on this origin.
 export function withoutOAuthError(href: string) {
   const url = new URL(href);
   url.searchParams.delete("error");
   url.searchParams.delete("error_description");
-  return `${url.pathname}${url.search}${url.hash}`;
+  return url;
 }

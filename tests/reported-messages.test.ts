@@ -76,6 +76,22 @@ describe("reported messages", () => {
     expect(isReportedMessage("u-throw", "m2")).toBe(false);
   });
 
+  it("keeps what another tab stored after this tab first read", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    rememberReportedMessage("u-tabs", "m1");
+    const key = [...storage.map.keys()][0];
+    // Another tab stores its own report after this tab's first read.
+    storage.map.set(key, JSON.stringify(["m1", "other-tab"]));
+    rememberReportedMessage("u-tabs", "m2");
+    expect(JSON.parse(storage.map.get(key) ?? "[]")).toEqual([
+      "m1",
+      "other-tab",
+      "m2",
+    ]);
+    expect(isReportedMessage("u-tabs", "other-tab")).toBe(true);
+  });
+
   it("labels a fold", () => {
     const base = {
       own: false,

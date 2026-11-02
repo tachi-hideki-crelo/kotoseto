@@ -7,9 +7,7 @@ const storageKey = (userId: string) => `kotoseto.reported-messages.${userId}`;
 const cache = new Map<string, string[]>();
 const listeners = new Set<() => void>();
 
-function load(userId: string) {
-  const cached = cache.get(userId);
-  if (cached) return cached;
+function readStored(userId: string) {
   let ids: string[] = [];
   try {
     const parsed: unknown = JSON.parse(
@@ -20,6 +18,13 @@ function load(userId: string) {
   } catch {
     // Unreadable storage or a corrupted value: start with an empty list.
   }
+  return ids;
+}
+
+function load(userId: string) {
+  const cached = cache.get(userId);
+  if (cached) return cached;
+  const ids = readStored(userId);
   cache.set(userId, ids);
   return ids;
 }
@@ -29,7 +34,9 @@ export function isReportedMessage(userId: string, messageId: string) {
 }
 
 export function rememberReportedMessage(userId: string, messageId: string) {
-  const ids = [...load(userId).filter((id) => id !== messageId), messageId];
+  // Another tab may have stored a report since this tab first read.
+  const merged = [...new Set([...readStored(userId), ...load(userId)])];
+  const ids = [...merged.filter((id) => id !== messageId), messageId];
   const newest = ids.slice(-MAX_REPORTED);
   cache.set(userId, newest);
   try {

@@ -39,7 +39,18 @@ it("drops only the error parameters from the address", () => {
   expect(
     withoutOAuthError(
       "https://a.test/?error=X&error_description=y&project=p1#h",
-    ),
-  ).toBe("/?project=p1#h");
-  expect(withoutOAuthError("https://a.test/?error=X")).toBe("/");
+    ).href,
+  ).toBe("https://a.test/?project=p1#h");
+  expect(withoutOAuthError("https://a.test/?error=X").href).toBe(
+    "https://a.test/",
+  );
+});
+
+it("stays on this origin when the path starts with a double slash", () => {
+  // "//evil.test/" alone would be read as another host by history.replaceState.
+  const cleaned = withoutOAuthError("https://app.test//evil.test/?error=x");
+  expect(cleaned).toBeInstanceOf(URL);
+  expect(cleaned.origin).toBe("https://app.test");
+  expect(cleaned.pathname).toBe("//evil.test/");
+  expect(cleaned.search).toBe("");
 });
