@@ -134,6 +134,16 @@ const received = async () =>
   (await owner.invitations.received({})).invitations.map((i) => i.id);
 
 describe("blocked users' invitations and friend requests", () => {
+  it("names the inviter's id on a received invitation", async () => {
+    await member.invitations.create({
+      projectId: await project(member),
+      email: OWNER_EMAIL,
+      operationId: op(),
+    });
+    const { invitations } = await owner.invitations.received({});
+    expect(invitations[0]?.inviter?.id).toBe("demo-member");
+  });
+
   it("hides a blocked inviter's new invitation without telling them", async () => {
     await owner.blocks.add({ userId: "demo-member", operationId: op() });
     const blocked = await member.invitations.create({

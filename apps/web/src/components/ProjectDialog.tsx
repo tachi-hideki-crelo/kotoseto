@@ -16,6 +16,7 @@ import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import { ConfirmAction } from "./ConfirmAction";
 import { Avatar, Button, Field, Modal } from "./common";
 import { ProjectInvitation } from "./ProjectInvitation";
+import { SafetyMenu } from "./SafetyMenu";
 export default function ProjectDialog({
   snapshot,
   project,
@@ -339,23 +340,24 @@ export default function ProjectDialog({
                         ? "ホスト"
                         : "メンバー"}
                     </span>
-                    {p.id !== snapshot.user.id && (
-                      <Button
-                        variant="ghost"
-                        disabled={
-                          disabled ||
-                          busy ||
-                          friendReloadNeeded ||
-                          friendAdded.includes(p.id)
-                        }
-                        aria-label={`${p.name}をともだちリストに追加`}
-                        onClick={() => void addMemberFriend(p.id)}
-                      >
-                        {friendAdded.includes(p.id)
-                          ? "追加済み"
-                          : "ともだちリストに追加"}
-                      </Button>
-                    )}
+                    {p.id !== snapshot.user.id &&
+                      !snapshot.blockedUserIds?.includes(p.id) && (
+                        <Button
+                          variant="ghost"
+                          disabled={
+                            disabled ||
+                            busy ||
+                            friendReloadNeeded ||
+                            friendAdded.includes(p.id)
+                          }
+                          aria-label={`${p.name}をともだちリストに追加`}
+                          onClick={() => void addMemberFriend(p.id)}
+                        >
+                          {friendAdded.includes(p.id)
+                            ? "追加済み"
+                            : "ともだちリストに追加"}
+                        </Button>
+                      )}
                     {canManage && p.id !== snapshot.user.id && (
                       <Button
                         variant="ghost"
@@ -393,6 +395,15 @@ export default function ProjectDialog({
                           <Trash2 size={14} />
                         </button>
                       )}
+                    {p.id !== snapshot.user.id && (
+                      <SafetyMenu
+                        snapshot={snapshot}
+                        targetUserId={p.id}
+                        targetName={p.name}
+                        disabled={disabled}
+                        triggerLabel={`${p.name}の通報・ブロック`}
+                      />
+                    )}
                   </div>
                 ))}
               {canManage && (

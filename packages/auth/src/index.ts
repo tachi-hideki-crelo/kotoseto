@@ -2,7 +2,11 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { expo } from "@better-auth/expo";
 import type { Database } from "@taskroom/db";
 import * as schema from "@taskroom/db/schema/auth";
-import { TURNSTILE_HEADER } from "@taskroom/shared";
+import {
+  ACCOUNT_SUSPENDED_CODE,
+  SUSPENDED_MESSAGE,
+  TURNSTILE_HEADER,
+} from "@taskroom/shared";
 import {
   APIError,
   createAuthMiddleware,
@@ -19,9 +23,8 @@ import {
 } from "./email";
 import { turnstileEnabled, verifyTurnstile } from "./turnstile";
 
-// Shown when a suspended account tries to sign in or use a leftover session.
-export const SUSPENDED_MESSAGE =
-  "このアカウントは利用停止中です。お問い合わせ: info@crelo.dev";
+export { SUSPENDED_MESSAGE };
+
 const DAILY_SIGNUP_CAP = 50;
 const signupDayKey = (now: number) =>
   `signup:service:day:${Math.floor(now / 86_400_000)}`;
@@ -281,7 +284,10 @@ export function createAuth(
               .bind(session.userId)
               .first<{ suspended_at: number | null }>();
             if (suspended?.suspended_at != null)
-              throw new APIError("FORBIDDEN", { message: SUSPENDED_MESSAGE });
+              throw new APIError("FORBIDDEN", {
+                code: ACCOUNT_SUSPENDED_CODE,
+                message: SUSPENDED_MESSAGE,
+              });
             if (!confirmationEnabled(env))
               return { data: { ...session, emailConfirmed: true } };
             // Store reviewers cannot receive the code: exactly one configured,

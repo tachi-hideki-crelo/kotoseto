@@ -8,7 +8,12 @@ export const api: AppRouterClient = createORPCClient(
       fetch(request, { ...init, credentials: "same-origin" }),
   }),
 );
+// fetch rejects with a TypeError whose text depends on the browser.
+const NETWORK_ERROR =
+  /failed to fetch|load failed|network ?error|network request/i;
 export function errorMessage(error: unknown): string {
+  if (error instanceof TypeError && NETWORK_ERROR.test(error.message))
+    return "通信できませんでした。接続を確かめて、もう一度お試しください。";
   return error instanceof Error
     ? error.message
     : "処理に失敗しました。再試行してください。";

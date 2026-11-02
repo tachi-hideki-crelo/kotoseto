@@ -288,6 +288,7 @@ export async function receivedInvitations(
       inviter:
         i.inviterId && i.email
           ? {
+              id: i.inviterId,
               source: { invitationId: i.id },
               email: i.email,
               name: i.name ?? i.email,

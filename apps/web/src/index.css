@@ -2644,6 +2644,79 @@ dialog::backdrop {
 .chat-message-own .converted-task {
   background: var(--card);
 }
+.message-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.message-fold-button {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  border: 1px dashed var(--input);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: left;
+}
+.message-fold-button span:last-child {
+  color: var(--primary);
+  font-weight: 600;
+}
+.message-fold-button:hover {
+  background: var(--accent);
+}
+.safety-notice {
+  flex: 1 0 100%;
+  font-size: 12px;
+  color: var(--success);
+}
+.member-settings .member-row,
+.friend-invitation {
+  flex-wrap: wrap;
+}
+.member-settings .member-row > div,
+.friend-invitation > div {
+  flex: 1 1 10rem;
+}
+.safety-dialog {
+  display: grid;
+  gap: 12px;
+}
+.safety-reasons {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.safety-reasons legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.safety-reason {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.safety-reason input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  accent-color: var(--primary);
+}
 .composer {
   min-width: 0;
   border: 1px solid var(--input);
@@ -5201,6 +5274,14 @@ dialog::backdrop {
 }
 .legal-links a {
   color: var(--muted-foreground);
+}
+.legal-consent {
+  font-size: 12px;
+  line-height: 1.7;
+}
+.legal-consent a {
+  color: var(--muted-foreground);
+  text-decoration: underline;
 }
 .legal-page {
   min-height: 100vh;

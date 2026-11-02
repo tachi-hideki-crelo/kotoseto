@@ -18,6 +18,7 @@ import { refreshWorkspaceSnapshot } from "../lib/refresh-workspace";
 import { useOperation } from "../lib/workspace";
 import { Avatar, Button, Modal } from "./common";
 import { FriendPrompt } from "./FriendPrompt";
+import { SafetyMenu } from "./SafetyMenu";
 
 type Cursor = { createdAt: string; id: string } | null;
 export function FriendsDialog({
@@ -65,18 +66,26 @@ export function FriendsDialog({
   const [prompt, setPrompt] = useState<FriendCandidate | null>(null),
     [busy, setBusy] = useState(false),
     [reloadError, setReloadError] = useState(false),
-    [error, setError] = useState<string | null>(null);
+    [error, setError] = useState<string | null>(null),
+    [notice, setNotice] = useState<string | null>(null);
   const lock = useRef(false),
-    operation = useOperation();
+    operation = useOperation(),
+    noticeRef = useRef<HTMLParagraphElement>(null);
+  // The notice sits at the top of a scrolling dialog; bring it into view.
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [notice]);
   const saved = friends.data?.pages.flatMap((page) => page.friends) ?? [];
   const emails = new Set(saved.map((friend) => friend.email.toLowerCase()));
   const savedUserIds = new Set(snapshot.friendUserIds ?? []);
   const history =
     candidates.data?.pages.flatMap((page) => page.candidates) ?? [];
+  // A blocked person cannot be added: the server answers "not found" for them.
+  const blocked = new Set(snapshot.blockedUserIds ?? []);
   const people = [
     ...new Map(
       snapshot.people
-        .filter((p) => p.id !== snapshot.user.id)
+        .filter((p) => p.id !== snapshot.user.id && !blocked.has(p.id))
         .map((person) => [person.id, person]),
     ).values(),
   ];
@@ -88,6 +97,7 @@ export function FriendsDialog({
     lock.current = true;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await action();
     } catch (cause) {
@@ -134,6 +144,11 @@ export function FriendsDialog({
           <p className="form-hint">
             自分専用のリストです。プロジェクトへの招待で選択できます。
           </p>
+          {notice && (
+            <p ref={noticeRef} className="safety-notice" role="status">
+              {notice}
+            </p>
+          )}
           {error && (
             <p className="form-error" role="alert">
               {error}
@@ -190,6 +205,16 @@ export function FriendsDialog({
                   >
                     リストから外す
                   </Button>
+                  {friend.userId && (
+                    <SafetyMenu
+                      snapshot={snapshot}
+                      targetUserId={friend.userId}
+                      targetName={friend.name}
+                      disabled={disabled}
+                      onNotice={setNotice}
+                      triggerLabel={`${friend.name}の通報・ブロック`}
+                    />
+                  )}
                 </div>
               ))
             )}
@@ -245,6 +270,16 @@ export function FriendsDialog({
                   >
                     参加する
                   </Button>
+                  {invite.inviter && (
+                    <SafetyMenu
+                      snapshot={snapshot}
+                      targetUserId={invite.inviter.id}
+                      targetName={invite.inviter.name}
+                      disabled={disabled}
+                      onNotice={setNotice}
+                      triggerLabel={`${invite.inviter.name}の通報・ブロック`}
+                    />
+                  )}
                 </div>
               ))
             )}
@@ -346,6 +381,7 @@ export function FriendsDialog({
           onClose={() => setPrompt(null)}
           onAdded={() => {
             setError(null);
+            setNotice(null);
             void refreshFriendData().catch((cause) =>
               setError(errorMessage(cause)),
             );

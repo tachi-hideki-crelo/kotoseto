@@ -12,7 +12,11 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { useState } from "react";
+import { messageFoldLabel, useReportedMessage } from "../lib/reported-messages";
 import { AttachmentList, Avatar, MessageText } from "./common";
+import { MessageFold } from "./MessageFold";
+import { SafetyMenu } from "./SafetyMenu";
 
 export function ChatMessage({
   message,
@@ -46,6 +50,50 @@ export function ChatMessage({
   const taskId =
     snapshot.tasks.find((task) => task.sourceMessageId === message.id)?.id ??
     message.taskId;
+  const reported = useReportedMessage(snapshot.user.id, message.id);
+  const foldLabel = messageFoldLabel({
+    own,
+    deleted: !!message.deletedAt,
+    blocked: !!snapshot.blockedUserIds?.includes(message.authorId),
+    reported,
+  });
+  // 開いた投稿も、通報やブロックで畳み方が変わったら畳み直す。
+  const [revealed, setRevealed] = useState(false);
+  const [foldKey, setFoldKey] = useState(`${foldLabel}:${reported}`);
+  if (foldKey !== `${foldLabel}:${reported}`) {
+    setFoldKey(`${foldLabel}:${reported}`);
+    setRevealed(false);
+  }
+  const content = (
+    <>
+      <p
+        className={`message-body ${message.deletedAt ? "message-deleted" : ""}`}
+      >
+        {message.deletedAt ? (
+          "このメッセージは削除されました。"
+        ) : (
+          <MessageText
+            body={message.body}
+            people={snapshot.people.filter(
+              (p) =>
+                p.projectId === project.id && message.mentions.includes(p.id),
+            )}
+          />
+        )}
+      </p>
+      {!message.deletedAt && (
+        <AttachmentList
+          attachments={attachments.filter(
+            (a) =>
+              a.targetType === "message" &&
+              a.targetId === message.id &&
+              Date.parse(message.createdAt) >
+                Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
+          )}
+        />
+      )}
+    </>
+  );
   return (
     <article
       className={`chat-message ${own ? "chat-message-own" : "chat-message-other"}`}
@@ -74,32 +122,16 @@ export function ChatMessage({
           )}
         </div>
         <div className="message-content">
-          <p
-            className={`message-body ${message.deletedAt ? "message-deleted" : ""}`}
-          >
-            {message.deletedAt ? (
-              "このメッセージは削除されました。"
-            ) : (
-              <MessageText
-                body={message.body}
-                people={snapshot.people.filter(
-                  (p) =>
-                    p.projectId === project.id &&
-                    message.mentions.includes(p.id),
-                )}
-              />
-            )}
-          </p>
-          {!message.deletedAt && (
-            <AttachmentList
-              attachments={attachments.filter(
-                (a) =>
-                  a.targetType === "message" &&
-                  a.targetId === message.id &&
-                  Date.parse(message.createdAt) >
-                    Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
-              )}
-            />
+          {foldLabel ? (
+            <MessageFold
+              label={foldLabel}
+              open={revealed}
+              onOpenChange={setRevealed}
+            >
+              {content}
+            </MessageFold>
+          ) : (
+            content
           )}
         </div>
         <div className="message-actions">
@@ -118,7 +150,7 @@ export function ChatMessage({
                   : "スレッドで返信"}
             </button>
           )}
-          {!message.deletedAt && (
+          {!message.deletedAt && (!foldLabel || revealed) && (
             <button
               type="button"
               className="message-task-button"
@@ -128,6 +160,16 @@ export function ChatMessage({
               {taskId ? <ArrowUpRight size={13} /> : <ListPlus size={13} />}
               <span>{taskId ? "タスクを開く" : "タスクにする"}</span>
             </button>
+          )}
+          {!message.deletedAt && !own && (
+            <SafetyMenu
+              snapshot={snapshot}
+              targetUserId={message.authorId}
+              targetName={person?.name ?? "元メンバー"}
+              messageId={message.id}
+              disabled={disabled}
+              triggerLabel="このメッセージの通報・ブロック"
+            />
           )}
           {!message.deletedAt && own && (
             <>
