@@ -340,23 +340,24 @@ export default function ProjectDialog({
                         ? "ホスト"
                         : "メンバー"}
                     </span>
-                    {p.id !== snapshot.user.id && (
-                      <Button
-                        variant="ghost"
-                        disabled={
-                          disabled ||
-                          busy ||
-                          friendReloadNeeded ||
-                          friendAdded.includes(p.id)
-                        }
-                        aria-label={`${p.name}をともだちリストに追加`}
-                        onClick={() => void addMemberFriend(p.id)}
-                      >
-                        {friendAdded.includes(p.id)
-                          ? "追加済み"
-                          : "ともだちリストに追加"}
-                      </Button>
-                    )}
+                    {p.id !== snapshot.user.id &&
+                      !snapshot.blockedUserIds?.includes(p.id) && (
+                        <Button
+                          variant="ghost"
+                          disabled={
+                            disabled ||
+                            busy ||
+                            friendReloadNeeded ||
+                            friendAdded.includes(p.id)
+                          }
+                          aria-label={`${p.name}をともだちリストに追加`}
+                          onClick={() => void addMemberFriend(p.id)}
+                        >
+                          {friendAdded.includes(p.id)
+                            ? "追加済み"
+                            : "ともだちリストに追加"}
+                        </Button>
+                      )}
                     {canManage && p.id !== snapshot.user.id && (
                       <Button
                         variant="ghost"

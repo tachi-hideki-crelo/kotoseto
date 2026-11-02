@@ -85,6 +85,10 @@ const blockDialog = (page: Page, name = MEMBER) =>
     name: `${name}をブロックしますか？`,
     exact: true,
   });
+const teamSection = (list: Locator) =>
+  list.locator(".friend-section").filter({
+    has: list.page().getByRole("heading", { name: "チームのメンバー" }),
+  });
 const taskButton = (scope: ReturnType<Page["locator"]>) =>
   scope.getByRole("button", { name: "タスクにする", exact: true });
 const ROOT_TEXT = "ブロックした人の最初の投稿です";
@@ -172,6 +176,10 @@ test("folds a blocked person's post, reply, and search result, and reveals it in
   const threadReply = panel(page).locator(`#thread-message-${reply.id}`);
   await expect(foldButton(threadReply)).toBeVisible();
   await expect(panel(page).getByText(REPLY_TEXT)).toHaveCount(0);
+  // The thread's root is a blocked author's post too, so it folds as well.
+  const threadRoot = panel(page).locator(`#thread-message-${root.id}`);
+  await expect(foldButton(threadRoot)).toBeVisible();
+  await expect(threadRoot.getByText(ROOT_TEXT)).toHaveCount(0);
   await foldButton(threadReply).click();
   await expect(panel(page).getByText(REPLY_TEXT)).toBeVisible();
   await panel(page)
@@ -423,6 +431,11 @@ test("blocks a person from the member list", async ({ page }) => {
     exact: true,
   });
   await opener.click();
+  const addFriend = settings.getByRole("button", {
+    name: `${MEMBER}をともだちリストに追加`,
+    exact: true,
+  });
+  await expect(addFriend).toBeVisible();
   await menu(page)
     .getByRole("button", { name: "通報する", exact: true })
     .click();
@@ -433,6 +446,8 @@ test("blocks a person from the member list", async ({ page }) => {
     .getByRole("button", { name: "戻る", exact: true })
     .click();
   await confirmBlock(page);
+  // The server refuses to add a blocked person, so the button goes away.
+  await expect(addFriend).toHaveCount(0);
   await expectBlockedMenu(page, opener);
 });
 
@@ -458,6 +473,40 @@ test("blocks a saved friend from the friend list and drops the row", async ({
   // Blocking removes the friend row; the outcome stays on the dialog.
   await expect(row).toHaveCount(0);
   await expect(list.getByRole("status")).toHaveText("ブロックしました");
+  // The blocked person is no longer offered as an add either.
+  await expect(teamSection(list)).not.toContainText(MEMBER);
+  await expect(
+    list.getByRole("button", { name: "追加済み", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("a blocked teammate is not offered ともだちリストに追加", async ({
+  page,
+}) => {
+  await block();
+  await login(page, `/?project=${projectId}`);
+  await page
+    .getByRole("button", { name: "プロジェクトの設定", exact: true })
+    .click();
+  const settings = page.getByRole("dialog", {
+    name: "プロジェクトの設定",
+    exact: true,
+  });
+  const memberRow = settings.locator(".member-row").filter({ hasText: MEMBER });
+  await expect(memberRow).toBeVisible();
+  await expect(
+    memberRow.getByRole("button", { name: `${MEMBER}をともだちリストに追加` }),
+  ).toHaveCount(0);
+  // The safety menu stays: a blocked person can still be reported.
+  await expect(
+    memberRow.getByRole("button", { name: `${MEMBER}の通報・ブロック` }),
+  ).toBeVisible();
+  await page.goto(`/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  await expect(
+    list.getByRole("heading", { name: "チームのメンバー" }),
+  ).toBeVisible();
+  await expect(teamSection(list)).not.toContainText(MEMBER);
 });
 
 test("blocks the sender of a received invitation and hides the invitation", async ({
@@ -540,7 +589,17 @@ test("a later failure replaces the outcome shown on the friends dialog", async (
     operationId: crypto.randomUUID(),
   });
   await rememberFriend((friend) => friend.userId === "demo-member");
-  await page.route("**/api/rpc/friends/add", (route) =>
+  const invite = await client().invitations.create({
+    projectId,
+    email: "no-account@example.test",
+    operationId: crypto.randomUUID(),
+  });
+  await client().friends.add({
+    invitationId: invite.id,
+    operationId: crypto.randomUUID(),
+  });
+  await rememberFriend((friend) => friend.email === "no-account@example.test");
+  await page.route("**/api/rpc/friends/remove", (route) =>
     route.fulfill({
       status: 500,
       contentType: "application/json",
@@ -549,7 +608,7 @@ test("a later failure replaces the outcome shown on the friends dialog", async (
           defined: false,
           code: "INTERNAL_SERVER_ERROR",
           status: 500,
-          message: "ともだちリストに追加できませんでした。",
+          message: "ともだちリストから外せませんでした。",
         },
       }),
     }),
@@ -565,14 +624,15 @@ test("a later failure replaces the outcome shown on the friends dialog", async (
     .click();
   await confirmBlock(page);
   await expect(list.getByRole("status")).toHaveText("ブロックしました");
-  // The blocked person is still a team member, so this add can be tried.
+  // Another friend is still listed, so a different action can fail.
   await list
-    .locator(".friend-section")
-    .filter({ has: page.getByRole("heading", { name: "チームのメンバー" }) })
-    .getByRole("button", { name: "ともだちリストに追加", exact: true })
+    .locator(".member-row")
+    .filter({ hasText: "no-account@example.test" })
+    .filter({ has: page.getByRole("button", { name: /リストから外す/ }) })
+    .getByRole("button", { name: /リストから外す/ })
     .click();
   await expect(list.getByRole("alert")).toContainText(
-    "ともだちリストに追加できませんでした。",
+    "ともだちリストから外せませんでした。",
   );
   await expect(list.getByRole("status")).toHaveCount(0);
 });
@@ -606,6 +666,45 @@ test("a report with block from a received invitation leaves its confirmation aft
   );
   await expect(invitation).toHaveCount(0);
   await expect(list.getByRole("status")).toHaveText(SENT);
+});
+
+test("a received invitation without a sender has no menu and does not crash", async ({
+  page,
+}) => {
+  const inviteName = `送り主不明 ${crypto.randomUUID().slice(0, 6)}`;
+  const other = await client("demo-member").projects.create({
+    workspaceId: "workspace-main",
+    name: inviteName,
+    color: "#725bd4",
+    operationId: crypto.randomUUID(),
+  });
+  await client("demo-member").invitations.create({
+    projectId: other.id,
+    email: "owner@example.test",
+    operationId: crypto.randomUUID(),
+  });
+  // The response is an oRPC envelope: the data sits under "json".
+  await page.route("**/api/rpc/invitations/received", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const invitation of body.json.invitations) invitation.inviter = null;
+    await route.fulfill({ response, json: body });
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const invitation = list
+    .locator(".friend-invitation")
+    .filter({ hasText: inviteName });
+  await expect(invitation).toContainText("メンバーさんからの招待");
+  await expect(
+    invitation.getByRole("button", { name: "参加する" }),
+  ).toBeEnabled();
+  await expect(
+    invitation.getByRole("button", { name: /通報・ブロック/ }),
+  ).toHaveCount(0);
+  await expect(
+    list.getByRole("heading", { name: "ともだちリスト" }),
+  ).toBeVisible();
 });
 
 test("offers no menu on a friend without an account", async ({ page }) => {
@@ -644,7 +743,7 @@ test("keeps the form and shows the error when a report is refused", async ({
           defined: false,
           code: "TOO_MANY_REQUESTS",
           status: 429,
-          message: "通報の上限に達しました。時間をおいてお試しください。",
+          message: "通報の数が上限に達しました。時間をおいてください。",
         },
       }),
     }),
@@ -660,7 +759,7 @@ test("keeps the form and shows the error when a report is refused", async ({
   await dialog.getByLabel("詳しい内容（任意）").fill("書きかけの内容");
   await dialog.getByRole("button", { name: "通報を送信", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText(
-    "通報の上限に達しました。時間をおいてお試しください。",
+    "通報の数が上限に達しました。時間をおいてください。",
   );
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("詳しい内容（任意）")).toHaveValue(
@@ -728,6 +827,49 @@ test("keeps a half-written report when the dialog is closed, and clears it after
   await expect(
     dialog.getByRole("checkbox", { name: "この人もブロックする" }),
   ).toBeChecked();
+});
+
+test("keeps the form when the post was deleted before the report was sent", async ({
+  page,
+}) => {
+  const root = await post(projectId, "送る前に消される投稿です");
+  let stalled = false;
+  await page.route("**/api/rpc/snapshot", async (route) => {
+    // Once the form is open, the page keeps showing the post, as on a slow
+    // connection; otherwise the refresh would remove the form with the post.
+    if (stalled) await new Promise((resolve) => setTimeout(resolve, 8000));
+    await route.continue().catch(() => undefined);
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await expect(message).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  const dialog = reportDialog(page);
+  await dialog.getByRole("radio", { name: "スパム" }).check();
+  await dialog.getByLabel("詳しい内容（任意）").fill("消された投稿への内容");
+  // The author deletes the post while the form is open; the server answers
+  // with its own not-found text.
+  stalled = true;
+  await client("demo-member").messages.delete({
+    id: root.id,
+    version: 1,
+    operationId: crypto.randomUUID(),
+  });
+  await dialog.getByRole("button", { name: "通報を送信", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("見つかりません");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("詳しい内容（任意）")).toHaveValue(
+    "消された投稿への内容",
+  );
+  await expect(dialog.getByRole("radio", { name: "スパム" })).toBeChecked();
+  await expect(
+    dialog.getByRole("button", { name: "通報を送信", exact: true }),
+  ).toBeEnabled();
+  await expect(page.getByText(SENT)).toHaveCount(0);
 });
 
 test("retries a failed report with the same operation id and sends one request per tap", async ({
@@ -1222,4 +1364,129 @@ test("two blocked people unblock independently, each with its own operation id",
   const other = calls.filter((call) => call.userId === "demo-outsider");
   expect(other).toHaveLength(1);
   expect(other[0].operationId).not.toBe(ids[0].operationId);
+});
+
+test("a failed block retried from the dialog reuses its operation id", async ({
+  page,
+}) => {
+  const root = await post(projectId, "ブロックをやり直す投稿です");
+  const ids: string[] = [];
+  await page.route("**/api/rpc/blocks/add", async (route) => {
+    ids.push(route.request().postDataJSON().json.operationId);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (ids.length === 1)
+      await route.fulfill(rpcError("ブロックできませんでした。"));
+    else await route.continue();
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "ブロックする", exact: true })
+    .click();
+  const confirm = blockDialog(page);
+  const submit = confirm.getByRole("button", {
+    name: "ブロックする",
+    exact: true,
+  });
+  await submit.click();
+  await expect(confirm.getByRole("alert")).toHaveText(
+    "ブロックできませんでした。",
+  );
+  await expect(submit).toBeEnabled();
+  expect(await client().blocks.list()).toEqual([]);
+  // A double tap still sends one request.
+  await submit.dblclick();
+  await expect(page.getByText("ブロックしました")).toBeVisible();
+  await expect(foldButton(message)).toBeVisible();
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).toBe(ids[0]);
+});
+
+test("blocking again after an unblock sends a new request and blocks again", async ({
+  page,
+}) => {
+  const root = await post(projectId, "もう一度ブロックする投稿です");
+  const ids: string[] = [];
+  await page.route("**/api/rpc/blocks/add", (route) => {
+    ids.push(route.request().postDataJSON().json.operationId);
+    return route.continue();
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await trigger(message).click();
+  await confirmBlock(page);
+  await expect(foldButton(message)).toBeVisible();
+  // Unblock from the settings, on the same page, so the same menu is reused.
+  const settings = await openBlockedUsers(page);
+  const reloaded = page.waitForRequest("**/api/rpc/snapshot");
+  await unblockButton(settings).click();
+  await reloaded;
+  await expect(settings.getByText(EMPTY_BLOCKS)).toBeVisible();
+  await settings
+    .getByRole("button", { name: "設定に戻る", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(foldButton(message)).toHaveCount(0);
+  expect(await client().blocks.list()).toEqual([]);
+  await trigger(message).click();
+  await confirmBlock(page);
+  await expect(foldButton(message)).toBeVisible();
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).not.toBe(ids[0]);
+});
+
+test("the friends dialog scrolls a report's confirmation into view on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  await client().friends.add({
+    projectId,
+    userId: "demo-member",
+    operationId: crypto.randomUUID(),
+  });
+  await rememberFriend((friend) => friend.userId === "demo-member");
+  // A long list: stand-in friends first, so the real row sits far below the top.
+  await page.route("**/api/rpc/friends/list", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const fillers = Array.from({ length: 14 }, (_, index) => ({
+      id: `filler-${index}`,
+      email: `filler-${index}@example.test`,
+      name: `ダミー${index}`,
+      image: null,
+      userId: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    }));
+    body.json.friends = [...fillers, ...body.json.friends];
+    await route.fulfill({ response, json: body });
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const row = list
+    .locator(".member-row")
+    .filter({ has: page.getByRole("button", { name: /リストから外す/ }) })
+    .filter({ hasText: MEMBER });
+  await row.scrollIntoViewIfNeeded();
+  const opener = row.getByRole("button", {
+    name: `${MEMBER}の通報・ブロック`,
+    exact: true,
+  });
+  await opener.click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await reportDialog(page).getByRole("radio", { name: "スパム" }).check();
+  await reportDialog(page)
+    .getByRole("checkbox", { name: "この人もブロックする" })
+    .uncheck();
+  await reportDialog(page)
+    .getByRole("button", { name: "通報を送信", exact: true })
+    .click();
+  // Not blocked, so the row stays and the notice would sit above the fold.
+  const status = list.getByRole("status");
+  await expect(status).toHaveText(SENT);
+  await expect(row).toBeVisible();
+  await expect(status).toBeInViewport({ ratio: 1 });
 });

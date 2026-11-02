@@ -69,16 +69,23 @@ export function FriendsDialog({
     [error, setError] = useState<string | null>(null),
     [notice, setNotice] = useState<string | null>(null);
   const lock = useRef(false),
-    operation = useOperation();
+    operation = useOperation(),
+    noticeRef = useRef<HTMLParagraphElement>(null);
+  // The notice sits at the top of a scrolling dialog; bring it into view.
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [notice]);
   const saved = friends.data?.pages.flatMap((page) => page.friends) ?? [];
   const emails = new Set(saved.map((friend) => friend.email.toLowerCase()));
   const savedUserIds = new Set(snapshot.friendUserIds ?? []);
   const history =
     candidates.data?.pages.flatMap((page) => page.candidates) ?? [];
+  // A blocked person cannot be added: the server answers "not found" for them.
+  const blocked = new Set(snapshot.blockedUserIds ?? []);
   const people = [
     ...new Map(
       snapshot.people
-        .filter((p) => p.id !== snapshot.user.id)
+        .filter((p) => p.id !== snapshot.user.id && !blocked.has(p.id))
         .map((person) => [person.id, person]),
     ).values(),
   ];
@@ -138,7 +145,7 @@ export function FriendsDialog({
             自分専用のリストです。プロジェクトへの招待で選択できます。
           </p>
           {notice && (
-            <p className="safety-notice" role="status">
+            <p ref={noticeRef} className="safety-notice" role="status">
               {notice}
             </p>
           )}
