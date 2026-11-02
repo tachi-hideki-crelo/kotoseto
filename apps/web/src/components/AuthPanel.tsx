@@ -1,6 +1,10 @@
 import { AuthFlow, AuthRequestError } from "@taskroom/shared";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { googleCallbackURL } from "../lib/auth-callback";
+import {
+  googleCallbackURL,
+  oauthLoginError,
+  withoutOAuthError,
+} from "../lib/auth-callback";
 import { clearCache } from "../lib/cache";
 import { Button } from "./common";
 import { Turnstile } from "./Turnstile";
@@ -56,6 +60,8 @@ export function AuthPanel({
             const value = await request("/sign-in/social", {
               provider: "google",
               callbackURL: googleCallbackURL(location.origin, location.search),
+              // A refused sign-in (a suspended account) returns here with ?error=.
+              errorCallbackURL: `${location.origin}/`,
             });
             const target =
               value &&
@@ -87,6 +93,10 @@ export function AuthPanel({
       ),
   );
   const state = useSyncExternalStore(flow.subscribe, flow.snapshot);
+  // Set when Google sent the visitor back with an error; shown until they act.
+  const [oauthError, setOauthError] = useState(() =>
+    oauthLoginError(location.search),
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -100,6 +110,10 @@ export function AuthPanel({
     if (token) history.replaceState(null, "", "/reset-password");
     void flow.load();
   }, [flow, token]);
+  useEffect(() => {
+    if (oauthError)
+      history.replaceState(null, "", withoutOAuthError(location.href));
+  }, [oauthError]);
   useEffect(() => {
     if (state.mode === "confirm" || state.notice) setPassword("");
   }, [state.mode, state.notice]);
@@ -177,7 +191,10 @@ export function AuthPanel({
                 <Button
                   className="google-button"
                   disabled={state.busy || !googleReady}
-                  onClick={() => void flow.google()}
+                  onClick={() => {
+                    setOauthError(null);
+                    void flow.google();
+                  }}
                 >
                   <span className="google-g">G</span>Googleでログイン
                 </Button>
@@ -188,7 +205,10 @@ export function AuthPanel({
                     type="button"
                     disabled={state.busy}
                     aria-pressed={state.mode === "login"}
-                    onClick={() => flow.mode("login")}
+                    onClick={() => {
+                      setOauthError(null);
+                      flow.mode("login");
+                    }}
                   >
                     ログイン
                   </button>
@@ -196,7 +216,10 @@ export function AuthPanel({
                     type="button"
                     disabled={state.busy}
                     aria-pressed={state.mode === "register"}
-                    onClick={() => flow.mode("register")}
+                    onClick={() => {
+                      setOauthError(null);
+                      flow.mode("register");
+                    }}
                   >
                     新規登録
                   </button>
@@ -214,6 +237,7 @@ export function AuthPanel({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                setOauthError(null);
                 if (state.mode === "reset") void flow.reset(email);
                 else if (state.mode === "newPassword" && token)
                   void flow.newPassword(token, password);
@@ -325,9 +349,10 @@ export function AuthPanel({
               type="button"
               className="auth-link"
               disabled={state.busy}
-              onClick={() =>
-                flow.mode(state.mode === "login" ? "reset" : "login")
-              }
+              onClick={() => {
+                setOauthError(null);
+                flow.mode(state.mode === "login" ? "reset" : "login");
+              }}
             >
               {state.mode === "login"
                 ? "パスワードを忘れた方"
@@ -341,9 +366,9 @@ export function AuthPanel({
           {state.notice}
         </p>
       )}
-      {state.error && (
+      {(state.error ?? oauthError) && (
         <p className="auth-error" role="alert">
-          {state.error}
+          {state.error ?? oauthError}
         </p>
       )}
       {!confirming &&
@@ -351,13 +376,16 @@ export function AuthPanel({
         (state.mode === "login" || state.mode === "register") && (
           <small>はじめての方は「新規登録」から登録できます。</small>
         )}
-      <small className="legal-links">
+      <small className="legal-consent">
+        登録すると、
         <a href="/terms" target="_blank" rel="noreferrer">
           利用規約
         </a>
+        と
         <a href="/privacy" target="_blank" rel="noreferrer">
           プライバシーポリシー
         </a>
+        に同意したことになります。
       </small>
     </div>
   );

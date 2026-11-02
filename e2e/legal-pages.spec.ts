@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { ACCOUNT_SUSPENDED_CODE, SUSPENDED_MESSAGE } from "@taskroom/shared";
 
 test.beforeEach(async ({ page, baseURL }) => {
   // Without the dev cookie the local server signs in as demo-owner.
@@ -118,4 +119,48 @@ test("the privacy policy covers reports and blocks and their retention", async (
   await expect(
     page.getByText("ブロックの記録は、解除か退会で削除します。"),
   ).toBeVisible();
+});
+
+test("the login screen states the consent with both links", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("登録すると、")).toContainText(
+    "登録すると、利用規約とプライバシーポリシーに同意したことになります。",
+  );
+});
+
+test("a suspended Google sign-in comes back with the suspension text", async ({
+  page,
+}) => {
+  await page.goto("/?error=ACCOUNT_SUSPENDED&error_description=偽の文");
+  await expect(page.getByRole("alert")).toHaveText(SUSPENDED_MESSAGE);
+  await expect(page.getByText("偽の文")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("a suspended password sign-in shows the server's text", async ({
+  page,
+}) => {
+  await page.route("**/api/config", (route) =>
+    route.fulfill({
+      json: {
+        local: true,
+        googleReady: false,
+        emailReady: true,
+        turnstileSiteKey: null,
+      },
+    }),
+  );
+  await page.route("**/api/auth/sign-in/email", (route) =>
+    route.fulfill({
+      status: 403,
+      json: { code: ACCOUNT_SUSPENDED_CODE, message: SUSPENDED_MESSAGE },
+    }),
+  );
+  await page.goto("/");
+  await page.getByLabel("メールアドレス").fill("suspended@example.test");
+  await page.getByLabel("パスワード").fill("test-only-password-42");
+  await page.getByRole("button", { name: "メールアドレスでログイン" }).click();
+  await expect(page.getByRole("alert")).toHaveText(SUSPENDED_MESSAGE);
 });

@@ -5202,6 +5202,14 @@ dialog::backdrop {
 .legal-links a {
   color: var(--muted-foreground);
 }
+.legal-consent {
+  font-size: 12px;
+  line-height: 1.7;
+}
+.legal-consent a {
+  color: var(--muted-foreground);
+  text-decoration: underline;
+}
 .legal-page {
   min-height: 100vh;
   padding: 40px 16px 64px;
