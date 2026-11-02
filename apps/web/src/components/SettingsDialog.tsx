@@ -13,9 +13,11 @@ import {
   UserMinus,
   UserRound,
   UsersRound,
+  UserX,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
+import BlockedUsersSettings from "./BlockedUsersSettings";
 import { Button, Field, Modal } from "./common";
 import GoogleCalendarSettings from "./GoogleCalendarSettings";
 import StorageUsageRow from "./StorageUsageRow";
@@ -42,7 +44,7 @@ export default function SettingsDialog({
   onCompletedVisibility: (value: CompletedTaskVisibility) => Promise<void>;
 }) {
   const [section, setSection] = useState<
-    "index" | "theme" | "completed" | "calendar"
+    "index" | "theme" | "completed" | "calendar" | "blocked"
   >(() =>
     new URLSearchParams(location.search).get("settings") === "google-calendar"
       ? "calendar"
@@ -77,7 +79,7 @@ export default function SettingsDialog({
       if (mounted.current) setSaving(false);
     }
   }
-  function open(next: "theme" | "completed" | "calendar") {
+  function open(next: "theme" | "completed" | "calendar" | "blocked") {
     setSection(next);
     setError(null);
   }
@@ -94,6 +96,12 @@ export default function SettingsDialog({
               onClick={onProfile}
             />
             <StorageUsageRow />
+            <SettingsRow
+              icon={UserX}
+              title="ブロック中のユーザー"
+              description="ブロックした人の確認と解除"
+              onClick={() => open("blocked")}
+            />
             <SettingsRow
               icon={UserMinus}
               title="退会"
@@ -155,7 +163,13 @@ export default function SettingsDialog({
               <ChevronLeft size={17} />
               設定に戻る
             </Button>
-            {section === "calendar" ? (
+            {section === "blocked" ? (
+              <BlockedUsersSettings
+                key={snapshot.user.id}
+                snapshot={snapshot}
+                disabled={disabled}
+              />
+            ) : section === "calendar" ? (
               <GoogleCalendarSettings
                 key={snapshot.user.id}
                 snapshot={snapshot}

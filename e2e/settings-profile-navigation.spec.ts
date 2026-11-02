@@ -25,6 +25,7 @@ test("header and sidebar open the settings menu; profile is a separate dialog", 
   let dialog = await openSettings(page);
   const settings = [
     "プロフィール",
+    "ブロック中のユーザー",
     "退会",
     "ともだちリスト",
     "表示テーマ",

@@ -2,6 +2,7 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
+import { openSettings } from "./settings-helper";
 
 function client(user = "demo-owner"): AppRouterClient {
   return createORPCClient(
@@ -957,3 +958,119 @@ for (const viewport of [
     await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
   });
 }
+
+const EMPTY_BLOCKS = "ブロック中のユーザーはいません。";
+const unblockButton = (scope: ReturnType<Page["locator"]>) =>
+  scope.getByRole("button", {
+    name: `${MEMBER}のブロックを解除`,
+    exact: true,
+  });
+async function openBlockedUsers(page: Page) {
+  const settings = await openSettings(page);
+  await settings
+    .getByRole("button", { name: "ブロック中のユーザー", exact: true })
+    .click();
+  return settings;
+}
+const rpcError = (message: string) => ({
+  status: 500,
+  contentType: "application/json",
+  body: JSON.stringify({
+    json: {
+      defined: false,
+      code: "INTERNAL_SERVER_ERROR",
+      status: 500,
+      message,
+    },
+  }),
+});
+
+test("lists blocked people in settings and unblocks one", async ({ page }) => {
+  const root = await post(projectId, ROOT_TEXT);
+  await block();
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await expect(foldButton(message)).toBeVisible();
+  const settings = await openBlockedUsers(page);
+  const row = settings.locator(".member-row").filter({ hasText: MEMBER });
+  await expect(row).toBeVisible();
+  await unblockButton(settings).click();
+  await expect(row).toHaveCount(0);
+  await expect(settings.getByText(EMPTY_BLOCKS)).toBeVisible();
+  // No toast is sent from inside a dialog: it would be covered.
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  await settings
+    .getByRole("button", { name: "設定に戻る", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(foldButton(message)).toHaveCount(0);
+  await expect(message.getByText(ROOT_TEXT)).toBeVisible();
+});
+
+test("shows the error and a retry when the list cannot be read", async ({
+  page,
+}) => {
+  await block();
+  let fail = true;
+  await page.route("**/api/rpc/blocks/list", (route) =>
+    fail
+      ? route.fulfill(rpcError("ブロック一覧を読み込めませんでした。"))
+      : route.continue(),
+  );
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const settings = await openBlockedUsers(page);
+  await expect(settings.getByRole("alert")).toContainText(
+    "ブロック一覧を読み込めませんでした。",
+  );
+  await expect(unblockButton(settings)).toHaveCount(0);
+  fail = false;
+  await settings.getByRole("button", { name: "再試行", exact: true }).click();
+  await expect(unblockButton(settings)).toBeVisible();
+  await expect(settings.getByRole("alert")).toHaveCount(0);
+});
+
+test("a failed unblock keeps the row and shows the error, and the retry reuses the operation id", async ({
+  page,
+}) => {
+  await block();
+  const ids: string[] = [];
+  await page.route("**/api/rpc/blocks/remove", async (route) => {
+    ids.push(route.request().postDataJSON().json.operationId);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (ids.length === 1)
+      await route.fulfill(rpcError("解除できませんでした。"));
+    else await route.continue();
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const settings = await openBlockedUsers(page);
+  const button = unblockButton(settings);
+  await button.click();
+  await expect(button).toBeDisabled();
+  await expect(settings.getByRole("alert")).toContainText(
+    "解除できませんでした。",
+  );
+  await expect(button).toBeEnabled();
+  await expect(settings.getByText(EMPTY_BLOCKS)).toHaveCount(0);
+  // A double tap still sends one request.
+  await button.dblclick();
+  await expect(settings.getByText(EMPTY_BLOCKS)).toBeVisible();
+  await expect(settings.getByRole("alert")).toHaveCount(0);
+  expect(ids).toHaveLength(2);
+  expect(ids[1]).toBe(ids[0]);
+});
+
+test("the unblock button is disabled while offline", async ({
+  page,
+  context,
+}) => {
+  await block();
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const settings = await openBlockedUsers(page);
+  await expect(unblockButton(settings)).toBeEnabled();
+  await context.setOffline(true);
+  await expect(page.locator(".offline-banner")).toBeVisible();
+  await expect(unblockButton(settings)).toBeDisabled();
+  await context.setOffline(false);
+  await expect(unblockButton(settings)).toBeEnabled();
+});
