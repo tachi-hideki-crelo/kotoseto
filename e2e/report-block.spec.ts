@@ -367,7 +367,7 @@ async function openFriendList(page: Page) {
   return page.getByRole("dialog", { name: "ともだちリスト", exact: true });
 }
 // Block from the open menu: the confirmation names the person and explains it.
-async function confirmBlock(page: Page, name = MEMBER) {
+async function confirmBlock(page: Page, name = MEMBER, notice = true) {
   await menu(page, name)
     .getByRole("button", { name: "ブロックする", exact: true })
     .click();
@@ -378,7 +378,7 @@ async function confirmBlock(page: Page, name = MEMBER) {
   await confirm
     .getByRole("button", { name: "ブロックする", exact: true })
     .click();
-  await expect(page.getByText("ブロックしました")).toBeVisible();
+  if (notice) await expect(page.getByText("ブロックしました")).toBeVisible();
   await expect(confirm).toHaveCount(0);
   expect((await client().blocks.list()).map((b) => b.userId)).toEqual([
     "demo-member",
@@ -452,7 +452,7 @@ test("blocks a saved friend from the friend list and drops the row", async ({
   await row
     .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
     .click();
-  await confirmBlock(page);
+  await confirmBlock(page, MEMBER, false);
   // Blocking removes the friend row.
   await expect(row).toHaveCount(0);
 });
@@ -480,7 +480,7 @@ test("blocks the sender of a received invitation and hides the invitation", asyn
   await invitation
     .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
     .click();
-  await confirmBlock(page);
+  await confirmBlock(page, MEMBER, false);
   // A blocked sender's invitation no longer arrives.
   await expect(invitation).toHaveCount(0);
 });
@@ -732,3 +732,107 @@ test("a dialog opened from the project settings closes alone", async ({
   await expect(reportDialog(page)).toHaveCount(0);
   await expect(settings).toBeVisible();
 });
+
+test("blocks the author of a post whose author left the project", async ({
+  page,
+}) => {
+  const root = await post(projectId, "抜けた人の投稿です");
+  await client().projects.removeMember({
+    projectId,
+    userId: "demo-member",
+    operationId: crypto.randomUUID(),
+  });
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  await expect(message).toContainText("元メンバー");
+  await trigger(message).click();
+  await expect(menu(page, "元メンバー")).toBeVisible();
+  await confirmBlock(page, "元メンバー");
+  await expect(foldButton(message)).toBeVisible();
+});
+
+test("the dialog stays usable while the snapshot refresh is stalled", async ({
+  page,
+}) => {
+  const root = await post(projectId, "更新が遅い間も操作できる投稿です");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  let stalled = false;
+  await page.route("**/api/rpc/snapshot", async (route) => {
+    if (stalled) await new Promise((resolve) => setTimeout(resolve, 6000));
+    await route.continue().catch(() => undefined);
+  });
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await reportDialog(page).getByRole("radio", { name: "スパム" }).check();
+  stalled = true;
+  await reportDialog(page)
+    .getByRole("button", { name: "通報を送信", exact: true })
+    .click();
+  await expect(page.getByText(SENT)).toBeVisible();
+  await expect(reportDialog(page)).toHaveCount(0);
+  // While the refresh is pending: reopen, then close with Escape and with ✕.
+  await trigger(message).click();
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await trigger(message).click();
+  await menu(page).getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(menu(page)).toHaveCount(0);
+  // And the next action can be sent, not silently dropped.
+  await trigger(message).click();
+  await menu(page)
+    .getByRole("button", { name: "ブロックする", exact: true })
+    .click();
+  await blockDialog(page)
+    .getByRole("button", { name: "ブロックする", exact: true })
+    .click();
+  await expect(page.getByText("ブロックしました")).toBeVisible();
+});
+
+// A toast would sit under the backdrop of the dialog it came from, so the
+// confirmation is shown in the dialog, above the backdrop.
+for (const viewport of [
+  { width: 1440, height: 1000 },
+  { width: 375, height: 760 },
+]) {
+  test(`a report sent from the project settings shows its confirmation inside the dialog at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await login(page, `/?project=${projectId}`);
+    await page
+      .getByRole("button", { name: "プロジェクトの設定", exact: true })
+      .click();
+    const settings = page.getByRole("dialog", {
+      name: "プロジェクトの設定",
+      exact: true,
+    });
+    await settings
+      .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
+      .click();
+    await menu(page)
+      .getByRole("button", { name: "通報する", exact: true })
+      .click();
+    await reportDialog(page).getByRole("radio", { name: "スパム" }).check();
+    await reportDialog(page)
+      .getByRole("button", { name: "通報を送信", exact: true })
+      .click();
+    const notice = settings.getByRole("status").filter({ hasText: SENT });
+    await expect(notice).toBeVisible();
+    await notice.scrollIntoViewIfNeeded();
+    const onTop = await notice.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      );
+      return !!hit && element.contains(hit);
+    });
+    expect(onTop).toBe(true);
+    // No toast is sent from inside a dialog: it would be covered.
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  });
+}

@@ -61,11 +61,14 @@ export function SafetyMenu({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const operation = useOperation();
   const reasonName = useId();
   const sendBlock = !blocked && alsoBlock;
   function show(next: View) {
     setError(null);
+    setNotice(null);
     setView(next);
   }
   function openReport() {
@@ -74,22 +77,31 @@ export function SafetyMenu({
     setAlsoBlock(true);
     show("report");
   }
-  async function run(send: () => Promise<void>) {
+  // A toast sits under the backdrop of a dialog this menu is opened from, so
+  // inside a dialog the outcome is shown next to the trigger instead.
+  function announce(text: string) {
+    if (trigger.current?.closest("dialog")) setNotice(text);
+    else toast.success(text);
+  }
+  async function run(send: () => Promise<string>) {
     if (disabled || lock.current) return;
     lock.current = true;
     setBusy(true);
     setError(null);
+    let sent = false;
     try {
-      await send();
+      announce(await send());
+      sent = true;
       operation.reset();
       setView("closed");
-      await refreshAfterSafetyChange(queryClient, userId);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       lock.current = false;
       setBusy(false);
     }
+    // The refresh may be slow; the dialog must not stay locked meanwhile.
+    if (sent) void refreshAfterSafetyChange(queryClient, userId);
   }
   function report(event: React.FormEvent) {
     event.preventDefault();
@@ -110,7 +122,7 @@ export function SafetyMenu({
         block: sendBlock,
       });
       if (messageId) rememberReportedMessage(userId, messageId);
-      toast.success("通報を受け付けました。できるだけ早く確認します。");
+      return "通報を受け付けました。できるだけ早く確認します。";
     });
   }
   function blockPerson() {
@@ -119,7 +131,7 @@ export function SafetyMenu({
         operationId: operation({ block: targetUserId }),
         userId: targetUserId,
       });
-      toast.success("ブロックしました");
+      return "ブロックしました";
     });
   }
   const close = () => {
@@ -128,6 +140,7 @@ export function SafetyMenu({
   return (
     <>
       <button
+        ref={trigger}
         type="button"
         className="icon-button safety-trigger"
         aria-label={triggerLabel}
@@ -137,6 +150,11 @@ export function SafetyMenu({
       >
         <MoreHorizontal size={14} />
       </button>
+      {notice && (
+        <p className="safety-notice" role="status">
+          {notice}
+        </p>
+      )}
       {view === "menu" && (
         <Modal title={`${targetName}について`} onClose={close}>
           <div className="modal-body safety-dialog">
