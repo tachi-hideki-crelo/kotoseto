@@ -102,7 +102,7 @@ test("terms forbid abuse and aim to review reports within a day", async ({
       page.getByRole("listitem").filter({ hasText: abuse }).first(),
     ).toBeVisible();
   }
-  await expect(page.getByText("2026年11月1日改定")).toBeVisible();
+  await expect(page.getByText("2026年11月2日改定")).toBeVisible();
 });
 
 test("the privacy policy covers reports and blocks and their retention", async ({

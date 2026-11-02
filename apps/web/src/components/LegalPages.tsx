@@ -284,7 +284,7 @@ export function PrivacyPolicy() {
       <p className="legal-date">
         制定日：2026年10月31日
         <br />
-        2026年11月1日改定
+        2026年11月2日改定
       </p>
     </LegalPage>
   );
@@ -428,7 +428,7 @@ export function TermsOfUse() {
       <p className="legal-date">
         制定日：2026年10月31日
         <br />
-        2026年11月1日改定
+        2026年11月2日改定
       </p>
     </LegalPage>
   );
