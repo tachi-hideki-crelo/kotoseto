@@ -676,6 +676,60 @@ test("keeps the form and shows the error when a report is refused", async ({
   await expect(foldButton(message)).toHaveCount(0);
 });
 
+test("keeps a half-written report when the dialog is closed, and clears it after a send", async ({
+  page,
+}) => {
+  const root = await post(projectId, "書きかけを残す投稿です");
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const message = page.locator(`#message-${root.id}`);
+  const openReport = async () => {
+    await trigger(message).click();
+    await menu(page)
+      .getByRole("button", { name: "通報する", exact: true })
+      .click();
+    return reportDialog(page);
+  };
+  let dialog = await openReport();
+  await dialog.getByRole("radio", { name: "嫌がらせ・いじめ" }).check();
+  await dialog.getByLabel("詳しい内容（任意）").fill("書きかけの内容");
+  await dialog
+    .getByRole("checkbox", { name: "この人もブロックする" })
+    .uncheck();
+  // A tap on the backdrop closes the dialog but keeps the draft.
+  await page.mouse.click(2, 2);
+  await expect(dialog).toHaveCount(0);
+  dialog = await openReport();
+  await expect(dialog.getByLabel("詳しい内容（任意）")).toHaveValue(
+    "書きかけの内容",
+  );
+  await expect(
+    dialog.getByRole("radio", { name: "嫌がらせ・いじめ" }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByRole("checkbox", { name: "この人もブロックする" }),
+  ).not.toBeChecked();
+  // So does the back button.
+  await dialog.getByRole("button", { name: "戻る", exact: true }).click();
+  await menu(page)
+    .getByRole("button", { name: "通報する", exact: true })
+    .click();
+  await expect(dialog.getByLabel("詳しい内容（任意）")).toHaveValue(
+    "書きかけの内容",
+  );
+  await dialog.getByRole("button", { name: "通報を送信", exact: true }).click();
+  await expect(page.getByText(SENT)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  // After a send the next report starts empty.
+  dialog = await openReport();
+  await expect(dialog.getByLabel("詳しい内容（任意）")).toHaveValue("");
+  await expect(
+    dialog.getByRole("radio", { name: "嫌がらせ・いじめ" }),
+  ).not.toBeChecked();
+  await expect(
+    dialog.getByRole("checkbox", { name: "この人もブロックする" }),
+  ).toBeChecked();
+});
+
 test("retries a failed report with the same operation id and sends one request per tap", async ({
   page,
 }) => {

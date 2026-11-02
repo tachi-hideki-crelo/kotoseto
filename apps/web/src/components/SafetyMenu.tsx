@@ -74,11 +74,11 @@ export function SafetyMenu({
     setNotice(null);
     setView(next);
   }
-  function openReport() {
+  // A closed dialog keeps its draft; only a sent report clears it.
+  function clearDraft() {
     setReason("");
     setNote("");
     setAlsoBlock(true);
-    show("report");
   }
   // A toast sits under the backdrop of a dialog this menu is opened from, so
   // inside a dialog the outcome is shown next to the trigger instead.
@@ -129,6 +129,7 @@ export function SafetyMenu({
         block: sendBlock,
       });
       if (messageId) rememberReportedMessage(userId, messageId);
+      clearDraft();
       return "通報を受け付けました。できるだけ早く確認します。";
     });
   }
@@ -165,7 +166,7 @@ export function SafetyMenu({
       {view === "menu" && (
         <Modal title={`${targetName}について`} onClose={close}>
           <div className="modal-body safety-dialog">
-            <Button variant="outline" onClick={openReport}>
+            <Button variant="outline" onClick={() => show("report")}>
               通報する
             </Button>
             {!blocked && (
