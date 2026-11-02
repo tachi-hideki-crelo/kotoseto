@@ -703,7 +703,9 @@ test("retries a failed report with the same operation id and sends one request p
   await expect(
     dialog.getByRole("button", { name: "送信中…", exact: true }),
   ).toBeDisabled();
-  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "通信できませんでした。接続を確かめて、もう一度お試しください。",
+  );
   await expect(submit).toBeEnabled();
   // A double tap still sends one request.
   await submit.dblclick();
