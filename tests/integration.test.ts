@@ -2565,6 +2565,12 @@ describe("never-confirmed account cleanup", () => {
       )
       .bind(member)
       .run();
+    // A suspended account stays, so deleting it cannot lift the suspension.
+    const suspended = await make("suspended", 30);
+    await db
+      .prepare("UPDATE user SET suspended_at=? WHERE id=?")
+      .bind(now.getTime() - 20 * DAY, suspended)
+      .run();
     const exists = async (id: string) =>
       (await db.prepare("SELECT 1 FROM user WHERE id=?").bind(id).first()) !==
       null;
@@ -2581,7 +2587,14 @@ describe("never-confirmed account cleanup", () => {
       await cleanupUnconfirmedUsers(env("true"), now);
       expect(await exists(old)).toBe(false);
       expect(await exists(active)).toBe(true);
-      for (const kept of [recent, invited, confirmed, member, loggingIn])
+      for (const kept of [
+        recent,
+        invited,
+        confirmed,
+        member,
+        loggingIn,
+        suspended,
+      ])
         expect(await exists(kept), kept).toBe(true);
       expect(
         await db

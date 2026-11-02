@@ -176,6 +176,8 @@ export const USER_RESTRICT_REFERENCES = [
 // Up to 200 accounts a day; keep this above DAILY_SIGNUP_CAP (packages/auth)
 // so the cleanup keeps pace if that cap is raised.
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
+  // A suspended account is kept: deleting it would lift the suspension and
+  // free the email address for a new sign-up.
   // Without login codes sessions are confirmed automatically and
   // login_confirmed_at is never set, so every real user would look unused.
   if (!confirmationEnabled(env)) return;
@@ -191,7 +193,7 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
     )
     .join(" AND ");
   await env.DB.prepare(
-    `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND created_at<=? AND ${unused} LIMIT 200)`,
+    `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND suspended_at IS NULL AND created_at<=? AND ${unused} LIMIT 200)`,
   )
     .bind(now.getTime() - 7 * 86_400_000, now.getTime())
     .run();
