@@ -529,6 +529,52 @@ test("a report with block from a friend row leaves its confirmation after the ro
   ]);
 });
 
+test("a later failure replaces the outcome shown on the friends dialog", async ({
+  page,
+}) => {
+  await client().friends.add({
+    projectId,
+    userId: "demo-member",
+    operationId: crypto.randomUUID(),
+  });
+  await rememberFriend((friend) => friend.userId === "demo-member");
+  await page.route("**/api/rpc/friends/add", (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({
+        json: {
+          defined: false,
+          code: "INTERNAL_SERVER_ERROR",
+          status: 500,
+          message: "ともだちリストに追加できませんでした。",
+        },
+      }),
+    }),
+  );
+  await login(page, `/?project=${projectId}&tab=chat`);
+  const list = await openFriendList(page);
+  const row = list
+    .locator(".member-row")
+    .filter({ has: page.getByRole("button", { name: /リストから外す/ }) })
+    .filter({ hasText: MEMBER });
+  await row
+    .getByRole("button", { name: `${MEMBER}の通報・ブロック`, exact: true })
+    .click();
+  await confirmBlock(page);
+  await expect(list.getByRole("status")).toHaveText("ブロックしました");
+  // The blocked person is still a team member, so this add can be tried.
+  await list
+    .locator(".friend-section")
+    .filter({ has: page.getByRole("heading", { name: "チームのメンバー" }) })
+    .getByRole("button", { name: "ともだちリストに追加", exact: true })
+    .click();
+  await expect(list.getByRole("alert")).toContainText(
+    "ともだちリストに追加できませんでした。",
+  );
+  await expect(list.getByRole("status")).toHaveCount(0);
+});
+
 test("a report with block from a received invitation leaves its confirmation after the invitation is gone", async ({
   page,
 }) => {

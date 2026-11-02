@@ -90,6 +90,7 @@ export function FriendsDialog({
     lock.current = true;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await action();
     } catch (cause) {
@@ -373,6 +374,7 @@ export function FriendsDialog({
           onClose={() => setPrompt(null)}
           onAdded={() => {
             setError(null);
+            setNotice(null);
             void refreshFriendData().catch((cause) =>
               setError(errorMessage(cause)),
             );

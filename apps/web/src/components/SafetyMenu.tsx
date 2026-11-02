@@ -52,7 +52,7 @@ export function SafetyMenu({
   disabled: boolean;
   triggerLabel: string;
   // 行が消える画面では、呼び出し側が結果の文を持つ。
-  onNotice?: (text: string) => void;
+  onNotice?: (text: string | null) => void;
 }) {
   const queryClient = useQueryClient();
   const userId = snapshot.user.id;
@@ -94,6 +94,7 @@ export function SafetyMenu({
     setBusy(true);
     setError(null);
     setNotice(null);
+    onNotice?.(null);
     let sent = false;
     try {
       announce(await send());
