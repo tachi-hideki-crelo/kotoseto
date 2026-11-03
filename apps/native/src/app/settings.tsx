@@ -72,6 +72,12 @@ export default function SettingsRoute() {
               onPress={() => router.push("/friends")}
             />
             <SettingsRow
+              icon="friends"
+              title="ブロック中のユーザー"
+              description="ブロックした人の確認と解除"
+              onPress={() => router.push("/blocked-users")}
+            />
+            <SettingsRow
               icon="theme"
               title="表示テーマ"
               description="ライト・ダーク・端末に合わせた表示を選びます"
