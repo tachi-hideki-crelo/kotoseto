@@ -152,7 +152,7 @@ export function ThreadChat({
     [editBody, setEditBody] = useState("");
   const [deleting, setDeleting] = useState<ThreadMessage | null>(null);
   // 畳んだ投稿を開いた記録。FlatList の行は作り直されるので、行ではなくここに持つ。
-  // キーは `${ラベル}:${投稿の ID}` で、ラベルが変わる（通報・ブロックした）と畳み直す。
+  // キーは `${ラベル}:${通報済みか}:${投稿の ID}` で、通報・ブロックすると畳み直す。
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -221,7 +221,11 @@ export function ThreadChat({
     onRefresh,
   );
   const load = useCallback(
-    async (id: string | null, before?: number): Promise<void> => {
+    async (
+      id: string | null,
+      before?: number,
+      quiet = false,
+    ): Promise<void> => {
       if (!enabled) return;
       // Background synchronization must not cancel a requested older page.
       if (
@@ -309,7 +313,8 @@ export function ThreadChat({
         if (!controller.signal.aborted && !before)
           setLoadedRevision({ id, revision });
       } catch (cause) {
-        if (!controller.signal.aborted) setError(errorMessage(cause));
+        // quiet: a reload after a saved report/block must not show an error.
+        if (!controller.signal.aborted && !quiet) setError(errorMessage(cause));
       } finally {
         if (olderRequest.current?.controller === controller)
           olderRequest.current = null;
@@ -512,7 +517,7 @@ export function ThreadChat({
   // 「保存されました」のエラーは出さない。
   async function reloadAfterSafety() {
     await refresh.current().catch(() => false);
-    await load(target.current).catch(() => undefined);
+    await load(target.current, undefined, true);
   }
   async function send() {
     if (
@@ -650,7 +655,8 @@ export function ThreadChat({
       blocked: !!snapshot.blockedUserIds?.includes(message.authorId),
       reported: reported.has(message.id),
     });
-    const foldKey = `${foldLabel}:${message.id}`;
+    // 通報すると、ブロック中の著者の開いた投稿も畳み直す（ラベルは変わらない）。
+    const foldKey = `${foldLabel}:${reported.has(message.id)}:${message.id}`;
     const opened = !foldLabel || revealed.has(foldKey);
     const name = person?.name ?? "元メンバー";
     return (

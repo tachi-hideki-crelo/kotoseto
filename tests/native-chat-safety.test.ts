@@ -183,6 +183,8 @@ const { rememberReportedMessage, clearReportedMessages } = await import(
   "../apps/native/src/lib/reported-messages"
 );
 
+const { api } = await import("../apps/native/src/lib/api");
+
 const NOW = "2026-11-04T00:00:00Z";
 function message(
   id: string,
@@ -426,6 +428,20 @@ describe("native chat folding", () => {
     expect(rowOf("m1")).not.toContain("本文-m1");
   });
 
+  it("re-folds an opened blocked-author post once it is reported", () => {
+    blockedUserIds = ["u2"];
+    seed({ feed: page([message("m1", "u2")], [file("m1")]) });
+    render();
+    press("ブロック中のユーザーの投稿");
+    expect(rowOf("m1")).toContain("本文-m1");
+    rememberReportedMessage("me", "m1");
+    render();
+    expect(rowOf("m1")).toContain("ブロック中のユーザーの投稿");
+    expect(rowOf("m1")).toContain("表示する");
+    expect(rowOf("m1")).not.toContain("本文-m1");
+    expect(rowOf("m1")).not.toContain("📎");
+  });
+
   it("does not fold when the snapshot has no blockedUserIds", () => {
     seed({ feed: page([message("m1", "u2")], [file("m1")]) });
     render();
@@ -527,14 +543,26 @@ describe("native chat report entry", () => {
     expect(press(LABEL)).not.toContain("通報を受け付けました");
   });
 
-  it("reloads after a change without surfacing a failure", async () => {
-    state.refresh.mockRejectedValue(new Error("offline"));
-    seed({ feed: page([message("m1", "u2")]) });
-    render();
-    press(LABEL);
-    state.sheet?.onChanged();
-    await vi.waitFor(() => expect(state.refresh).toHaveBeenCalled());
-    const html = render();
-    expect(html).not.toContain("最新の同期に失敗しました");
-  });
+  it.each([
+    ["refresh and load", true],
+    ["load after a successful refresh", false],
+  ])(
+    "shows no error when %s fail after a change",
+    async (_name, refreshFails) => {
+      if (refreshFails)
+        state.refresh.mockRejectedValue(new Error("refresh-down"));
+      vi.mocked(api.threads.list).mockRejectedValue(new Error("list-down"));
+      seed({ feed: page([message("m1", "u2")]) });
+      render();
+      press(LABEL);
+      state.sheet?.onChanged();
+      await vi.waitFor(() => expect(api.threads.list).toHaveBeenCalled());
+      // Let the rejected reload settle before looking at the screen.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const html = render();
+      expect(html).not.toContain("down");
+      expect(html).not.toContain("再読み込み");
+      expect(html).not.toContain("最新の同期に失敗しました");
+    },
+  );
 });
