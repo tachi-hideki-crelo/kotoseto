@@ -12,6 +12,10 @@ import { useKeyboardVisible } from "./use-keyboard-visible";
 // Space kept between a revealed field and the top of the keyboard.
 export const REVEAL_MARGIN = 16;
 
+// Android reports the keyboard in the same event that lifts the screen, so a
+// measurement taken right away still sees the screen at its full height.
+export const ANDROID_REVEAL_DELAY_MS = 120;
+
 // On iOS the root KeyboardAvoidingView already lifts the screen above the
 // keyboard, so the home indicator inset would leave an empty band over it.
 export function keyboardSafeEdges(
@@ -31,11 +35,11 @@ export function navigationHidden(keyboardVisible: boolean) {
   return Platform.OS === "ios" && keyboardVisible;
 }
 
-// A modal covers the status bar on iOS, so a sheet pushed up by the keyboard
-// would reach the Dynamic Island. Android starts the modal below it. Without
-// the keyboard the sheet keeps the even padding that centres it.
+// A modal covers the status bar, so a sheet pushed up by the keyboard would
+// reach the Dynamic Island on iOS and the status bar on Android. Without the
+// keyboard the sheet keeps the even padding that centres it.
 export function sheetTopPadding(insetTop: number, keyboardVisible: boolean) {
-  return Platform.OS === "ios" && keyboardVisible ? insetTop + 8 : 16;
+  return keyboardVisible ? insetTop + 8 : 16;
 }
 
 interface ContentBox {
@@ -66,7 +70,7 @@ export function revealOffset(
   return target > current ? target : null;
 }
 
-// iOS scrolls a focused field into view before the screen shrinks for the
+// A focused field is scrolled into view before the screen shrinks for the
 // keyboard, so a low field ends up under it the first time. Check again once
 // the keyboard is up. Pass the returned ref to the ScrollView's innerViewRef.
 export function useRevealFocusedInput(
@@ -76,8 +80,8 @@ export function useRevealFocusedInput(
   // ScrollView's innerViewRef type leaves out null, which an unmounted ref holds.
   const contentRef = useRef<View>(null) as RefObject<View>;
   useEffect(() => {
-    if (Platform.OS !== "ios") return;
-    const listener = Keyboard.addListener("keyboardDidShow", () => {
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
       const view = scroll.current;
       const frame = view?.getNativeScrollRef();
       const content = contentRef.current;
@@ -113,8 +117,16 @@ export function useRevealFocusedInput(
         (_x, contentY, _width, height) => reveal({ contentY, height }),
         () => reveal(),
       );
+    };
+    const listener = Keyboard.addListener("keyboardDidShow", () => {
+      if (Platform.OS === "ios") return check();
+      clearTimeout(pending);
+      pending = setTimeout(check, ANDROID_REVEAL_DELAY_MS);
     });
-    return () => listener.remove();
+    return () => {
+      clearTimeout(pending);
+      listener.remove();
+    };
   }, [scroll, follow]);
   return contentRef;
 }
