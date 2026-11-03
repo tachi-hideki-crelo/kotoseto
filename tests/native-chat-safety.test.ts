@@ -42,6 +42,14 @@ const state = vi.hoisted(() => ({
   sheetKey: null as string | null,
   refresh: vi.fn(async () => true),
   push: vi.fn(),
+  // Opt-in "live" mode for the few tests that need refs, memoized callbacks
+  // and effects to persist between renders. Off, the hooks behave as in a
+  // static render (refs fresh each render, effects never run).
+  live: false,
+  hookIndex: 0,
+  hooks: [] as unknown[],
+  effects: [] as { deps: unknown[] | undefined; cleanup: unknown }[],
+  pendingEffects: [] as (() => void)[],
 }));
 vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
@@ -64,6 +72,38 @@ vi.mock("react", async (original) => {
           state.slots[index] = value;
         },
       ];
+    },
+    // These never touch state.slots, so seed()'s useState indexes are unaffected.
+    useRef: <T>(initial: T) => {
+      if (!state.live) return actual.useRef(initial);
+      const index = state.hookIndex++;
+      if (!(index in state.hooks)) state.hooks[index] = { current: initial };
+      return state.hooks[index] as { current: T };
+    },
+    useCallback: <T>(fn: T, deps: unknown[]) => {
+      if (!state.live) return fn;
+      const index = state.hookIndex++;
+      const kept = state.hooks[index] as { fn: T; deps: unknown[] } | undefined;
+      if (kept?.deps.every((dep, i) => Object.is(dep, deps[i]))) return kept.fn;
+      state.hooks[index] = { fn, deps };
+      return fn;
+    },
+    useEffect: (run: () => unknown, deps?: unknown[]) => {
+      if (!state.live) return;
+      const index = state.hookIndex++;
+      const kept = state.effects[index];
+      if (
+        kept?.deps &&
+        deps &&
+        kept.deps.every((dep, i) => Object.is(dep, deps[i]))
+      )
+        return;
+      const entry = { deps, cleanup: kept?.cleanup };
+      state.effects[index] = entry;
+      state.pendingEffects.push(() => {
+        if (typeof entry.cleanup === "function") entry.cleanup();
+        entry.cleanup = run();
+      });
     },
   };
 });
@@ -226,9 +266,10 @@ function page(
   return { messages, attachments, nextBefore: null };
 }
 let blockedUserIds: string[] | undefined;
+let serverTime = NOW;
 function snapshot() {
   return {
-    serverTime: NOW,
+    serverTime,
     user: { id: "me" },
     people: [
       { id: "u2", projectId: "p1", name: "花子", email: "h@example.com" },
@@ -244,6 +285,7 @@ function render() {
   // A state change during render re-renders at once, as React does.
   for (let pass = 0; pass < 5; pass++) {
     state.slotIndex = 0;
+    state.hookIndex = 0;
     state.dirty = false;
     state.presses = [];
     html = renderToStaticMarkup(
@@ -261,7 +303,10 @@ function render() {
         onBusy() {},
       }),
     );
-    if (!state.dirty) break;
+    const queue = state.pendingEffects;
+    state.pendingEffects = [];
+    for (const effect of queue) effect();
+    if (!state.dirty && !queue.length) break;
   }
   return html;
 }
@@ -308,7 +353,12 @@ function seed({
 beforeEach(() => {
   vi.clearAllMocks();
   state.slots = [];
+  state.live = false;
+  state.hooks = [];
+  state.effects = [];
+  state.pendingEffects = [];
   state.sheet = null;
+  serverTime = NOW;
   state.refresh.mockReset().mockResolvedValue(true);
   clearReportedMessages("me");
   blockedUserIds = undefined;
@@ -565,4 +615,69 @@ describe("native chat report entry", () => {
       expect(html).not.toContain("最新の同期に失敗しました");
     },
   );
+
+  describe("when the snapshot changes during or outside the safety reload", () => {
+    const LATER = "2026-11-04T00:05:00Z";
+    async function settle() {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    async function openLive() {
+      state.live = true;
+      vi.mocked(api.threads.list).mockResolvedValue(
+        page([message("m1", "u2")]),
+      );
+      render();
+      await settle();
+      render();
+      press(LABEL);
+      vi.mocked(api.threads.list).mockReset();
+      vi.mocked(api.threads.list).mockRejectedValue(new Error("list-down"));
+    }
+
+    it("stays quiet when a refresh moves serverTime during the safety reload", async () => {
+      await openLive();
+      let beforeReload = "";
+      state.refresh.mockImplementation(async () => {
+        serverTime = LATER;
+        render();
+        // The sync's own load fails here, before the safety reload's load
+        // starts (it would clear the error and hide the difference).
+        await settle();
+        beforeReload = render();
+        return true;
+      });
+      state.sheet?.onChanged();
+      await vi.waitFor(() =>
+        expect(vi.mocked(api.threads.list).mock.calls.length).toBeGreaterThan(
+          1,
+        ),
+      );
+      await settle();
+      expect(beforeReload).not.toContain("list-down");
+      const html = render();
+      expect(html).not.toContain("list-down");
+      expect(html).not.toContain("最新の同期に失敗しました");
+    });
+
+    it("still shows a failing sync after the safety reload has finished", async () => {
+      await openLive();
+      state.sheet?.onChanged();
+      await vi.waitFor(() => expect(api.threads.list).toHaveBeenCalled());
+      await settle();
+      expect(render()).not.toContain("list-down");
+      serverTime = LATER;
+      render();
+      await settle();
+      expect(render()).toContain("list-down");
+    });
+
+    it("shows a failing sync that no safety action triggered", async () => {
+      await openLive();
+      serverTime = LATER;
+      render();
+      await settle();
+      expect(render()).toContain("list-down");
+    });
+  });
 });

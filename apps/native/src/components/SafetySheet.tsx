@@ -7,6 +7,8 @@ import {
 import * as Crypto from "expo-crypto";
 import { useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -109,6 +111,9 @@ export function SafetySheet({
     }
     if (text === null) return;
     onDone(text);
+    // iOS の VoiceOver は live region を読まないので、結果を声で知らせる。
+    // Android は呼び出し側の画面の live region が読む。
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
     onClose();
     notifyChanged(onChanged);
   }

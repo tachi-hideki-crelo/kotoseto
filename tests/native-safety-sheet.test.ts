@@ -33,6 +33,8 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
   add: vi.fn(),
   uuid: 0,
+  os: "ios" as "ios" | "android",
+  announce: vi.fn(),
 }));
 vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
@@ -66,7 +68,12 @@ function host({ children }: HostProps) {
   return createElement("div", {}, children);
 }
 vi.mock("react-native", () => ({
-  Platform: { OS: "ios" },
+  Platform: {
+    get OS() {
+      return state.os;
+    },
+  },
+  AccessibilityInfo: { announceForAccessibility: state.announce },
   View: host,
   ScrollView: (
     props: HostProps & { ref?: unknown; innerViewRef?: unknown },
@@ -191,6 +198,7 @@ function operationIds() {
 beforeEach(() => {
   state.slots = [];
   state.uuid = 0;
+  state.os = "ios";
   clearReportedMessages("u1");
   vi.clearAllMocks();
   state.create.mockReset().mockResolvedValue({});
@@ -399,6 +407,25 @@ describe("native safety sheet", () => {
     expect(onDone).toHaveBeenCalledWith("ブロックしました");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces the outcome to VoiceOver on iOS", async () => {
+    render();
+    press("ブロックする");
+    press("ブロックする");
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(state.announce).toHaveBeenCalledTimes(1);
+    expect(state.announce).toHaveBeenCalledWith("ブロックしました");
+  });
+
+  it("leaves the announcement to the live region on Android", async () => {
+    state.os = "android";
+    render();
+    press("ブロックする");
+    press("ブロックする");
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(onDone).toHaveBeenCalledWith("ブロックしました");
+    expect(state.announce).not.toHaveBeenCalled();
   });
 
   it("keeps the block sheet open with the error and reuses the operation id", async () => {

@@ -88,7 +88,7 @@ function FriendsScreen({
     loadLock = useRef(false),
     mounted = useRef(true),
     pending = useRef<PendingOperation | null>(null),
-    // 通報・ブロックのあとの再読み込みの間は、失敗を画面に出さない。
+    // 通報・ブロックのあとの再読み込み 1 回だけ、失敗を画面に出さない。
     quietReload = useRef(false);
   const friendPages = useRef(1),
     historyPages = useRef(1);
@@ -102,6 +102,9 @@ function FriendsScreen({
   // biome-ignore lint/correctness/useExhaustiveDependencies: local mutations and workspace updates refresh the same account's loaded pages.
   useEffect(() => {
     let current = true;
+    // 通報・ブロックのあとの再読み込みだけを静かにする。ほかの読み込みには効かせない。
+    const quiet = quietReload.current;
+    quietReload.current = false;
     loadGeneration.current += 1;
     setLoading(true);
     loadLock.current = true;
@@ -146,7 +149,7 @@ function FriendsScreen({
         }
       })
       .catch((cause) => {
-        if (current && !quietReload.current) {
+        if (current && !quiet) {
           setError(errorMessage(cause));
           setRefreshFailed(true);
         }
@@ -155,7 +158,6 @@ function FriendsScreen({
         if (current) {
           setLoading(false);
           loadLock.current = false;
-          quietReload.current = false;
         }
       });
     return () => {
@@ -216,12 +218,13 @@ function FriendsScreen({
   // 通報とブロックは保存済み。再読み込みに失敗しても、次の同期で追いつくので
   // 「保存されました」のエラーは出さない。投げない・待たせない。
   function reloadAfterSafety() {
-    quietReload.current = true;
     void Promise.resolve()
       .then(() => workspace.refresh(true))
       .catch(() => false)
       .then(() => {
-        if (mounted.current) setRevision((value) => value + 1);
+        if (!mounted.current) return;
+        quietReload.current = true;
+        setRevision((value) => value + 1);
       });
   }
   async function add(source: FriendSource) {

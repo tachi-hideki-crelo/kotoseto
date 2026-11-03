@@ -177,6 +177,8 @@ export function ThreadChat({
     } | null>(null),
     searchRequest = useRef<AbortController | null>(null),
     syncedRevision = useRef(snapshot.serverTime),
+    // 通報・ブロックのあとの再読み込みの間は、同期による読み込みも失敗を出さない。
+    quietSync = useRef(false),
     refresh = useRef(onRefresh),
     target = useRef(threadId);
   const list = useRef<FlatList<ThreadMessage>>(null),
@@ -340,7 +342,7 @@ export function ThreadChat({
   useEffect(() => {
     if (syncedRevision.current === snapshot.serverTime) return;
     syncedRevision.current = snapshot.serverTime;
-    void load(threadId);
+    void load(threadId, undefined, quietSync.current);
   }, [load, threadId, snapshot.serverTime]);
   useEffect(() => () => searchRequest.current?.abort(), []);
   const resultQuery = result?.query,
@@ -516,8 +518,13 @@ export function ThreadChat({
   // 通報とブロックは保存済み。再読み込みに失敗しても、次の同期で追いつくので
   // 「保存されました」のエラーは出さない。
   async function reloadAfterSafety() {
-    await refresh.current().catch(() => false);
-    await load(target.current, undefined, true);
+    quietSync.current = true;
+    try {
+      await refresh.current().catch(() => false);
+      await load(target.current, undefined, true);
+    } finally {
+      quietSync.current = false;
+    }
   }
   async function send() {
     if (

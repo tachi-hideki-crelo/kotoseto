@@ -354,6 +354,49 @@ describe("friends list safety", () => {
     expect(state.buttons.has("再試行")).toBe(false);
   });
 
+  it("stays quiet for the reload even while an unrelated load is still in flight", async () => {
+    await render(FriendsRoute);
+    button("友だちの通報・ブロック").onPress();
+    await render(FriendsRoute);
+    let release: (value: unknown) => void = () => undefined;
+    state.friendsList
+      .mockReset()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      )
+      .mockRejectedValue(new Error("一覧の失敗"));
+    state.snapshot = {
+      ...state.snapshot,
+      serverTime: "2026-11-04T00:01:00Z",
+    } as unknown as Snapshot;
+    await render(FriendsRoute);
+    expect(state.friendsList).toHaveBeenCalledTimes(1);
+    sheet().onDone("通報を受け付けました。できるだけ早く確認します。");
+    sheet().onChanged();
+    const html = await render(FriendsRoute);
+    expect(state.friendsList).toHaveBeenCalledTimes(2);
+    release({ friends: [friend], nextCursor: null });
+    const later = await render(FriendsRoute);
+    expect(html).not.toContain("一覧の失敗");
+    expect(later).not.toContain("一覧の失敗");
+  });
+
+  it("reports a failing load after the quiet reload has been used", async () => {
+    await render(FriendsRoute);
+    button("友だちの通報・ブロック").onPress();
+    await render(FriendsRoute);
+    state.friendsList.mockReset().mockRejectedValue(new Error("一覧の失敗"));
+    sheet().onChanged();
+    expect(await render(FriendsRoute)).not.toContain("一覧の失敗");
+    state.snapshot = {
+      ...state.snapshot,
+      serverTime: "2026-11-04T00:02:00Z",
+    } as unknown as Snapshot;
+    expect(await render(FriendsRoute)).toContain("一覧の失敗");
+  });
+
   it("still reports a failing load that no safety action triggered", async () => {
     state.friendsList.mockRejectedValue(new Error("一覧の失敗"));
     const html = await render(FriendsRoute);
