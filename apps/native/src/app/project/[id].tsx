@@ -71,6 +71,12 @@ function ProjectEditor({ project }: { project?: Project }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 通報・ブロックの結果は、押したメンバーの行に出す（上の notice は保存ボタンの上で、
+  // メンバー一覧が下にあると画面の外になる）。
+  const [safetyNotice, setSafetyNotice] = useState<{
+    userId: string;
+    text: string;
+  } | null>(null);
   const [friendReloadNeeded, setFriendReloadNeeded] = useState(false);
   // 通報・ブロックのシートは画面に 1 つ。閉じても target は残し、書きかけを守る。
   const [safety, setSafety] = useState<{
@@ -476,6 +482,7 @@ function ProjectEditor({ project }: { project?: Project }) {
                   style={styles.outlineButton}
                   onPress={() => {
                     setNotice(null);
+                    setSafetyNotice(null);
                     setSafety({
                       target: { userId: person.id, name: person.name },
                       open: true,
@@ -484,6 +491,14 @@ function ProjectEditor({ project }: { project?: Project }) {
                 >
                   <Text style={styles.link}>…</Text>
                 </Pressable>
+              )}
+              {safetyNotice?.userId === person.id && (
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.hint, { width: "100%" }]}
+                >
+                  {safetyNotice.text}
+                </Text>
               )}
             </View>
           ))}
@@ -530,7 +545,9 @@ function ProjectEditor({ project }: { project?: Project }) {
           onClose={() =>
             setSafety((current) => current && { ...current, open: false })
           }
-          onDone={setNotice}
+          onDone={(text) =>
+            setSafetyNotice({ userId: safety.target.userId, text })
+          }
           onChanged={reloadAfterSafety}
         />
       )}

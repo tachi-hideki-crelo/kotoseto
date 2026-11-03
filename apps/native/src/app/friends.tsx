@@ -323,37 +323,40 @@ function FriendsScreen({
         {!loading && !friends.length && (
           <Text style={styles.hint}>ともだちはまだ登録されていません。</Text>
         )}
-        {friends.map((friend) => (
-          <View key={friend.id} style={styles.row}>
-            <Avatar person={friendPerson(friend)} size={36} />
-            <View style={styles.copy}>
-              <Text style={styles.name}>{friend.name}</Text>
-              <Text style={styles.hint}>{friend.email}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${friend.name}をともだちリストから外す`}
-                disabled={disabled || busy || loading}
-                onPress={() =>
-                  void run({ remove: friend.id }, async (operationId) => {
-                    await api.friends.remove({ id: friend.id, operationId });
-                  })
-                }
-                style={styles.button}
-              >
-                <Text style={styles.link}>リストから外す</Text>
-              </Pressable>
+        {friends.map((friend) => {
+          const friendUserId = friend.userId;
+          return (
+            <View key={friend.id} style={styles.row}>
+              <Avatar person={friendPerson(friend)} size={36} />
+              <View style={styles.copy}>
+                <Text style={styles.name}>{friend.name}</Text>
+                <Text style={styles.hint}>{friend.email}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${friend.name}をともだちリストから外す`}
+                  disabled={disabled || busy || loading}
+                  onPress={() =>
+                    void run({ remove: friend.id }, async (operationId) => {
+                      await api.friends.remove({ id: friend.id, operationId });
+                    })
+                  }
+                  style={styles.button}
+                >
+                  <Text style={styles.link}>リストから外す</Text>
+                </Pressable>
+              </View>
+              {friendUserId && (
+                <SafetyMenuButton
+                  name={friend.name}
+                  styles={styles}
+                  onPress={() =>
+                    openSafety({ userId: friendUserId, name: friend.name })
+                  }
+                />
+              )}
             </View>
-            {friend.userId && (
-              <SafetyMenuButton
-                name={friend.name}
-                styles={styles}
-                onPress={() =>
-                  openSafety({ userId: friend.userId ?? "", name: friend.name })
-                }
-              />
-            )}
-          </View>
-        ))}
+          );
+        })}
         {friendCursor && (
           <Pressable
             accessibilityRole="button"
@@ -465,6 +468,9 @@ function FriendsScreen({
         <Text accessibilityRole="header" style={styles.heading}>
           チームのメンバー
         </Text>
+        {people.length === 0 && (
+          <Text style={styles.hint}>追加できるメンバーはいません。</Text>
+        )}
         {people.map((person) => (
           <View key={person.id} style={styles.row}>
             <Avatar person={person} size={36} />

@@ -278,6 +278,19 @@ describe("friends list safety", () => {
     expect(state.buttons.has("ほかの人をともだちリストに追加")).toBe(true);
   });
 
+  it("says so when every チームのメンバー row is hidden", async () => {
+    expect(await render(FriendsRoute)).not.toContain(
+      "追加できるメンバーはいません。",
+    );
+    state.snapshot = {
+      ...state.snapshot,
+      people: [person("self", "自分"), person("u-blocked", "ブロック済みの人")],
+    } as unknown as Snapshot;
+    const html = await render(FriendsRoute);
+    expect(html).toContain("追加できるメンバーはいません。");
+    expect(html).not.toContain("ブロック済みの人");
+  });
+
   it("keeps the sheet target after closing and passes the offline state", async () => {
     state.editable = false;
     await render(FriendsRoute);
@@ -397,5 +410,39 @@ describe("project member safety", () => {
     expect(state.refresh).toHaveBeenCalledWith(true);
     expect(html).toContain("ブロックしました");
     expect(html).not.toContain("再読み込みの失敗");
+  });
+
+  it("shows the outcome text on the member's own row and nowhere else", async () => {
+    await openProject();
+    button("ほかの人の通報・ブロック").onPress();
+    await openProject();
+    sheet().onDone("ブロックしました");
+    state.snapshot = {
+      ...state.snapshot,
+      blockedUserIds: ["u-blocked", "u-other"],
+    } as unknown as Snapshot;
+    const html = await openProject();
+    expect(html.split("ブロックしました")).toHaveLength(2);
+    const text = html.indexOf("ブロックしました");
+    expect(text).toBeGreaterThan(html.indexOf("ほかの人"));
+    // 行の最後の子であり、次の行や下の欄の手前にはこの行しかない。
+    expect(html.slice(html.indexOf("ほかの人"), text)).not.toContain(
+      "ブロック済みの人",
+    );
+    expect(html.indexOf("ブロック済みの人")).toBeLessThan(
+      html.indexOf("ほかの人"),
+    );
+    expect(state.buttons.has("ほかの人をともだちリストに追加")).toBe(false);
+  });
+
+  it("clears the outcome text when another member's sheet opens", async () => {
+    await openProject();
+    button("ほかの人の通報・ブロック").onPress();
+    await openProject();
+    sheet().onDone("ブロックしました");
+    sheet().onClose();
+    expect(await openProject()).toContain("ブロックしました");
+    button("ブロック済みの人の通報・ブロック").onPress();
+    expect(await openProject()).not.toContain("ブロックしました");
   });
 });

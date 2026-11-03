@@ -368,6 +368,19 @@ describe("native safety sheet", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it("explains why the buttons are dimmed while offline", () => {
+    const hint = "送信するにはオンラインでログインしてください。";
+    open("report");
+    expect(render()).not.toContain(hint);
+    props.disabled = true;
+    expect(render()).toContain(hint);
+    press("戻る");
+    const block = press("ブロックする");
+    expect(block).toContain(hint);
+    props.disabled = false;
+    expect(render()).not.toContain(hint);
+  });
+
   it("blocks after the confirmation and says so", async () => {
     render();
     expect(state.sheet?.title).toBe("ユーザー2について");

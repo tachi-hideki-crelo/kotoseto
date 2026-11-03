@@ -264,6 +264,11 @@ export function SafetySheet({
                 <Text style={styles.optionText}>この人もブロックする</Text>
               </Pressable>
             )}
+            {disabled && (
+              <Text style={styles.hint}>
+                送信するにはオンラインでログインしてください。
+              </Text>
+            )}
             {errorText}
             <View style={styles.actions}>
               {cancel}
@@ -291,6 +296,11 @@ export function SafetySheet({
             <Text style={styles.hint}>
               相手の投稿は畳んで表示され、相手からの通知と招待が届かなくなります。タスクやプロジェクトの共有はそのままです。相手には知らされません。解除は「設定」→「ブロック中のユーザー」からできます。
             </Text>
+            {disabled && (
+              <Text style={styles.hint}>
+                送信するにはオンラインでログインしてください。
+              </Text>
+            )}
             {errorText}
             <View style={styles.actions}>
               {cancel}
