@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -37,6 +38,10 @@ async function request(
     throw new AuthRequestError(result.error.status, result.error.message ?? "");
   return result.data;
 }
+// A failed open leaves the screen as it is; the sentence stays readable.
+function openLegal(path: "/terms" | "/privacy") {
+  void Linking.openURL(`${API_ORIGIN}${path}`).catch(() => {});
+}
 export function AuthPanel() {
   const { styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
@@ -53,6 +58,10 @@ export function AuthPanel() {
           const result = await authClient.signIn.social({
             provider: "google",
             callbackURL: "/",
+            // The library drops the result URL of the login browser, so the app
+            // cannot read an error from a deep link. Send refusals to the web
+            // login screen instead, which explains them inside that browser.
+            errorCallbackURL: `${API_ORIGIN}/`,
           });
           if (result.error)
             throw new AuthRequestError(
@@ -399,6 +408,27 @@ export function AuthPanel() {
                   はじめての方は「新規登録」から登録できます。
                 </Text>
               )}
+            {!confirming && (
+              <Text style={styles.note}>
+                登録すると、
+                <Text
+                  accessibilityRole="link"
+                  style={styles.linkText}
+                  onPress={() => openLegal("/terms")}
+                >
+                  利用規約
+                </Text>
+                と
+                <Text
+                  accessibilityRole="link"
+                  style={styles.linkText}
+                  onPress={() => openLegal("/privacy")}
+                >
+                  プライバシーポリシー
+                </Text>
+                に同意したことになります。
+              </Text>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

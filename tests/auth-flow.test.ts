@@ -1,3 +1,4 @@
+import { SUSPENDED_MESSAGE } from "@taskroom/shared";
 import { describe, expect, it, vi } from "vitest";
 import { AuthFlow, AuthRequestError } from "../packages/shared/src/auth-flow";
 
@@ -231,6 +232,14 @@ describe("shared Web and native authentication flow", () => {
     expect(flow.state.error).toBe(
       "このアカウントではログインできません。別の方法でお試しください。",
     );
+  });
+  it("shows the suspended message from a refused password sign-in", async () => {
+    const { flow, request, authenticated } = setup();
+    request.mockRejectedValueOnce(new AuthRequestError(403, SUSPENDED_MESSAGE));
+    await flow.credentials("test@example.test", "test-password-123", "Test");
+    expect(flow.state.error).toBe(SUSPENDED_MESSAGE);
+    expect(flow.state.mode).toBe("login");
+    expect(authenticated).not.toHaveBeenCalled();
   });
   it("lets a user cancel a provisional session before switching methods", async () => {
     const { flow, cancel } = setup();
