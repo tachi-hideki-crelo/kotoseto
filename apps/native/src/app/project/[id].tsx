@@ -666,11 +666,12 @@ const createStyles = (colors: AppColors) =>
     },
     member: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       gap: 12,
       paddingVertical: 10,
     },
-    memberName: { flex: 1, gap: 4 },
+    memberName: { flex: 1, minWidth: 180, gap: 4 },
     hint: { color: colors.mutedForeground, lineHeight: 22, fontSize: 13 },
     outlineButton: {
       padding: 12,
