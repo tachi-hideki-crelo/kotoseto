@@ -341,7 +341,11 @@ const createStyles = (colors: AppColors) =>
       fontSize: 15,
       fontWeight: "700",
     },
-    destructiveButtonText: { color: "#fff", fontSize: 15, fontWeight: "700" },
+    destructiveButtonText: {
+      color: colors.primaryForeground,
+      fontSize: 15,
+      fontWeight: "700",
+    },
     hint: { color: colors.mutedForeground, fontSize: 13, lineHeight: 22 },
     label: { color: colors.foreground, fontSize: 14, fontWeight: "600" },
     group: { gap: 8 },
