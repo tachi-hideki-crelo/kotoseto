@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { api, errorMessage } from "../lib/api";
+import { useRevealFocusedInput } from "../lib/keyboard-safe-area";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { rememberReportedMessage } from "../lib/reported-messages";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -71,6 +72,10 @@ export function SafetySheet({
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const pending = useRef<PendingOperation | null>(null);
+  const scroll = useRef<ScrollView>(null);
+  const sendButton = useRef<View>(null);
+  // 詳しい内容の欄と送信ボタンを、キーボードの上に出す。
+  const scrollContent = useRevealFocusedInput(scroll, sendButton);
   const sendBlock = !blocked && alsoBlock;
   // 開き直したら最初のメニューに戻す。書きかけは残す。
   if (shown !== visible) {
@@ -171,6 +176,8 @@ export function SafetySheet({
   return (
     <ModalSheet title={title} visible={visible} onClose={close}>
       <ScrollView
+        ref={scroll}
+        innerViewRef={scrollContent}
         style={styles.scroll}
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
@@ -261,6 +268,7 @@ export function SafetySheet({
             <View style={styles.actions}>
               {cancel}
               <Pressable
+                ref={sendButton}
                 accessibilityRole="button"
                 disabled={busy || disabled || !reason}
                 style={[

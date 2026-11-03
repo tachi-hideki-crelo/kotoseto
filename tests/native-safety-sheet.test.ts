@@ -8,6 +8,7 @@ interface ButtonProps {
   disabled?: boolean;
   accessibilityRole?: string;
   accessibilityState?: { checked?: boolean };
+  ref?: unknown;
 }
 interface InputProps {
   value: string;
@@ -26,6 +27,9 @@ const state = vi.hoisted(() => ({
     visible: boolean;
     onClose: () => void;
   } | null,
+  scrollProps: null as { ref?: unknown; innerViewRef?: unknown } | null,
+  reveal: vi.fn(),
+  contentRef: { current: null },
   create: vi.fn(),
   add: vi.fn(),
   uuid: 0,
@@ -64,7 +68,12 @@ function host({ children }: HostProps) {
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: host,
-  ScrollView: host,
+  ScrollView: (
+    props: HostProps & { ref?: unknown; innerViewRef?: unknown },
+  ) => {
+    state.scrollProps = props;
+    return host(props);
+  },
   StyleSheet: { create: <T>(styles: T) => styles },
   Text: ({
     children,
@@ -82,6 +91,12 @@ vi.mock("react-native", () => ({
     ).replace(/<[^>]*>/g, "");
     state.buttons.set(label, props);
     return createElement("button", { type: "button" }, props.children);
+  },
+}));
+vi.mock("../apps/native/src/lib/keyboard-safe-area", () => ({
+  useRevealFocusedInput: (...args: unknown[]) => {
+    state.reveal(...args);
+    return state.contentRef;
   },
 }));
 vi.mock("expo-crypto", () => ({
@@ -146,6 +161,7 @@ function render() {
     state.dirty = false;
     state.buttons.clear();
     state.inputs.clear();
+    state.reveal.mockClear();
     html = renderToStaticMarkup(createElement(SafetySheet, props));
     if (!state.dirty) break;
   }
@@ -225,6 +241,15 @@ describe("native safety sheet", () => {
     expect(button("この人もブロックする").accessibilityState?.checked).toBe(
       true,
     );
+  });
+
+  it("reveals the note and the send button above the keyboard", () => {
+    open("report");
+    expect(state.reveal).toHaveBeenCalledTimes(1);
+    const [scroll, sendButton] = state.reveal.mock.calls[0];
+    expect(state.scrollProps?.ref).toBe(scroll);
+    expect(state.scrollProps?.innerViewRef).toBe(state.contentRef);
+    expect(button("通報を送信").ref).toBe(sendButton);
   });
 
   it("does not offer or send a block for someone already blocked", async () => {
