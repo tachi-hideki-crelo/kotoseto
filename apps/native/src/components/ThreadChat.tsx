@@ -15,6 +15,7 @@ import {
   mentionedIds,
   mentionQuery,
   mentionSegments,
+  messageFoldLabel,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
@@ -23,6 +24,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -46,11 +48,13 @@ import { chatEndOffset, shouldPinChatTop } from "../lib/chat-scroll";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { mentionToken } from "../lib/mentions";
 import { operationFor, type PendingOperation } from "../lib/operation";
+import { useReportedMessageIds } from "../lib/reported-messages";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { AttachmentField } from "./AttachmentField";
 import { Avatar } from "./Avatar";
 import { ChatOptionsSheet } from "./ChatOptionsSheet";
 import { ModalSheet } from "./ModalSheet";
+import { SafetySheet, type SafetyTarget } from "./SafetySheet";
 
 export interface NativeChatDraft {
   body: string;
@@ -147,6 +151,19 @@ export function ThreadChat({
   const [editing, setEditing] = useState<ThreadMessage | null>(null),
     [editBody, setEditBody] = useState("");
   const [deleting, setDeleting] = useState<ThreadMessage | null>(null);
+  // 畳んだ投稿を開いた記録。FlatList の行は作り直されるので、行ではなくここに持つ。
+  // キーは `${ラベル}:${投稿の ID}` で、ラベルが変わる（通報・ブロックした）と畳み直す。
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  // 通報・ブロックのシートは画面に 1 つ。閉じても target は残し、書きかけを守る。
+  const [safety, setSafety] = useState<{
+    target: SafetyTarget;
+    open: boolean;
+  } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const reportedIds = useReportedMessageIds(snapshot.user.id);
+  const reported = useMemo(() => new Set(reportedIds), [reportedIds]);
   const [selection, setSelection] = useState({ start: 0, end: 0 }),
     [mentionFocused, setMentionFocused] = useState(false);
   const pendingCursor = useRef<number | null>(null);
@@ -447,6 +464,7 @@ export function ThreadChat({
   }
   function openThread(id: string) {
     if (sending || uploading) return;
+    setNotice(null);
     setMentionFocused(false);
     searchRequest.current?.abort();
     setSearching(false);
@@ -461,6 +479,7 @@ export function ThreadChat({
   }
   const back = useCallback(() => {
     if (sending || uploading) return;
+    setNotice(null);
     Keyboard.dismiss();
     searchRequest.current?.abort();
     setSearching(false);
@@ -489,6 +508,12 @@ export function ThreadChat({
         "投稿は保存されましたが、最新の同期に失敗しました。再読み込みしてください。",
       );
   }
+  // 通報とブロックは保存済み。再読み込みに失敗しても、次の同期で追いつくので
+  // 「保存されました」のエラーは出さない。
+  async function reloadAfterSafety() {
+    await refresh.current().catch(() => false);
+    await load(target.current).catch(() => undefined);
+  }
   async function send() {
     if (
       !editable ||
@@ -500,6 +525,7 @@ export function ThreadChat({
       return;
     setSending(true);
     setError("");
+    setNotice(null);
     const key = `${project.id}:${rootId ?? "channel"}`;
     try {
       const input = {
@@ -562,6 +588,7 @@ export function ThreadChat({
     if (!editing || sending || !editable || !editBody.trim()) return;
     setSending(true);
     setError("");
+    setNotice(null);
     try {
       const input = {
         id: editing.id,
@@ -590,6 +617,7 @@ export function ThreadChat({
     if (!deleting || sending || uploading || !editable) return;
     setSending(true);
     setError("");
+    setNotice(null);
     try {
       const input = { id: deleting.id, version: deleting.version };
       const key = `${project.id}:delete:${deleting.id}`;
@@ -616,6 +644,15 @@ export function ThreadChat({
     const taskId =
       snapshot.tasks.find((task) => task.sourceMessageId === message.id)?.id ??
       message.taskId;
+    const foldLabel = messageFoldLabel({
+      own,
+      deleted: !!message.deletedAt,
+      blocked: !!snapshot.blockedUserIds?.includes(message.authorId),
+      reported: reported.has(message.id),
+    });
+    const foldKey = `${foldLabel}:${message.id}`;
+    const opened = !foldLabel || revealed.has(foldKey);
+    const name = person?.name ?? "元メンバー";
     return (
       <View>
         <View
@@ -625,7 +662,7 @@ export function ThreadChat({
           <Avatar person={person} size={32} />
           <View style={styles.messageContent}>
             <View style={styles.metaRow}>
-              <Text style={styles.author}>{person?.name ?? "元メンバー"}</Text>
+              <Text style={styles.author}>{name}</Text>
               {own && <Text style={styles.meta}>自分</Text>}
               <Text style={styles.meta}>
                 {new Date(message.createdAt).toLocaleString("ja-JP", {
@@ -640,46 +677,72 @@ export function ThreadChat({
                 <Text style={styles.meta}>編集済み</Text>
               )}
             </View>
-            <Text
-              style={[styles.body, message.deletedAt && styles.deletedMessage]}
-            >
-              {message.deletedAt
-                ? "このメッセージは削除されました。"
-                : mentionSegments(
-                    message.body,
-                    people.filter((p) => message.mentions.includes(p.id)),
-                  ).map((part) =>
-                    part.mention ? (
-                      <Text key={part.start} style={styles.messageMention}>
-                        {part.text}
-                      </Text>
-                    ) : (
-                      part.text
-                    ),
-                  )}
-            </Text>
-            {!message.deletedAt &&
-              attachments
-                .filter(
-                  (file) =>
-                    file.targetType === "message" &&
-                    file.targetId === message.id &&
-                    Date.parse(message.createdAt) >
-                      Date.parse(snapshot.serverTime) - ATTACHMENT_RETENTION_MS,
-                )
-                .map((file) => (
-                  <Pressable
-                    key={file.id}
-                    accessibilityRole="button"
-                    onPress={() =>
-                      void shareAttachment(file).catch((cause) =>
-                        setError(errorMessage(cause)),
-                      )
-                    }
-                  >
-                    <Text style={styles.action}>📎 {file.name}</Text>
-                  </Pressable>
-                ))}
+            {foldLabel && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: opened }}
+                style={styles.foldButton}
+                onPress={() =>
+                  setRevealed((current) => {
+                    const next = new Set(current);
+                    if (!next.delete(foldKey)) next.add(foldKey);
+                    return next;
+                  })
+                }
+              >
+                <Text style={styles.foldText}>
+                  {`${foldLabel}　${opened ? "隠す" : "表示する"}`}
+                </Text>
+              </Pressable>
+            )}
+            {opened && (
+              <>
+                <Text
+                  style={[
+                    styles.body,
+                    message.deletedAt && styles.deletedMessage,
+                  ]}
+                >
+                  {message.deletedAt
+                    ? "このメッセージは削除されました。"
+                    : mentionSegments(
+                        message.body,
+                        people.filter((p) => message.mentions.includes(p.id)),
+                      ).map((part) =>
+                        part.mention ? (
+                          <Text key={part.start} style={styles.messageMention}>
+                            {part.text}
+                          </Text>
+                        ) : (
+                          part.text
+                        ),
+                      )}
+                </Text>
+                {!message.deletedAt &&
+                  attachments
+                    .filter(
+                      (file) =>
+                        file.targetType === "message" &&
+                        file.targetId === message.id &&
+                        Date.parse(message.createdAt) >
+                          Date.parse(snapshot.serverTime) -
+                            ATTACHMENT_RETENTION_MS,
+                    )
+                    .map((file) => (
+                      <Pressable
+                        key={file.id}
+                        accessibilityRole="button"
+                        onPress={() =>
+                          void shareAttachment(file).catch((cause) =>
+                            setError(errorMessage(cause)),
+                          )
+                        }
+                      >
+                        <Text style={styles.action}>📎 {file.name}</Text>
+                      </Pressable>
+                    ))}
+              </>
+            )}
             <View style={styles.actions}>
               {!threadId && (
                 <Pressable
@@ -696,7 +759,7 @@ export function ThreadChat({
                   </Text>
                 </Pressable>
               )}
-              {!message.deletedAt && (
+              {!message.deletedAt && opened && (
                 <Pressable
                   accessibilityRole="button"
                   disabled={!editable || sending || uploading}
@@ -742,6 +805,27 @@ export function ThreadChat({
                     <Text style={styles.deleteAction}>削除</Text>
                   </Pressable>
                 </>
+              )}
+              {!message.deletedAt && !own && !!message.authorId && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="このメッセージの通報・ブロック"
+                  hitSlop={8}
+                  style={styles.moreButton}
+                  onPress={() => {
+                    setNotice(null);
+                    setSafety({
+                      target: {
+                        userId: message.authorId,
+                        name,
+                        messageId: message.id,
+                      },
+                      open: true,
+                    });
+                  }}
+                >
+                  <Text style={styles.moreText}>…</Text>
+                </Pressable>
               )}
             </View>
           </View>
@@ -812,6 +896,11 @@ export function ThreadChat({
           >
             <Text style={styles.action}>再読み込み</Text>
           </Pressable>
+        </View>
+      )}
+      {!!notice && (
+        <View style={styles.noticeBox} accessibilityLiveRegion="polite">
+          <Text style={styles.notice}>{notice}</Text>
         </View>
       )}
       <FlatList
@@ -1138,6 +1227,22 @@ export function ThreadChat({
           </ScrollView>
         </SafeAreaView>
       )}
+      {safety && (
+        <SafetySheet
+          key={`${safety.target.userId}:${safety.target.messageId ?? ""}`}
+          snapshot={snapshot}
+          target={safety.target}
+          visible={safety.open}
+          disabled={!editable}
+          onClose={() =>
+            setSafety((current) => current && { ...current, open: false })
+          }
+          onDone={setNotice}
+          onChanged={() => {
+            void reloadAfterSafety();
+          }}
+        />
+      )}
       <ChatOptionsSheet
         visible={optionsVisible}
         title={project.name}
@@ -1360,6 +1465,22 @@ const createStyles = (c: AppColors) =>
       backgroundColor: c.accent,
       borderRadius: 7,
     },
+    foldButton: { minHeight: 44, justifyContent: "center" },
+    foldText: { color: c.mutedForeground, fontSize: 14, fontWeight: "600" },
+    moreButton: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    moreText: {
+      color: c.mutedForeground,
+      fontSize: 22,
+      fontWeight: "700",
+      lineHeight: 24,
+    },
+    noticeBox: { paddingVertical: 8, paddingHorizontal: 12 },
+    notice: { color: c.foreground, fontSize: 13 },
     divider: { color: c.mutedForeground, fontSize: 12, paddingVertical: 14 },
     search: {
       flexDirection: "row",
