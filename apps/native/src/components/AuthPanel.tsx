@@ -5,7 +5,6 @@ import {
   Image,
   KeyboardAvoidingView,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -144,10 +143,7 @@ export function AuthPanel() {
   }
   return (
     <SafeAreaView style={styles.page} edges={safeEdges}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView
           ref={scroll}
           innerViewRef={scrollContent}
