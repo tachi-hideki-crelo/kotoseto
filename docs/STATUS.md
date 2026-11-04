@@ -2,6 +2,13 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## Android 0.1.51: 通報とブロック、ログイン画面のキーボードの修正（2026-11-04）
+
+- PR #80（通報とブロックのアプリの画面、Google の拒否の案内）、PR #82（ログイン画面のキーボード）、PR #75（新規登録の入力の案内）を含む。
+- Android `0.1.51` / versionCode `52` を、PR #82 のマージ後の main にバージョンの更新を足したコミット（`0fedcad`）から `eas build --local`（preview）で作成した。`:kotoseto-glance:testReleaseUnitTest` を含むビルドは成功した。署名証明書は配布中の 0.1.50 と同一（SHA-256 `e74f6219…375d`）、署名は v2 のみ。`aapt2 dump badging` の出力は、バージョンの行以外 0.1.50 と一致した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソースの一致を確かめた。同梱ソースの `AuthPanel.tsx`・`ModalSheet.tsx`・`keyboard-safe-area.ts`・`blocked-users.tsx` がリポジトリと一致し、接続先が本番で、ローカルの API を含まないことも確かめた。111,400,408 バイト、SHA-256 `e5d3834e30f7e0b646932ec40d9c00b2c12ad59ad6557158e5f48001188360d3`。
+- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.51-<sha256>.apk` へ持ち主が登録し、取得し直したファイルの SHA-256 が一致することを確かめた。配布情報は `scripts/create-native-release.mjs` で作った。`ANDROID_RELEASE` の切り替えは、この PR のマージ後の本番公開で行う。
+- 未確認: このビルドそのものの実機での動き。持ち主の Android 実機で 0.1.51 に更新したあと、ログイン画面のキーボード、通報とブロック、Google の拒否（持ち主のテスト用の Google アカウントで、ログインのブラウザーの中に利用停止の文が出て、閉じるとアプリのログイン画面に戻ること）を確かめる。
+
 ## Android のログイン画面のキーボード（2026-11-04）
 
 - 直したこと: Android でキーボードを出すと、ログイン画面のパスワードの欄とログインボタンが隠れ、スクロールもできなかった。edge-to-edge が有効だと Android は画面をキーボードの分だけ縮めず、ログイン前は全体の `KeyboardAvoidingView` も止まっている。`AuthPanel` の `KeyboardAvoidingView` を Android でも `padding` にした（iOS と同じ）。

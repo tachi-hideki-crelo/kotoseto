@@ -22,7 +22,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.50\",\"versionCode\":51,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.50/8a2b8deea17cd69181ad42818af279109ebcf2e54ba8d75f4c7ac775aa741701.apk\",\"sha256\":\"8a2b8deea17cd69181ad42818af279109ebcf2e54ba8d75f4c7ac775aa741701\",\"notes\":\"Android でメールアドレスの新規登録ができなかった不具合を直しました。ロボットではないことの確認が、画面からはみ出さないようにしました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.51\",\"versionCode\":52,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.51/e5d3834e30f7e0b646932ec40d9c00b2c12ad59ad6557158e5f48001188360d3.apk\",\"sha256\":\"e5d3834e30f7e0b646932ec40d9c00b2c12ad59ad6557158e5f48001188360d3\",\"notes\":\"通報とブロックに対応しました。Android でキーボードを出すと、ログイン画面の入力欄とボタンが隠れる不具合を直しました。新規登録で入力に誤りがあるときの案内も、分かりやすくしました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },
