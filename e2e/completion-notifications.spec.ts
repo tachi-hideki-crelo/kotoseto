@@ -109,24 +109,25 @@ test.afterEach(async () => {
     operationId: crypto.randomUUID(),
   });
 });
-test("calendar day hides completed tasks and updates its count immediately after completion", async ({
+test("calendar day keeps completed tasks despite the hide setting and shows a completion immediately", async ({
   page,
 }) => {
-  await create("非表示の完了タスク", "done");
+  await create("完了済みのタスク", "done");
   await create("この日の未完了タスク");
   await login(page);
   await page
     .getByRole("button", { name: `${date}のタスクを見る`, exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: /のタスク$/ });
+  // beforeEach sets completedTaskVisibility to "immediate"; calendars ignore it.
   await expect(
-    dialog.getByText("非表示の完了タスク", { exact: true }),
-  ).toHaveCount(0);
+    dialog.getByText("完了済みのタスク", { exact: true }),
+  ).toBeVisible();
   await expect(
     dialog.getByText("この日の未完了タスク", { exact: true }),
   ).toBeVisible();
   await expect(
-    dialog.getByText("カレンダー · 1件", { exact: true }),
+    dialog.getByText("カレンダー · 2件", { exact: true }),
   ).toBeVisible();
   await dialog
     .getByRole("button", {
@@ -135,13 +136,13 @@ test("calendar day hides completed tasks and updates its count immediately after
     })
     .click();
   await expect(
-    dialog.getByText("この日の未完了タスク", { exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    dialog.getByText("カレンダー · 0件", { exact: true }),
+    dialog.getByRole("button", {
+      name: "この日の未完了タスクを未着手に戻す",
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
-    dialog.getByText("この日のタスクはありません。", { exact: true }),
+    dialog.getByText("カレンダー · 2件", { exact: true }),
   ).toBeVisible();
   expect((await client().tasks.history({ projectId })).tasks).toHaveLength(2);
 });

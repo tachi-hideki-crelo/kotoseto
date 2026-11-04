@@ -8,6 +8,10 @@ import { join, resolve } from "node:path";
 mkdirSync("test-results", { recursive: true });
 writeFileSync("test-results/server-errors.log", "");
 const state = await mkdtemp(join(tmpdir(), "taskroom-e2e-"));
+// An explicit env file makes wrangler skip apps/server/.dev.vars and .env, so a
+// developer's local secrets cannot turn on real mail or other services here.
+const noLocalVars = join(state, "e2e.env");
+writeFileSync(noLocalVars, "");
 const cli = resolve("node_modules/wrangler/bin/wrangler.js");
 const config = ["--config", "apps/server/wrangler.test.jsonc"];
 const portInput = process.env.E2E_PORT ?? "8788";
@@ -79,6 +83,8 @@ try {
     "0",
     "--var",
     `APP_ORIGIN:http://127.0.0.1:${port}`,
+    "--env-file",
+    noLocalVars,
     "--persist-to",
     state,
   ]);
