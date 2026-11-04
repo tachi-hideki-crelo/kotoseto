@@ -8,10 +8,7 @@ import { join, resolve } from "node:path";
 mkdirSync("test-results", { recursive: true });
 writeFileSync("test-results/server-errors.log", "");
 const state = await mkdtemp(join(tmpdir(), "taskroom-e2e-"));
-// An explicit env file makes wrangler skip apps/server/.dev.vars and .env, so a
-// developer's local secrets cannot turn on real mail or other services here.
 const noLocalVars = join(state, "e2e.env");
-writeFileSync(noLocalVars, "");
 const cli = resolve("node_modules/wrangler/bin/wrangler.js");
 const config = ["--config", "apps/server/wrangler.test.jsonc"];
 const portInput = process.env.E2E_PORT ?? "8788";
@@ -24,7 +21,11 @@ function run(args: string[]) {
   return new Promise<void>((resolve, reject) => {
     child = spawn("node", [cli, ...args, ...config], {
       stdio: ["inherit", "inherit", "pipe"],
-      env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+      env: {
+        ...process.env,
+        WRANGLER_SEND_METRICS: "false",
+        CLOUDFLARE_INCLUDE_PROCESS_ENV: "false",
+      },
     });
     child.stderr?.on("data", (data: Buffer) => {
       process.stderr.write(data);
@@ -44,6 +45,9 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     child?.kill(signal);
   });
 try {
+  // An explicit env file makes wrangler skip apps/server/.dev.vars and .env, so
+  // a developer's local secrets cannot turn on real mail or other services here.
+  writeFileSync(noLocalVars, "");
   await run([
     "d1",
     "migrations",

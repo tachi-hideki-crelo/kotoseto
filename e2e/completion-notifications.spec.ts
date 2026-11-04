@@ -114,12 +114,15 @@ test("calendar day keeps completed tasks despite the hide setting and shows a co
 }) => {
   await create("完了済みのタスク", "done");
   await create("この日の未完了タスク");
+  expect(
+    (await client().snapshot({ summaryCardsVersion: 2 })).layout
+      .completedTaskVisibility,
+  ).toBe("immediate");
   await login(page);
   await page
     .getByRole("button", { name: `${date}のタスクを見る`, exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: /のタスク$/ });
-  // beforeEach sets completedTaskVisibility to "immediate"; calendars ignore it.
   await expect(
     dialog.getByText("完了済みのタスク", { exact: true }),
   ).toBeVisible();
@@ -145,6 +148,50 @@ test("calendar day keeps completed tasks despite the hide setting and shows a co
     dialog.getByText("カレンダー · 2件", { exact: true }),
   ).toBeVisible();
   expect((await client().tasks.history({ projectId })).tasks).toHaveLength(2);
+});
+test("a calendar view filtered to open tasks updates its day count immediately after completion", async ({
+  page,
+}) => {
+  await create("絞り込みで隠れる完了タスク", "done");
+  await create("この日の未完了タスク");
+  const api = client();
+  const snapshot = await api.snapshot({ summaryCardsVersion: 2 });
+  await api.layout.save({
+    workspaceId: "workspace-main",
+    version: snapshot.layoutVersion,
+    layout: {
+      ...snapshot.layout,
+      views: [{ ...DEFAULT_LAYOUT.views[1], statuses: ["todo"] }],
+    },
+    summaryCardsVersion: 2,
+    operationId: crypto.randomUUID(),
+  });
+  await login(page);
+  await page
+    .getByRole("button", { name: `${date}のタスクを見る`, exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: /のタスク$/ });
+  await expect(
+    dialog.getByText("絞り込みで隠れる完了タスク", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByText("カレンダー · 1件", { exact: true }),
+  ).toBeVisible();
+  await dialog
+    .getByRole("button", {
+      name: "この日の未完了タスクを完了にする",
+      exact: true,
+    })
+    .click();
+  await expect(
+    dialog.getByText("この日の未完了タスク", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByText("カレンダー · 0件", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText("この日のタスクはありません。", { exact: true }),
+  ).toBeVisible();
 });
 test("personal project settings initialize task creation and task overrides survive project changes", async ({
   page,
