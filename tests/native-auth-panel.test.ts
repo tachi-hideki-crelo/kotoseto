@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   openURL: vi.fn(async (_url: string) => true),
   social: vi.fn(async (_input: unknown) => ({ error: null })),
   fetch: vi.fn(async () => ({ data: { required: false } })),
+  os: "ios",
+  behaviors: [] as (string | undefined)[],
 }));
 // Server rendering needs a server snapshot; the first useState holds the
 // /api/config result that an effect would otherwise load.
@@ -89,10 +91,20 @@ const pressable = (props: {
   return createElement("div", {}, props.children);
 };
 vi.mock("react-native", () => ({
-  Platform: { OS: "ios" },
+  Platform: {
+    get OS() {
+      return state.os;
+    },
+  },
   Linking: { openURL: state.openURL },
   Image: () => null,
-  KeyboardAvoidingView: host,
+  KeyboardAvoidingView: (props: {
+    behavior?: string;
+    children?: ReactNode;
+  }) => {
+    state.behaviors.push(props.behavior);
+    return createElement("div", {}, props.children);
+  },
   Pressable: pressable,
   ScrollView: host,
   Text: (props: {
@@ -156,6 +168,7 @@ const link = (text: string) => state.presses.find((p) => p.text === text);
 beforeEach(() => {
   state.openURL.mockClear();
   state.social.mockClear();
+  state.os = "ios";
 });
 
 describe("native login screen consent sentence", () => {
@@ -196,6 +209,23 @@ describe("native login screen consent sentence", () => {
     const html = await render("confirm");
     expect(html).toContain("確認コード");
     expect(html).not.toContain("同意したことになります");
+  });
+});
+
+// With edge-to-edge on, Android no longer resizes the window for the keyboard,
+// and the root KeyboardAvoidingView is off while signed out.
+describe("native login screen keyboard", () => {
+  it.each(
+    (["android", "ios"] as const).flatMap((os) =>
+      (["login", "register", "reset", "confirm"] as const).map(
+        (mode) => [os, mode] as const,
+      ),
+    ),
+  )("lifts the form over the keyboard on %s in %s mode", async (os, mode) => {
+    state.os = os;
+    state.behaviors = [];
+    await render(mode);
+    expect(state.behaviors).toEqual(["padding"]);
   });
 });
 
