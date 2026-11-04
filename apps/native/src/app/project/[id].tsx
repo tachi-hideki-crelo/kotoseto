@@ -22,6 +22,7 @@ import { CompletionNotificationSetting } from "../../components/CompletionNotifi
 import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { ModalSheet } from "../../components/ModalSheet";
 import { ProjectInvitation } from "../../components/ProjectInvitation";
+import { SafetySheet, type SafetyTarget } from "../../components/SafetySheet";
 import { api, errorMessage } from "../../lib/api";
 import { ipadContentWidth } from "../../lib/ipad-layout";
 import {
@@ -70,7 +71,19 @@ function ProjectEditor({ project }: { project?: Project }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 通報・ブロックの結果は、押したメンバーの行に出す（上の notice は保存ボタンの上で、
+  // メンバー一覧が下にあると画面の外になる）。
+  const [safetyNotice, setSafetyNotice] = useState<{
+    userId: string;
+    text: string;
+  } | null>(null);
   const [friendReloadNeeded, setFriendReloadNeeded] = useState(false);
+  // 通報・ブロックのシートは画面に 1 つ。閉じても target は残し、書きかけを守る。
+  const [safety, setSafety] = useState<{
+    target: SafetyTarget;
+    open: boolean;
+  } | null>(null);
+  const blockedUserIds = workspace.data?.blockedUserIds ?? [];
   const friendAdded = workspace.data?.friendUserIds ?? [];
   const [action, setAction] = useState<{
     kind: "delete" | "leave" | "remove" | "transfer";
@@ -241,6 +254,13 @@ function ProjectEditor({ project }: { project?: Project }) {
       if (mounted.current) setBusy(false);
     }
   }
+  // 通報とブロックは保存済み。再読み込みに失敗しても、次の同期で追いつくので
+  // エラーは出さない。投げない・待たせない。
+  function reloadAfterSafety() {
+    void Promise.resolve()
+      .then(() => workspace.refresh(true))
+      .catch(() => false);
+  }
   async function retryMemberFriend() {
     if (lock.current || busy) return;
     lock.current = true;
@@ -394,25 +414,26 @@ function ProjectEditor({ project }: { project?: Project }) {
                     ? "ホスト"
                     : "メンバー"}
                 </Text>
-                {person.id !== workspace.userId && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${person.name}をともだちリストに追加`}
-                    disabled={
-                      disabled ||
-                      friendReloadNeeded ||
-                      friendAdded.includes(person.id)
-                    }
-                    style={styles.outlineButton}
-                    onPress={() => void addFriend(person.id)}
-                  >
-                    <Text style={styles.link}>
-                      {friendAdded.includes(person.id)
-                        ? "追加済み"
-                        : "ともだちリストに追加"}
-                    </Text>
-                  </Pressable>
-                )}
+                {person.id !== workspace.userId &&
+                  !blockedUserIds.includes(person.id) && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${person.name}をともだちリストに追加`}
+                      disabled={
+                        disabled ||
+                        friendReloadNeeded ||
+                        friendAdded.includes(person.id)
+                      }
+                      style={styles.outlineButton}
+                      onPress={() => void addFriend(person.id)}
+                    >
+                      <Text style={styles.link}>
+                        {friendAdded.includes(person.id)
+                          ? "追加済み"
+                          : "ともだちリストに追加"}
+                      </Text>
+                    </Pressable>
+                  )}
               </View>
               {project && canManage && person.id !== workspace.userId && (
                 <Pressable
@@ -453,6 +474,32 @@ function ProjectEditor({ project }: { project?: Project }) {
                     <Text style={styles.error}>追放</Text>
                   </Pressable>
                 )}
+              {person.id !== workspace.userId && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${person.name}の通報・ブロック`}
+                  hitSlop={8}
+                  style={styles.outlineButton}
+                  onPress={() => {
+                    setNotice(null);
+                    setSafetyNotice(null);
+                    setSafety({
+                      target: { userId: person.id, name: person.name },
+                      open: true,
+                    });
+                  }}
+                >
+                  <Text style={styles.link}>…</Text>
+                </Pressable>
+              )}
+              {safetyNotice?.userId === person.id && (
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.hint, { width: "100%" }]}
+                >
+                  {safetyNotice.text}
+                </Text>
+              )}
             </View>
           ))}
         {project && (
@@ -488,6 +535,22 @@ function ProjectEditor({ project }: { project?: Project }) {
           />
         )}
       </ScrollView>
+      {safety && workspace.data && (
+        <SafetySheet
+          key={`${safety.target.userId}:${safety.target.messageId ?? ""}`}
+          snapshot={workspace.data}
+          target={safety.target}
+          visible={safety.open}
+          disabled={!workspace.editable}
+          onClose={() =>
+            setSafety((current) => current && { ...current, open: false })
+          }
+          onDone={(text) =>
+            setSafetyNotice({ userId: safety.target.userId, text })
+          }
+          onChanged={reloadAfterSafety}
+        />
+      )}
       <ModalSheet
         title="プロジェクトの絵文字"
         visible={emojiOpen}
@@ -620,11 +683,12 @@ const createStyles = (colors: AppColors) =>
     },
     member: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       gap: 12,
       paddingVertical: 10,
     },
-    memberName: { flex: 1, gap: 4 },
+    memberName: { flex: 1, minWidth: 180, gap: 4 },
     hint: { color: colors.mutedForeground, lineHeight: 22, fontSize: 13 },
     outlineButton: {
       padding: 12,

@@ -29,6 +29,7 @@ import {
   retryDelayMs,
   snapshotTimeoutMs,
 } from "./refresh-policy";
+import { clearReportedMessages } from "./reported-messages";
 import { confirmedSessionUserId } from "./session-confirmation";
 import { resetStoredSession } from "./session-storage";
 import {
@@ -524,13 +525,16 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   // After the server deleted the account: same cleanup as logout, but a failed
   // sign-out is harmless (the server already removed every session). The
   // stored session is reset either way so the app cannot reuse the dead cookie.
+  // Reported-message memory is dropped here only: logout keeps it so a post
+  // reported earlier stays folded after signing back in.
   const forgetAccount = useCallback(async () => {
     const cleanup = await clearLocalData();
+    if (authUserId) clearReportedMessages(authUserId);
     await authClient.signOut().catch(() => undefined);
     const stored = await resetStoredSession(SecureStore, AUTH_STORAGE_PREFIX);
     if (stored.left) await session.refetch().catch(() => undefined);
     return stored.ok && !localCleanupFailed(cleanup);
-  }, [clearLocalData, session.refetch]);
+  }, [authUserId, clearLocalData, session.refetch]);
 
   const confirmSession = useCallback(async () => {
     const result = await authClient.getSession({

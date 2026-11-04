@@ -129,6 +129,7 @@ describe("native settings and my page navigation", () => {
     const html = render(SettingsRoute);
     const routes = [
       ["プロフィール", "navigate", "/profile"],
+      ["ブロック中のユーザー", "push", "/blocked-users"],
       [
         "表示テーマ",
         "push",
@@ -155,6 +156,7 @@ describe("native settings and my page navigation", () => {
       expect(state.router[method]).toHaveBeenCalledExactlyOnceWith(destination);
     }
     expect(html).toContain("このスマホへのお知らせをオン・オフにします");
+    expect(html).toContain("ブロックした人の確認と解除");
     expect(html).not.toContain("プロフィールを保存");
     expect(state.buttons.has("ログアウト")).toBe(false);
     expect(html).not.toContain("広い画面のカラム数");

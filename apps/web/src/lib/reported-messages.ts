@@ -62,15 +62,4 @@ export function useReportedMessage(userId: string, messageId: string) {
   );
 }
 
-// 自分の投稿と消された投稿は畳まない。ブロックと通報の両方なら、ブロックを先に出す。
-export function messageFoldLabel(input: {
-  own: boolean;
-  deleted: boolean;
-  blocked: boolean;
-  reported: boolean;
-}) {
-  if (input.own || input.deleted) return null;
-  if (input.blocked) return "ブロック中のユーザーの投稿";
-  if (input.reported) return "通報した投稿";
-  return null;
-}
+export { messageFoldLabel } from "@taskroom/shared";

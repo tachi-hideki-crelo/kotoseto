@@ -139,6 +139,9 @@ vi.mock("../apps/native/src/lib/theme", () => ({
     return { colors, styles: create(colors) };
   },
 }));
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: { getItemSync: () => null, setItemSync() {}, removeItemSync() {} },
+}));
 vi.mock("../apps/native/src/components/Avatar", () => ({ Avatar: () => null }));
 vi.mock("../apps/native/src/components/AttachmentField", () => ({
   AttachmentField: () => null,

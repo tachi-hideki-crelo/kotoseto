@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -38,7 +37,7 @@ export function ModalSheet({
           styles.overlay,
           { paddingTop: sheetTopPadding(insets.top, keyboardVisible) },
         ]}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior="padding"
       >
         <Pressable
           style={StyleSheet.absoluteFill}

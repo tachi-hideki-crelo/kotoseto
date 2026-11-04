@@ -21,6 +21,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../components/Avatar";
 import { FriendPrompt } from "../components/FriendPrompt";
+import { SafetySheet, type SafetyTarget } from "../components/SafetySheet";
 import { SettingsHeader } from "../components/SettingsMenu";
 import { api, errorMessage } from "../lib/api";
 import { ipadContentWidth } from "../lib/ipad-layout";
@@ -78,10 +79,17 @@ function FriendsScreen({
     [prompt, setPrompt] = useState<FriendCandidate | null>(null),
     [revision, setRevision] = useState(0),
     [notice, setNotice] = useState<string | null>(null);
+  // 通報・ブロックのシートは画面に 1 つ。閉じても target は残し、書きかけを守る。
+  const [safety, setSafety] = useState<{
+    target: SafetyTarget;
+    open: boolean;
+  } | null>(null);
   const lock = useRef(false),
     loadLock = useRef(false),
     mounted = useRef(true),
-    pending = useRef<PendingOperation | null>(null);
+    pending = useRef<PendingOperation | null>(null),
+    // 通報・ブロックのあとの再読み込み 1 回だけ、失敗を画面に出さない。
+    quietReload = useRef(false);
   const friendPages = useRef(1),
     historyPages = useRef(1);
   const loadGeneration = useRef(0);
@@ -94,6 +102,9 @@ function FriendsScreen({
   // biome-ignore lint/correctness/useExhaustiveDependencies: local mutations and workspace updates refresh the same account's loaded pages.
   useEffect(() => {
     let current = true;
+    // 通報・ブロックのあとの再読み込みだけを静かにする。ほかの読み込みには効かせない。
+    const quiet = quietReload.current;
+    quietReload.current = false;
     loadGeneration.current += 1;
     setLoading(true);
     loadLock.current = true;
@@ -138,7 +149,7 @@ function FriendsScreen({
         }
       })
       .catch((cause) => {
-        if (current) {
+        if (current && !quiet) {
           setError(errorMessage(cause));
           setRefreshFailed(true);
         }
@@ -156,10 +167,15 @@ function FriendsScreen({
   }, [revision, snapshot.serverTime]);
   const emails = new Set(friends.map((friend) => friend.email.toLowerCase()));
   const savedUserIds = new Set(snapshot.friendUserIds ?? []);
+  // ブロック中の人は追加できない（サーバーは「見つかりません」を返す）。
+  const blockedUserIds = new Set(snapshot.blockedUserIds ?? []);
   const people = [
     ...new Map(
       snapshot.people
-        .filter((person) => person.id !== snapshot.user.id)
+        .filter(
+          (person) =>
+            person.id !== snapshot.user.id && !blockedUserIds.has(person.id),
+        )
         .map((person) => [person.id, person]),
     ).values(),
   ];
@@ -194,6 +210,22 @@ function FriendsScreen({
       lock.current = false;
       if (mounted.current) setBusy(false);
     }
+  }
+  function openSafety(target: SafetyTarget) {
+    setNotice(null);
+    setSafety({ target, open: true });
+  }
+  // 通報とブロックは保存済み。再読み込みに失敗しても、次の同期で追いつくので
+  // 「保存されました」のエラーは出さない。投げない・待たせない。
+  function reloadAfterSafety() {
+    void Promise.resolve()
+      .then(() => workspace.refresh(true))
+      .catch(() => false)
+      .then(() => {
+        if (!mounted.current) return;
+        quietReload.current = true;
+        setRevision((value) => value + 1);
+      });
   }
   async function add(source: FriendSource) {
     await run(
@@ -294,28 +326,40 @@ function FriendsScreen({
         {!loading && !friends.length && (
           <Text style={styles.hint}>ともだちはまだ登録されていません。</Text>
         )}
-        {friends.map((friend) => (
-          <View key={friend.id} style={styles.row}>
-            <Avatar person={friendPerson(friend)} size={36} />
-            <View style={styles.copy}>
-              <Text style={styles.name}>{friend.name}</Text>
-              <Text style={styles.hint}>{friend.email}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${friend.name}をともだちリストから外す`}
-                disabled={disabled || busy || loading}
-                onPress={() =>
-                  void run({ remove: friend.id }, async (operationId) => {
-                    await api.friends.remove({ id: friend.id, operationId });
-                  })
-                }
-                style={styles.button}
-              >
-                <Text style={styles.link}>リストから外す</Text>
-              </Pressable>
+        {friends.map((friend) => {
+          const friendUserId = friend.userId;
+          return (
+            <View key={friend.id} style={styles.row}>
+              <Avatar person={friendPerson(friend)} size={36} />
+              <View style={styles.copy}>
+                <Text style={styles.name}>{friend.name}</Text>
+                <Text style={styles.hint}>{friend.email}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${friend.name}をともだちリストから外す`}
+                  disabled={disabled || busy || loading}
+                  onPress={() =>
+                    void run({ remove: friend.id }, async (operationId) => {
+                      await api.friends.remove({ id: friend.id, operationId });
+                    })
+                  }
+                  style={styles.button}
+                >
+                  <Text style={styles.link}>リストから外す</Text>
+                </Pressable>
+              </View>
+              {friendUserId && (
+                <SafetyMenuButton
+                  name={friend.name}
+                  styles={styles}
+                  onPress={() =>
+                    openSafety({ userId: friendUserId, name: friend.name })
+                  }
+                />
+              )}
             </View>
-          </View>
-        ))}
+          );
+        })}
         {friendCursor && (
           <Pressable
             accessibilityRole="button"
@@ -338,31 +382,46 @@ function FriendsScreen({
             <Text style={styles.hint}>
               {invite.inviter?.name ?? "メンバー"}さんからの招待
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={disabled || busy || loading}
-              style={styles.button}
-              onPress={() =>
-                void run({ accept: invite.id }, async (operationId) => {
-                  const result = await api.invitations.acceptReceived({
-                    id: invite.id,
-                    operationId,
-                  });
-                  if (!mounted.current) return;
-                  if (mounted.current) {
-                    setNotice("プロジェクトに参加しました。");
-                    if (
-                      result.friendCandidate &&
-                      !result.friendCandidate.isFriend
-                    )
-                      setPrompt(result.friendCandidate);
+            <View style={styles.actions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled || busy || loading}
+                style={styles.button}
+                onPress={() =>
+                  void run({ accept: invite.id }, async (operationId) => {
+                    const result = await api.invitations.acceptReceived({
+                      id: invite.id,
+                      operationId,
+                    });
+                    if (!mounted.current) return;
+                    if (mounted.current) {
+                      setNotice("プロジェクトに参加しました。");
+                      if (
+                        result.friendCandidate &&
+                        !result.friendCandidate.isFriend
+                      )
+                        setPrompt(result.friendCandidate);
+                    }
+                    await onJoined(result.projectId);
+                  })
+                }
+              >
+                <Text style={styles.link}>参加する</Text>
+              </Pressable>
+              {invite.inviter && (
+                <SafetyMenuButton
+                  name={invite.inviter.name}
+                  styles={styles}
+                  onPress={() =>
+                    invite.inviter &&
+                    openSafety({
+                      userId: invite.inviter.id,
+                      name: invite.inviter.name,
+                    })
                   }
-                  await onJoined(result.projectId);
-                })
-              }
-            >
-              <Text style={styles.link}>参加する</Text>
-            </Pressable>
+                />
+              )}
+            </View>
           </View>
         ))}
         <Text accessibilityRole="header" style={styles.heading}>
@@ -412,6 +471,9 @@ function FriendsScreen({
         <Text accessibilityRole="header" style={styles.heading}>
           チームのメンバー
         </Text>
+        {people.length === 0 && (
+          <Text style={styles.hint}>追加できるメンバーはいません。</Text>
+        )}
         {people.map((person) => (
           <View key={person.id} style={styles.row}>
             <Avatar person={person} size={36} />
@@ -444,6 +506,20 @@ function FriendsScreen({
           </View>
         ))}
       </ScrollView>
+      {safety && (
+        <SafetySheet
+          key={`${safety.target.userId}:${safety.target.messageId ?? ""}`}
+          snapshot={snapshot}
+          target={safety.target}
+          visible={safety.open}
+          disabled={disabled}
+          onClose={() =>
+            setSafety((current) => current && { ...current, open: false })
+          }
+          onDone={setNotice}
+          onChanged={reloadAfterSafety}
+        />
+      )}
       {prompt && (
         <FriendPrompt
           key={JSON.stringify(prompt.source)}
@@ -454,6 +530,27 @@ function FriendsScreen({
         />
       )}
     </>
+  );
+}
+function SafetyMenuButton({
+  name,
+  styles,
+  onPress,
+}: {
+  name: string;
+  styles: ReturnType<typeof createStyles>;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}の通報・ブロック`}
+      hitSlop={8}
+      style={styles.button}
+      onPress={onPress}
+    >
+      <Text style={styles.link}>…</Text>
+    </Pressable>
   );
 }
 const createStyles = (colors: AppColors) =>
@@ -483,6 +580,11 @@ const createStyles = (colors: AppColors) =>
       borderRadius: 16,
       padding: 16,
       gap: 8,
+    },
+    actions: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
     },
     button: { minHeight: 44, paddingVertical: 12, paddingHorizontal: 8 },
     link: { color: colors.primary, fontSize: 14, fontWeight: "600" },
