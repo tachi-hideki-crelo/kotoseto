@@ -955,3 +955,13 @@ test("member-row addition retries only its snapshot after a committed write and 
   if (!saved) throw new Error("Expected saved member");
   friends.push({ id: saved.id, user: "demo-owner" });
 });
+test("the local E2E server ignores a developer's mail settings", async ({
+  request,
+}) => {
+  test.skip(
+    !!process.env.E2E_BASE_URL,
+    "Only the local E2E server is isolated",
+  );
+  const config = await (await request.get("/api/config")).json();
+  expect(config.emailReady).toBe(false);
+});

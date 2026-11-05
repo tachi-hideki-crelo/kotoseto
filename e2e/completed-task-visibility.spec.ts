@@ -102,6 +102,9 @@ async function openSettings(page: Page) {
 async function choose(page: Page, policy: CompletedTaskVisibility) {
   const dialog = await openSettings(page);
   const select = dialog.getByLabel("完了したタスクの表示", { exact: true });
+  await expect(select).toHaveAccessibleDescription(
+    /カレンダーには適用されません/,
+  );
   await select.selectOption(policy);
   await expect(select).toHaveValue(policy);
   await expect(select).toBeEnabled();

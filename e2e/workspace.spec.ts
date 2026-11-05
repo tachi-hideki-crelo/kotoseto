@@ -140,7 +140,10 @@ test("chat attachment becomes one task and source remains accessible", async ({
   await message
     .getByRole("button", { name: "タスクにする", exact: true })
     .click();
-  await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
+  // The post becomes the description; the title is left for the user to write.
+  await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("説明", { exact: true })).toHaveValue(title);
+  await page.getByLabel("タスク名", { exact: true }).fill(title);
   await expect(
     page
       .getByRole("dialog")
