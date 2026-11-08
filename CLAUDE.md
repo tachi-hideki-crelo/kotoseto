@@ -17,9 +17,10 @@
    - 下書きの PR では動かない（下書きを外すと動く）。fork と Dependabot の PR では、Secrets が渡らないため動かない。
      fork と Dependabot の PR は、Claude レビュー無しで進めてよいか、持ち主に確認する。持ち主が認めたことは PR コメントに残す。
 2. **Pullfrog**（`.github/workflows/pullfrog.yml`、投稿者は `pullfrog[bot]`）
-   - PR の作成時に、自動でレビューする。push 後の自動の再レビューはオフにしている。
+   - **PR の作成時に 1 回だけ、自動でレビューする。** GitHub Actions の無料枠（月 2,000 分）を超えないため、push 後の自動の再レビューはオフにし、`@pullfrog` での再レビューも頼まない。
+   - 初回の指摘は、直すか、理由を PR コメントに残して棄却する。直したかどうかは、Claude レビューと、最後の `/local-review`（Gemini）で確認する。
    - `pullfrog.yml` の起動条件は `workflow_dispatch` だけだが、それで正しい。Pullfrog の GitHub アプリが、PR の作成時と `@pullfrog` のコメントのときに、このワークフローを起動する。ファイルだけを見て「PR では起動しない」と判断しない。
-   - 再レビューを頼むときは、依頼の文を付ける。`@pullfrog` だけだと、レビューされないことがある。
+   - 持ち主が「Pullfrog にもう一度見てもらって」と明示したときだけ、依頼の文を付けて頼む（`@pullfrog` だけだと、レビューされないことがある）。
      ```bash
      gh pr comment <PR番号> --body "@pullfrog この PR の最新コミットまでの変更をレビューしてください"
      ```
@@ -39,13 +40,11 @@
 1. **PR を作る:** 3 つのレビュー（Claude・Pullfrog・Gemini）が揃うまで待つ（対象外のレビュー役は待たない）。
 2. **直す:** 指摘（blocker / major、および妥当な minor）を直して push する。この間は、Claude レビューだけを待つ。
    妥当でない指摘は、理由を PR コメントに残して対応しない。
-3. **最後の確認:** Claude レビューが PASS になり、ほかの指摘にも対応し終えたら、次の 2 つを 1 回だけ頼む。
-   - `@pullfrog` での再レビュー
-   - `/local-review`
+3. **最後の確認:** Claude レビューが PASS になり、ほかの指摘にも対応し終えたら、`/local-review` を 1 回だけ頼む。Pullfrog には再レビューを頼まない。
    重大な指摘が出たら、2 に戻る。
 
 ### 合格条件とマージ
-- Claude レビューが PASS で、Pullfrog と Gemini（試行中は Codex も）に、未対応の重大な指摘が無いこと。
+- Claude レビューが PASS で、Pullfrog の初回レビューと Gemini（試行中は Codex も）に、未対応の重大な指摘が無いこと。
   fork や Dependabot の PR のように、レビュー役が動かない PR は、持ち主が「そのレビュー役無しで進めてよい」と認めたら、そのレビュー役の条件を外す（認めたことを PR コメントに残す）。
 - CI（テストなど）が通っていること。
 - **マージは、持ち主が確認してから。** 持ち主が明示しない限り、自動でマージしない。
