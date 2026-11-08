@@ -17,8 +17,8 @@
    - 下書きの PR では動かない（下書きを外すと動く）。fork と Dependabot の PR では、Secrets が渡らないため動かない。
      fork と Dependabot の PR は、Claude レビュー無しで進めてよいか、持ち主に確認する。持ち主が認めたことは PR コメントに残す。
 2. **Pullfrog**（`.github/workflows/pullfrog.yml`、投稿者は `pullfrog[bot]`）
-   - **PR の作成時に 1 回だけ、自動でレビューする。** GitHub Actions の無料枠（月 2,000 分）を超えないため、push 後の自動の再レビューはオフにし、`@pullfrog` での再レビューも頼まない。
-   - 初回の指摘は、直すか、理由を PR コメントに残して棄却する。直したかどうかは、Claude レビューと、最後の `/local-review`（Gemini）で確認する。
+   - **PR の作成時に 1 回だけ、自動でレビューする。** GitHub Actions の無料枠（月 2,000 分）を超えないため、push 後の自動の再レビューはオフにし、`@pullfrog` での再レビューも原則頼まない（持ち主が明示したときを除く）。
+   - 初回の指摘は、直すか、理由を PR コメントに残して棄却する。直したかどうかは、Claude レビューと、最後の `/local-review`（Gemini。試行中は Codex も）で確認する。
    - `pullfrog.yml` の起動条件は `workflow_dispatch` だけだが、それで正しい。Pullfrog の GitHub アプリが、PR の作成時と `@pullfrog` のコメントのときに、このワークフローを起動する。ファイルだけを見て「PR では起動しない」と判断しない。
    - 持ち主が「Pullfrog にもう一度見てもらって」と明示したときだけ、依頼の文を付けて頼む（`@pullfrog` だけだと、レビューされないことがある）。
      ```bash
