@@ -98,6 +98,37 @@ describe("appleClientSecret", () => {
     expect(other).not.toBe(first);
   });
 
+  it("does not serve a cached secret after the private key is replaced", async () => {
+    const env = config();
+    const first = await appleClientSecret(env, "client.a", 2_500_000);
+    const pair = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["sign", "verify"],
+    );
+    const wrap = (label: string, body: ArrayBuffer) =>
+      `-----BEGIN ${label}-----\n${base64(body)
+        .match(/.{1,64}/g)
+        ?.join("\n")}\n-----END ${label}-----`;
+    const newPrivate = wrap(
+      "PRIVATE KEY",
+      await crypto.subtle.exportKey("pkcs8", pair.privateKey),
+    );
+    const newPublic = wrap(
+      "PUBLIC KEY",
+      await crypto.subtle.exportKey("spki", pair.publicKey),
+    );
+    const second = await appleClientSecret(
+      { ...env, APPLE_PRIVATE_KEY: newPrivate },
+      "client.a",
+      2_500_000 + 10,
+    );
+    expect(second).not.toBe(first);
+    await jwtVerify(second, await importSPKI(newPublic, "ES256"), {
+      currentDate: new Date(2_500_000 * 1000 + 11_000),
+    });
+  });
+
   it("accepts a key written with literal \\n sequences", async () => {
     const env = {
       ...config(),

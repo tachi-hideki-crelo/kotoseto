@@ -30,7 +30,9 @@ export async function appleClientSecret(
   clientId: string,
   now = Math.floor(Date.now() / 1000),
 ): Promise<string> {
-  const cacheKey = `${env.APPLE_KEY_ID}:${clientId}`;
+  // Every input of the JWT is part of the key, so replacing the private key or
+  // team ID is picked up at once. Never log it: it holds the private key.
+  const cacheKey = `${env.APPLE_TEAM_ID}:${env.APPLE_KEY_ID}:${clientId}:${env.APPLE_PRIVATE_KEY}`;
   const cached = secrets.get(cacheKey);
   if (cached && cached.exp - now > REUSE_MARGIN) return cached.jwt;
   const key = await importPKCS8(
