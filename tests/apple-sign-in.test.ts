@@ -334,7 +334,7 @@ describe("Sign in with Apple", () => {
 
   describe("native authorization code", () => {
     const secret = baseBindings.BETTER_AUTH_SECRET;
-    const cookieOf = (response: Response) =>
+    const cookieOf = (response: { headers: { getSetCookie(): string[] } }) =>
       response.headers
         .getSetCookie()
         .map((c) => c.split(";")[0])
@@ -420,7 +420,11 @@ describe("Sign in with Apple", () => {
     });
 
     it("answers 404 when Apple is not configured", async () => {
-      const response = await post({ authorizationCode: "code-5" }, "x=1", mfOff);
+      const response = await post(
+        { authorizationCode: "code-5" },
+        "x=1",
+        mfOff,
+      );
       expect(response.status).toBe(404);
     });
   });
