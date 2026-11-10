@@ -1,4 +1,6 @@
+import { symmetricEncrypt } from "better-auth/crypto";
 import { decodeJwt, importPKCS8, SignJWT } from "jose";
+import type { AuthConfig } from "./index";
 
 export const APPLE_BUNDLE_ID = "dev.crelo.kotoseto";
 const APPLE_ORIGIN = "https://appleid.apple.com";
@@ -120,4 +122,30 @@ export function appleTokenAudience(idToken: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+// Better Auth's ID-token sign-in keeps no refresh token, so the native app
+// sends Apple's one-time authorization code here. The code is single-use and
+// bound to the person's own Apple `sub`, so no extra CSRF token is needed.
+export async function storeNativeAppleToken(
+  env: AuthConfig & Required<AppleConfig>,
+  userId: string,
+  code: string,
+): Promise<"stored" | "mismatch"> {
+  const { refreshToken, idToken, sub } = await exchangeAppleCode(env, code);
+  const result = await env.DB.prepare(
+    "UPDATE account SET refresh_token=?, id_token=?, updated_at=? WHERE user_id=? AND provider_id='apple' AND account_id=?",
+  )
+    .bind(
+      await symmetricEncrypt({
+        key: env.BETTER_AUTH_SECRET,
+        data: refreshToken,
+      }),
+      idToken,
+      Date.now(),
+      userId,
+      sub,
+    )
+    .run();
+  return result.meta.changes > 0 ? "stored" : "mismatch";
 }

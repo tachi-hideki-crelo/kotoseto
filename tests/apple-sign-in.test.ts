@@ -1,4 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
+import { symmetricDecrypt } from "better-auth/crypto";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { Miniflare, Response as RuntimeResponse } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -11,6 +12,9 @@ let mf: Miniflare, mfOff: Miniflare, db: D1Database;
 let signer: CryptoKey;
 let jwks = "";
 let requestNumber = 0;
+// What the intercepted Apple /auth/token answers next; null means HTTP 400.
+let tokenReply: { refresh_token: string; id_token: string } | null = null;
+let tokenRequests = 0;
 const unique = () => `${crypto.randomUUID()}@example.test`;
 const base64 = (bytes: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -104,6 +108,14 @@ const options = (bindings: Record<string, string>) => ({
   durableObjects: { SYNC: { className: "SyncRoom", useSQLite: true } },
   bindings: { ...baseBindings, ...bindings },
   outboundService: async (request: { url: string }) => {
+    if (request.url === "https://appleid.apple.com/auth/token") {
+      tokenRequests++;
+      return tokenReply
+        ? new RuntimeResponse(JSON.stringify(tokenReply), {
+            headers: { "Content-Type": "application/json" },
+          })
+        : new RuntimeResponse('{"error":"invalid_grant"}', { status: 400 });
+    }
     if (request.url === "https://appleid.apple.com/auth/keys")
       return new RuntimeResponse(jwks, {
         headers: { "Content-Type": "application/json" },
@@ -318,5 +330,98 @@ describe("Sign in with Apple", () => {
     expect(
       await row("SELECT 1 AS x FROM account WHERE account_id='apple-aud'"),
     ).toBeNull();
+  });
+
+  describe("native authorization code", () => {
+    const secret = baseBindings.BETTER_AUTH_SECRET;
+    const cookieOf = (response: Response) =>
+      response.headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0])
+        .join("; ");
+    async function signedIn(sub: string) {
+      const response = await appleSignIn({ sub, email: unique() });
+      expect(response.status, await response.clone().text()).toBe(200);
+      return { user: await userOf(response), cookie: cookieOf(response) };
+    }
+    const post = (body: unknown, cookie?: string, server = mf) =>
+      server.dispatchFetch(`${origin}/api/auth/apple/native-token`, {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": `192.0.2.${(++requestNumber % 250) + 1}`,
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const stored = (sub: string) =>
+      row<{ refresh_token: string | null; id_token: string | null }>(
+        "SELECT refresh_token, id_token FROM account WHERE provider_id='apple' AND account_id=?",
+        sub,
+      );
+
+    it("stores an encrypted refresh token and the exchanged ID token", async () => {
+      const sub = "apple-native-ok";
+      const { cookie } = await signedIn(sub);
+      const exchanged = await idToken({ sub }, "unused");
+      tokenReply = { refresh_token: "apple-refresh-1", id_token: exchanged };
+      const response = await post({ authorizationCode: "code-1" }, cookie);
+      expect(response.status, await response.clone().text()).toBe(204);
+      const account = await stored(sub);
+      expect(account?.id_token).toBe(exchanged);
+      expect(account?.refresh_token).toMatch(/^[0-9a-f]+$/);
+      expect(account?.refresh_token).not.toContain("apple-refresh-1");
+      expect(
+        await symmetricDecrypt({
+          key: secret,
+          data: account?.refresh_token ?? "",
+        }),
+      ).toBe("apple-refresh-1");
+    });
+
+    it("stores nothing when the code belongs to another Apple account", async () => {
+      const sub = "apple-native-mismatch";
+      const { cookie } = await signedIn(sub);
+      tokenReply = {
+        refresh_token: "someone-elses",
+        id_token: await idToken({ sub: "apple-other-person" }, "unused"),
+      };
+      const before = await stored(sub);
+      const response = await post({ authorizationCode: "code-2" }, cookie);
+      expect(response.status).toBe(409);
+      const after = await stored(sub);
+      expect(after?.refresh_token).toBeNull();
+      expect(after).toEqual(before);
+    });
+
+    it("answers 401 without a session and 400 for a bad body", async () => {
+      const before = tokenRequests;
+      expect((await post({ authorizationCode: "code-3" })).status).toBe(401);
+      const { cookie } = await signedIn("apple-native-body");
+      for (const body of [
+        {},
+        { authorizationCode: "" },
+        { authorizationCode: "x".repeat(2049) },
+        { authorizationCode: "ok", extra: 1 },
+        { authorizationCode: 5 },
+      ])
+        expect((await post(body, cookie)).status).toBe(400);
+      expect(tokenRequests).toBe(before);
+    });
+
+    it("answers 502 and stores nothing when Apple refuses the code", async () => {
+      const sub = "apple-native-refused";
+      const { cookie } = await signedIn(sub);
+      tokenReply = null;
+      const response = await post({ authorizationCode: "code-4" }, cookie);
+      expect(response.status).toBe(502);
+      expect((await stored(sub))?.refresh_token).toBeNull();
+    });
+
+    it("answers 404 when Apple is not configured", async () => {
+      const response = await post({ authorizationCode: "code-5" }, "x=1", mfOff);
+      expect(response.status).toBe(404);
+    });
   });
 });

@@ -17,6 +17,7 @@ import {
   createAuth,
   SUSPENDED_MESSAGE,
 } from "@taskroom/auth";
+import { storeNativeAppleToken } from "@taskroom/auth/apple";
 import { emailReady } from "@taskroom/auth/email";
 import {
   confirmationStatus,
@@ -196,6 +197,36 @@ app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
     return c.json(await verifyLoginConfirmation(c.env, identity, code));
   }
   return c.json({ message: "Not found" }, 404);
+});
+app.post("/api/auth/apple/native-token", async (c) => {
+  if (!appleReady(c.env)) return c.json({ message: "Not found" }, 404);
+  if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
+    return c.json({ message: "ログインの接続設定が必要です" }, 503);
+  const session = await createAuth(c.env, createDb(c.env)).api.getSession({
+    headers: c.req.raw.headers,
+  });
+  if (!session)
+    return c.json({ message: "ログインをやり直してください。" }, 401);
+  const body = z
+    .object({ authorizationCode: z.string().min(1).max(2048) })
+    .strict()
+    .safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ message: "Bad request" }, 400);
+  try {
+    const outcome = await storeNativeAppleToken(
+      c.env,
+      session.user.id,
+      body.data.authorizationCode,
+    );
+    if (outcome === "mismatch")
+      return c.json({ message: "Apple のアカウントが一致しません。" }, 409);
+  } catch {
+    // Any failure (Apple refusal, timeout, network) is "Apple refused". Never
+    // log the error: it may hold token material.
+    console.error(JSON.stringify({ event: "apple_token_exchange_failed" }));
+    return c.json({ message: "Apple との通信に失敗しました。" }, 502);
+  }
+  return c.body(null, 204);
 });
 app.on(["GET", "POST"], "/api/auth/*", async (c) => {
   if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
