@@ -257,6 +257,8 @@ export function AuthPanel() {
     } catch (cause) {
       setAppleError(cause instanceof Error ? cause.message : APPLE_FAILED);
     } finally {
+      // A flow that was busy never read the sheet; drop it so it is not reused.
+      appleSheet.current = null;
       appleOpen.current = false;
     }
   }
