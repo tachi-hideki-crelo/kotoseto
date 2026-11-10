@@ -1,5 +1,6 @@
 import {
   providerTokensByUser,
+  revokeFetchCost,
   revokeProviderTokens,
 } from "@taskroom/api/account";
 import type { Env } from "@taskroom/api/context";
@@ -182,6 +183,14 @@ export const USER_RESTRICT_REFERENCES = [
 // confirmed since the candidates were picked stays and keeps its tokens.
 // Up to 200 accounts a day; keep this above DAILY_SIGNUP_CAP (packages/auth)
 // so the cleanup keeps pace if that cap is raised.
+//
+// The Workers Free plan allows 50 subrequests per invocation, shared by the
+// whole daily maintenance: the attachment and avatar steps can make up to 17
+// R2 calls before this one. 20 revoke fetches leave room for those and a
+// margin. An account whose worst-case revoke cost no longer fits is not
+// deleted this run; candidates are taken oldest first, so it comes first
+// tomorrow. Accounts without tokens cost nothing and are always deleted.
+export const CLEANUP_REVOKE_FETCH_BUDGET = 20;
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   // A suspended account is kept: deleting it would lift the suspension and
   // free the email address for a new sign-up.
@@ -202,17 +211,34 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   const condition = `login_confirmed_at IS NULL AND invited_era=0 AND suspended_at IS NULL AND created_at<=? AND ${unused}`;
   const values = [now.getTime() - 7 * 86_400_000, now.getTime()];
   const candidates = (
-    await env.DB.prepare(`SELECT id FROM user WHERE ${condition} LIMIT 200`)
+    await env.DB.prepare(
+      `SELECT id FROM user WHERE ${condition} ORDER BY created_at,id LIMIT 200`,
+    )
       .bind(...values)
       .all<{ id: string }>()
   ).results.map(({ id }) => id);
   if (!candidates.length) return;
   const tokens = await providerTokensByUser(env, candidates);
+  let spent = 0;
+  let full = false;
+  const chosen = candidates.filter((id) => {
+    const found = tokens.get(id);
+    const cost = found ? revokeFetchCost(env, found) : 0;
+    if (!cost) return true;
+    // Stop at the first that does not fit, so the order stays oldest first.
+    if (full || spent + cost > CLEANUP_REVOKE_FETCH_BUDGET) {
+      full = true;
+      return false;
+    }
+    spent += cost;
+    return true;
+  });
+  if (!chosen.length) return;
   const deleted = (
     await env.DB.prepare(
       `DELETE FROM user WHERE id IN (SELECT value FROM json_each(?)) AND ${condition} RETURNING id`,
     )
-      .bind(JSON.stringify(candidates), ...values)
+      .bind(JSON.stringify(chosen), ...values)
       .all<{ id: string }>()
   ).results.flatMap(({ id }) => {
     const found = tokens.get(id);

@@ -2662,9 +2662,13 @@ describe("never-confirmed account cleanup", () => {
       }) as unknown as import("../packages/api/src/context").Env;
     // A 30-day-old, never-confirmed account holding a Google and an Apple
     // refresh token, encrypted the way Better Auth stores them.
-    async function seed(prefix: string, name: string) {
+    async function seed(
+      prefix: string,
+      name: string,
+      opts: { google?: boolean; createdAt?: number } = {},
+    ) {
       const id = `${prefix}-${name}`;
-      const at = now.getTime() - 30 * DAY;
+      const at = opts.createdAt ?? now.getTime() - 30 * DAY;
       await db
         .prepare(
           "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at,invited_era) VALUES(?,?,?,0,?,?,NULL,0)",
@@ -2682,19 +2686,23 @@ describe("never-confirmed account cleanup", () => {
         .setAudience(BUNDLE_ID)
         .sign(new TextEncoder().encode("test-only-not-verified"));
       await db.batch([
-        db
-          .prepare(
-            "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,access_token,created_at,updated_at) VALUES(?,?,'google',?,?,?,?,?)",
-          )
-          .bind(
-            `${id}-google`,
-            `${id}-google-sub`,
-            id,
-            await encrypted(`${id}-google-refresh`),
-            await encrypted(`${id}-google-access`),
-            at,
-            at,
-          ),
+        ...(opts.google === false
+          ? []
+          : [
+              db
+                .prepare(
+                  "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,access_token,created_at,updated_at) VALUES(?,?,'google',?,?,?,?,?)",
+                )
+                .bind(
+                  `${id}-google`,
+                  `${id}-google-sub`,
+                  id,
+                  await encrypted(`${id}-google-refresh`),
+                  await encrypted(`${id}-google-access`),
+                  at,
+                  at,
+                ),
+            ]),
         db
           .prepare(
             "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,id_token,created_at,updated_at) VALUES(?,?,'apple',?,?,?,?,?)",
@@ -2851,6 +2859,56 @@ describe("never-confirmed account cleanup", () => {
         expect(seen.apple.filter(({ token }) => token.startsWith(id))).toEqual(
           [],
         );
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
+    it("caps the revoke fetches per run and leaves the rest for the next run", async () => {
+      const { cleanupUnconfirmedUsers, CLEANUP_REVOKE_FETCH_BUDGET } =
+        await import("../apps/server/src/jobs");
+      const prefix = `rv-cap-${op()}`;
+      // Ten Apple-only accounts, oldest first, then a newer one without
+      // tokens. An Apple revoke can try three client IDs.
+      const holders: string[] = [];
+      for (let index = 0; index < 10; index++)
+        holders.push(
+          await seed(prefix, `apple-${index}`, {
+            google: false,
+            createdAt: now.getTime() - 30 * DAY + index * 1000,
+          }),
+        );
+      const plain = `${prefix}-plain`;
+      const at = now.getTime() - 8 * DAY;
+      await db
+        .prepare(
+          "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at,invited_era) VALUES(?,?,?,0,?,?,NULL,0)",
+        )
+        .bind(plain, "plain", `${plain}@example.test`, at, at)
+        .run();
+      const perRun = Math.floor(CLEANUP_REVOKE_FETCH_BUDGET / 3);
+      expect(perRun).toBeGreaterThan(0);
+      expect(perRun).toBeLessThan(holders.length);
+      const seen = intercept();
+      try {
+        const secrets = await appleSecrets();
+        await cleanupUnconfirmedUsers(env(secrets), now);
+        const first = holders.slice(0, perRun);
+        const deferred = holders.slice(perRun);
+        for (const id of first) expect(await exists(id), id).toBe(false);
+        for (const id of deferred) expect(await exists(id), id).toBe(true);
+        // A candidate without tokens costs nothing and is always deleted.
+        expect(await exists(plain)).toBe(false);
+        expect(seen.apple.map(({ token }) => token).sort()).toEqual(
+          first.map((id) => `${id}-apple-refresh`).sort(),
+        );
+        seen.apple.length = 0;
+        await cleanupUnconfirmedUsers(env(secrets), now);
+        for (const id of holders) expect(await exists(id), id).toBe(false);
+        expect(seen.apple.map(({ token }) => token).sort()).toEqual(
+          deferred.map((id) => `${id}-apple-refresh`).sort(),
+        );
+        expect(seen.google).toEqual([]);
       } finally {
         seen.restore();
         await cleanup(prefix);

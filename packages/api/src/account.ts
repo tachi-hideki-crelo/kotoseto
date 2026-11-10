@@ -208,6 +208,9 @@ async function appleTokens(ctx: Context) {
     ctx.user.id,
   );
 }
+// revokeApple tries at most this many client IDs per token (the `aud`, the
+// Services ID, the bundle ID), one fetch each.
+const APPLE_REVOKE_ATTEMPTS = 3;
 // Best effort, like Google. A token must be revoked with the client ID that
 // obtained it: the `aud` of the stored ID token (the bundle ID for iOS, the
 // Services ID for Web/Android). The stored ID token can be from a later sign-in
@@ -241,7 +244,7 @@ async function revokeApple(env: Env, accounts: AppleRow[]) {
             : ("access_token" as const),
           signal: AbortSignal.timeout(5000),
         };
-        for (const clientId of clientIds) {
+        for (const clientId of [...clientIds].slice(0, APPLE_REVOKE_ATTEMPTS)) {
           try {
             await revokeAppleToken(env, { ...revoke, clientId });
             return;
@@ -281,6 +284,16 @@ export async function providerTokensByUser(env: Env, userIds: string[]) {
     }
   }
   return byUser;
+}
+// The most fetches revokeProviderTokens can make for these tokens: one per
+// Google token, and per Apple token one per client ID it may try (none when
+// Apple is not configured, since the revoke is then skipped).
+export function revokeFetchCost(env: Env, tokens: ProviderTokens) {
+  const apple = appleReady(env)
+    ? tokens.apple.filter((row) => row.refresh_token ?? row.access_token)
+        .length * APPLE_REVOKE_ATTEMPTS
+    : 0;
+  return tokens.google.length + apple;
 }
 // Best effort and in parallel, each with its own 5-second limit; never throws.
 export async function revokeProviderTokens(env: Env, tokens: ProviderTokens) {
