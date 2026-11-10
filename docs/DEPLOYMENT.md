@@ -77,6 +77,34 @@ Google Cloudの専用プロジェクトは `Taskroom`（`quixotic-hash-509813-e7
 
 アプリ側の新規登録は招待なしで誰でもできます。登録すると共通のワークスペースに入りますが、Googleログインだけで未参加プロジェクトを閲覧することはできません。
 
+## Appleでサインイン
+
+Web・Android・iOSのいずれも、次の4つのSecretがすべて揃ったときだけAppleのボタンを出します（1つでも欠けると、Googleと同じく、どこにも出しません。`/api/config` の `appleReady`）。
+
+| Secret | 内容 |
+| --- | --- |
+| `APPLE_TEAM_ID` | Apple DeveloperのチームID（10文字） |
+| `APPLE_KEY_ID` | Sign in with Appleを有効にしたキーのID |
+| `APPLE_PRIVATE_KEY` | そのキーの `.p8` ファイルの中身（`-----BEGIN PRIVATE KEY-----` から始まる文字列） |
+| `APPLE_SERVICE_ID` | Services ID（WebとAndroidのクライアントID） |
+
+登録は持ち主が自分のターミナルで行います（Claudeは実行しません）。値をチャット、Git、ログに貼らないでください。
+
+```sh
+cd apps/server
+bunx wrangler secret put APPLE_TEAM_ID
+bunx wrangler secret put APPLE_KEY_ID
+bunx wrangler secret put APPLE_SERVICE_ID
+bunx wrangler secret put APPLE_PRIVATE_KEY < key.p8
+```
+
+4つが揃うと、再デプロイなしで、次のリクエストからボタンが出ます。`.p8` はAppleから1回しかダウンロードできません。パスワード管理ツールなどに保管し、登録が済んだらリポジトリの外のファイルを消してください。
+
+- Apple Developerで、Services IDに `kotoseto.com` をドメイン、`https://kotoseto.com/api/auth/callback/apple` をReturn URLとして登録します。iOSアプリのBundle IDは `dev.crelo.kotoseto` で、Sign in with Appleを有効にします（iOSはBundle IDのまま、Services IDは使いません）。
+- クライアントシークレット（ES256のJWT）はWorkerが `.p8` から作り、1時間まで使い回します。Appleのクライアントシークレットは最長6か月で切れますが、このWorkerでは毎回作るので、半年ごとの更新作業は要りません。キーを失効させたときは、新しいキーで `APPLE_KEY_ID` と `APPLE_PRIVATE_KEY` を登録し直します。
+- `APPLE_PRIVATE_KEY` はあるのに読めないとき、ログインは止まりません（Appleのボタンだけが失敗します）。サーバーが `{"event":"apple_client_secret_failed"}` を記録するので、キーの貼り付けを確かめます。
+- 確認メールの送信元ドメインは、Appleの「Sign in with Apple for Email Communication」にも登録が要ります（`docs/OPERATIONS.md` の「登録・ログインの確認メール」）。
+
 ## 3. Secrets
 
 ```sh

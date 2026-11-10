@@ -121,6 +121,19 @@ test("the privacy policy covers reports and blocks and their retention", async (
   ).toBeVisible();
 });
 
+test("the privacy policy covers Sign in with Apple and its revision date", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await expect(
+    page.getByText("Apple でサインインした場合は、Apple"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Apple Inc.（米国）：Sign in with Apple"),
+  ).toBeVisible();
+  await expect(page.getByText("2026年11月10日改定")).toBeVisible();
+});
+
 test("the login screen states the consent with both links", async ({
   page,
 }) => {
