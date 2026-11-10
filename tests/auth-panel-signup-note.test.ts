@@ -76,8 +76,17 @@ vi.mock("../apps/native/src/lib/keyboard-safe-area", () => ({
   useRevealFocusedInput: () => undefined,
 }));
 vi.mock("../apps/native/src/lib/theme", () => ({
-  useThemedStyles: () => ({ styles: new Proxy({}, { get: () => ({}) }) }),
+  darkColors: {},
+  useThemedStyles: () => ({
+    colors: {},
+    styles: new Proxy({}, { get: () => ({}) }),
+  }),
 }));
+vi.mock("expo-apple-authentication", () => ({
+  AppleAuthenticationButton: () => null,
+  isAvailableAsync: async () => false,
+}));
+vi.mock("expo-crypto", () => ({}));
 vi.mock("../apps/native/src/lib/workspace", () => ({
   useWorkspace: () => ({ online: true }),
 }));

@@ -1,10 +1,13 @@
 import { AuthFlow, AuthRequestError, authConfigSchema } from "@taskroom/shared";
 import { fetch } from "expo/fetch";
+import * as AppleAuthentication from "expo-apple-authentication";
+import * as Crypto from "expo-crypto";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Image,
   KeyboardAvoidingView,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,7 +22,7 @@ import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
 } from "../lib/keyboard-safe-area";
-import { type AppColors, useThemedStyles } from "../lib/theme";
+import { type AppColors, darkColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 import { TurnstileField } from "./TurnstileField";
 
@@ -41,14 +44,62 @@ async function request(
 function openLegal(path: "/terms" | "/privacy") {
   void Linking.openURL(`${API_ORIGIN}${path}`).catch(() => {});
 }
+const APPLE_FAILED =
+  "Apple でのログインに失敗しました。もう一度お試しください。";
+const APPLE_NOTE =
+  "Apple でメールアドレスを非公開にすると、ほかの方法で登録したアカウントとは別のアカウントになります。";
+type AppleSheetResult = {
+  token: string;
+  nonce: string;
+  code: string | null;
+  firstName: string | null;
+  lastName: string | null;
+};
+// Opens the system sheet. Resolves to null when the person closes it.
+async function askApple(): Promise<AppleSheetResult | null> {
+  const nonce = Array.from(Crypto.getRandomBytes(32), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  try {
+    const credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [
+        AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+        AppleAuthentication.AppleAuthenticationScope.EMAIL,
+      ],
+      nonce: await Crypto.digestStringAsync(
+        Crypto.CryptoDigestAlgorithm.SHA256,
+        nonce,
+      ),
+    });
+    if (!credential.identityToken) throw new Error(APPLE_FAILED);
+    return {
+      token: credential.identityToken,
+      nonce,
+      code: credential.authorizationCode,
+      firstName: credential.fullName?.givenName ?? null,
+      lastName: credential.fullName?.familyName ?? null,
+    };
+  } catch (cause) {
+    if ((cause as { code?: string } | null)?.code === "ERR_REQUEST_CANCELED")
+      return null;
+    throw cause instanceof Error && cause.message === APPLE_FAILED
+      ? cause
+      : new Error(APPLE_FAILED);
+  }
+}
 export function AuthPanel() {
-  const { styles } = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const current = useRef(workspace);
   current.current = workspace;
   const [config, setConfig] = useState<ReturnType<
     typeof authConfigSchema.parse
   > | null>(null);
+  // Only iOS asks the device; Android signs in through the browser.
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const [appleError, setAppleError] = useState<string | null>(null);
+  const appleSheet = useRef<AppleSheetResult | null>(null);
+  const appleOpen = useRef(false);
   const [flow] = useState(
     () =>
       new AuthFlow({
@@ -67,6 +118,56 @@ export function AuthPanel() {
               result.error.status,
               result.error.message ?? "",
             );
+        },
+        apple: async () => {
+          const sheet = appleSheet.current;
+          appleSheet.current = null;
+          if (Platform.OS !== "ios") {
+            // Android has no system sheet: sign in through the browser.
+            const browser = await authClient.signIn.social({
+              provider: "apple",
+              callbackURL: "/",
+              errorCallbackURL: `${API_ORIGIN}/`,
+            });
+            if (browser.error)
+              throw new AuthRequestError(
+                browser.error.status,
+                browser.error.message ?? "",
+              );
+            return;
+          }
+          if (!sheet) return;
+          const result = await authClient.signIn.social({
+            provider: "apple",
+            idToken: {
+              token: sheet.token,
+              nonce: sheet.nonce,
+              ...(sheet.firstName || sheet.lastName
+                ? {
+                    user: {
+                      name: {
+                        firstName: sheet.firstName ?? undefined,
+                        lastName: sheet.lastName ?? undefined,
+                      },
+                    },
+                  }
+                : {}),
+            },
+          });
+          if (result.error)
+            throw new AuthRequestError(
+              result.error.status,
+              result.error.message ?? "",
+            );
+          // Apple's code lets the server revoke the token when the account is
+          // deleted. Failing to hand it over must not stop the login.
+          if (sheet.code)
+            await authClient
+              .$fetch("/apple/native-token", {
+                method: "POST",
+                body: { authorizationCode: sheet.code },
+              })
+              .catch(() => {});
         },
         authenticated: async () => {
           await current.current.confirmSession();
@@ -111,6 +212,18 @@ export function AuthPanel() {
     };
   }, [flow]);
   useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    let active = true;
+    void AppleAuthentication.isAvailableAsync()
+      .then((value) => {
+        if (active) setAppleAvailable(value);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
     if (state.mode === "confirm" || state.notice) setPassword("");
   }, [state.mode, state.notice]);
   useEffect(() => {
@@ -126,6 +239,21 @@ export function AuthPanel() {
   const needsTurnstile =
     state.mode === "register" && !!config?.turnstileSiteKey;
   const waitingTurnstile = needsTurnstile && !turnstileToken;
+  const appleOffered =
+    !!config?.appleReady && (Platform.OS === "ios" ? appleAvailable : true);
+  async function signInWithApple() {
+    if (appleOpen.current) return;
+    appleOpen.current = true;
+    setAppleError(null);
+    try {
+      appleSheet.current = await askApple();
+      if (appleSheet.current) await flow.apple();
+    } catch (cause) {
+      setAppleError(cause instanceof Error ? cause.message : APPLE_FAILED);
+    } finally {
+      appleOpen.current = false;
+    }
+  }
   function submit() {
     if (confirming) void flow.verify(code);
     else if (state.mode === "reset") void flow.reset(email);
@@ -198,6 +326,42 @@ export function AuthPanel() {
                       >
                         <Text style={styles.text}>G　Googleでログイン</Text>
                       </Pressable>
+                    )}
+                    {appleOffered &&
+                      (Platform.OS === "ios" ? (
+                        <AppleAuthentication.AppleAuthenticationButton
+                          buttonType={
+                            AppleAuthentication.AppleAuthenticationButtonType
+                              .SIGN_IN
+                          }
+                          buttonStyle={
+                            colors === darkColors
+                              ? AppleAuthentication
+                                  .AppleAuthenticationButtonStyle.WHITE
+                              : AppleAuthentication
+                                  .AppleAuthenticationButtonStyle.BLACK
+                          }
+                          cornerRadius={12}
+                          style={[
+                            styles.appleButton,
+                            disabled && styles.disabled,
+                          ]}
+                          onPress={() => {
+                            if (!disabled) void signInWithApple();
+                          }}
+                        />
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={disabled}
+                          onPress={() => void flow.apple()}
+                          style={[styles.google, disabled && styles.disabled]}
+                        >
+                          <Text style={styles.text}>Appleでサインイン</Text>
+                        </Pressable>
+                      ))}
+                    {appleOffered && (
+                      <Text style={styles.note}>{APPLE_NOTE}</Text>
                     )}
                     {config?.emailReady && (
                       <View style={styles.modes}>
@@ -382,6 +546,11 @@ export function AuthPanel() {
                 {state.notice}
               </Text>
             )}
+            {appleError && !state.error && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {appleError}
+              </Text>
+            )}
             {state.error && (
               <Text accessibilityRole="alert" style={styles.error}>
                 {state.error}
@@ -472,6 +641,7 @@ const createStyles = (colors: AppColors) =>
       borderRadius: 12,
       alignItems: "center",
     },
+    appleButton: { height: 48, width: "100%" },
     text: { color: colors.foreground, fontWeight: "600" },
     modes: { flexDirection: "row", gap: 8 },
     mode: {
