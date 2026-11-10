@@ -5,9 +5,9 @@
 ## Appleでサインイン（2026-11-10。実装済み。Secret 未登録で、実際の Apple では未確認）
 
 - 入れたこと: Web・Android の「Appleでサインイン」ボタン、iOS の Apple 標準ボタン、退会時の Apple トークンの取り消し、プライバシーポリシーの更新。ボタンは `APPLE_TEAM_ID`・`APPLE_KEY_ID`・`APPLE_PRIVATE_KEY`・`APPLE_SERVICE_ID` の 4 つが揃ったときだけ出る（`/api/config` の `appleReady`）。登録の手順は `docs/DEPLOYMENT.md`、運用は `docs/OPERATIONS.md`。
-- 決めたこと: 同じメールアドレスで、提供元が確認済みとしたときだけ、既存のアカウントにつなぐ。Apple でメールアドレスを非公開にした人（`@privaterelay.appleid.com`）は別のアカウントになる。名前を Apple が送らないときは `ユーザー`。ログインには、これまでどおり確認コードが要る。iOS は認可コードをサーバーへ送り、更新用のトークンを保存する（退会時の取り消しに使う）。
+- 決めたこと: 同じメールアドレスで、提供元が確認済みとしたときだけ、既存のアカウントにつなぐ。Apple でメールアドレスを非公開にした人（`@privaterelay.appleid.com`）は、ほかの方法で登録したアカウントとは別のアカウントになる。名前を Apple が送らないときは `ユーザー`。ログインには、これまでどおり確認コードが要る。iOS は認可コードをサーバーへ送り、更新用のトークンを保存する（退会時の取り消しに使う）。
 - ローカルで確認したこと: 設定の有無によるボタンの出し分け、ID トークンでのログイン、同じメールアドレスの連携、名前（2 回目以降に送られないときは今の名前を残す）、利用停止中・退会済みのアカウント、native-token の受け口（別人の `sub` は保存しない）、退会時の取り消し（Secret を消したあとの退会を含む）の単体テストと Miniflare のテスト。Web のボタンのテスト、アプリのログイン画面のテスト（Apple のキャンセルはエラーにしない）。E2E の legal-pages・pastel-ui・workspace（Task 5 で 33 件成功）と、legal-pages の更新分。iOS シミュレーターのビルド（署名なしの Debug、`xcodebuild`）が成功した。
-- 未確認: iOS の実機と TestFlight、Web と Android の実際の Apple でのログイン（持ち主自身の Apple ID で）、非公開メールの中継用アドレスへの確認コードの配達（`kotoseto@crelo.dev` は Email Communication に登録済み）、Secret は本番にまだ登録していない。本番へは何も反映していない。
+- 未確認: iOS の実機と TestFlight、Web と Android の実際の Apple でのログイン（持ち主自身の Apple ID で）、非公開メールの中継用アドレスへの確認コードの配達（`kotoseto@crelo.dev` を Apple の Email Communication に登録する作業は、持ち主が行っていて、登録の確認はまだ。登録が無いと中継用アドレスにはメールが届かない）、Secret は本番にまだ登録していない。本番へは何も反映していない。
 - 次の作業（持ち主）: マージ後に 4 つの Secret を `wrangler secret put` で登録し、Web と Android で確かめる。iOS は配布の作業（署名つきビルド、TestFlight）で確かめる。
 
 ## Android 0.1.51: 通報とブロック、ログイン画面のキーボードの修正（2026-11-05。配布済み、実機で確認済み）
