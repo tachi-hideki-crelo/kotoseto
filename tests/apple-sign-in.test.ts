@@ -332,6 +332,159 @@ describe("Sign in with Apple", () => {
     ).toBeNull();
   });
 
+  describe("web callback (form_post)", () => {
+    const callback = "/api/auth/callback/apple";
+    // Apple's page posts the result back cross-site, as a browser would.
+    const formPost = (
+      path: string,
+      headers: Record<string, string>,
+      body = "state=test-state&code=test-code",
+      server = mf,
+    ) =>
+      server.dispatchFetch(`${origin}${path}`, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Sec-Fetch-Site": "cross-site",
+          "CF-Connecting-IP": `192.0.2.${(++requestNumber % 250) + 1}`,
+          ...headers,
+        },
+        body,
+      });
+
+    it("lets Apple's post through to Better Auth's redirect to the GET callback", async () => {
+      for (const from of ["https://appleid.apple.com", "null"]) {
+        const response = await formPost(callback, { Origin: from });
+        expect(response.status, await response.clone().text()).toBe(302);
+        expect(response.headers.get("location")).toBe(
+          `${origin}${callback}?code=test-code&state=test-state`,
+        );
+      }
+    });
+
+    it("keeps refusing every other origin, path and unconfigured server", async () => {
+      const refused = async (response: {
+        status: number;
+        json(): Promise<unknown>;
+      }) => {
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({
+          message: "許可されていない送信元です",
+        });
+      };
+      await refused(
+        await formPost(callback, { Origin: "https://evil.example.test" }),
+      );
+      // No Origin from a cross-site page stays refused, as on every path.
+      await refused(await formPost(callback, {}));
+      for (const path of [
+        "/api/auth/callback/google",
+        "/api/auth/callback/apple/",
+        "/api/auth/sign-in/social",
+        "/api/auth/apple/native-token",
+        "/api/rpc/account/delete",
+      ])
+        for (const from of ["https://appleid.apple.com", "null"])
+          await refused(await formPost(path, { Origin: from }));
+      for (const from of ["https://appleid.apple.com", "null"])
+        await refused(
+          await formPost(callback, { Origin: from }, undefined, mfOff),
+        );
+    });
+
+    it("signs in a new user through the whole code flow, still unconfirmed", async () => {
+      const ip = `192.0.2.${(++requestNumber % 250) + 1}`;
+      const start = await mf.dispatchFetch(
+        `${origin}/api/auth/sign-in/social`,
+        {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            Origin: origin,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": ip,
+          },
+          body: JSON.stringify({
+            provider: "apple",
+            callbackURL: `${origin}/`,
+            errorCallbackURL: `${origin}/`,
+          }),
+        },
+      );
+      expect(start.status, await start.clone().text()).toBe(200);
+      const authorize = new URL(((await start.json()) as { url: string }).url);
+      expect(authorize.origin).toBe("https://appleid.apple.com");
+      expect(authorize.searchParams.get("client_id")).toBe(servicesId);
+      expect(authorize.searchParams.get("response_mode")).toBe("form_post");
+      const state = authorize.searchParams.get("state") ?? "";
+      expect(state).not.toBe("");
+      const stateCookie = start.headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0])
+        .join("; ");
+
+      const sub = "apple-web-flow";
+      const email = unique();
+      tokenReply = {
+        refresh_token: "apple-web-refresh",
+        id_token: await idToken({ sub, email, aud: servicesId }, "unused"),
+      };
+      const before = tokenRequests;
+      // Apple's form_post: no cookies (SameSite=Lax), Apple's Origin.
+      const posted = await formPost(
+        callback,
+        { Origin: "https://appleid.apple.com" },
+        new URLSearchParams({
+          state,
+          code: "web-code-1",
+          user: JSON.stringify({
+            name: { firstName: "花子", lastName: "山田" },
+          }),
+        }).toString(),
+      );
+      expect(posted.status, await posted.clone().text()).toBe(302);
+      const next = posted.headers.get("location") ?? "";
+      expect(next.startsWith(`${origin}${callback}?`)).toBe(true);
+
+      // The browser follows the redirect as a top-level GET with its cookies.
+      const finished = await mf.dispatchFetch(next, {
+        redirect: "manual",
+        headers: { Cookie: stateCookie, "CF-Connecting-IP": ip },
+      });
+      expect(finished.status, await finished.clone().text()).toBe(302);
+      expect(finished.headers.get("location")).toBe(`${origin}/`);
+      expect(tokenRequests).toBe(before + 1);
+
+      const account = await row<{
+        user_id: string;
+        refresh_token: string | null;
+      }>(
+        "SELECT user_id, refresh_token FROM account WHERE provider_id='apple' AND account_id=?",
+        sub,
+      );
+      expect(account).not.toBeNull();
+      expect(
+        await symmetricDecrypt({
+          key: baseBindings.BETTER_AUTH_SECRET,
+          data: account?.refresh_token ?? "",
+        }),
+      ).toBe("apple-web-refresh");
+      expect(
+        await row(
+          "SELECT name, email, email_verified AS verified FROM user WHERE id=?",
+          account?.user_id,
+        ),
+      ).toEqual({ name: "花子 山田", email, verified: 1 });
+      expect(
+        await row(
+          "SELECT email_confirmed AS confirmed FROM session WHERE user_id=?",
+          account?.user_id,
+        ),
+      ).toEqual({ confirmed: 0 });
+    });
+  });
+
   describe("native authorization code", () => {
     const secret = baseBindings.BETTER_AUTH_SECRET;
     const cookieOf = (response: { headers: { getSetCookie(): string[] } }) =>

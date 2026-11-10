@@ -48,6 +48,22 @@ import {
 
 export { SyncRoom } from "./sync";
 
+// Apple's web sign-in (responseMode form_post) posts its result from Apple's
+// page: Origin is Apple's, or "null" when the browser hides it. Only that one
+// POST skips the origin check; Better Auth answers it with nothing but a
+// redirect to the GET callback, where its state cookie and PKCE checks apply.
+// The rate limit and body limit still apply. A missing Origin is judged by
+// validOrigin as everywhere else.
+const APPLE_FORM_POST_ORIGINS = ["https://appleid.apple.com", "null"];
+function appleFormPost(request: Request, path: string, env: Env) {
+  return (
+    request.method === "POST" &&
+    path === "/api/auth/callback/apple" &&
+    appleReady(env) &&
+    APPLE_FORM_POST_ORIGINS.includes(request.headers.get("Origin") ?? "")
+  );
+}
+
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", async (c, next) => {
   c.header("X-Frame-Options", "DENY");
@@ -67,7 +83,11 @@ app.use("/api/*", async (c, next) => {
   const protectedRequest =
     (c.req.method !== "GET" && !publicApkHead) ||
     Boolean(c.req.header("Upgrade"));
-  if (protectedRequest && !validOrigin(c.req.raw, c.env))
+  if (
+    protectedRequest &&
+    !appleFormPost(c.req.raw, c.req.path, c.env) &&
+    !validOrigin(c.req.raw, c.env)
+  )
     return c.json({ message: "許可されていない送信元です" }, 403);
   if (protectedRequest) {
     const syncHandshake =
