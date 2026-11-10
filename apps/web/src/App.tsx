@@ -193,6 +193,7 @@ export default function App() {
     [config, setConfig] = useState<{
       local: boolean;
       googleReady: boolean;
+      appleReady?: boolean;
       emailReady: boolean;
       turnstileSiteKey?: string | null;
     } | null>(null);
@@ -544,6 +545,7 @@ export default function App() {
             <>
               <AuthPanel
                 googleReady={Boolean(config?.googleReady)}
+                appleReady={Boolean(config?.appleReady)}
                 emailReady={Boolean(config?.emailReady)}
                 turnstileSiteKey={config?.turnstileSiteKey}
                 resetToken={passwordResetToken}

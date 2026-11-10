@@ -2941,6 +2941,28 @@ dialog::backdrop {
   font-size: 14px;
   margin-top: 4px;
 }
+.apple-button {
+  background: #000;
+  color: #fff;
+  border: 1px solid #000;
+  width: 100%;
+  border-radius: 12px;
+  min-height: 48px;
+  font-size: 14px;
+  margin-top: 4px;
+}
+.apple-button:hover:not(:disabled) {
+  background: #1a1a1a;
+  color: #fff;
+}
+.apple-logo {
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+.auth-panel .apple-note {
+  display: block;
+  line-height: 1.6;
+}
 .google-g {
   font-family: Arial, sans-serif;
   font-size: 18px;
