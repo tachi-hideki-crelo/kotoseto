@@ -210,10 +210,10 @@ async function appleTokens(ctx: Context) {
 }
 // Best effort, like Google. A token must be revoked with the client ID that
 // obtained it: the `aud` of the stored ID token (the bundle ID for iOS, the
-// Services ID for Web/Android), else the Services ID. The stored ID token can
-// be from a later sign-in than the refresh token (a Web sign-in, then an iOS
-// one whose code exchange failed), so a refusal is retried once with the other
-// client ID, within the same 5-second limit.
+// Services ID for Web/Android). The stored ID token can be from a later sign-in
+// than the refresh token (a Web sign-in, then an iOS one whose code exchange
+// failed), so a refusal moves on to the next client ID: the `aud`, then the
+// Services ID and the bundle ID, all within the same 5-second limit.
 async function revokeApple(ctx: Context, accounts: AppleRow[]) {
   await Promise.all(
     accounts.map(async (account) => {
@@ -229,7 +229,11 @@ async function revokeApple(ctx: Context, accounts: AppleRow[]) {
         const idToken = account.id_token
           ? await plainToken(ctx, account.id_token)
           : null;
-        const first = appleTokenAudience(idToken) ?? ctx.env.APPLE_SERVICE_ID;
+        const clientIds = new Set([
+          appleTokenAudience(idToken) ?? ctx.env.APPLE_SERVICE_ID,
+          ctx.env.APPLE_SERVICE_ID,
+          APPLE_BUNDLE_ID,
+        ]);
         const revoke = {
           token: await plainToken(ctx, token),
           hint: account.refresh_token
@@ -237,17 +241,13 @@ async function revokeApple(ctx: Context, accounts: AppleRow[]) {
             : ("access_token" as const),
           signal: AbortSignal.timeout(5000),
         };
-        try {
-          await revokeAppleToken(ctx.env, { ...revoke, clientId: first });
-        } catch {
-          await revokeAppleToken(ctx.env, {
-            ...revoke,
-            clientId:
-              first === APPLE_BUNDLE_ID
-                ? ctx.env.APPLE_SERVICE_ID
-                : APPLE_BUNDLE_ID,
-          });
+        for (const clientId of clientIds) {
+          try {
+            await revokeAppleToken(ctx.env, { ...revoke, clientId });
+            return;
+          } catch {}
         }
+        throw new Error("every client ID was refused");
       } catch {
         console.warn(
           JSON.stringify({ event: "token_revoke_failed", provider: "apple" }),
@@ -428,8 +428,10 @@ export async function deleteAccount(
     ctx.user.id,
   );
   // The batch deletes the account rows, so read the tokens first.
-  const tokens = await googleTokens(ctx);
-  const appleAccounts = await appleTokens(ctx);
+  const [tokens, appleAccounts] = await Promise.all([
+    googleTokens(ctx),
+    appleTokens(ctx),
+  ]);
   const now = new Date();
   let result: { deleted: true };
   try {

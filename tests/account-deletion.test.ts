@@ -1288,6 +1288,20 @@ describe("Apple token revocation on account deletion", () => {
       await reset(db);
     }
   });
+  it("falls through to the Services ID when the ID token has another audience", async () => {
+    appleRevokeStatus = (clientId) => (clientId === SERVICES_ID ? 200 : 400);
+    await addApple(db, {
+      refresh: "test-only-apple-refresh",
+      id: await idToken("com.example.other"),
+    });
+    await expect(leave()).resolves.toEqual({ deleted: true });
+    expect(appleRevoked.map((r) => r.client_id)).toEqual([
+      "com.example.other",
+      SERVICES_ID,
+    ]);
+    expect(hasLog("token_revoke_failed")).toBe(false);
+    await reset(db);
+  });
   it("completes the deletion and logs when Apple refuses both client IDs", async () => {
     appleRevokeStatus = () => 400;
     await addApple(db, {
