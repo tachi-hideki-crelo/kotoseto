@@ -572,6 +572,27 @@ describe("Sign in with Apple", () => {
       expect((await stored(sub))?.refresh_token).toBeNull();
     });
 
+    it("answers 401 and never calls Apple for a suspended user", async () => {
+      const sub = "apple-native-suspended";
+      const { user, cookie } = await signedIn(sub);
+      await db
+        .prepare("UPDATE user SET suspended_at=? WHERE id=?")
+        .bind(Date.now(), user.id)
+        .run();
+      tokenReply = {
+        refresh_token: "never-stored",
+        id_token: await idToken({ sub }, "unused"),
+      };
+      const before = tokenRequests;
+      const response = await post({ authorizationCode: "code-6" }, cookie);
+      expect(response.status, await response.clone().text()).toBe(401);
+      expect(await response.json()).toEqual({
+        message: "ログインをやり直してください。",
+      });
+      expect(tokenRequests).toBe(before);
+      expect((await stored(sub))?.refresh_token).toBeNull();
+    });
+
     it("answers 404 when Apple is not configured", async () => {
       const response = await post(
         { authorizationCode: "code-5" },

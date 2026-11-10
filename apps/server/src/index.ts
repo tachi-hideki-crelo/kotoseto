@@ -227,6 +227,15 @@ app.post("/api/auth/apple/native-token", async (c) => {
   });
   if (!session)
     return c.json({ message: "ログインをやり直してください。" }, 401);
+  // A session that slipped in around a suspension or deletion stores nothing.
+  // Unconfirmed sessions are accepted on purpose, so email_confirmed is not checked.
+  const active = await c.env.DB.prepare(
+    "SELECT 1 FROM user WHERE id=? AND deleted_at IS NULL AND suspended_at IS NULL",
+  )
+    .bind(session.user.id)
+    .first();
+  if (!active)
+    return c.json({ message: "ログインをやり直してください。" }, 401);
   const body = z
     .object({ authorizationCode: z.string().min(1).max(2048) })
     .strict()
