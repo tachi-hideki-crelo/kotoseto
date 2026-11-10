@@ -64,6 +64,8 @@ function appleFormPost(request: Request, path: string, env: Env) {
   );
 }
 
+let appleSecretFailureLoggedAt = Number.NEGATIVE_INFINITY;
+
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", async (c, next) => {
   c.header("X-Frame-Options", "DENY");
@@ -267,7 +269,12 @@ app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     } catch {
       // A bad key must not take down every auth route; Apple code exchange
       // fails on its own. Never log the error: it may hold key material.
-      console.error(JSON.stringify({ event: "apple_client_secret_failed" }));
+      // Every auth request lands here while the key is bad, so log at most
+      // once a minute per isolate.
+      if (Date.now() - appleSecretFailureLoggedAt >= 60_000) {
+        appleSecretFailureLoggedAt = Date.now();
+        console.error(JSON.stringify({ event: "apple_client_secret_failed" }));
+      }
     }
   return createAuth(c.env, createDb(c.env), {
     appleClientSecret: secret,

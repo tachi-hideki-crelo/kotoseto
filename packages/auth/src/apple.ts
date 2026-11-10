@@ -48,6 +48,8 @@ export async function appleClientSecret(
     .setIssuedAt(now)
     .setExpirationTime(exp)
     .sign(key);
+  // Drop expired entries so replaced secrets do not pile up in the isolate.
+  for (const [key, entry] of secrets) if (entry.exp <= now) secrets.delete(key);
   secrets.set(cacheKey, { jwt, exp });
   return jwt;
 }
