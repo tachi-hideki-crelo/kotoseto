@@ -1,0 +1,123 @@
+import { SignJWT, decodeJwt, importPKCS8 } from "jose";
+
+export const APPLE_BUNDLE_ID = "dev.crelo.kotoseto";
+const APPLE_ORIGIN = "https://appleid.apple.com";
+const SECRET_LIFETIME = 3600;
+const REUSE_MARGIN = 60;
+
+export interface AppleConfig {
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_PRIVATE_KEY?: string;
+  APPLE_SERVICE_ID?: string;
+}
+
+export function appleReady(env: AppleConfig): env is Required<AppleConfig> {
+  return [
+    env.APPLE_TEAM_ID,
+    env.APPLE_KEY_ID,
+    env.APPLE_PRIVATE_KEY,
+    env.APPLE_SERVICE_ID,
+  ].every((value) => typeof value === "string" && value.trim() !== "");
+}
+
+const secrets = new Map<string, { jwt: string; exp: number }>();
+
+export async function appleClientSecret(
+  env: Required<AppleConfig>,
+  clientId: string,
+  now = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const cacheKey = `${env.APPLE_KEY_ID}:${clientId}`;
+  const cached = secrets.get(cacheKey);
+  if (cached && cached.exp - now > REUSE_MARGIN) return cached.jwt;
+  const key = await importPKCS8(
+    env.APPLE_PRIVATE_KEY.replaceAll("\\n", "\n"),
+    "ES256",
+  );
+  const exp = now + SECRET_LIFETIME;
+  const jwt = await new SignJWT({})
+    .setProtectedHeader({ alg: "ES256", kid: env.APPLE_KEY_ID })
+    .setIssuer(env.APPLE_TEAM_ID)
+    .setAudience(APPLE_ORIGIN)
+    .setSubject(clientId)
+    .setIssuedAt(now)
+    .setExpirationTime(exp)
+    .sign(key);
+  secrets.set(cacheKey, { jwt, exp });
+  return jwt;
+}
+
+async function postForm(path: string, form: Record<string, string>) {
+  const response = await fetch(`${APPLE_ORIGIN}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(form).toString(),
+    redirect: "manual",
+    signal: AbortSignal.timeout(5000),
+  });
+  return response;
+}
+
+export async function exchangeAppleCode(
+  env: Required<AppleConfig>,
+  code: string,
+): Promise<{ refreshToken: string; idToken: string; sub: string }> {
+  const response = await postForm("/auth/token", {
+    client_id: APPLE_BUNDLE_ID,
+    client_secret: await appleClientSecret(env, APPLE_BUNDLE_ID),
+    grant_type: "authorization_code",
+    code,
+  });
+  if (response.status !== 200) {
+    await response.body?.cancel();
+    throw new Error("AppleExchangeFailed");
+  }
+  try {
+    const data = (await response.json()) as {
+      refresh_token?: unknown;
+      id_token?: unknown;
+    };
+    if (
+      typeof data.refresh_token !== "string" ||
+      typeof data.id_token !== "string" ||
+      !data.refresh_token ||
+      !data.id_token
+    )
+      throw new Error();
+    const { sub } = decodeJwt(data.id_token);
+    if (typeof sub !== "string" || !sub) throw new Error();
+    return { refreshToken: data.refresh_token, idToken: data.id_token, sub };
+  } catch {
+    throw new Error("AppleExchangeFailed");
+  }
+}
+
+export async function revokeAppleToken(
+  env: Required<AppleConfig>,
+  input: {
+    token: string;
+    hint: "refresh_token" | "access_token";
+    clientId: string;
+  },
+): Promise<void> {
+  const response = await postForm("/auth/revoke", {
+    client_id: input.clientId,
+    client_secret: await appleClientSecret(env, input.clientId),
+    token: input.token,
+    token_type_hint: input.hint,
+  });
+  await response.body?.cancel();
+  if (response.status !== 200) throw new Error("RevokeRejected");
+}
+
+export function appleTokenAudience(idToken: string | null): string | null {
+  if (!idToken) return null;
+  try {
+    const { aud } = decodeJwt(idToken);
+    const first = Array.isArray(aud) ? aud[0] : aud;
+    return typeof first === "string" && first ? first : null;
+  } catch {
+    return null;
+  }
+}

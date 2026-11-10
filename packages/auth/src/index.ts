@@ -24,6 +24,7 @@ import {
 import { turnstileEnabled, verifyTurnstile } from "./turnstile";
 
 export { SUSPENDED_MESSAGE };
+export * from "./apple";
 
 const DAILY_SIGNUP_CAP = 50;
 const signupDayKey = (now: number) =>

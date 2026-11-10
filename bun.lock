@@ -154,6 +154,7 @@
         "@taskroom/shared": "workspace:*",
         "better-auth": "catalog:",
         "drizzle-orm": "catalog:",
+        "jose": "6.2.12",
         "zod": "catalog:",
       },
       "devDependencies": {
