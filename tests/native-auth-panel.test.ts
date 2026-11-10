@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
   // The result of isAvailableAsync(), which an effect loads on a device.
   appleAvailable: false,
   dark: false,
+  // Arguments of every setState call, by useState call order.
+  setCalls: {} as Record<number, unknown[]>,
   appleButtons: [] as {
     buttonType: number;
     buttonStyle: number;
@@ -50,10 +52,26 @@ vi.mock("react", async (importOriginal) => {
     ) => actual.useSyncExternalStore(subscribe, snapshot, snapshot),
     useState: <T>(initial: T | (() => T)) => {
       const index = state.stateIndex++;
-      if (index === 1) return actual.useState(state.appleAvailable as T);
-      return actual.useState(
-        index === 0 && state.config ? (state.config as T) : initial,
+      // The order is part of the harness: 0 config, 1 Apple availability,
+      // 2 Apple error. Fail loudly if AuthPanel's hooks move.
+      if (index === 1 && initial !== false)
+        throw new Error("useState #1 is no longer the Apple availability");
+      if (index === 2 && initial !== null)
+        throw new Error("useState #2 is no longer the Apple error");
+      const [value, set] = actual.useState(
+        index === 1
+          ? (state.appleAvailable as T)
+          : index === 0 && state.config
+            ? (state.config as T)
+            : initial,
       );
+      return [
+        value,
+        (next: unknown) => {
+          state.setCalls[index] = [...(state.setCalls[index] ?? []), next];
+          (set as (v: unknown) => void)(next);
+        },
+      ] as [T, typeof set];
     },
   };
 });
@@ -203,6 +221,7 @@ async function render(
   state.mode = mode;
   state.config = config;
   state.stateIndex = 0;
+  state.setCalls = {};
   state.presses = [];
   state.appleButtons = [];
   // The native app checks its platform-specific imports with its own tsconfig.
@@ -391,9 +410,13 @@ describe("native Sign in with Apple on iOS", () => {
     await render("login", READY);
     state.appleButtons[0]?.onPress();
     await vi.waitFor(() => expect(state.signInAsync).toHaveBeenCalled());
-    await Promise.resolve();
+    await vi.waitFor(() => expect(state.setCalls[2]).toEqual([null]));
     expect(state.social).not.toHaveBeenCalled();
     expect(state.fetch).not.toHaveBeenCalled();
+    // The press is released: the button works again.
+    state.appleButtons[0]?.onPress();
+    await vi.waitFor(() => expect(state.signInAsync).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(state.setCalls[2]).toEqual([null, null]));
   });
   it("rejects a sheet result without an identity token", async () => {
     state.signInAsync.mockResolvedValue({
@@ -404,10 +427,35 @@ describe("native Sign in with Apple on iOS", () => {
     await render("login", READY);
     state.appleButtons[0]?.onPress();
     await vi.waitFor(() => expect(state.signInAsync).toHaveBeenCalled());
-    await Promise.resolve();
+    await vi.waitFor(() =>
+      expect(state.setCalls[2]).toEqual([
+        null,
+        "Apple でのログインに失敗しました。もう一度お試しください。",
+      ]),
+    );
     expect(state.social).not.toHaveBeenCalled();
     expect(state.fetch).not.toHaveBeenCalled();
   });
+  it.each([
+    ["no full name", null],
+    ["both name parts null", { givenName: null, familyName: null }],
+  ])(
+    "omits the user from the sign-in when Apple sends %s",
+    async (_n, fullName) => {
+      state.signInAsync.mockResolvedValue({
+        identityToken: "id-token",
+        authorizationCode: null,
+        fullName,
+      });
+      await render("login", READY);
+      state.appleButtons[0]?.onPress();
+      await vi.waitFor(() => expect(state.social).toHaveBeenCalledTimes(1));
+      expect(state.social).toHaveBeenCalledWith({
+        provider: "apple",
+        idToken: { token: "id-token", nonce: "ab".repeat(32) },
+      });
+    },
+  );
 });
 
 describe("native Sign in with Apple on Android", () => {

@@ -223,6 +223,12 @@ export function AuthPanel() {
       active = false;
     };
   }, []);
+  // A stale Apple message goes away when the screen changes or another
+  // sign-in starts.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the mode and busy flag are the triggers.
+  useEffect(() => {
+    setAppleError(null);
+  }, [state.mode, state.busy]);
   useEffect(() => {
     if (state.mode === "confirm" || state.notice) setPassword("");
   }, [state.mode, state.notice]);
