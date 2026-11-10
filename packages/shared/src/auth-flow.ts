@@ -8,6 +8,8 @@ export const TURNSTILE_TOKEN_MAX_LENGTH = 2048;
 export const authConfigSchema = z.object({
   local: z.boolean(),
   googleReady: z.boolean(),
+  // Older servers omit it; treat as false.
+  appleReady: z.boolean().optional(),
   emailReady: z.boolean(),
   // Older servers omit it; null means sign-ups need no Turnstile token.
   turnstileSiteKey: z.string().nullish(),

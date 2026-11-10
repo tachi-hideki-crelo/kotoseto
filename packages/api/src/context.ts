@@ -12,6 +12,10 @@ export interface Env {
   BETTER_AUTH_SECRET: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_PRIVATE_KEY?: string;
+  APPLE_SERVICE_ID?: string;
   OWNER_EMAIL?: string;
   RESEND_API_KEY?: string;
   AUTH_MAIL_FROM?: string;

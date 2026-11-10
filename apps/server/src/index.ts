@@ -11,7 +11,12 @@ import {
   widgetCalendarInput,
   widgetDayInput,
 } from "@taskroom/api/widget-calendar";
-import { createAuth, SUSPENDED_MESSAGE } from "@taskroom/auth";
+import {
+  appleClientSecret,
+  appleReady,
+  createAuth,
+  SUSPENDED_MESSAGE,
+} from "@taskroom/auth";
 import { emailReady } from "@taskroom/auth/email";
 import {
   confirmationStatus,
@@ -100,6 +105,7 @@ app.get("/api/config", (c) =>
   c.json({
     local: isLocal(c.req.raw, c.env),
     googleReady: !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
+    appleReady: appleReady(c.env),
     emailReady: emailReady(c.env),
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
   }),
@@ -191,10 +197,14 @@ app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
   }
   return c.json({ message: "Not found" }, 404);
 });
-app.on(["GET", "POST"], "/api/auth/*", (c) => {
+app.on(["GET", "POST"], "/api/auth/*", async (c) => {
   if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
     return c.json({ message: "ログインの接続設定が必要です" }, 503);
-  return createAuth(c.env, createDb(c.env)).handler(c.req.raw);
+  return createAuth(c.env, createDb(c.env), {
+    appleClientSecret: appleReady(c.env)
+      ? await appleClientSecret(c.env, c.env.APPLE_SERVICE_ID)
+      : undefined,
+  }).handler(c.req.raw);
 });
 const rpc = new RPCHandler(appRouter, {
   interceptors: [

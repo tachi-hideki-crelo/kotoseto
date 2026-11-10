@@ -1,0 +1,289 @@
+import { readdir, readFile } from "node:fs/promises";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { Miniflare, Response as RuntimeResponse } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const origin = "https://taskroom.example.test";
+const bundleId = "dev.crelo.kotoseto";
+const servicesId = "dev.crelo.service";
+const kid = "test-apple-key";
+let mf: Miniflare, mfOff: Miniflare, db: D1Database;
+let signer: CryptoKey;
+let jwks = "";
+let requestNumber = 0;
+const unique = () => `${crypto.randomUUID()}@example.test`;
+const base64 = (bytes: ArrayBuffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes)));
+
+async function hex(value: string) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+async function idToken(
+  claims: {
+    sub: string;
+    email?: string;
+    emailVerified?: boolean;
+    aud?: string;
+  },
+  nonce: string,
+) {
+  return new SignJWT({
+    email: claims.email,
+    email_verified: claims.emailVerified ?? true,
+    nonce: await hex(nonce),
+  })
+    .setProtectedHeader({ alg: "RS256", kid })
+    .setIssuer("https://appleid.apple.com")
+    .setAudience(claims.aud ?? bundleId)
+    .setSubject(claims.sub)
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(signer);
+}
+async function appleSignIn(
+  claims: Parameters<typeof idToken>[0],
+  user?: Record<string, unknown>,
+  server = mf,
+) {
+  const nonce = crypto.randomUUID();
+  return server.dispatchFetch(`${origin}/api/auth/sign-in/social`, {
+    method: "POST",
+    headers: {
+      Origin: origin,
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": `192.0.2.${(++requestNumber % 250) + 1}`,
+    },
+    body: JSON.stringify({
+      provider: "apple",
+      idToken: { token: await idToken(claims, nonce), nonce, user },
+    }),
+    redirect: "manual",
+  });
+}
+const userOf = async (response: Response | { json(): Promise<unknown> }) =>
+  ((await response.json()) as { user: { id: string; name: string } }).user;
+const row = <T>(sql: string, ...values: unknown[]) =>
+  db
+    .prepare(sql)
+    .bind(...values)
+    .first<T>();
+
+async function migrate(target: D1Database) {
+  for (const name of (await readdir("packages/db/migrations"))
+    .filter((n) => n.endsWith(".sql"))
+    .sort())
+    for (const statement of (
+      await readFile(`packages/db/migrations/${name}`, "utf8")
+    )
+      .split("--> statement-breakpoint")
+      .map((s) => s.trim())
+      .filter(Boolean))
+      await target.prepare(statement).run();
+}
+const baseBindings = {
+  APP_ENV: "production",
+  APP_ORIGIN: origin,
+  BETTER_AUTH_SECRET: "test-only-auth-secret-not-used-in-any-deployment",
+  OWNER_EMAIL: "owner@example.test",
+  RESEND_API_KEY: "test-only-mail-key",
+  AUTH_MAIL_FROM: "auth@example.test",
+  AUTH_EMAIL_ENABLED: "true",
+};
+const options = (bindings: Record<string, string>) => ({
+  modules: [{ type: "ESModule" as const, path: "apps/server/dist/index.js" }],
+  compatibilityDate: "2026-07-30",
+  compatibilityFlags: ["nodejs_compat"],
+  d1Databases: ["DB"],
+  r2Buckets: ["FILES", "BACKUPS"],
+  durableObjects: { SYNC: { className: "SyncRoom", useSQLite: true } },
+  bindings: { ...baseBindings, ...bindings },
+  outboundService: async (request: { url: string }) => {
+    if (request.url === "https://appleid.apple.com/auth/keys")
+      return new RuntimeResponse(jwks, {
+        headers: { "Content-Type": "application/json" },
+      });
+    throw new Error("Unexpected external auth request");
+  },
+});
+
+beforeAll(async () => {
+  const rsa = await generateKeyPair("RS256", { extractable: true });
+  signer = rsa.privateKey;
+  jwks = JSON.stringify({
+    keys: [{ ...(await exportJWK(rsa.publicKey)), kid, alg: "RS256" }],
+  });
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const pem = `-----BEGIN PRIVATE KEY-----\n${base64(
+    await crypto.subtle.exportKey("pkcs8", pair.privateKey),
+  )
+    .match(/.{1,64}/g)
+    ?.join("\n")}\n-----END PRIVATE KEY-----`;
+  mf = new Miniflare(
+    options({
+      APPLE_TEAM_ID: "TEAM123456",
+      APPLE_KEY_ID: "KEY1234567",
+      APPLE_PRIVATE_KEY: pem,
+      APPLE_SERVICE_ID: servicesId,
+    }),
+  );
+  mfOff = new Miniflare(options({ APPLE_TEAM_ID: "TEAM123456" }));
+  db = (await mf.getD1Database("DB")) as unknown as D1Database;
+  await migrate(db);
+  await migrate((await mfOff.getD1Database("DB")) as unknown as D1Database);
+});
+afterAll(async () => {
+  await mf?.dispose();
+  await mfOff?.dispose();
+});
+
+describe("Sign in with Apple", () => {
+  it("reports availability and refuses Apple when a secret is missing", async () => {
+    const on = await mf.dispatchFetch(`${origin}/api/config`);
+    expect(((await on.json()) as { appleReady: boolean }).appleReady).toBe(
+      true,
+    );
+    const off = await mfOff.dispatchFetch(`${origin}/api/config`);
+    expect(((await off.json()) as { appleReady: boolean }).appleReady).toBe(
+      false,
+    );
+    const refused = await appleSignIn(
+      { sub: "apple-off", email: unique() },
+      undefined,
+      mfOff,
+    );
+    expect(refused.status).toBe(404);
+  });
+
+  it("names a first-time user from Apple's name, else ユーザー", async () => {
+    const named = await appleSignIn(
+      { sub: "apple-named", email: unique() },
+      { name: { firstName: "花子", lastName: "山田" } },
+    );
+    expect(named.status, await named.clone().text()).toBe(200);
+    expect((await userOf(named)).name).toBe("花子 山田");
+    const anonymous = await appleSignIn({ sub: "apple-anon", email: unique() });
+    expect(anonymous.status, await anonymous.clone().text()).toBe(200);
+    expect((await userOf(anonymous)).name).toBe("ユーザー");
+  });
+
+  it("keeps the existing name when a returning user sends no name", async () => {
+    const email = unique();
+    const first = await appleSignIn(
+      { sub: "apple-return", email },
+      { name: { firstName: "太郎", lastName: "佐藤" } },
+    );
+    const created = await userOf(first);
+    const again = await appleSignIn({ sub: "apple-return", email });
+    expect(again.status, await again.clone().text()).toBe(200);
+    const returned = await userOf(again);
+    expect(returned.id).toBe(created.id);
+    expect(returned.name).toBe("太郎 佐藤");
+    expect(await row("SELECT name FROM user WHERE id=?", created.id)).toEqual({
+      name: "太郎 佐藤",
+    });
+  });
+
+  it("still requires the confirmation code for the new session", async () => {
+    const response = await appleSignIn({ sub: "apple-gate", email: unique() });
+    const user = await userOf(response);
+    expect(
+      await row(
+        "SELECT email_confirmed AS confirmed FROM session WHERE user_id=?",
+        user.id,
+      ),
+    ).toEqual({ confirmed: 0 });
+  });
+
+  it("links to an existing user only when both sides verified the email", async () => {
+    const verified = unique();
+    await db
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES(?,?,?,1,?,?)",
+      )
+      .bind("link-verified", "既存", verified, Date.now(), Date.now())
+      .run();
+    const linked = await appleSignIn({ sub: "apple-link", email: verified });
+    expect(linked.status, await linked.clone().text()).toBe(200);
+    expect((await userOf(linked)).id).toBe("link-verified");
+    expect(
+      await row(
+        "SELECT user_id FROM account WHERE provider_id='apple' AND account_id='apple-link'",
+      ),
+    ).toEqual({ user_id: "link-verified" });
+
+    const unverified = unique();
+    await db
+      .prepare(
+        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES(?,?,?,0,?,?)",
+      )
+      .bind("link-unverified", "未確認", unverified, Date.now(), Date.now())
+      .run();
+    const refused = await appleSignIn({
+      sub: "apple-nolink",
+      email: unverified,
+      emailVerified: false,
+    });
+    expect(refused.status).toBe(401);
+    expect(((await refused.json()) as { code: string }).code).toBe(
+      "OAUTH_LINK_ERROR",
+    );
+    expect(
+      await row("SELECT 1 AS x FROM account WHERE account_id='apple-nolink'"),
+    ).toBeNull();
+    expect(
+      await row("SELECT 1 AS x FROM account WHERE user_id='link-unverified'"),
+    ).toBeNull();
+  });
+
+  it("refuses a suspended account and gives a deleted one a new user", async () => {
+    const email = unique();
+    const first = await userOf(
+      await appleSignIn({ sub: "apple-suspend", email }),
+    );
+    await db
+      .prepare("UPDATE user SET suspended_at=? WHERE id=?")
+      .bind(Date.now(), first.id)
+      .run();
+    const refused = await appleSignIn({ sub: "apple-suspend", email });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { code: string }).code).toBe(
+      "ACCOUNT_SUSPENDED",
+    );
+
+    // Same changes as account deletion: sign-in links removed, row anonymized.
+    await db.batch([
+      db.prepare("DELETE FROM account WHERE user_id=?").bind(first.id),
+      db.prepare("DELETE FROM session WHERE user_id=?").bind(first.id),
+      db
+        .prepare(
+          "UPDATE user SET name='削除済み',email=?,email_verified=0,suspended_at=NULL,deleted_at=? WHERE id=?",
+        )
+        .bind(`deleted-${first.id}@deleted.invalid`, Date.now(), first.id),
+    ]);
+    const fresh = await appleSignIn({ sub: "apple-suspend", email });
+    expect(fresh.status, await fresh.clone().text()).toBe(200);
+    expect((await userOf(fresh)).id).not.toBe(first.id);
+  });
+
+  it("rejects an ID token for another audience", async () => {
+    const wrong = await appleSignIn({
+      sub: "apple-aud",
+      email: unique(),
+      aud: "dev.other.app",
+    });
+    expect(wrong.status).toBe(401);
+    expect(
+      await row("SELECT 1 AS x FROM account WHERE account_id='apple-aud'"),
+    ).toBeNull();
+  });
+});

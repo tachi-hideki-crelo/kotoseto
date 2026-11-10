@@ -1,9 +1,9 @@
 import {
-  SignJWT,
   decodeJwt,
   decodeProtectedHeader,
   importSPKI,
   jwtVerify,
+  SignJWT,
 } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {

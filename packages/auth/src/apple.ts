@@ -1,4 +1,4 @@
-import { SignJWT, decodeJwt, importPKCS8 } from "jose";
+import { decodeJwt, importPKCS8, SignJWT } from "jose";
 
 export const APPLE_BUNDLE_ID = "dev.crelo.kotoseto";
 const APPLE_ORIGIN = "https://appleid.apple.com";
