@@ -49,12 +49,12 @@ Appleでメールアドレスを非公開にした人には、`xxxx@privaterelay
 
 GoogleとAppleでの新規登録には、1日の上限を設けていません（上限をかけるのは、メールアドレスでの登録 `/sign-up/email` だけです。Appleも、提供元がアカウントを確認済みなので、Googleと同じ方針にしました）。Googleの同意画面を本番環境に公開して、Googleなら誰でも登録できるようになったあとも、この方針は変えません（2026-10-31（日本時間）に持ち主が決定。様子を見る）。理由は次の4つです。
 
-- Googleでの登録には、Googleアカウントそのものを用意する手間がかかります。
-- Googleでのログインは、IPごとに10分に20回までです。
+- GoogleやAppleでの登録には、GoogleアカウントやApple IDそのものを用意する手間がかかります。
+- GoogleとAppleでのログイン（開始の `/sign-in/social`）は、合わせてIPごとに10分に20回までです。
 - GoogleやAppleでログインしても、確認コードを通さないとデータを使えません。
 - 確認を通さなかったアカウントは、上の日次整理で消えます（ログイン確認コードが有効な間だけです。本番は `AUTH_EMAIL_ENABLED=true` なので、この前提が成り立っています。これを止めるときは、この方針も見直してください）。
 
-D1の `user` の件数が急に増えたときや、確認コードを通していないGoogleアカウントが日次整理（1日200件まで）を上回って増えるときは、上限を設けることを検討してください。
+D1の `user` の件数が急に増えたときや、確認コードを通していないGoogle・Appleのアカウントが日次整理（1日200件まで）を上回って増えるときは、上限を設けることを検討してください。
 
 招待メールの枠（1日25通）とパスワード再設定の枠（1日15通）も、登録した複数のアカウントから使い切られることがあります。招待メールの枠がなくなった日は、招待を作ると画面に招待リンクが残るので、リンクをチャットなどで直接共有してください。再設定の枠がなくなった日は、パスワードを忘れた人はGoogleでログインするか、UTCの翌日に再設定してください。どちらの場合も、確認コードを一度通した利用者と、登録の公開より前からいる利用者のログインには影響しません。上限で断られた送信は、宛先ごとの1分・1時間の回数を使いません。
 
@@ -345,7 +345,9 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。匿名にした行は通常は残ります。ログインを一度も確認しておらず、参照も無い場合に限り、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。
 
-退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。トークンはD1 batchの前に読み、batchが成功してから（5秒の待ち時間で）取り消すので、batchが失敗したときはアカウントもGoogleへのアクセスも残ります。取り消しに失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンも、Googleと並行して取り消します（`https://appleid.apple.com/auth/revoke`）。更新用のトークンがあればそれを、なければアクセス用のトークンを取り消し、クライアントIDには保存してあるIDトークンの `aud`（iOSは `dev.crelo.kotoseto`、Web・AndroidはServices ID）を使います（読めないときは `APPLE_SERVICE_ID`）。失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"apple"}` を記録します。退会の前にAppleのSecretを消していたときは、取り消しを試さず `{"event":"token_revoke_skipped","provider":"apple"}` を記録します。iOSは、サインイン直後にAppleの認可コードを `POST /api/auth/apple/native-token` へ送り、サーバーが更新用のトークンに換えて暗号化して保存します（この換える処理が失敗したときは `{"event":"apple_token_exchange_failed"}` を記録します。ログインは止まりません。そのアカウントは更新用のトークンが無いため、退会時にAppleのアクセス権を取り消せないことがあります）。
+退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。トークンはD1 batchの前に読み、batchが成功してから（5秒の待ち時間で）取り消すので、batchが失敗したときはアカウントもGoogleへのアクセスも残ります。取り消しに失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンも、Googleと並行して取り消します（`https://appleid.apple.com/auth/revoke`）。更新用のトークンがあればそれを、なければアクセス用のトークンを取り消し、クライアントIDには保存してあるIDトークンの `aud`（iOSは `dev.crelo.kotoseto`、Web・AndroidはServices ID）を使います（読めないときは `APPLE_SERVICE_ID`）。Appleに断られたときは、もう一方のクライアントID（`dev.crelo.kotoseto` とServices IDの、使わなかったほう）で1回だけやり直します（WebでAppleのログインをしたあと、iOSでログインして更新用のトークンへの換える処理だけが失敗すると、IDトークンはiOSのもの、更新用のトークンはWebのもの、と食い違うため）。2回とも5秒の待ち時間の中で行います。両方とも失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"apple"}` を記録します。退会の前にAppleのSecretを消していたときは、取り消しを試さず `{"event":"token_revoke_skipped","provider":"apple"}` を記録します。iOSは、サインイン直後にAppleの認可コードを `POST /api/auth/apple/native-token` へ送り、サーバーが更新用のトークンに換えて暗号化して保存します（この換える処理が失敗したときは `{"event":"apple_token_exchange_failed"}` を記録します。ログインは止まりません。そのアカウントは更新用のトークンが無いため、退会時にAppleのアクセス権を取り消せないことがあります）。
+
+既知の課題（コードでは直していません）: 確認コードを一度も通さなかったアカウントの日次整理（`apps/server/src/jobs.ts` の `cleanupUnconfirmedUsers`）は、アカウントを消すだけで、GoogleとAppleのトークンを取り消しません。iOSは確認コードを通す前に更新用のトークンを保存するので、Appleのアクセス権がApple側に残ることがあります（Googleも同じです。本人はAppleの設定の「Appleでサインイン」から外せます）。また、メールアドレスを非公開にした人は、`AUTH_MAIL_FROM` のドメインをAppleの「Sign in with Apple for Email Communication」に登録するまで確認コードを受け取れないので、このまま日次整理で消えます（上の「登録・ログインの確認メール」）。
 
 ### バックアップ
 

@@ -131,6 +131,11 @@ test("the privacy policy covers Sign in with Apple and its revision date", async
   await expect(
     page.getByText("Apple Inc.（米国）：Sign in with Apple"),
   ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Google と Apple から受け取るアクセス用と更新用のトークンは暗号化して保存します",
+    ),
+  ).toBeVisible();
   await expect(page.getByText("2026年11月10日改定")).toBeVisible();
 });
 

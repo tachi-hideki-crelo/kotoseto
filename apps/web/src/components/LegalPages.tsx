@@ -223,7 +223,7 @@ export function PrivacyPolicy() {
       <ul>
         <li>通信はすべて暗号化（HTTPS）しています。</li>
         <li>
-          パスワードは元に戻せない形で保存し、Google
+          パスワードは元に戻せない形で保存し、Google と Apple
           から受け取るアクセス用と更新用のトークンは暗号化して保存します。
         </li>
         <li>

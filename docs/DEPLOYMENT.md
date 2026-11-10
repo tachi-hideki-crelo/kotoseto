@@ -101,6 +101,7 @@ bunx wrangler secret put APPLE_PRIVATE_KEY < key.p8
 4つが揃うと、再デプロイなしで、次のリクエストからボタンが出ます。`.p8` はAppleから1回しかダウンロードできません。パスワード管理ツールなどに保管し、登録が済んだらリポジトリの外のファイルを消してください。
 
 - Apple Developerで、Services IDに `kotoseto.com` をドメイン、`https://kotoseto.com/api/auth/callback/apple` をReturn URLとして登録します。iOSアプリのBundle IDは `dev.crelo.kotoseto` で、Sign in with Appleを有効にします（iOSはBundle IDのまま、Services IDは使いません）。
+- Services IDは、Sign in with Appleの設定で、Primary App IDに `dev.crelo.kotoseto`（iOSアプリのApp ID）を選んで、同じグループにします。キーも、そのPrimary App IDに結びつけて作ります。グループが別だと、同じ人でもWeb・AndroidとiOSでAppleの利用者ID（`sub`）とメールの中継アドレスが変わり、アカウントが2つに分かれます。
 - クライアントシークレット（ES256のJWT）はWorkerが `.p8` から作り、1時間まで使い回します。Appleのクライアントシークレットは最長6か月で切れますが、このWorkerでは毎回作るので、半年ごとの更新作業は要りません。キーを失効させたときは、新しいキーで `APPLE_KEY_ID` と `APPLE_PRIVATE_KEY` を登録し直します。
 - `APPLE_PRIVATE_KEY` はあるのに読めないとき、ログインは止まりません（Appleのボタンだけが失敗します）。サーバーが `{"event":"apple_client_secret_failed"}` を記録するので、キーの貼り付けを確かめます。
 - 確認メールの送信元ドメインは、Appleの「Sign in with Apple for Email Communication」にも登録が要ります（`docs/OPERATIONS.md` の「登録・ログインの確認メール」）。
