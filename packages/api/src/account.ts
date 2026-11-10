@@ -14,7 +14,7 @@ import {
 } from "@taskroom/shared";
 import { symmetricDecrypt } from "better-auth/crypto";
 import type { z } from "zod";
-import type { Context } from "./context";
+import type { Context, Env } from "./context";
 import {
   departureStatements,
   projectDeletionStatements,
@@ -149,11 +149,11 @@ export function deletionGuard(ctx: Context, sets: DeletionSets) {
 // Better Auth stores OAuth tokens with symmetricEncrypt keyed by the secret
 // (account.encryptOAuthTokens, no rotating `secrets`). Rows from before that
 // setting are plain text and are used as they are.
-async function plainToken(ctx: Context, token: string) {
+async function plainToken(env: Env, token: string) {
   if (token.length % 2 || !/^[0-9a-f]+$/i.test(token)) return token;
   try {
     return await symmetricDecrypt({
-      key: ctx.env.BETTER_AUTH_SECRET,
+      key: env.BETTER_AUTH_SECRET,
       data: token,
     });
   } catch {
@@ -171,17 +171,17 @@ async function googleTokens(ctx: Context) {
   ).flatMap(({ token }) => (token ? [token] : []));
 }
 // Best effort: a failure is logged without the token or the provider's reply.
-async function revokeGoogle(ctx: Context, tokens: string[]) {
+async function revokeGoogle(env: Env, tokens: string[]) {
   // In parallel, so each token's timeout does not add to the response time.
-  await Promise.all(tokens.map((token) => revokeToken(ctx, token)));
+  await Promise.all(tokens.map((token) => revokeToken(env, token)));
 }
-async function revokeToken(ctx: Context, token: string) {
+async function revokeToken(env: Env, token: string) {
   try {
     const response = await fetch("https://oauth2.googleapis.com/revoke", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        token: await plainToken(ctx, token),
+        token: await plainToken(env, token),
       }).toString(),
       redirect: "manual",
       signal: AbortSignal.timeout(5000),
@@ -214,12 +214,12 @@ async function appleTokens(ctx: Context) {
 // than the refresh token (a Web sign-in, then an iOS one whose code exchange
 // failed), so a refusal moves on to the next client ID: the `aud`, then the
 // Services ID and the bundle ID, all within the same 5-second limit.
-async function revokeApple(ctx: Context, accounts: AppleRow[]) {
+async function revokeApple(env: Env, accounts: AppleRow[]) {
   await Promise.all(
     accounts.map(async (account) => {
       const token = account.refresh_token ?? account.access_token;
       if (!token) return;
-      if (!appleReady(ctx.env)) {
+      if (!appleReady(env)) {
         console.warn(
           JSON.stringify({ event: "token_revoke_skipped", provider: "apple" }),
         );
@@ -227,15 +227,15 @@ async function revokeApple(ctx: Context, accounts: AppleRow[]) {
       }
       try {
         const idToken = account.id_token
-          ? await plainToken(ctx, account.id_token)
+          ? await plainToken(env, account.id_token)
           : null;
         const clientIds = new Set([
-          appleTokenAudience(idToken) ?? ctx.env.APPLE_SERVICE_ID,
-          ctx.env.APPLE_SERVICE_ID,
+          appleTokenAudience(idToken) ?? env.APPLE_SERVICE_ID,
+          env.APPLE_SERVICE_ID,
           APPLE_BUNDLE_ID,
         ]);
         const revoke = {
-          token: await plainToken(ctx, token),
+          token: await plainToken(env, token),
           hint: account.refresh_token
             ? ("refresh_token" as const)
             : ("access_token" as const),
@@ -243,7 +243,7 @@ async function revokeApple(ctx: Context, accounts: AppleRow[]) {
         };
         for (const clientId of clientIds) {
           try {
-            await revokeAppleToken(ctx.env, { ...revoke, clientId });
+            await revokeAppleToken(env, { ...revoke, clientId });
             return;
           } catch {}
         }
@@ -255,6 +255,39 @@ async function revokeApple(ctx: Context, accounts: AppleRow[]) {
       }
     }),
   );
+}
+
+export type ProviderTokens = { google: string[]; apple: AppleRow[] };
+// The Google and Apple tokens of many users in one query, by user ID, for the
+// unconfirmed-account cleanup. Read before the delete (the account rows
+// cascade), revoked with revokeProviderTokens only for the users it deleted.
+export async function providerTokensByUser(env: Env, userIds: string[]) {
+  const found = (
+    await env.DB.prepare(
+      "SELECT user_id,provider_id,refresh_token,access_token,id_token FROM account WHERE user_id IN (SELECT value FROM json_each(?)) AND provider_id IN ('google','apple')",
+    )
+      .bind(JSON.stringify(userIds))
+      .all<AppleRow & { user_id: string; provider_id: string }>()
+  ).results;
+  const byUser = new Map<string, ProviderTokens>();
+  for (const { user_id, provider_id, ...row } of found) {
+    const tokens = byUser.get(user_id) ?? { google: [], apple: [] };
+    byUser.set(user_id, tokens);
+    if (provider_id === "apple") tokens.apple.push(row);
+    else {
+      // Like googleTokens.
+      const token = row.refresh_token ?? row.access_token;
+      if (token) tokens.google.push(token);
+    }
+  }
+  return byUser;
+}
+// Best effort and in parallel, each with its own 5-second limit; never throws.
+export async function revokeProviderTokens(env: Env, tokens: ProviderTokens) {
+  await Promise.all([
+    revokeGoogle(env, tokens.google),
+    revokeApple(env, tokens.apple),
+  ]);
 }
 
 // Rows deleted by their user_id column, in this order (user_profiles refers to
@@ -478,10 +511,7 @@ export async function deleteAccount(
   }
   // Only after the deletion committed, so a failed batch leaves Google and Apple
   // access in place together with the account. Awaited so the result is deterministic.
-  await Promise.all([
-    revokeGoogle(ctx, tokens),
-    revokeApple(ctx, appleAccounts),
-  ]);
+  await revokeProviderTokens(ctx.env, { google: tokens, apple: appleAccounts });
   notify(ctx, `user:${ctx.user.id}`);
   for (const projectId of shown) notify(ctx, projectId);
   for (const { userId } of recipients) notify(ctx, `user:${userId}`);

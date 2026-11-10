@@ -1,3 +1,7 @@
+import {
+  providerTokensByUser,
+  revokeProviderTokens,
+} from "@taskroom/api/account";
 import type { Env } from "@taskroom/api/context";
 import { confirmationEnabled } from "@taskroom/auth/email";
 import { CONFIRMATION_WINDOW } from "@taskroom/auth/login-confirmation";
@@ -172,7 +176,10 @@ export const USER_RESTRICT_REFERENCES = [
 // Open registration lets bots create accounts that never pass an emailed code.
 // They cannot reach app data, so remove them after a week. Invitation-era and
 // code-confirmed accounts, and anything that owns or is part of shared data,
-// stay. One statement; session/account rows cascade.
+// stay. Session/account rows cascade, so the Google and Apple tokens of the
+// candidates are read first and revoked, best effort, only for the accounts
+// the delete removed. The delete repeats the whole condition, so an account
+// confirmed since the candidates were picked stays and keeps its tokens.
 // Up to 200 accounts a day; keep this above DAILY_SIGNUP_CAP (packages/auth)
 // so the cleanup keeps pace if that cap is raised.
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
@@ -192,11 +199,29 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
       "NOT EXISTS(SELECT 1 FROM session s WHERE s.user_id=user.id AND s.expires_at>?)",
     )
     .join(" AND ");
-  await env.DB.prepare(
-    `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND suspended_at IS NULL AND created_at<=? AND ${unused} LIMIT 200)`,
-  )
-    .bind(now.getTime() - 7 * 86_400_000, now.getTime())
-    .run();
+  const condition = `login_confirmed_at IS NULL AND invited_era=0 AND suspended_at IS NULL AND created_at<=? AND ${unused}`;
+  const values = [now.getTime() - 7 * 86_400_000, now.getTime()];
+  const candidates = (
+    await env.DB.prepare(`SELECT id FROM user WHERE ${condition} LIMIT 200`)
+      .bind(...values)
+      .all<{ id: string }>()
+  ).results.map(({ id }) => id);
+  if (!candidates.length) return;
+  const tokens = await providerTokensByUser(env, candidates);
+  const deleted = (
+    await env.DB.prepare(
+      `DELETE FROM user WHERE id IN (SELECT value FROM json_each(?)) AND ${condition} RETURNING id`,
+    )
+      .bind(JSON.stringify(candidates), ...values)
+      .all<{ id: string }>()
+  ).results.flatMap(({ id }) => {
+    const found = tokens.get(id);
+    return found ? [found] : [];
+  });
+  await revokeProviderTokens(env, {
+    google: deleted.flatMap(({ google }) => google),
+    apple: deleted.flatMap(({ apple }) => apple),
+  });
 }
 
 // Reports are the operator's record; a year after being closed they go.
