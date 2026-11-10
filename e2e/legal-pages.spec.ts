@@ -152,6 +152,17 @@ test("a suspended Google sign-in comes back with the suspension text", async ({
   await expect(page).toHaveURL(/\/$/);
 });
 
+test("a failed Google or Apple sign-in comes back with a provider-neutral text", async ({
+  page,
+}) => {
+  await page.goto("/?error=user_cancelled_authorize&error_description=偽の文");
+  await expect(page.getByRole("alert")).toHaveText(
+    "ログインできませんでした。もう一度お試しください。",
+  );
+  await expect(page.getByText("偽の文")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+});
+
 test("the Google button asks to come back to the login screen when it fails", async ({
   page,
 }) => {

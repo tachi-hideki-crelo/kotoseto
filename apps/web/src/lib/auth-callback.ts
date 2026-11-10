@@ -11,15 +11,15 @@ export function googleCallbackURL(origin: string, search: string) {
     : `${origin}/`;
 }
 
-// Better Auth sends a refused Google sign-in back with ?error=<code>. Only the
-// code picks the text; error_description can be typed into a URL by anyone, so
-// it is never shown.
+// Better Auth sends a refused Google or Apple sign-in back with ?error=<code>
+// (both use the same page, so the text names neither). Only the code picks the
+// text; error_description can be typed into a URL by anyone, so it is never shown.
 export function oauthLoginError(search: string) {
   const code = new URLSearchParams(search).get("error");
   if (!code) return null;
   return code === ACCOUNT_SUSPENDED_CODE
     ? SUSPENDED_MESSAGE
-    : "Googleでログインできませんでした。もう一度お試しください。";
+    : "ログインできませんでした。もう一度お試しください。";
 }
 
 // A URL object, not a path string: history.replaceState reads "//evil.test/"
