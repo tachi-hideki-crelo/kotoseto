@@ -173,5 +173,16 @@ export async function storeNativeAppleToken(
       sub,
     )
     .run();
-  return result.meta.changes > 0 ? "stored" : "mismatch";
+  if (result.meta.changes > 0) return "stored";
+  // The code was not this user's Apple account, so the token is not kept:
+  // revoke it, best effort, with the bundle ID that exchanged it. Never log
+  // the error, it may hold token material.
+  try {
+    await revokeAppleToken(env, {
+      token: refreshToken,
+      hint: "refresh_token",
+      clientId: APPLE_BUNDLE_ID,
+    });
+  } catch {}
+  return "mismatch";
 }

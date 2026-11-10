@@ -15,6 +15,8 @@ let requestNumber = 0;
 // What the intercepted Apple /auth/token answers next; null means HTTP 400.
 let tokenReply: { refresh_token: string; id_token: string } | null = null;
 let tokenRequests = 0;
+// Forms posted to the intercepted Apple /auth/revoke, which always answers 200.
+const revokeRequests: Record<string, string>[] = [];
 const unique = () => `${crypto.randomUUID()}@example.test`;
 const base64 = (bytes: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -107,7 +109,19 @@ const options = (bindings: Record<string, string>) => ({
   r2Buckets: ["FILES", "BACKUPS"],
   durableObjects: { SYNC: { className: "SyncRoom", useSQLite: true } },
   bindings: { ...baseBindings, ...bindings },
-  outboundService: async (request: { url: string }) => {
+  outboundService: async (request: {
+    url: string;
+    text(): Promise<string>;
+  }) => {
+    if (request.url === "https://appleid.apple.com/auth/revoke") {
+      const form = new URLSearchParams(await request.text());
+      revokeRequests.push({
+        client_id: form.get("client_id") ?? "",
+        token: form.get("token") ?? "",
+        token_type_hint: form.get("token_type_hint") ?? "",
+      });
+      return new RuntimeResponse(null, { status: 200 });
+    }
     if (request.url === "https://appleid.apple.com/auth/token") {
       tokenRequests++;
       return tokenReply
@@ -561,7 +575,7 @@ describe("Sign in with Apple", () => {
       ).toBe("apple-refresh-1");
     });
 
-    it("stores nothing when the code belongs to another Apple account", async () => {
+    it("stores nothing, and revokes the exchanged token, when the code belongs to another Apple account", async () => {
       const sub = "apple-native-mismatch";
       const { cookie } = await signedIn(sub);
       tokenReply = {
@@ -569,11 +583,21 @@ describe("Sign in with Apple", () => {
         id_token: await idToken({ sub: "apple-other-person" }, "unused"),
       };
       const before = await stored(sub);
+      const revokedBefore = revokeRequests.length;
       const response = await post({ authorizationCode: "code-2" }, cookie);
       expect(response.status).toBe(409);
       const after = await stored(sub);
       expect(after?.refresh_token).toBeNull();
       expect(after).toEqual(before);
+      // The token Apple just issued for the code is not kept, so it is revoked
+      // with the bundle ID that exchanged it.
+      expect(revokeRequests.slice(revokedBefore)).toEqual([
+        {
+          client_id: "dev.crelo.kotoseto",
+          token: "someone-elses",
+          token_type_hint: "refresh_token",
+        },
+      ]);
     });
 
     it("answers 401 without a session and 400 for a bad body", async () => {
