@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  APPLE_BUNDLE_ID,
   appleReady,
   appleTokenAudience,
   revokeAppleToken,
@@ -209,7 +210,10 @@ async function appleTokens(ctx: Context) {
 }
 // Best effort, like Google. A token must be revoked with the client ID that
 // obtained it: the `aud` of the stored ID token (the bundle ID for iOS, the
-// Services ID for Web/Android), else the Services ID.
+// Services ID for Web/Android), else the Services ID. The stored ID token can
+// be from a later sign-in than the refresh token (a Web sign-in, then an iOS
+// one whose code exchange failed), so a refusal is retried once with the other
+// client ID, within the same 5-second limit.
 async function revokeApple(ctx: Context, accounts: AppleRow[]) {
   await Promise.all(
     accounts.map(async (account) => {
@@ -225,11 +229,25 @@ async function revokeApple(ctx: Context, accounts: AppleRow[]) {
         const idToken = account.id_token
           ? await plainToken(ctx, account.id_token)
           : null;
-        await revokeAppleToken(ctx.env, {
+        const first = appleTokenAudience(idToken) ?? ctx.env.APPLE_SERVICE_ID;
+        const revoke = {
           token: await plainToken(ctx, token),
-          hint: account.refresh_token ? "refresh_token" : "access_token",
-          clientId: appleTokenAudience(idToken) ?? ctx.env.APPLE_SERVICE_ID,
-        });
+          hint: account.refresh_token
+            ? ("refresh_token" as const)
+            : ("access_token" as const),
+          signal: AbortSignal.timeout(5000),
+        };
+        try {
+          await revokeAppleToken(ctx.env, { ...revoke, clientId: first });
+        } catch {
+          await revokeAppleToken(ctx.env, {
+            ...revoke,
+            clientId:
+              first === APPLE_BUNDLE_ID
+                ? ctx.env.APPLE_SERVICE_ID
+                : APPLE_BUNDLE_ID,
+          });
+        }
       } catch {
         console.warn(
           JSON.stringify({ event: "token_revoke_failed", provider: "apple" }),

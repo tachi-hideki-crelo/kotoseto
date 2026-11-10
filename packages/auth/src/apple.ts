@@ -50,13 +50,17 @@ export async function appleClientSecret(
   return jwt;
 }
 
-async function postForm(path: string, form: Record<string, string>) {
+async function postForm(
+  path: string,
+  form: Record<string, string>,
+  signal = AbortSignal.timeout(5000),
+) {
   const response = await fetch(`${APPLE_ORIGIN}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form).toString(),
     redirect: "manual",
-    signal: AbortSignal.timeout(5000),
+    signal,
   });
   return response;
 }
@@ -101,14 +105,20 @@ export async function revokeAppleToken(
     token: string;
     hint: "refresh_token" | "access_token";
     clientId: string;
+    // Shared by a retry so both attempts stay within one time limit.
+    signal?: AbortSignal;
   },
 ): Promise<void> {
-  const response = await postForm("/auth/revoke", {
-    client_id: input.clientId,
-    client_secret: await appleClientSecret(env, input.clientId),
-    token: input.token,
-    token_type_hint: input.hint,
-  });
+  const response = await postForm(
+    "/auth/revoke",
+    {
+      client_id: input.clientId,
+      client_secret: await appleClientSecret(env, input.clientId),
+      token: input.token,
+      token_type_hint: input.hint,
+    },
+    input.signal,
+  );
   await response.body?.cancel();
   if (response.status !== 200) throw new Error("RevokeRejected");
 }

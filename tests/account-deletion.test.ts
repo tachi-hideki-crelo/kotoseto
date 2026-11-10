@@ -16,8 +16,8 @@ const CONFLICT_MESSAGE =
 const op = () => crypto.randomUUID();
 const revoked: { token: string | null; type: string | null }[] = [];
 const appleRevoked: Record<string, string>[] = [];
-// The HTTP status the intercepted Apple /auth/revoke answers with.
-let appleRevokeStatus = 200;
+// The HTTP status the intercepted Apple /auth/revoke answers with, by client ID.
+let appleRevokeStatus = (_clientId: string) => 200;
 const logs: string[] = [];
 let mf: Miniflare, db: D1Database;
 async function applePrivateKey() {
@@ -54,7 +54,9 @@ const outbound = async (request: {
       token: form.get("token") ?? "",
       token_type_hint: form.get("token_type_hint") ?? "",
     });
-    return new RuntimeResponse(null, { status: appleRevokeStatus });
+    return new RuntimeResponse(null, {
+      status: appleRevokeStatus(form.get("client_id") ?? ""),
+    });
   }
   return new RuntimeResponse(null, { status: 404 });
 };
@@ -1179,7 +1181,7 @@ describe("Apple token revocation on account deletion", () => {
       ),
     ]);
     appleRevoked.length = 0;
-    appleRevokeStatus = 200;
+    appleRevokeStatus = () => 200;
     logs.length = 0;
   }
   const hasLog = (event: string) =>
@@ -1262,14 +1264,41 @@ describe("Apple token revocation on account deletion", () => {
     ]);
     await reset(db);
   });
-  it("completes the deletion and logs when Apple refuses", async () => {
-    appleRevokeStatus = 400;
+  // A Web sign-in's Services-ID refresh token stays when a later iOS sign-in
+  // replaces the ID token (bundle-ID aud) without a new refresh token.
+  it("retries once with the other client ID when Apple refuses the first", async () => {
+    for (const [aud, first, other] of [
+      [BUNDLE_ID, BUNDLE_ID, SERVICES_ID],
+      [SERVICES_ID, SERVICES_ID, BUNDLE_ID],
+    ]) {
+      appleRevokeStatus = (clientId) => (clientId === first ? 400 : 200);
+      await addApple(db, {
+        refresh: "test-only-apple-refresh",
+        id: await idToken(aud),
+      });
+      await expect(leave()).resolves.toEqual({ deleted: true });
+      expect(appleRevoked).toEqual(
+        [first, other].map((client_id) => ({
+          client_id,
+          token: "test-only-apple-refresh",
+          token_type_hint: "refresh_token",
+        })),
+      );
+      expect(hasLog("token_revoke_failed")).toBe(false);
+      await reset(db);
+    }
+  });
+  it("completes the deletion and logs when Apple refuses both client IDs", async () => {
+    appleRevokeStatus = () => 400;
     await addApple(db, {
       refresh: "test-only-apple-refresh",
       id: await idToken(BUNDLE_ID),
     });
     await expect(leave()).resolves.toEqual({ deleted: true });
-    expect(appleRevoked).toHaveLength(1);
+    expect(appleRevoked.map((r) => r.client_id)).toEqual([
+      BUNDLE_ID,
+      SERVICES_ID,
+    ]);
     await expect.poll(() => hasLog("token_revoke_failed")).toBe(true);
     expect(logs.join("")).not.toContain("test-only-apple-refresh");
     expect(
