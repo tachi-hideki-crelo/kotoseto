@@ -1,5 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import {
+  appleReady,
+  appleTokenAudience,
+  revokeAppleToken,
+} from "@taskroom/auth";
+import {
   ACCOUNT_DELETION_CONFIRMATION,
   ACCOUNT_DELETION_CONFLICT,
   ACCOUNT_DELETION_OWNER_BLOCKED,
@@ -189,6 +194,51 @@ async function revokeToken(ctx: Context, token: string) {
   }
 }
 
+type AppleRow = {
+  refresh_token: string | null;
+  access_token: string | null;
+  id_token: string | null;
+};
+// Read before the batch deletes the account rows; decrypted when revoked.
+async function appleTokens(ctx: Context) {
+  return rows<AppleRow>(
+    ctx,
+    "SELECT refresh_token,access_token,id_token FROM account WHERE user_id=? AND provider_id='apple'",
+    ctx.user.id,
+  );
+}
+// Best effort, like Google. A token must be revoked with the client ID that
+// obtained it: the `aud` of the stored ID token (the bundle ID for iOS, the
+// Services ID for Web/Android), else the Services ID.
+async function revokeApple(ctx: Context, accounts: AppleRow[]) {
+  await Promise.all(
+    accounts.map(async (account) => {
+      const token = account.refresh_token ?? account.access_token;
+      if (!token) return;
+      if (!appleReady(ctx.env)) {
+        console.warn(
+          JSON.stringify({ event: "token_revoke_skipped", provider: "apple" }),
+        );
+        return;
+      }
+      try {
+        const idToken = account.id_token
+          ? await plainToken(ctx, account.id_token)
+          : null;
+        await revokeAppleToken(ctx.env, {
+          token: await plainToken(ctx, token),
+          hint: account.refresh_token ? "refresh_token" : "access_token",
+          clientId: appleTokenAudience(idToken) ?? ctx.env.APPLE_SERVICE_ID,
+        });
+      } catch {
+        console.warn(
+          JSON.stringify({ event: "token_revoke_failed", provider: "apple" }),
+        );
+      }
+    }),
+  );
+}
+
 // Rows deleted by their user_id column, in this order (user_profiles refers to
 // profile_avatars, so it goes first). tests/account-deletion-schema.test.ts
 // checks every table that references user against this list.
@@ -361,6 +411,7 @@ export async function deleteAccount(
   );
   // The batch deletes the account rows, so read the tokens first.
   const tokens = await googleTokens(ctx);
+  const appleAccounts = await appleTokens(ctx);
   const now = new Date();
   let result: { deleted: true };
   try {
@@ -405,9 +456,12 @@ export async function deleteAccount(
       throw conflict();
     throw error;
   }
-  // Only after the deletion committed, so a failed batch leaves Google access
-  // in place together with the account. Awaited so the result is deterministic.
-  await revokeGoogle(ctx, tokens);
+  // Only after the deletion committed, so a failed batch leaves Google and Apple
+  // access in place together with the account. Awaited so the result is deterministic.
+  await Promise.all([
+    revokeGoogle(ctx, tokens),
+    revokeApple(ctx, appleAccounts),
+  ]);
   notify(ctx, `user:${ctx.user.id}`);
   for (const projectId of shown) notify(ctx, projectId);
   for (const { userId } of recipients) notify(ctx, `user:${userId}`);
