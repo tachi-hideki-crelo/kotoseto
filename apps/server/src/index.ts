@@ -200,10 +200,17 @@ app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
 app.on(["GET", "POST"], "/api/auth/*", async (c) => {
   if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
     return c.json({ message: "ログインの接続設定が必要です" }, 503);
+  let secret: string | undefined;
+  if (appleReady(c.env))
+    try {
+      secret = await appleClientSecret(c.env, c.env.APPLE_SERVICE_ID);
+    } catch {
+      // A bad key must not take down every auth route; Apple code exchange
+      // fails on its own. Never log the error: it may hold key material.
+      console.error(JSON.stringify({ event: "apple_client_secret_failed" }));
+    }
   return createAuth(c.env, createDb(c.env), {
-    appleClientSecret: appleReady(c.env)
-      ? await appleClientSecret(c.env, c.env.APPLE_SERVICE_ID)
-      : undefined,
+    appleClientSecret: secret,
   }).handler(c.req.raw);
 });
 const rpc = new RPCHandler(appRouter, {

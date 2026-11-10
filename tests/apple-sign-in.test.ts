@@ -228,10 +228,11 @@ describe("Sign in with Apple", () => {
       )
       .bind("link-unverified", "未確認", unverified, Date.now(), Date.now())
       .run();
+    // Pre-takeover case: the provider verified the email, the local user did not.
     const refused = await appleSignIn({
       sub: "apple-nolink",
       email: unverified,
-      emailVerified: false,
+      emailVerified: true,
     });
     expect(refused.status).toBe(401);
     expect(((await refused.json()) as { code: string }).code).toBe(
@@ -266,13 +267,45 @@ describe("Sign in with Apple", () => {
       db.prepare("DELETE FROM session WHERE user_id=?").bind(first.id),
       db
         .prepare(
-          "UPDATE user SET name='削除済み',email=?,email_verified=0,suspended_at=NULL,deleted_at=? WHERE id=?",
+          "UPDATE user SET name='削除済み',email=?,email_verified=0,deleted_at=? WHERE id=?",
         )
         .bind(`deleted-${first.id}@deleted.invalid`, Date.now(), first.id),
     ]);
     const fresh = await appleSignIn({ sub: "apple-suspend", email });
     expect(fresh.status, await fresh.clone().text()).toBe(200);
     expect((await userOf(fresh)).id).not.toBe(first.id);
+  });
+
+  it("still answers auth routes when the Apple private key is unusable", async () => {
+    const broken = new Miniflare(
+      options({
+        APPLE_TEAM_ID: "TEAM123456",
+        APPLE_KEY_ID: "KEYBROKEN1",
+        APPLE_PRIVATE_KEY: "not a key",
+        APPLE_SERVICE_ID: servicesId,
+      }),
+    );
+    try {
+      await migrate(
+        (await broken.getD1Database("DB")) as unknown as D1Database,
+      );
+      const response = await broken.dispatchFetch(
+        `${origin}/api/auth/get-session`,
+        { headers: { Origin: origin } },
+      );
+      expect(response.status).toBe(200);
+    } finally {
+      await broken.dispose();
+    }
+  });
+
+  it("accepts only the bundle ID as ID-token audience", async () => {
+    const services = await appleSignIn({
+      sub: "apple-services-aud",
+      email: unique(),
+      aud: servicesId,
+    });
+    expect(services.status).toBe(401);
   });
 
   it("rejects an ID token for another audience", async () => {
