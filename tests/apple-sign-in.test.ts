@@ -363,6 +363,34 @@ describe("Sign in with Apple", () => {
       }
     });
 
+    it("creates no session or account from a forged post without the state cookie", async () => {
+      const before = tokenRequests;
+      const posted = await formPost(
+        callback,
+        { Origin: "null" },
+        "state=forged-state&code=forged-code",
+      );
+      expect(posted.status, await posted.clone().text()).toBe(302);
+      const next = posted.headers.get("location") ?? "";
+      expect(next.startsWith(`${origin}${callback}?`)).toBe(true);
+
+      // The browser follows it as a GET, but holds no state cookie.
+      const finished = await mf.dispatchFetch(next, {
+        redirect: "manual",
+        headers: {
+          "CF-Connecting-IP": `192.0.2.${(++requestNumber % 250) + 1}`,
+        },
+      });
+      expect(finished.status).toBe(302);
+      expect(finished.headers.get("location") ?? "").toContain("error=");
+      expect(
+        finished.headers
+          .getSetCookie()
+          .some((cookie) => cookie.includes("session_token")),
+      ).toBe(false);
+      expect(tokenRequests).toBe(before);
+    });
+
     it("keeps refusing every other origin, path and unconfigured server", async () => {
       const refused = async (response: {
         status: number;
