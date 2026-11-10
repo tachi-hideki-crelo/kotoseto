@@ -23,6 +23,16 @@ export function appleReady(env: AppleConfig): env is Required<AppleConfig> {
   ].every((value) => typeof value === "string" && value.trim() !== "");
 }
 
+async function keyFingerprint(pem: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(pem),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 const secrets = new Map<string, { jwt: string; exp: number }>();
 
 export async function appleClientSecret(
@@ -31,8 +41,10 @@ export async function appleClientSecret(
   now = Math.floor(Date.now() / 1000),
 ): Promise<string> {
   // Every input of the JWT is part of the key, so replacing the private key or
-  // team ID is picked up at once. Never log it: it holds the private key.
-  const cacheKey = `${env.APPLE_TEAM_ID}:${env.APPLE_KEY_ID}:${clientId}:${env.APPLE_PRIVATE_KEY}`;
+  // team ID is picked up at once. The key holds only a SHA-256 fingerprint of
+  // the private key, so a rotated PEM is not kept alive as a Map key.
+  const fingerprint = await keyFingerprint(env.APPLE_PRIVATE_KEY);
+  const cacheKey = `${env.APPLE_TEAM_ID}:${env.APPLE_KEY_ID}:${clientId}:${fingerprint}`;
   const cached = secrets.get(cacheKey);
   if (cached && cached.exp - now > REUSE_MARGIN) return cached.jwt;
   const key = await importPKCS8(
