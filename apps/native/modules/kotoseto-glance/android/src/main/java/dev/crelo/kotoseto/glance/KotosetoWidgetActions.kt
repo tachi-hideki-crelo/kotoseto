@@ -341,9 +341,15 @@ class CompleteWidgetTaskAction : ActionCallback {
     }
     // Draw the check on the tapped widget first: scheduling the work and redrawing
     // the other widgets come after, so the box changes as soon as possible.
-    try { updateTappedWidget(context, glanceId) } catch (error: CancellationException) { throw error } catch (_: Exception) { Log.w("KotosetoWidget", "tapped_widget_update_failed") }
-    WorkManager.getInstance(context).enqueueUniqueWork("kotoseto-complete-$owner-$taskId", ExistingWorkPolicy.REPLACE,
-      OneTimeWorkRequestBuilder<KotosetoCompleteTaskWorker>().setInputData(workDataOf("taskId" to taskId, "ownerId" to owner, "operationId" to operation)).addTag(actionWorkTag).build())
+    // The work is scheduled even when the redraw fails or is cancelled, so a
+    // checked task is never left pending without anything completing it.
+    try { updateTappedWidget(context, glanceId) }
+    catch (error: CancellationException) { throw error }
+    catch (_: Exception) { Log.w("KotosetoWidget", "tapped_widget_update_failed") }
+    finally {
+      WorkManager.getInstance(context).enqueueUniqueWork("kotoseto-complete-$owner-$taskId", ExistingWorkPolicy.REPLACE,
+        OneTimeWorkRequestBuilder<KotosetoCompleteTaskWorker>().setInputData(workDataOf("taskId" to taskId, "ownerId" to owner, "operationId" to operation)).addTag(actionWorkTag).build())
+    }
     updateWidgets(context)
   }
 }

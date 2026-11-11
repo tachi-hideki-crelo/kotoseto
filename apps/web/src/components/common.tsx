@@ -206,7 +206,8 @@ export function TaskCheck({
         const result = onToggle();
         const settle = () =>
           setOptimistic((current) => (current === guess ? null : current));
-        if (result instanceof Promise) void result.finally(settle);
+        // The caller shows its own errors; a rejection only ends the guess.
+        if (result instanceof Promise) void result.then(settle, settle);
         else settle();
       }}
       disabled={disabled}

@@ -66,7 +66,10 @@ export default function PushSettingsRoute() {
       current = false;
     };
   }, [workspace.userId, readAttempt]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: change() reads the latest state through refs; the listener only needs to follow the signed-in user.
+  // The listener outlives renders; read the latest change() (and with it the
+  // current editable state) instead of the one from when it was attached.
+  const changeRef = useRef(change);
+  changeRef.current = change;
   useEffect(() => {
     const check = () =>
       void pushPermissionGranted()
@@ -76,7 +79,7 @@ export default function PushSettingsRoute() {
           // Wait for a running change to finish; the next return retries.
           if (enableOnReturn.current && !locked.current) {
             enableOnReturn.current = false;
-            if (granted) void change(true);
+            if (granted) void changeRef.current(true);
           }
         })
         .catch(() => undefined);
@@ -85,7 +88,7 @@ export default function PushSettingsRoute() {
       if (state === "active") check();
     });
     return () => listener.remove();
-  }, [workspace.userId]);
+  }, []);
   // Turning off also opens the phone's notification settings, where the switch
   // the system actually uses lives. Turning on asks with the system dialog
   // while it still can, and opens the settings only when it cannot.
