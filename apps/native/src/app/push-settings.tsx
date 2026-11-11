@@ -94,6 +94,8 @@ export default function PushSettingsRoute() {
   // while it still can, and opens the settings only when it cannot.
   async function toggle() {
     if (!loaded) return;
+    // A new choice replaces any turn-on still waiting for the settings screen.
+    enableOnReturn.current = false;
     if (enabled) await change(false, true);
     else await change(true);
   }

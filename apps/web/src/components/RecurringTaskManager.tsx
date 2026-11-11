@@ -346,7 +346,9 @@ function RecurringTaskEditor({
       description,
       priority,
       assigneeId: assigneeId || null,
-      advanceDays: advanceDays.trim() === "" ? Number.NaN : Number(advanceDays),
+      advanceDays: /^\d+$/.test(advanceDays.trim())
+        ? Number(advanceDays.trim())
+        : Number.NaN,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -355,17 +357,21 @@ function RecurringTaskEditor({
     const input = { ...parsed.data, id: task.id, version: task.version };
     setBusy(true);
     setError(null);
+    let saved = false;
     try {
       await api.recurringTasks.update({
         ...input,
         operationId: operation(input),
       });
-      await onSaved();
+      saved = true;
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
+    // The update is stored; a failed list reload afterwards is not a save
+    // error and must not leave the editor open on an outdated version.
+    if (saved) await onSaved().catch(() => undefined);
   }
   return (
     <>

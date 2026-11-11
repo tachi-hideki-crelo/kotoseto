@@ -472,18 +472,22 @@ function RecurringEditSheet({
     pending.current = operationFor(pending.current, input, Crypto.randomUUID);
     setBusy(true);
     setError(null);
+    let saved = false;
     try {
       await api.recurringTasks.update({
         ...input,
         operationId: pending.current.id,
       });
       pending.current = null;
-      await onSaved();
+      saved = true;
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
+    // The update is stored; a failed reload afterwards is not a save error
+    // and must not leave the sheet open on an outdated version.
+    if (saved) await onSaved().catch(() => undefined);
   }
   return (
     <ModalSheet
