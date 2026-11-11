@@ -194,9 +194,11 @@ function TaskEditor({ params }: { params: RouteParams }) {
   // and the Android back key all go through this. A finished save skips it.
   const navigation = useNavigation();
   const leaving = useRef(false);
+  // A file still uploading counts as input: it is not in addedFiles until done.
   const unsavedNewTask =
     !editing &&
-    (title !== draft.title ||
+    (uploading ||
+      title !== draft.title ||
       description !== draft.description ||
       status !== "todo" ||
       priority !== initialPriority ||

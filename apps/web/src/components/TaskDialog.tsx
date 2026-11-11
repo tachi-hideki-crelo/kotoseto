@@ -153,7 +153,8 @@ export default function TaskDialog({
     files: files.map((file) => file.id),
   });
   const initialDraft = useRef(draft);
-  const unsaved = !task && draft !== initialDraft.current;
+  // A file still uploading counts as input: it is not in `files` until done.
+  const unsaved = !task && (draft !== initialDraft.current || uploading);
   function close() {
     if (unsaved) {
       if (!busy) setConfirmDiscard(true);
