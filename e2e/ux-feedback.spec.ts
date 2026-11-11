@@ -321,6 +321,15 @@ test("a recurring task's content and lead days can be edited", async ({
   });
   const edited = unique("編集後の定期");
   await editor.getByLabel("タイトル", { exact: true }).fill(edited);
+  // Closing with changes asks first; continuing keeps the input.
+  await editor.getByRole("button", { name: "キャンセル", exact: true }).click();
+  const discard = page.getByRole("dialog", { name: "未保存の変更" });
+  await discard
+    .getByRole("button", { name: "編集を続ける", exact: true })
+    .click();
+  await expect(editor.getByLabel("タイトル", { exact: true })).toHaveValue(
+    edited,
+  );
   await editor.getByLabel("説明", { exact: true }).fill("編集した説明");
   await editor.getByLabel("優先度", { exact: true }).selectOption("high");
   await editor

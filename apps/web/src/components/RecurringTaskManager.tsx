@@ -321,7 +321,20 @@ function RecurringTaskEditor({
   const [advanceDays, setAdvanceDays] = useState(String(task.rule.advanceDays));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [discard, setDiscard] = useState(false);
   const operation = useOperation();
+  const changed =
+    title !== task.template.title ||
+    description !== task.template.description ||
+    priority !== task.template.priority ||
+    assigneeId !== (task.template.assigneeId ?? "") ||
+    advanceDays !== String(task.rule.advanceDays);
+  // Like the memo and new-task forms, closing with changes asks first.
+  function close() {
+    if (busy) return;
+    if (changed) setDiscard(true);
+    else onClose();
+  }
   const people = snapshot.people.filter(
     (person) => person.projectId === task.projectId,
   );
@@ -355,88 +368,98 @@ function RecurringTaskEditor({
     }
   }
   return (
-    <Modal
-      title="定期タスクを編集"
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <form className="modal-body stack-form" onSubmit={save}>
-        <p className="form-hint">
-          これから追加するタスクに反映します。追加済みのタスクは変わりません。期限と繰り返しの間隔を変えるときは、設定を削除して作り直してください（
-          {recurrenceLabel(task.rule)}）。
-        </p>
-        <Field label="タイトル">
-          <input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={200}
-            required
-            disabled={disabled || busy}
-          />
-        </Field>
-        <Field label="説明">
-          <textarea
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            rows={5}
-            maxLength={10000}
-            disabled={disabled || busy}
-          />
-        </Field>
-        <Field label="優先度">
-          <select
-            value={priority}
-            onChange={(event) => setPriority(event.target.value as Priority)}
-            disabled={disabled || busy}
-          >
-            {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="担当者">
-          <select
-            value={assigneeId}
-            onChange={(event) => setAssigneeId(event.target.value)}
-            disabled={disabled || busy}
-          >
-            <option value="">未割り当て</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="期限の何日前に追加するか">
-          <input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={365}
-            value={advanceDays}
-            onChange={(event) => setAdvanceDays(event.target.value)}
-            required
-            disabled={disabled || busy}
-          />
-        </Field>
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
+    <>
+      <Modal title="定期タスクを編集" onClose={close}>
+        <form className="modal-body stack-form" onSubmit={save}>
+          <p className="form-hint">
+            これから追加するタスクに反映します。追加済みのタスクは変わりません。期限と繰り返しの間隔を変えるときは、設定を削除して作り直してください（
+            {recurrenceLabel(task.rule)}）。
           </p>
-        )}
-        <div className="form-actions">
-          <Button variant="outline" disabled={busy} onClick={onClose}>
-            キャンセル
-          </Button>
-          <Button type="submit" disabled={disabled || busy}>
-            {busy ? "保存中…" : "保存する"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+          <Field label="タイトル">
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={200}
+              required
+              disabled={disabled || busy}
+            />
+          </Field>
+          <Field label="説明">
+            <textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              rows={5}
+              maxLength={10000}
+              disabled={disabled || busy}
+            />
+          </Field>
+          <Field label="優先度">
+            <select
+              value={priority}
+              onChange={(event) => setPriority(event.target.value as Priority)}
+              disabled={disabled || busy}
+            >
+              {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="担当者">
+            <select
+              value={assigneeId}
+              onChange={(event) => setAssigneeId(event.target.value)}
+              disabled={disabled || busy}
+            >
+              <option value="">未割り当て</option>
+              {people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="期限の何日前に追加するか">
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={365}
+              value={advanceDays}
+              onChange={(event) => setAdvanceDays(event.target.value)}
+              required
+              disabled={disabled || busy}
+            />
+          </Field>
+          {error && (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          )}
+          <div className="form-actions">
+            <Button variant="outline" disabled={busy} onClick={close}>
+              キャンセル
+            </Button>
+            <Button type="submit" disabled={disabled || busy}>
+              {busy ? "保存中…" : "保存する"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+      {discard && (
+        <Modal title="未保存の変更" onClose={() => setDiscard(false)}>
+          <div className="modal-body stack-form">
+            <p>変更を保存せずに閉じますか？</p>
+            <div className="form-actions">
+              <Button variant="outline" onClick={() => setDiscard(false)}>
+                編集を続ける
+              </Button>
+              <Button onClick={onClose}>保存せずに閉じる</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
