@@ -1,0 +1,285 @@
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, expect, it, vi } from "vitest";
+
+type Props = {
+  children?: ReactNode;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+};
+const state = vi.hoisted(() => ({
+  index: 0,
+  refIndex: 0,
+  values: [] as unknown[],
+  refs: [] as Array<{ current: unknown }>,
+  effects: [] as Array<() => undefined | (() => void)>,
+  buttons: new Map<string, Props>(),
+  user: "owner",
+  online: true,
+  key: "owner" as string | null,
+  read: vi.fn(),
+  configure: vi.fn(async () => {}),
+  time: "initial",
+  setting: { enabled: false, inherited: false, version: 1 },
+  readSetting: vi.fn(),
+  saveSetting: vi.fn(),
+  publish: vi.fn(async () => {}),
+}));
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useCallback: (callback: unknown) => callback,
+  useEffect: (effect: () => undefined | (() => void)) => {
+    state.effects.push(effect);
+  },
+  useRef: <T>(initial: T) => {
+    const index = state.refIndex++;
+    state.refs[index] ??= { current: initial };
+    return state.refs[index];
+  },
+  useState: <T>(initial: T) => {
+    const index = state.index++;
+    if (!(index in state.values)) state.values[index] = initial;
+    return [
+      state.values[index],
+      (next: T | ((previous: T) => T)) => {
+        state.values[index] =
+          typeof next === "function"
+            ? (next as (previous: T) => T)(state.values[index] as T)
+            : next;
+      },
+    ];
+  },
+}));
+function host({ children }: Props) {
+  return createElement("div", {}, children);
+}
+vi.mock("react-native", () => ({
+  View: host,
+  Text: host,
+  ScrollView: host,
+  ActivityIndicator: () => null,
+  Alert: { alert: vi.fn() },
+  Platform: { OS: "ios" },
+  StyleSheet: { create: <T>(styles: T) => styles },
+  Pressable: (props: Props) => {
+    state.buttons.set(
+      props.accessibilityLabel ??
+        renderToStaticMarkup(createElement(host, {}, props.children)).replace(
+          /<[^>]*>/g,
+          "",
+        ),
+      props,
+    );
+    return createElement(host, {}, props.children);
+  },
+}));
+vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: host }));
+vi.mock("expo-router", () => ({
+  router: {},
+  useLocalSearchParams: () => ({}),
+}));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "fake-operation" }));
+vi.mock("../apps/native/src/lib/api", () => ({
+  api: {
+    widgets: { read: state.read, configure: state.configure },
+    notifications: {
+      completionProject: state.readSetting,
+      saveCompletionProject: state.saveSetting,
+    },
+  },
+  errorMessage: String,
+}));
+vi.mock("../apps/native/src/lib/widgets.ios", () => ({
+  publishUserWidgets: state.publish,
+  requestAddWidget: async () => false,
+}));
+vi.mock("../apps/native/src/lib/widgets-data", () => ({
+  widgetDisplayData: (value: unknown) => value,
+  widgetPayload: (value: unknown) => value,
+}));
+vi.mock("../apps/native/src/components/WidgetPreview", () => ({
+  WidgetPreview: ({ slot }: { slot: { days: unknown[] } }) =>
+    createElement("span", {}, JSON.stringify(slot.days)),
+}));
+vi.mock("../apps/native/src/lib/theme", () => ({
+  useThemedStyles: (create: (colors: object) => unknown) => ({
+    styles: create({}),
+    colors: {},
+  }),
+}));
+vi.mock("../apps/native/src/lib/workspace", () => ({
+  useWorkspace: () => ({
+    userId: state.user,
+    online: state.online,
+    editable: state.online,
+    authInvalid: false,
+    data: {
+      serverTime: state.time,
+      projects: [{ id: "project-web", name: "制作" }],
+    },
+    refresh: async () => true,
+  }),
+}));
+const routePath = "../apps/native/src/app/widgets";
+const { default: WidgetsRoute } = await import(routePath);
+const completionPath =
+  "../apps/native/src/components/CompletionNotificationSetting";
+const { CompletionNotificationSetting } = await import(completionPath);
+const slot = {
+  slot: 1,
+  kind: "calendar",
+  projectId: null,
+  assignee: "all",
+  period: "all",
+  priority: "all",
+  title: "前のアカウントのカレンダー",
+  tasks: [],
+  days: [{ date: "2026-10-01", count: 731 }],
+};
+const data = { updatedAt: "2026-10-01T00:00:00Z", slots: [slot] };
+function render() {
+  state.index = state.refIndex = 0;
+  state.effects = [];
+  state.buttons.clear();
+  const element = WidgetsRoute();
+  if (element.key !== state.key) {
+    state.key = element.key;
+    state.values = [];
+    state.refs = [];
+  }
+  return renderToStaticMarkup(element);
+}
+beforeEach(() => {
+  state.user = "owner";
+  state.online = true;
+  state.key = "owner";
+  state.values = [data, { 1: { ...slot } }, false, null];
+  state.refs = [];
+  state.read.mockReset().mockResolvedValue(data);
+  state.configure.mockReset().mockResolvedValue(undefined);
+  state.time = "initial";
+  state.setting = { enabled: false, inherited: false, version: 1 };
+  state.readSetting.mockReset().mockImplementation(async () => state.setting);
+  state.saveSetting.mockReset();
+  state.publish.mockReset().mockResolvedValue(undefined);
+});
+
+it("discards the previous account's widget state before rendering another account", () => {
+  expect(render()).toContain("731");
+  state.user = "another-user";
+  const html = render();
+  expect(state.key).toBe("another-user");
+  expect(html).not.toContain("731");
+  expect(html).not.toContain(slot.title);
+});
+
+it("preserves unsaved widget choices when reconnecting reloads saved settings", async () => {
+  render();
+  state.buttons.get("種類: カレンダー ›")?.onPress?.();
+  state.online = false;
+  render();
+  state.online = true;
+  render();
+  state.effects[1]();
+  await vi.waitFor(() => expect(state.read).toHaveBeenCalled());
+  expect(render()).toContain("種類: プロジェクト");
+});
+
+it("does not discard edits made while an older widget save is still pending", async () => {
+  let release = () => {};
+  state.configure.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  render();
+  state.buttons.get("種類: カレンダー ›")?.onPress?.();
+  render();
+  state.buttons.get("保存して反映")?.onPress?.();
+  await vi.waitFor(() => expect(state.configure).toHaveBeenCalled());
+  state.buttons.get("期間: すべて ›")?.onPress?.();
+  release();
+  await vi.waitFor(() => expect(state.values[2]).toBe(false));
+  render();
+  state.buttons.get("更新")?.onPress?.();
+  await vi.waitFor(() => expect(state.read).toHaveBeenCalledTimes(2));
+  expect(render()).toContain("期間: 今日");
+});
+
+it("ignores a background read that finishes after newer widget settings were saved", async () => {
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  state.read.mockImplementationOnce(async () => {
+    await waiting;
+    return data;
+  });
+  render();
+  state.buttons.get("更新")?.onPress?.();
+  await vi.waitFor(() => expect(state.read).toHaveBeenCalledTimes(1));
+  state.buttons.get("種類: カレンダー ›")?.onPress?.();
+  render();
+  state.buttons.get("保存して反映")?.onPress?.();
+  await vi.waitFor(() => expect(state.values[2]).toBe(false));
+  release();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(render()).toContain("種類: プロジェクト");
+});
+
+it("reloads a completion preference when a workspace update arrives during its save", async () => {
+  state.values = [state.setting, false, null, null];
+  const renderSetting = () => {
+    state.index = state.refIndex = 0;
+    state.effects = [];
+    state.buttons.clear();
+    return renderToStaticMarkup(
+      createElement(CompletionNotificationSetting, {
+        target: { projectId: "project-web" },
+      }),
+    );
+  };
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  state.saveSetting.mockImplementationOnce(async () => {
+    await waiting;
+    state.setting = { enabled: true, inherited: false, version: 2 };
+    return state.setting;
+  });
+  renderSetting();
+  const cleanup = state.effects[1]();
+  await vi.waitFor(() => expect(state.values[1]).toBe(false));
+  renderSetting();
+  state.buttons.get("タスクの完了を通知する")?.onPress?.();
+  await vi.waitFor(() => expect(state.saveSetting).toHaveBeenCalled());
+  if (typeof cleanup === "function") cleanup();
+  state.time = "updated-while-saving";
+  renderSetting();
+  state.effects[1]();
+  release();
+  await vi.waitFor(() => expect(state.readSetting).toHaveBeenCalledTimes(2));
+  expect(state.values[0]).toMatchObject({ enabled: true, version: 2 });
+});
+
+it("publishes saved widgets even when a manual refresh runs during configuration", async () => {
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  state.configure.mockImplementationOnce(() => waiting);
+  render();
+  state.buttons.get("種類: カレンダー ›")?.onPress?.();
+  render();
+  state.buttons.get("保存して反映")?.onPress?.();
+  await vi.waitFor(() => expect(state.configure).toHaveBeenCalled());
+  state.buttons.get("更新")?.onPress?.();
+  await vi.waitFor(() => expect(state.read).toHaveBeenCalledTimes(1));
+  release();
+  await vi.waitFor(() => expect(state.values[2]).toBe(false));
+  expect(state.read).toHaveBeenCalledTimes(2);
+  expect(state.publish).toHaveBeenCalledTimes(1);
+});

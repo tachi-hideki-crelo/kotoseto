@@ -155,7 +155,7 @@ export default function TimelineView({
                       task={task}
                       disabled={disabled}
                       onToggle={() =>
-                        void onChange(task, {
+                        onChange(task, {
                           status: task.status === "done" ? "todo" : "done",
                         })
                       }
@@ -231,7 +231,7 @@ export default function TimelineView({
                   task={task}
                   disabled={disabled}
                   onToggle={() =>
-                    void onChange(task, {
+                    onChange(task, {
                       status: task.status === "done" ? "todo" : "done",
                     })
                   }

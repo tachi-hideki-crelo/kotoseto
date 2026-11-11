@@ -323,6 +323,7 @@ class CompleteWidgetTaskAction : ActionCallback {
   override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
     val slot = parameters[widgetSlotKey] ?: return
     val taskId = parameters[widgetTaskKey] ?: return
+    val owner: String; val operation: String
     snapshotLock.withLock {
       val session = readSession(context)
       if (session == null) { toast(context, "アプリを開いて同期してください"); updateWidgets(context); return }
@@ -334,12 +335,15 @@ class CompleteWidgetTaskAction : ActionCallback {
         val item = slots.getJSONObject(i); val tasks = item.optJSONArray("tasks") ?: continue
         for (j in 0 until tasks.length()) if (tasks.getJSONObject(j).optString("id") == taskId) scope.put(item.optInt("slot").toString(), slotFingerprint(item))
       }
-      val operation = UUID.randomUUID().toString()
-      writeTaskFeedback(context, taskId, JSONObject().put("ownerId", session.getString("userId")).put("operationId", operation)
+      owner = session.getString("userId"); operation = UUID.randomUUID().toString()
+      writeTaskFeedback(context, taskId, JSONObject().put("ownerId", owner).put("operationId", operation)
         .put("phase", "pending").put("title", task.title).put("slotConfigs", scope).put("expiresAt", System.currentTimeMillis() + 300000))
-      WorkManager.getInstance(context).enqueueUniqueWork("kotoseto-complete-${session.getString("userId")}-$taskId", ExistingWorkPolicy.REPLACE,
-        OneTimeWorkRequestBuilder<KotosetoCompleteTaskWorker>().setInputData(workDataOf("taskId" to taskId, "ownerId" to session.getString("userId"), "operationId" to operation)).addTag(actionWorkTag).build())
     }
+    // Draw the check on the tapped widget first: scheduling the work and redrawing
+    // the other widgets come after, so the box changes as soon as possible.
+    try { updateTappedWidget(context, glanceId) } catch (error: CancellationException) { throw error } catch (_: Exception) { Log.w("KotosetoWidget", "tapped_widget_update_failed") }
+    WorkManager.getInstance(context).enqueueUniqueWork("kotoseto-complete-$owner-$taskId", ExistingWorkPolicy.REPLACE,
+      OneTimeWorkRequestBuilder<KotosetoCompleteTaskWorker>().setInputData(workDataOf("taskId" to taskId, "ownerId" to owner, "operationId" to operation)).addTag(actionWorkTag).build())
     updateWidgets(context)
   }
 }

@@ -172,25 +172,46 @@ export function StatusBadge({ status }: { status: Status }) {
     </span>
   );
 }
+// The mark changes on the tap itself. The save and the refresh that follows can
+// take a moment, and an unchanged box reads as a missed tap. The guess is
+// dropped when the write settles (the refreshed task shows the saved state, or
+// the old one after a failure) and whenever the task itself changes.
 export function TaskCheck({
   task,
   onToggle,
   disabled,
 }: {
   task: Task;
-  onToggle: () => void;
+  onToggle: () => unknown;
   disabled: boolean;
 }) {
+  const [optimistic, setOptimistic] = useState<{
+    version: number;
+    done: boolean;
+  } | null>(null);
+  const done =
+    optimistic && optimistic.version === task.version
+      ? optimistic.done
+      : task.status === "done";
   return (
     <button
       type="button"
-      className={`task-check ${task.status === "done" ? "checked" : ""}`}
-      aria-pressed={task.status === "done"}
-      aria-label={`${task.title}を${task.status === "done" ? "未着手に戻す" : "完了にする"}`}
-      onClick={onToggle}
+      className={`task-check ${done ? "checked" : ""}`}
+      aria-pressed={done}
+      aria-label={`${task.title}を${done ? "未着手に戻す" : "完了にする"}`}
+      onClick={() => {
+        if (optimistic && optimistic.version === task.version) return;
+        const guess = { version: task.version, done: task.status !== "done" };
+        setOptimistic(guess);
+        const result = onToggle();
+        const settle = () =>
+          setOptimistic((current) => (current === guess ? null : current));
+        if (result instanceof Promise) void result.finally(settle);
+        else settle();
+      }}
       disabled={disabled}
     >
-      {task.status === "done" && <Check size={12} />}
+      {done && <Check size={12} />}
     </button>
   );
 }
@@ -216,6 +237,7 @@ export function Modal({
   drawer = false,
   wide = false,
   closeOnBackdrop = true,
+  onBackdrop,
 }: {
   title: string;
   children: ReactNode;
@@ -223,6 +245,8 @@ export function Modal({
   drawer?: boolean;
   wide?: boolean;
   closeOnBackdrop?: boolean;
+  // A click outside the dialog runs this instead of onClose (for example, to save).
+  onBackdrop?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdropPress = useRef(false);
@@ -277,7 +301,7 @@ export function Modal({
           event.button === 0 &&
           isBackdrop(event);
         backdropPress.current = false;
-        if (shouldClose) onClose();
+        if (shouldClose) (onBackdrop ?? onClose)();
       }}
       onKeyDown={(event) => {
         if (

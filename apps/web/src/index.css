@@ -2116,7 +2116,8 @@ dialog::backdrop {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.task-delete-actions {
+.task-delete-actions,
+.form-actions {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -2153,6 +2154,17 @@ dialog::backdrop {
 }
 .dialog-actions > .primary-button {
   margin-left: auto;
+}
+/* The task form scrolls inside its drawer; keep the save row in reach at the
+   bottom instead of after every field. The negative margins stretch its
+   background over the form padding so fields scroll out of sight under it. */
+.task-form > .dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 5px -24px -24px;
+  padding: 16px 24px 20px;
+  background: var(--card);
 }
 .delete-button {
   color: var(--destructive);
@@ -2978,6 +2990,33 @@ dialog::backdrop {
   color: var(--foreground);
   background: var(--background);
 }
+.password-field {
+  position: relative;
+}
+.auth-panel .password-field input {
+  padding-right: 52px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+.password-toggle:hover {
+  color: var(--foreground);
+}
+.password-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
 .auth-panel input:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -3550,6 +3589,11 @@ dialog::backdrop {
   }
   .dialog-actions {
     gap: 8px;
+  }
+  .task-form > .dialog-actions {
+    bottom: 0;
+    margin: 5px -18px -20px;
+    padding: 14px 18px 16px;
   }
   .dialog-actions .save-note {
     font-size: 10px;
@@ -4620,6 +4664,15 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.recurring-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.recurring-heading h3 {
+  flex: 1 1 100%;
 }
 .recurring-item h3 {
   margin: 0;

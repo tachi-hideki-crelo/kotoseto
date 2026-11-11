@@ -1,8 +1,11 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
+  PRIORITY_LABELS,
+  type Priority,
   type RecurringTask,
   recurrenceDates,
   recurrenceLabel,
+  recurringTaskEditSchema,
   type Snapshot,
 } from "@taskroom/shared";
 import { ChevronLeft } from "lucide-react";
@@ -30,6 +33,7 @@ export default function RecurringTaskManager({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<RecurringTask | null>(null);
+  const [editing, setEditing] = useState<RecurringTask | null>(null);
   const pending = useRef(false);
   const operation = useOperation();
   const listing = useInfiniteQuery({
@@ -209,6 +213,18 @@ export default function RecurringTaskManager({
                             disabled={!!busy || listing.isFetching}
                             onClick={() => {
                               setError(null);
+                              setNotice(null);
+                              setEditing(task);
+                            }}
+                          >
+                            編集
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={!!busy || listing.isFetching}
+                            onClick={() => {
+                              setError(null);
                               setDeleting(task);
                             }}
                           >
@@ -248,6 +264,22 @@ export default function RecurringTaskManager({
           )}
         </div>
       </Modal>
+      {editing && (
+        <RecurringTaskEditor
+          key={`${editing.id}:${editing.version}`}
+          task={editing}
+          snapshot={snapshot}
+          disabled={disabled}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            setNotice(
+              "定期タスクを更新しました。これから追加するタスクに反映します。",
+            );
+            await Promise.all([listing.refetch(), onRefresh()]);
+          }}
+        />
+      )}
       {deleting && (
         <ConfirmAction
           title="定期タスクの設定を削除"
@@ -265,5 +297,146 @@ export default function RecurringTaskManager({
         </ConfirmAction>
       )}
     </>
+  );
+}
+
+// Edits what the schedule adds from now on. Tasks already added keep their content.
+function RecurringTaskEditor({
+  task,
+  snapshot,
+  disabled,
+  onClose,
+  onSaved,
+}: {
+  task: RecurringTask;
+  snapshot: Snapshot;
+  disabled: boolean;
+  onClose: () => void;
+  onSaved: () => Promise<unknown>;
+}) {
+  const [title, setTitle] = useState(task.template.title);
+  const [description, setDescription] = useState(task.template.description);
+  const [priority, setPriority] = useState<Priority>(task.template.priority);
+  const [assigneeId, setAssigneeId] = useState(task.template.assigneeId ?? "");
+  const [advanceDays, setAdvanceDays] = useState(String(task.rule.advanceDays));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const operation = useOperation();
+  const people = snapshot.people.filter(
+    (person) => person.projectId === task.projectId,
+  );
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (disabled || busy) return;
+    const parsed = recurringTaskEditSchema.safeParse({
+      title,
+      description,
+      priority,
+      assigneeId: assigneeId || null,
+      advanceDays: advanceDays.trim() === "" ? Number.NaN : Number(advanceDays),
+    });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
+      return;
+    }
+    const input = { ...parsed.data, id: task.id, version: task.version };
+    setBusy(true);
+    setError(null);
+    try {
+      await api.recurringTasks.update({
+        ...input,
+        operationId: operation(input),
+      });
+      await onSaved();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title="定期タスクを編集"
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <form className="modal-body stack-form" onSubmit={save}>
+        <p className="form-hint">
+          これから追加するタスクに反映します。追加済みのタスクは変わりません。期限と繰り返しの間隔を変えるときは、設定を削除して作り直してください（
+          {recurrenceLabel(task.rule)}）。
+        </p>
+        <Field label="タイトル">
+          <input
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            maxLength={200}
+            required
+            disabled={disabled || busy}
+          />
+        </Field>
+        <Field label="説明">
+          <textarea
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            rows={5}
+            maxLength={10000}
+            disabled={disabled || busy}
+          />
+        </Field>
+        <Field label="優先度">
+          <select
+            value={priority}
+            onChange={(event) => setPriority(event.target.value as Priority)}
+            disabled={disabled || busy}
+          >
+            {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="担当者">
+          <select
+            value={assigneeId}
+            onChange={(event) => setAssigneeId(event.target.value)}
+            disabled={disabled || busy}
+          >
+            <option value="">未割り当て</option>
+            {people.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="期限の何日前に追加するか">
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={365}
+            value={advanceDays}
+            onChange={(event) => setAdvanceDays(event.target.value)}
+            required
+            disabled={disabled || busy}
+          />
+        </Field>
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            キャンセル
+          </Button>
+          <Button type="submit" disabled={disabled || busy}>
+            {busy ? "保存中…" : "保存する"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

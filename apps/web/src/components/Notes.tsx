@@ -259,13 +259,26 @@ function NoteEditor({
   const saveButton = useSingleTapSubmit();
   const dirty = title !== (base?.title ?? "") || body !== (base?.body ?? "");
   const conflict = !!error;
+  const canSave = !disabled && (!!title.trim() || !!body.trim());
   function close() {
     if (busy) return;
     if (dirty) setDiscard(true);
     else onClose();
   }
+  // A click outside the editor keeps the changes: it saves and closes. When
+  // the note cannot be saved (offline, emptied, or a save just failed, such as
+  // after an edit on another device), ask before dropping them instead.
+  function closeFromBackdrop() {
+    if (busy) return;
+    if (!dirty) onClose();
+    else if (canSave && !error) void persist();
+    else setDiscard(true);
+  }
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    await persist();
+  }
+  async function persist() {
     if (disabled || busy) return;
     const parsed = noteFieldsSchema.safeParse({ title, body });
     if (!parsed.success) {
@@ -387,7 +400,12 @@ function NoteEditor({
     );
   return (
     <>
-      <Modal title={base ? "メモの編集" : "新しいメモ"} drawer onClose={close}>
+      <Modal
+        title={base ? "メモの編集" : "新しいメモ"}
+        drawer
+        onClose={close}
+        onBackdrop={closeFromBackdrop}
+      >
         <form className="note-editor" onSubmit={save}>
           <p className="note-private">
             <LockKeyhole size={14} />
@@ -519,29 +537,33 @@ function NoteEditor({
       </Modal>
       {discard && (
         <Modal title="未保存の変更" onClose={() => setDiscard(false)}>
-          <p>変更を保存せずにメモを閉じますか？</p>
-          <div className="form-actions">
-            <Button variant="outline" onClick={() => setDiscard(false)}>
-              編集を続ける
-            </Button>
-            <Button onClick={onClose}>保存せずに閉じる</Button>
+          <div className="modal-body stack-form">
+            <p>変更を保存せずにメモを閉じますか？</p>
+            <div className="form-actions">
+              <Button variant="outline" onClick={() => setDiscard(false)}>
+                編集を続ける
+              </Button>
+              <Button onClick={onClose}>保存せずに閉じる</Button>
+            </div>
           </div>
         </Modal>
       )}
       {deleting && (
         <Modal title="メモを削除" onClose={() => !busy && setDeleting(false)}>
-          <p>このメモを削除します。変換したタスクは残ります。</p>
-          <div className="form-actions">
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => setDeleting(false)}
-            >
-              キャンセル
-            </Button>
-            <Button disabled={busy} onClick={() => void remove()}>
-              メモを削除する
-            </Button>
+          <div className="modal-body stack-form">
+            <p>このメモを削除します。変換したタスクは残ります。</p>
+            <div className="form-actions">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => setDeleting(false)}
+              >
+                キャンセル
+              </Button>
+              <Button disabled={busy} onClick={() => void remove()}>
+                メモを削除する
+              </Button>
+            </div>
           </div>
         </Modal>
       )}

@@ -530,6 +530,15 @@ internal suspend fun updateWidgets(context: Context) {
   for (widget in listOf(KotosetoGlanceWidget1(), KotosetoGlanceWidget2(), KotosetoGlanceWidget3(), KotosetoGlanceWidget4())) widget.updateAll(context)
 }
 
+// Redraws only the widget that was tapped, ahead of updateWidgets for the rest.
+internal suspend fun updateTappedWidget(context: Context, glanceId: GlanceId) {
+  snapshotRevision.update { it + 1 }
+  val manager = GlanceAppWidgetManager(context)
+  for (widget in listOf(KotosetoGlanceWidget1(), KotosetoGlanceWidget2(), KotosetoGlanceWidget3(), KotosetoGlanceWidget4())) {
+    if (glanceId in manager.getGlanceIds(widget.javaClass)) { widget.update(context, glanceId); return }
+  }
+}
+
 private fun previewWork(delay: Long) = OneTimeWorkRequestBuilder<KotosetoPreviewWorker>()
   .setInitialDelay(delay.coerceAtLeast(0), TimeUnit.MILLISECONDS)
   .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 31, TimeUnit.MINUTES).build()

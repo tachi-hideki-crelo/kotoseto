@@ -15,11 +15,14 @@ export function ModalSheet({
   title,
   visible,
   onClose,
+  onBackdrop,
   children,
 }: {
   title: string;
   visible: boolean;
   onClose: () => void;
+  // A tap outside the sheet runs this instead of onClose (for example, to save).
+  onBackdrop?: () => void;
   children: ReactNode;
 }) {
   const { styles } = useThemedStyles(createStyles);
@@ -43,7 +46,7 @@ export function ModalSheet({
           style={StyleSheet.absoluteFill}
           accessibilityRole="button"
           accessibilityLabel={`${title}を閉じる`}
-          onPress={onClose}
+          onPress={onBackdrop ?? onClose}
         />
         <View style={styles.panel} accessibilityViewIsModal>
           <View style={styles.header}>

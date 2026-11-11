@@ -11,10 +11,12 @@ import {
   taskCreationSchema,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { usePreventRemove } from "expo-router/react-navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -142,15 +144,17 @@ function TaskEditor({ params }: { params: RouteParams }) {
   );
   const [status, setStatus] = useState<Status>(task?.status ?? "todo");
   const requestedPriority = prioritySchema.safeParse(params.priority);
+  const initialPriority: Priority =
+    !editing && requestedPriority.success ? requestedPriority.data : "none";
+  const initialAssigneeId =
+    !editing && idSchema.safeParse(params.assigneeId).success
+      ? (params.assigneeId ?? null)
+      : null;
   const [priority, setPriority] = useState<Priority>(
-    task?.priority ??
-      (!editing && requestedPriority.success ? requestedPriority.data : "none"),
+    task?.priority ?? initialPriority,
   );
   const [assigneeId, setAssigneeId] = useState(
-    task?.assigneeId ??
-      (!editing && idSchema.safeParse(params.assigneeId).success
-        ? (params.assigneeId ?? null)
-        : null),
+    task?.assigneeId ?? initialAssigneeId,
   );
   const initialDueDate =
     deadlineInput(task) ||
@@ -186,6 +190,44 @@ function TaskEditor({ params }: { params: RouteParams }) {
       task || (!editing && snapshot && (!params.sourceMessageId || source)),
     ),
   );
+  // Leaving a new task with input asks first: the back button, the swipe
+  // and the Android back key all go through this. A finished save skips it.
+  const navigation = useNavigation();
+  const leaving = useRef(false);
+  const unsavedNewTask =
+    !editing &&
+    (title !== draft.title ||
+      description !== draft.description ||
+      status !== "todo" ||
+      priority !== initialPriority ||
+      assigneeId !== initialAssigneeId ||
+      dueDate !== initialDueDate ||
+      dueTime !== "" ||
+      startDate !== "" ||
+      startTime !== "" ||
+      recurrence !== null ||
+      completionNotificationOverride !== undefined ||
+      addedFiles.length > 0 ||
+      removedIds.length > 0 ||
+      chosenProjectId !== params.projectId);
+  usePreventRemove(unsavedNewTask, ({ data }) => {
+    if (leaving.current) {
+      navigation.dispatch(data.action);
+      return;
+    }
+    Alert.alert(
+      "未保存の変更",
+      "入力した内容を保存せずにタスクの作成をやめますか？",
+      [
+        { text: "編集を続ける", style: "cancel" },
+        {
+          text: "保存せずに閉じる",
+          style: "destructive",
+          onPress: () => navigation.dispatch(data.action),
+        },
+      ],
+    );
+  });
 
   useEffect(() => {
     if (
@@ -422,6 +464,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       }
       pendingSave.current = null;
       await workspace.refresh(true);
+      leaving.current = true;
       router.back();
     } catch (cause) {
       if (
@@ -701,7 +744,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
         )}
         {task?.recurringTaskId && (
           <Text style={styles.note}>
-            定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は設定の「定期タスクの管理」から停止・再開できます。
+            定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は設定の「定期タスクの管理」から編集・停止・再開できます。
           </Text>
         )}
         {task ? (
@@ -810,34 +853,39 @@ function TaskEditor({ params }: { params: RouteParams }) {
           タスクの添付は完了後7日間保存します。チャットから引き継いだファイルもタスク側で保持します。
         </Text>
         {error && <Text style={styles.error}>{error}</Text>}
-        <Pressable
-          accessibilityRole="button"
-          disabled={
-            !workspace.editable ||
-            busy ||
-            uploading ||
-            conflict ||
-            Boolean(params.sourceMessageId && !source)
-          }
-          onPress={() => void save()}
-          style={[
-            styles.save,
-            (!workspace.editable ||
+      </ScrollView>
+      {/* The save button stays at the bottom, in reach without scrolling. */}
+      <View style={styles.footer}>
+        <View style={ipadContentWidth(720)}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={
+              !workspace.editable ||
               busy ||
               uploading ||
               conflict ||
-              (params.sourceMessageId && !source)) &&
-              styles.disabled,
-          ]}
-        >
-          <Text style={styles.saveText}>{busy ? "保存中…" : "保存する"}</Text>
-        </Pressable>
-        {!workspace.editable && (
-          <Text style={styles.note}>
-            オフラインや接続エラーの間は閲覧のみです。
-          </Text>
-        )}
-      </ScrollView>
+              Boolean(params.sourceMessageId && !source)
+            }
+            onPress={() => void save()}
+            style={[
+              styles.save,
+              (!workspace.editable ||
+                busy ||
+                uploading ||
+                conflict ||
+                (params.sourceMessageId && !source)) &&
+                styles.disabled,
+            ]}
+          >
+            <Text style={styles.saveText}>{busy ? "保存中…" : "保存する"}</Text>
+          </Pressable>
+          {!workspace.editable && (
+            <Text style={styles.note}>
+              オフラインや接続エラーの間は閲覧のみです。
+            </Text>
+          )}
+        </View>
+      </View>
     </SafeAreaView>
   );
 }
@@ -917,12 +965,19 @@ const createStyles = (colors: AppColors) =>
       borderRadius: 8,
       backgroundColor: colors.secondary,
     },
+    footer: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 12,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      backgroundColor: colors.background,
+    },
     save: {
       backgroundColor: colors.primary,
       borderRadius: 14,
       alignItems: "center",
       padding: 15,
-      marginTop: 30,
     },
     saveText: {
       color: colors.primaryForeground,

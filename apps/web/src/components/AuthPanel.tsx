@@ -1,4 +1,5 @@
 import { AuthFlow, AuthRequestError } from "@taskroom/shared";
+import { Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   googleCallbackURL,
@@ -99,6 +100,7 @@ export function AuthPanel({
   );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(0);
@@ -290,21 +292,40 @@ export function AuthPanel({
                       ? "（10文字以上）"
                       : ""}
                   </label>
-                  <input
-                    id="auth-password"
-                    type="password"
-                    autoComplete={
-                      state.mode === "login"
-                        ? "current-password"
-                        : "new-password"
-                    }
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    minLength={state.mode === "login" ? undefined : 10}
-                    maxLength={128}
-                    required
-                    disabled={state.busy}
-                  />
+                  <div className="password-field">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete={
+                        state.mode === "login"
+                          ? "current-password"
+                          : "new-password"
+                      }
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      minLength={state.mode === "login" ? undefined : 10}
+                      maxLength={128}
+                      required
+                      disabled={state.busy}
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      aria-label="パスワードを表示"
+                      title={
+                        showPassword ? "パスワードを隠す" : "パスワードを表示"
+                      }
+                      aria-pressed={showPassword}
+                      aria-controls="auth-password"
+                      onClick={() => setShowPassword((value) => !value)}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden />
+                      ) : (
+                        <Eye size={18} aria-hidden />
+                      )}
+                    </button>
+                  </div>
                 </>
               )}
               {needsTurnstile && turnstileSiteKey && (
