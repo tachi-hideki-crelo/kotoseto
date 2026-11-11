@@ -112,8 +112,14 @@ export default function PushSettingsRoute() {
       } else if (await requestPushPermission()) {
         await enablePush(userId);
       } else {
+        // Only a settings screen that actually opened may finish the change later.
         enableOnReturn.current = true;
-        await openNotificationSettings();
+        try {
+          await openNotificationSettings();
+        } catch (cause) {
+          enableOnReturn.current = false;
+          throw cause;
+        }
       }
       const value = await isPushEnabled(userId);
       if (mounted.current && currentUser.current === userId) setEnabled(value);
