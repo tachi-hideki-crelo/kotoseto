@@ -144,8 +144,13 @@ test("a click outside the memo editor saves the memo and closes it", async ({
   await page.getByRole("button", { name: "メモを追加", exact: true }).click();
   await page.getByLabel("メモのタイトル", { exact: true }).fill(title);
   await page.getByLabel("メモの本文", { exact: true }).fill("本文");
-  // The editor is a drawer on the right; the left edge is the backdrop.
-  await page.mouse.click(20, 500);
+  // The editor is a drawer on the right; click the backdrop just left of it,
+  // at its vertical middle, whatever the viewport size.
+  const drawer = await page
+    .getByRole("dialog", { name: "新しいメモ", exact: true })
+    .boundingBox();
+  if (!drawer) throw new Error("Missing memo editor");
+  await page.mouse.click(drawer.x / 2, drawer.y + drawer.height / 2);
   await expect(page.getByText("メモを保存しました")).toBeVisible();
   await expect(page.getByLabel("メモのタイトル", { exact: true })).toBeHidden();
   expect((await client().notes.list({ query: title })).notes).toHaveLength(1);
