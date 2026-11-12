@@ -247,11 +247,23 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
       JSON.stringify({ event: "cleanup_revoke_oversized", count: oversized }),
     );
   if (!chosen.length) return;
+  // Only accounts whose stored tokens are still the ones read are deleted, so
+  // the tokens revoked below are the ones deleted. A token stored in between
+  // (a sign-in, a native-token call) keeps the account for the next run.
+  // Stored tokens are encrypted with a fresh IV, so every value is distinct.
+  const read = [""];
+  for (const id of chosen) {
+    const found = tokens.get(id);
+    if (!found) continue;
+    read.push(...found.google);
+    for (const row of found.apple)
+      read.push(row.refresh_token ?? row.access_token ?? "");
+  }
   const deleted = (
     await env.DB.prepare(
-      `DELETE FROM user WHERE id IN (SELECT value FROM json_each(?)) AND ${condition} RETURNING id`,
+      `DELETE FROM user WHERE id IN (SELECT value FROM json_each(?)) AND ${condition} AND NOT EXISTS(SELECT 1 FROM account a WHERE a.user_id=user.id AND a.provider_id IN ('google','apple') AND coalesce(a.refresh_token,a.access_token,'') NOT IN (SELECT value FROM json_each(?))) RETURNING id`,
     )
-      .bind(JSON.stringify(chosen), ...values)
+      .bind(JSON.stringify(chosen), ...values, JSON.stringify(read))
       .all<{ id: string }>()
   ).results.flatMap(({ id }) => {
     const found = tokens.get(id);

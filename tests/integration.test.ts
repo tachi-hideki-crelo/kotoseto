@@ -2914,6 +2914,60 @@ describe("never-confirmed account cleanup", () => {
         await cleanup(prefix);
       }
     });
+    it("keeps an account whose token was stored again after the read, for the next run", async () => {
+      const { cleanupUnconfirmedUsers } = await import(
+        "../apps/server/src/jobs"
+      );
+      const prefix = `rv-race-${op()}`;
+      const raced = await seed(prefix, "raced");
+      const other = await seed(prefix, "other", {
+        createdAt: now.getTime() - 29 * DAY,
+      });
+      const fresh = await encrypted(`${raced}-apple-refresh-2`);
+      // A sign-in or native-token call stores a new Apple token between the
+      // token read and the delete.
+      const racingDb = {
+        prepare: (query: string) => {
+          const statement = db.prepare(query);
+          if (!query.startsWith("DELETE FROM user")) return statement;
+          return {
+            bind: (...values: unknown[]) => ({
+              all: async <T>() => {
+                await db
+                  .prepare(
+                    "UPDATE account SET refresh_token=? WHERE user_id=? AND provider_id='apple'",
+                  )
+                  .bind(fresh, raced)
+                  .run();
+                return statement.bind(...values).all<T>();
+              },
+            }),
+          };
+        },
+      } as unknown as D1Database;
+      const seen = intercept();
+      try {
+        const secrets = await appleSecrets();
+        await cleanupUnconfirmedUsers({ ...env(secrets), DB: racingDb }, now);
+        expect(await exists(raced)).toBe(true);
+        expect(await exists(other)).toBe(false);
+        expect(seen.apple.map(({ token }) => token)).toEqual([
+          `${other}-apple-refresh`,
+        ]);
+        expect(seen.google).toEqual([`${other}-google-refresh`]);
+        // The next run reads the new token and revokes that one.
+        seen.apple.length = 0;
+        seen.google.length = 0;
+        await cleanupUnconfirmedUsers(env(secrets), now);
+        expect(await exists(raced)).toBe(false);
+        expect(seen.apple.map(({ token }) => token)).toEqual([
+          `${raced}-apple-refresh-2`,
+        ]);
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
     it("skips an account that alone exceeds the revoke budget, without holding back newer ones", async () => {
       const { cleanupUnconfirmedUsers, CLEANUP_REVOKE_FETCH_BUDGET } =
         await import("../apps/server/src/jobs");
