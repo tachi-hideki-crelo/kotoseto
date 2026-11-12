@@ -2,6 +2,13 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## Android 0.1.52: チェックの即時表示、メモの枠外保存、タスク作成の確認ほか（2026-11-12）
+
+- PR #89（タスク完了のチェックをすぐ表示（Android ウィジェットも）、メモを枠の外のタップで保存、タスク作成の途中で閉じるときの確認、作成ボタンを下に固定、ログイン画面のパスワード表示、プッシュ通知のオン・オフからスマホの通知設定を開く、定期タスクの編集）を含む。
+- Android `0.1.52` / versionCode `53` を、PR #89 のマージ後の main（`5abe0ba`）にバージョンの更新を足したコミット（`278b991`）から `eas build --local`（preview）で作成した。`:kotoseto-glance:testReleaseUnitTest` を含むビルドは成功した。署名証明書は配布中の 0.1.51 と同一（SHA-256 `e74f6219…375d`）、署名は v2 のみ。`aapt2 dump badging` の出力は、バージョンの行以外 0.1.51 と一致した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソースの一致を確かめた。同梱ソースの `TaskItem.tsx`・`Notes.tsx`・`ModalSheet.tsx`・`task/[id].tsx`・`AuthPanel.tsx`・`notification-settings.ts`・`push-settings.tsx`・`recurring-tasks.tsx` がリポジトリと一致し、接続先が本番で、ローカルの API を含まないことも確かめた。111,414,224 バイト、SHA-256 `0fd746bc044dd28cf2f73d9ea11a440d62a4b214f43111437a0c6a3b502a76d4`。
+- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.52-<sha256>.apk` へ登録し（持ち主が Cloudflare に再ログイン）、取得し直したファイルの SHA-256 が一致することを確かめた。配布情報は `scripts/create-native-release.mjs` で作った。`ANDROID_RELEASE` の切り替えは、この PR のマージ後の本番公開で行う。
+- 未確認: このビルドそのものの実機での動き。持ち主の Android 実機で 0.1.52 に更新したあと、ウィジェットのチェックの速さ、プッシュ通知の設定画面への移動、タスク作成画面で戻るときの確認を確かめる。iOS は未配布。
+
 ## Android 0.1.51: 通報とブロック、ログイン画面のキーボードの修正（2026-11-05。配布済み、実機で確認済み）
 
 - PR #80（通報とブロックのアプリの画面、Google の拒否の案内）、PR #82（ログイン画面のキーボード）、PR #75（新規登録の入力の案内）を含む。
