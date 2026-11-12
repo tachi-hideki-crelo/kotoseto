@@ -520,6 +520,8 @@ export async function deleteAccount(
   // concurrent native-token call may store a new Apple refresh token in
   // between; the guard then fails the batch, and it is retried once with the
   // tokens read again, so the token revoked afterwards is the one deleted.
+  // A changed plan (members, hosts) also fails the guard; its retry fails the
+  // same way and returns the usual conflict.
   for (let attempt = 0; !result; attempt++) {
     [tokens, appleAccounts] = await Promise.all([
       googleTokens(ctx),
