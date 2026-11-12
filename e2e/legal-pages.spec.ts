@@ -212,7 +212,7 @@ test("a suspended password sign-in shows the server's text", async ({
   );
   await page.goto("/");
   await page.getByLabel("メールアドレス").fill("suspended@example.test");
-  await page.getByLabel("パスワード").fill("test-only-password-42");
+  await page.locator("#auth-password").fill("test-only-password-42");
   await page.getByRole("button", { name: "メールアドレスでログイン" }).click();
   await expect(page.getByRole("alert")).toHaveText(SUSPENDED_MESSAGE);
 });

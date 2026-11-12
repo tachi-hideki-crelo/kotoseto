@@ -315,9 +315,9 @@ describe("native Google sign-in refusals", () => {
 });
 
 // The Android screen as it was before Sign in with Apple existed (captured at
-// the base commit with Google and email ready).
+// main 482035c with Google and email ready, password toggle included).
 const ANDROID_BEFORE_APPLE =
-  "<div><div><div><div><span>コトセト</span><span>チームの仕事を、ひとつの場所に。</span><div><span>G　Googleでログイン</span></div><div><div><span>ログイン</span></div><div><span>新規登録</span></div></div><span>メールアドレス</span><span>パスワード</span><div><span>メールアドレスでログイン</span></div><div><span>パスワードを忘れた方</span></div><span>はじめての方は「新規登録」から登録できます。</span><span>登録すると、<span>利用規約</span>と<span>プライバシーポリシー</span>に同意したことになります。</span></div></div></div></div>";
+  "<div><div><div><div><span>コトセト</span><span>チームの仕事を、ひとつの場所に。</span><div><span>G　Googleでログイン</span></div><div><div><span>ログイン</span></div><div><span>新規登録</span></div></div><span>メールアドレス</span><span>パスワード</span><div><div><span>表示</span></div></div><div><span>メールアドレスでログイン</span></div><div><span>パスワードを忘れた方</span></div><span>はじめての方は「新規登録」から登録できます。</span><span>登録すると、<span>利用規約</span>と<span>プライバシーポリシー</span>に同意したことになります。</span></div></div></div></div>";
 const APPLE_NOTE =
   "Apple でメールアドレスを非公開にすると、ほかの方法で登録したアカウントとは別のアカウントになります。";
 const READY = { googleReady: true, emailReady: true, appleReady: true };
