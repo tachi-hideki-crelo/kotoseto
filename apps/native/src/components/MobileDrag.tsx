@@ -64,6 +64,11 @@ interface DragContextValue {
 const DragContext = createContext<DragContextValue | null>(null);
 // Separate from DragContext, which changes on every hovered target.
 const DragActiveContext = createContext(false);
+// True while a control inside the page (a view's scroll knob) holds the
+// finger, so the page itself must not scroll under it. Each hold(true) must be
+// paired with one hold(false).
+const PageScrollHeldContext = createContext(false);
+const PageScrollHoldContext = createContext<(held: boolean) => void>(() => {});
 export function MobileDragProvider({ children }: PropsWithChildren) {
   const colors = useAppColors();
   const root = useRef<View>(null);
@@ -73,6 +78,13 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const offset = useRef(new Animated.ValueXY()).current;
   const [sourceKey, setSourceKey] = useState<string | null>(null);
   const [targetKey, setTargetKey] = useState<string | null>(null);
+  // Several controls may hold the page at once; it scrolls again when all let go.
+  const [pageScrollHolds, setPageScrollHolds] = useState(0);
+  const holdPageScroll = useCallback(
+    (held: boolean) =>
+      setPageScrollHolds((count) => Math.max(0, count + (held ? 1 : -1))),
+    [],
+  );
   const [preview, setPreview] = useState<{
     label: string;
     x: number;
@@ -265,47 +277,51 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   return (
     <DragContext.Provider value={context}>
       <DragActiveContext.Provider value={sourceKey !== null}>
-        <View
-          ref={root}
-          style={styles.root}
-          {...responder.panHandlers}
-          onTouchStart={(event) => {
-            if (event.nativeEvent.touches?.length > 1) cancel();
-          }}
-          onTouchEnd={() => finish(true)}
-          onTouchCancel={cancel}
-        >
-          {children}
-          {preview && (
-            <Animated.View
-              pointerEvents="none"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              testID="mobile-drag-preview"
-              style={[
-                styles.preview,
-                {
-                  left: preview.x,
-                  top: preview.y,
-                  width: preview.width,
-                  backgroundColor: colors.card,
-                  borderColor: colors.primary,
-                  transform: offset.getTranslateTransform(),
-                },
-              ]}
+        <PageScrollHoldContext.Provider value={holdPageScroll}>
+          <PageScrollHeldContext.Provider value={pageScrollHolds > 0}>
+            <View
+              ref={root}
+              style={styles.root}
+              {...responder.panHandlers}
+              onTouchStart={(event) => {
+                if (event.nativeEvent.touches?.length > 1) cancel();
+              }}
+              onTouchEnd={() => finish(true)}
+              onTouchCancel={cancel}
             >
-              <Text
-                numberOfLines={2}
-                style={{ color: colors.foreground, fontWeight: "700" }}
-              >
-                {preview.label}
-              </Text>
-              <Text style={{ color: colors.primary, fontSize: 11 }}>
-                移動中
-              </Text>
-            </Animated.View>
-          )}
-        </View>
+              {children}
+              {preview && (
+                <Animated.View
+                  pointerEvents="none"
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  testID="mobile-drag-preview"
+                  style={[
+                    styles.preview,
+                    {
+                      left: preview.x,
+                      top: preview.y,
+                      width: preview.width,
+                      backgroundColor: colors.card,
+                      borderColor: colors.primary,
+                      transform: offset.getTranslateTransform(),
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={2}
+                    style={{ color: colors.foreground, fontWeight: "700" }}
+                  >
+                    {preview.label}
+                  </Text>
+                  <Text style={{ color: colors.primary, fontSize: 11 }}>
+                    移動中
+                  </Text>
+                </Animated.View>
+              )}
+            </View>
+          </PageScrollHeldContext.Provider>
+        </PageScrollHoldContext.Provider>
       </DragActiveContext.Provider>
     </DragContext.Provider>
   );
@@ -314,6 +330,11 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
 // True while a task is being dragged, so the screen around it can hold still.
 export function useDragActive() {
   return useContext(DragActiveContext);
+}
+
+// Stops the page from scrolling while a control inside it follows the finger.
+export function usePageScrollHold() {
+  return useContext(PageScrollHoldContext);
 }
 
 export function DragHandle({
@@ -434,6 +455,7 @@ export function DragScrollView({
   ...props
 }: ScrollViewProps & { insetTop?: number }) {
   const drag = useContext(DragContext);
+  const pageScrollHeld = useContext(PageScrollHeldContext);
   const inset = useRef(insetTop);
   inset.current = insetTop;
   const node = useRef<ScrollView>(null);
@@ -466,7 +488,9 @@ export function DragScrollView({
       {...props}
       testID={props.testID ?? "mobile-drag-scroll"}
       ref={node}
-      scrollEnabled={!drag?.sourceKey && props.scrollEnabled !== false}
+      scrollEnabled={
+        !drag?.sourceKey && !pageScrollHeld && props.scrollEnabled !== false
+      }
       removeClippedSubviews={false}
       scrollEventThrottle={16}
       onLayout={(event) => {

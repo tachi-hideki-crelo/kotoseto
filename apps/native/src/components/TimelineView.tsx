@@ -11,12 +11,14 @@ import { router } from "expo-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
-import { COLLAPSED_LIMIT, nextLimit } from "../lib/view-limit";
+import { COLLAPSED_LIMIT, canPeekScroll, nextLimit } from "../lib/view-limit";
 import { DescriptionMark } from "./DescriptionMark";
+import { PeekTaskList, ScrollPeek, usePeekRendered } from "./ScrollPeek";
 import { ShowMore } from "./ShowMore";
 
 const dayWidth = 38,
-  labelWidth = 150;
+  labelWidth = 150,
+  rowHeight = 68;
 export function TimelineView({
   tasks,
   snapshot,
@@ -41,6 +43,19 @@ export function TimelineView({
     return span ? [{ task, span }] : [];
   });
   const unscheduled = tasks.filter((task) => !timelineRange(task));
+  // しまった状態で 4 件以上あるときは、日付の行と 3 件ぶんの高さに収め、
+  // 右側のツマミでスクロールして続きを見られるようにする。
+  const peek = canPeekScroll(rows.length, limit);
+  const [rendered, renderMore] = usePeekRendered();
+  const shownRows = rows.slice(0, peek ? rendered : limit);
+  // 窓の外にある行は、読み上げ機能から隠す（続きは「さらに表示」で読む）。
+  const hiddenRow = (index: number) =>
+    peek && index >= COLLAPSED_LIMIT
+      ? ({
+          accessibilityElementsHidden: true,
+          importantForAccessibility: "no-hide-descendants",
+        } as const)
+      : {};
   const today = tokyoDate();
   const scroll = useRef<ScrollView>(null);
   const initialOffset = Math.max(0, days.indexOf(today) - 1) * dayWidth;
@@ -98,111 +113,130 @@ export function TimelineView({
       <Text style={styles.hint}>
         開始から期限までの期間 · 横にスクロールできます
       </Text>
-      <View style={styles.timeline}>
-        <View style={{ width: labelWidth }}>
-          <View style={styles.label}>
-            <Text style={styles.hint}>タスク / プロジェクト</Text>
-          </View>
-          {rows.slice(0, limit).map(({ task, span }) => {
-            const project = projects.get(task.projectId),
-              color = project?.color ?? "#62866b";
-            return (
-              <Pressable
-                key={task.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${task.title}の詳細を開く`}
-                onPress={() => open(task)}
-                style={styles.label}
-              >
-                <View style={styles.titleRow}>
-                  <Text
-                    style={[
-                      styles.taskTitle,
-                      styles.titleText,
-                      task.status === "done" && styles.done,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {task.status === "done" ? "✓ " : ""}
-                    {task.title}
-                  </Text>
-                  <DescriptionMark task={task} />
-                </View>
-                <Text
-                  style={[styles.project, { borderLeftColor: color }]}
-                  numberOfLines={1}
-                >
-                  {project?.emoji ? `${project.emoji} ` : ""}
-                  {project?.name}
-                </Text>
-                <Text style={styles.hint}>
-                  {span.start.slice(5)} 〜 {span.end.slice(5)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <ScrollView
-          ref={scroll}
-          horizontal
-          nestedScrollEnabled
-          style={styles.scroll}
-          contentOffset={{ x: initialOffset, y: 0 }}
-          accessibilityLabel="タスクのタイムライン"
-          showsHorizontalScrollIndicator
+      <View style={styles.timelineFrame}>
+        <MaybePeek
+          peek={peek}
+          height={rowHeight * (COLLAPSED_LIMIT + 1)}
+          onNearEnd={renderMore}
         >
-          <View style={{ width: days.length * dayWidth }}>
-            <View style={styles.track}>
-              {days.map((day) => (
-                <View
-                  key={day}
-                  style={[styles.date, day === today && styles.today]}
-                >
-                  <Text style={styles.dayNumber}>{Number(day.slice(8))}</Text>
-                  <Text style={styles.hint}>
-                    {
-                      ["日", "月", "火", "水", "木", "金", "土"][
-                        new Date(`${day}T00:00:00Z`).getUTCDay()
-                      ]
-                    }
-                  </Text>
-                </View>
-              ))}
+          <View style={styles.timeline}>
+            <View style={{ width: labelWidth }}>
+              <View style={styles.label}>
+                <Text style={styles.hint}>タスク / プロジェクト</Text>
+              </View>
+              {shownRows.map(({ task, span }, index) => {
+                const project = projects.get(task.projectId),
+                  color = project?.color ?? "#62866b";
+                return (
+                  <Pressable
+                    key={task.id}
+                    {...hiddenRow(index)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${task.title}の詳細を開く`}
+                    onPress={() => open(task)}
+                    style={styles.label}
+                  >
+                    <View style={styles.titleRow}>
+                      <Text
+                        style={[
+                          styles.taskTitle,
+                          styles.titleText,
+                          task.status === "done" && styles.done,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {task.status === "done" ? "✓ " : ""}
+                        {task.title}
+                      </Text>
+                      <DescriptionMark task={task} />
+                    </View>
+                    <Text
+                      style={[styles.project, { borderLeftColor: color }]}
+                      numberOfLines={1}
+                    >
+                      {project?.emoji ? `${project.emoji} ` : ""}
+                      {project?.name}
+                    </Text>
+                    <Text style={styles.hint}>
+                      {span.start.slice(5)} 〜 {span.end.slice(5)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
-            {rows.slice(0, limit).map(({ task, span }) => {
-              const color = projects.get(task.projectId)?.color ?? "#62866b";
-              return (
-                <View key={task.id} style={styles.track}>
+            <ScrollView
+              ref={scroll}
+              horizontal
+              nestedScrollEnabled
+              style={styles.scroll}
+              contentOffset={{ x: initialOffset, y: 0 }}
+              accessibilityLabel="タスクのタイムライン"
+              showsHorizontalScrollIndicator
+            >
+              <View style={{ width: days.length * dayWidth }}>
+                <View style={styles.track}>
                   {days.map((day) => (
                     <View
                       key={day}
-                      style={[styles.trackDay, day === today && styles.today]}
-                    />
+                      style={[styles.date, day === today && styles.today]}
+                    >
+                      <Text style={styles.dayNumber}>
+                        {Number(day.slice(8))}
+                      </Text>
+                      <Text style={styles.hint}>
+                        {
+                          ["日", "月", "火", "水", "木", "金", "土"][
+                            new Date(`${day}T00:00:00Z`).getUTCDay()
+                          ]
+                        }
+                      </Text>
+                    </View>
                   ))}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${task.title}、${span.start}から${span.end}、詳細を開く`}
-                    onPress={() => open(task)}
-                    style={[
-                      styles.bar,
-                      {
-                        left: span.offset * dayWidth + 2,
-                        width: span.length * dayWidth - 4,
-                        borderColor: color,
-                        backgroundColor: `${color}40`,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.taskTitle} numberOfLines={1}>
-                      {task.status === "done" ? "✓ " : ""}
-                      {task.title}
-                    </Text>
-                  </Pressable>
                 </View>
-              );
-            })}
+                {shownRows.map(({ task, span }, index) => {
+                  const color =
+                    projects.get(task.projectId)?.color ?? "#62866b";
+                  return (
+                    <View
+                      key={task.id}
+                      {...hiddenRow(index)}
+                      style={styles.track}
+                    >
+                      {days.map((day) => (
+                        <View
+                          key={day}
+                          style={[
+                            styles.trackDay,
+                            day === today && styles.today,
+                          ]}
+                        />
+                      ))}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${task.title}、${span.start}から${span.end}、詳細を開く`}
+                        onPress={() => open(task)}
+                        style={[
+                          styles.bar,
+                          {
+                            left: span.offset * dayWidth + 2,
+                            width: span.length * dayWidth - 4,
+                            borderColor: color,
+                            backgroundColor: `${color}40`,
+                          },
+                        ]}
+                      >
+                        <Text style={styles.taskTitle} numberOfLines={1}>
+                          {task.status === "done" ? "✓ " : ""}
+                          {task.title}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
           </View>
-        </ScrollView>
+        </MaybePeek>
       </View>
       {!rows.length && (
         <Text style={styles.empty}>
@@ -229,12 +263,13 @@ export function TimelineView({
               {unscheduled.length}件
             </Text>
           </Pressable>
-          {showUnscheduled &&
-            unscheduled
-              .slice(0, unscheduledLimit)
-              .map((task) => (
-                <View key={task.id}>{renderTask(task, false)}</View>
-              ))}
+          {showUnscheduled && (
+            <PeekTaskList
+              items={unscheduled}
+              limit={unscheduledLimit}
+              renderItem={(task) => renderTask(task, false)}
+            />
+          )}
           {showUnscheduled && (
             <ShowMore
               total={unscheduled.length}
@@ -277,18 +312,18 @@ const createStyles = (colors: AppColors) =>
       textAlign: "center",
     },
     hint: { color: colors.mutedForeground, fontSize: 10, marginVertical: 3 },
-    timeline: {
-      flexDirection: "row",
+    timelineFrame: {
       overflow: "hidden",
       marginTop: 8,
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: 12,
     },
+    timeline: { flexDirection: "row" },
     scroll: { flex: 1 },
     label: {
       width: labelWidth,
-      height: 68,
+      height: rowHeight,
       padding: 9,
       justifyContent: "center",
       borderRightWidth: 1,
@@ -309,7 +344,7 @@ const createStyles = (colors: AppColors) =>
     track: {
       flexDirection: "row",
       position: "relative",
-      height: 68,
+      height: rowHeight,
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
     },
@@ -340,3 +375,22 @@ const createStyles = (colors: AppColors) =>
     empty: { color: colors.mutedForeground, fontSize: 12, paddingVertical: 12 },
     more: { minHeight: 44, justifyContent: "center", paddingVertical: 12 },
   });
+
+function MaybePeek({
+  peek,
+  height,
+  onNearEnd,
+  children,
+}: {
+  peek: boolean;
+  height: number;
+  onNearEnd: () => void;
+  children: ReactNode;
+}) {
+  if (!peek) return children;
+  return (
+    <ScrollPeek height={height} onNearEnd={onNearEnd}>
+      {children}
+    </ScrollPeek>
+  );
+}
