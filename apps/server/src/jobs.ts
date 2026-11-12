@@ -222,13 +222,17 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   const tokens = await providerTokensByUser(env, candidates);
   let spent = 0;
   let full = false;
+  let oversized = 0;
   const chosen = candidates.filter((id) => {
     const found = tokens.get(id);
     const cost = found ? revokeFetchCost(env, found) : 0;
     if (!cost) return true;
     // One account that alone exceeds the budget can never fit: skip it so it
     // does not hold back every newer candidate.
-    if (cost > CLEANUP_REVOKE_FETCH_BUDGET) return false;
+    if (cost > CLEANUP_REVOKE_FETCH_BUDGET) {
+      oversized++;
+      return false;
+    }
     // Stop at the first that does not fit, so the order stays oldest first.
     if (full || spent + cost > CLEANUP_REVOKE_FETCH_BUDGET) {
       full = true;
@@ -237,6 +241,11 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
     spent += cost;
     return true;
   });
+  // These stay in the oldest-first window, so a growing count needs a look.
+  if (oversized)
+    console.warn(
+      JSON.stringify({ event: "cleanup_revoke_oversized", count: oversized }),
+    );
   if (!chosen.length) return;
   const deleted = (
     await env.DB.prepare(

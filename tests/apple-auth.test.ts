@@ -13,6 +13,7 @@ import {
   appleTokenAudience,
   exchangeAppleCode,
   revokeAppleToken,
+  storeNativeAppleToken,
 } from "../packages/auth/src/apple";
 
 const base64 = (bytes: ArrayBuffer) =>
@@ -218,6 +219,39 @@ describe("revokeAppleToken", () => {
     await expect(revokeAppleToken(config(), input)).rejects.toThrow(
       "RevokeRejected",
     );
+  });
+});
+
+describe("storeNativeAppleToken", () => {
+  it("logs only the event when revoking a mismatched code's token fails", async () => {
+    const token = await idToken({ sub: "someone-else", aud: APPLE_BUNDLE_ID });
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/auth/token")
+        ? Response.json({ refresh_token: "secret-refresh", id_token: token })
+        : new Response(null, { status: 400 }),
+    );
+    // No account row matched this user and sub.
+    const DB = {
+      prepare: () => ({
+        bind: () => ({ run: async () => ({ meta: { changes: 0 } }) }),
+      }),
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const env = {
+        ...config(),
+        DB,
+        BETTER_AUTH_SECRET: "x".repeat(32),
+      } as unknown as Parameters<typeof storeNativeAppleToken>[0];
+      await expect(storeNativeAppleToken(env, "user-1", "code")).resolves.toBe(
+        "mismatch",
+      );
+      expect(warn.mock.calls).toEqual([
+        [JSON.stringify({ event: "token_revoke_failed", provider: "apple" })],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

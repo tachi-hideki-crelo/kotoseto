@@ -2944,6 +2944,9 @@ describe("never-confirmed account cleanup", () => {
         await cleanupUnconfirmedUsers(env(await appleSecrets()), now);
         expect(await exists(big)).toBe(true);
         expect(await exists(newer)).toBe(false);
+        expect(console.warn).toHaveBeenCalledWith(
+          JSON.stringify({ event: "cleanup_revoke_oversized", count: 1 }),
+        );
         expect(seen.google).toEqual([`${newer}-google-refresh`]);
         expect(seen.apple.map(({ token }) => token)).toEqual([
           `${newer}-apple-refresh`,
