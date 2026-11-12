@@ -23,8 +23,9 @@ class WidgetActionModelTest {
     assertTrue(canBeginTaskAction("pending", 100, 100))
     assertTrue(canBeginTaskAction(null, 0, 100))
   }
-  @Test fun hideOnCompletionDropsCheckedTasksButKeepsFailures() {
-    assertFalse(shouldShowTaskFeedback("pending", true))
+  @Test fun hideOnCompletionShowsTheCheckUntilTheSaveFinishes() {
+    // The tapped task stays, checked, while it is being saved; it leaves once done.
+    assertTrue(shouldShowTaskFeedback("pending", true))
     assertFalse(shouldShowTaskFeedback("done", true))
     assertTrue(shouldShowTaskFeedback("error", true))
     assertTrue(shouldShowTaskFeedback("pending", false))

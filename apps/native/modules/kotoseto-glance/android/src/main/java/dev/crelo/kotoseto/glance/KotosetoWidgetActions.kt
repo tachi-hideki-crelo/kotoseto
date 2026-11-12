@@ -187,7 +187,7 @@ private fun writeTaskFeedback(context: Context, id: String, value: JSONObject) {
   val root = feedbackRoot(context); val tasks = root.optJSONObject("tasks") ?: JSONObject()
   tasks.put(id, value); root.put("tasks", tasks); writeAtomic(feedbackFile(context), root.toString())
 }
-// With "hide on completion", a checked task leaves the list at once; only a failure brings it back.
+// With "hide on completion", a checked task stays checked while saving and leaves once done; a failure keeps it.
 internal fun withTaskFeedback(context: Context, slot: Int, tasks: List<WidgetTask>, hideCompleted: Boolean = false): List<WidgetTask> {
   val root = feedbackRoot(context); val feedback = root.optJSONObject("tasks") ?: return tasks
   val config = rawSlot(context, slot)?.let { slotFingerprint(it) } ?: return tasks
