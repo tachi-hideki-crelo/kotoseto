@@ -433,6 +433,15 @@ describe("Sign in with Apple", () => {
         await refused(
           await formPost(callback, { Origin: from }, undefined, mfOff),
         );
+      // Apple posts an HTML form; anything else keeps the origin check.
+      for (const type of [
+        "application/json",
+        "text/plain",
+        "multipart/form-data; boundary=x",
+      ])
+        await refused(
+          await formPost(callback, { Origin: "null", "Content-Type": type }),
+        );
     });
 
     it("signs in a new user through the whole code flow, still unconfirmed", async () => {

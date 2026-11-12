@@ -53,14 +53,17 @@ export { SyncRoom } from "./sync";
 // POST skips the origin check; Better Auth answers it with nothing but a
 // redirect to the GET callback, where its state cookie and PKCE checks apply.
 // The rate limit and body limit still apply. A missing Origin is judged by
-// validOrigin as everywhere else.
+// validOrigin as everywhere else. Apple always posts an HTML form, so any
+// other content type keeps the origin check.
 const APPLE_FORM_POST_ORIGINS = ["https://appleid.apple.com", "null"];
 function appleFormPost(request: Request, path: string, env: Env) {
   return (
     request.method === "POST" &&
     path === "/api/auth/callback/apple" &&
     appleReady(env) &&
-    APPLE_FORM_POST_ORIGINS.includes(request.headers.get("Origin") ?? "")
+    APPLE_FORM_POST_ORIGINS.includes(request.headers.get("Origin") ?? "") &&
+    request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() ===
+      "application/x-www-form-urlencoded"
   );
 }
 
