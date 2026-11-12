@@ -22,7 +22,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.52\",\"versionCode\":53,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.52/0fd746bc044dd28cf2f73d9ea11a440d62a4b214f43111437a0c6a3b502a76d4.apk\",\"sha256\":\"0fd746bc044dd28cf2f73d9ea11a440d62a4b214f43111437a0c6a3b502a76d4\",\"notes\":\"タスクのチェックがすぐ付くようにしました（ウィジェットも）。メモは枠の外をタップしても保存されます。タスク作成の途中で閉じるときは確認が出て、作成ボタンは画面の下に固定しました。ログイン画面でパスワードを表示でき、プッシュ通知のオン・オフからスマホの通知設定を開けます。定期タスクの内容も編集できます。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.53\",\"versionCode\":54,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.53/660fa42f5912ff63f52c70bae56e045b66a8a5b53a8d493b922a7556b199fd7d.apk\",\"sha256\":\"660fa42f5912ff63f52c70bae56e045b66a8a5b53a8d493b922a7556b199fd7d\",\"notes\":\"ウィジェットで「完了したら非表示」をオンにしているときも、タスクにチェックが付いてから消えるようにしました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },
