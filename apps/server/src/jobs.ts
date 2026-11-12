@@ -189,7 +189,8 @@ export const USER_RESTRICT_REFERENCES = [
 // R2 calls before this one. 20 revoke fetches leave room for those and a
 // margin. An account whose worst-case revoke cost no longer fits is not
 // deleted this run; candidates are taken oldest first, so it comes first
-// tomorrow. Accounts without tokens cost nothing and are always deleted.
+// tomorrow. One whose cost alone exceeds the budget is kept and skipped.
+// Accounts without tokens cost nothing and are always deleted.
 export const CLEANUP_REVOKE_FETCH_BUDGET = 20;
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   // A suspended account is kept: deleting it would lift the suspension and
@@ -225,6 +226,9 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
     const found = tokens.get(id);
     const cost = found ? revokeFetchCost(env, found) : 0;
     if (!cost) return true;
+    // One account that alone exceeds the budget can never fit: skip it so it
+    // does not hold back every newer candidate.
+    if (cost > CLEANUP_REVOKE_FETCH_BUDGET) return false;
     // Stop at the first that does not fit, so the order stays oldest first.
     if (full || spent + cost > CLEANUP_REVOKE_FETCH_BUDGET) {
       full = true;

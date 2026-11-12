@@ -2914,6 +2914,45 @@ describe("never-confirmed account cleanup", () => {
         await cleanup(prefix);
       }
     });
+    it("skips an account that alone exceeds the revoke budget, without holding back newer ones", async () => {
+      const { cleanupUnconfirmedUsers, CLEANUP_REVOKE_FETCH_BUDGET } =
+        await import("../apps/server/src/jobs");
+      const prefix = `rv-big-${op()}`;
+      const big = await seed(prefix, "big", {
+        createdAt: now.getTime() - 30 * DAY,
+      });
+      // More Google tokens than the whole budget allows.
+      for (let index = 0; index < CLEANUP_REVOKE_FETCH_BUDGET; index++)
+        await db
+          .prepare(
+            "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,created_at,updated_at) VALUES(?,?,'google',?,?,?,?)",
+          )
+          .bind(
+            `${big}-g${index}`,
+            `${big}-g${index}-sub`,
+            big,
+            await encrypted(`${big}-g${index}-refresh`),
+            now.getTime(),
+            now.getTime(),
+          )
+          .run();
+      const newer = await seed(prefix, "newer", {
+        createdAt: now.getTime() - 29 * DAY,
+      });
+      const seen = intercept();
+      try {
+        await cleanupUnconfirmedUsers(env(await appleSecrets()), now);
+        expect(await exists(big)).toBe(true);
+        expect(await exists(newer)).toBe(false);
+        expect(seen.google).toEqual([`${newer}-google-refresh`]);
+        expect(seen.apple.map(({ token }) => token)).toEqual([
+          `${newer}-apple-refresh`,
+        ]);
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
     it("still deletes, and logs the skipped Apple revoke, without the Apple secrets", async () => {
       const { cleanupUnconfirmedUsers } = await import(
         "../apps/server/src/jobs"
