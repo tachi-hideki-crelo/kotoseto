@@ -2,25 +2,82 @@ import { readdir, readFile } from "node:fs/promises";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { symmetricEncrypt } from "better-auth/crypto";
+import { SignJWT } from "jose";
 import { Miniflare, Response as RuntimeResponse } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Context } from "../packages/api/src/context";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 
+const SERVICES_ID = "dev.crelo.service";
+const BUNDLE_ID = "dev.crelo.kotoseto";
 const SECRET = "local-only-account-deletion-test-secret";
 const CONFLICT_MESSAGE =
   "プロジェクトのメンバーが変わりました。退会の画面を開き直してください";
 const op = () => crypto.randomUUID();
 const revoked: { token: string | null; type: string | null }[] = [];
+const appleRevoked: Record<string, string>[] = [];
+// The HTTP status the intercepted Apple /auth/revoke answers with, by client ID.
+let appleRevokeStatus = (_clientId: string) => 200;
+const logs: string[] = [];
 let mf: Miniflare, db: D1Database;
-function client(user = "demo-owner"): AppRouterClient {
+async function applePrivateKey() {
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const body = btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.exportKey("pkcs8", pair.privateKey),
+      ),
+    ),
+  );
+  return `-----BEGIN PRIVATE KEY-----\n${body.match(/.{1,64}/g)?.join("\n")}\n-----END PRIVATE KEY-----`;
+}
+const outbound = async (request: {
+  url: string;
+  text(): Promise<string>;
+  headers: { get(key: string): string | null };
+}) => {
+  if (request.url === "https://oauth2.googleapis.com/revoke") {
+    revoked.push({
+      token: new URLSearchParams(await request.text()).get("token"),
+      type: request.headers.get("Content-Type"),
+    });
+    return new RuntimeResponse(null, { status: 200 });
+  }
+  if (request.url === "https://appleid.apple.com/auth/revoke") {
+    const form = new URLSearchParams(await request.text());
+    appleRevoked.push({
+      client_id: form.get("client_id") ?? "",
+      token: form.get("token") ?? "",
+      token_type_hint: form.get("token_type_hint") ?? "",
+    });
+    return new RuntimeResponse(null, {
+      status: appleRevokeStatus(form.get("client_id") ?? ""),
+    });
+  }
+  return new RuntimeResponse(null, { status: 404 });
+};
+const collectLogs = (
+  stdout: NodeJS.ReadableStream,
+  stderr: NodeJS.ReadableStream,
+) => {
+  for (const stream of [stdout, stderr])
+    stream.on("data", (chunk) => logs.push(String(chunk)));
+};
+function client(
+  user = "demo-owner",
+  server?: () => Miniflare,
+): AppRouterClient {
   return createORPCClient(
     new RPCLink({
       url: "http://localhost/api/rpc",
       fetch: async (request, init) => {
         const input = new Request(request, init);
         input.headers.set("Cookie", `taskroom_dev=${user}`);
-        return mf.dispatchFetch(input.url, {
+        return (server?.() ?? mf).dispatchFetch(input.url, {
           method: input.method,
           headers: Object.fromEntries(input.headers),
           body: input.method === "GET" ? undefined : await input.arrayBuffer(),
@@ -59,21 +116,13 @@ beforeAll(async () => {
       APP_ORIGIN: "http://localhost",
       BETTER_AUTH_SECRET: SECRET,
       OWNER_EMAIL: "owner@example.test",
+      APPLE_TEAM_ID: "TEAM123456",
+      APPLE_KEY_ID: "KEY1234567",
+      APPLE_PRIVATE_KEY: await applePrivateKey(),
+      APPLE_SERVICE_ID: SERVICES_ID,
     },
-    outboundService: async (request: {
-      url: string;
-      text(): Promise<string>;
-      headers: { get(key: string): string | null };
-    }) => {
-      if (request.url === "https://oauth2.googleapis.com/revoke") {
-        revoked.push({
-          token: new URLSearchParams(await request.text()).get("token"),
-          type: request.headers.get("Content-Type"),
-        });
-        return new RuntimeResponse(null, { status: 200 });
-      }
-      return new RuntimeResponse(null, { status: 404 });
-    },
+    outboundService: outbound,
+    handleRuntimeStdio: collectLogs,
   });
   db = (await mf.getD1Database("DB")) as unknown as D1Database;
   await migrate(db);
@@ -1091,5 +1140,258 @@ describe("account deletion with a real session", () => {
     expect(
       (await request("/rpc/snapshot", { json: {} }, again.cookie)).status,
     ).toBe(200);
+  });
+});
+
+describe("Apple token revocation on account deletion", () => {
+  const person = client("demo-outsider");
+  let mfOff: Miniflare, dbOff: D1Database;
+  const rest = { decisions: [], confirmation: "退会する" };
+  const idToken = (aud: string | string[]) =>
+    new SignJWT({})
+      .setProtectedHeader({ alg: "HS256" })
+      .setAudience(aud)
+      .sign(new TextEncoder().encode("test-only-not-verified"));
+  const encrypted = (data: string) => symmetricEncrypt({ key: SECRET, data });
+  async function addApple(
+    target: D1Database,
+    tokens: { refresh?: string; access?: string; id?: string },
+  ) {
+    await target
+      .prepare(
+        "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,access_token,id_token,updated_at) VALUES('outsider-apple','apple-sub','apple','demo-outsider',?,?,?,?)",
+      )
+      .bind(
+        tokens.refresh ? await encrypted(tokens.refresh) : null,
+        tokens.access ? await encrypted(tokens.access) : null,
+        tokens.id ?? null,
+        Date.now(),
+      )
+      .run();
+  }
+  // The deleted user row is only anonymized, so put it back for the next case.
+  async function reset(target: D1Database) {
+    await target.batch([
+      target.prepare("DELETE FROM account WHERE user_id='demo-outsider'"),
+      target.prepare(
+        "UPDATE user SET deleted_at=NULL,name='別チームのユーザー',email='outsider@example.test',email_verified=1 WHERE id='demo-outsider'",
+      ),
+      target.prepare(
+        "INSERT OR IGNORE INTO workspace_members(workspace_id,user_id) VALUES('workspace-private','demo-outsider')",
+      ),
+    ]);
+    appleRevoked.length = 0;
+    appleRevokeStatus = () => 200;
+    logs.length = 0;
+  }
+  const hasLog = (event: string) =>
+    logs.some((line) =>
+      line.includes(JSON.stringify({ event, provider: "apple" })),
+    );
+  const leave = (by = person) =>
+    by.account.delete({ ...rest, operationId: op() });
+
+  beforeAll(async () => {
+    mfOff = new Miniflare({
+      modules: [{ type: "ESModule", path: "apps/server/dist/index.js" }],
+      compatibilityDate: "2026-07-30",
+      compatibilityFlags: ["nodejs_compat"],
+      d1Databases: ["DB"],
+      r2Buckets: ["FILES", "BACKUPS"],
+      durableObjects: { SYNC: { className: "SyncRoom", useSQLite: true } },
+      bindings: {
+        APP_ENV: "development",
+        APP_ORIGIN: "http://localhost",
+        BETTER_AUTH_SECRET: SECRET,
+        OWNER_EMAIL: "owner@example.test",
+        APPLE_TEAM_ID: "TEAM123456",
+      },
+      outboundService: outbound,
+      handleRuntimeStdio: collectLogs,
+    });
+    dbOff = (await mfOff.getD1Database("DB")) as unknown as D1Database;
+    await migrate(dbOff);
+    await reset(db);
+  });
+  afterAll(async () => {
+    await mfOff?.dispose();
+  });
+
+  it("guards the deletion on the Apple tokens it read", async () => {
+    const { appleTokenGuard } = await import("../packages/api/src/account");
+    await addApple(db, { refresh: "test-only-apple-refresh" });
+    const read = await db
+      .prepare(
+        "SELECT refresh_token,access_token,id_token FROM account WHERE user_id='demo-outsider' AND provider_id='apple'",
+      )
+      .all<{
+        refresh_token: string | null;
+        access_token: string | null;
+        id_token: string | null;
+      }>();
+    const holds = async () =>
+      (
+        await db
+          .prepare(`SELECT ${appleTokenGuard.query} AS ok`)
+          .bind(...appleTokenGuard.values("demo-outsider", read.results))
+          .first<{ ok: number }>()
+      )?.ok;
+    expect(await holds()).toBe(1);
+    // A concurrent native-token call stores a new refresh token.
+    await db
+      .prepare(
+        "UPDATE account SET refresh_token=? WHERE user_id='demo-outsider' AND provider_id='apple'",
+      )
+      .bind(await encrypted("test-only-apple-refresh-2"))
+      .run();
+    expect(await holds()).toBe(0);
+    // Without Apple rows, nothing can differ.
+    expect(
+      (
+        await db
+          .prepare(`SELECT ${appleTokenGuard.query} AS ok`)
+          .bind(...appleTokenGuard.values("demo-member", []))
+          .first<{ ok: number }>()
+      )?.ok,
+    ).toBe(1);
+    await reset(db);
+  });
+
+  it("revokes with the bundle ID found in the ID token", async () => {
+    await addApple(db, {
+      refresh: "test-only-apple-refresh",
+      access: "test-only-apple-access",
+      id: await idToken(BUNDLE_ID),
+    });
+    await expect(leave()).resolves.toEqual({ deleted: true });
+    expect(appleRevoked).toEqual([
+      {
+        client_id: BUNDLE_ID,
+        token: "test-only-apple-refresh",
+        token_type_hint: "refresh_token",
+      },
+    ]);
+    expect(hasLog("token_revoke_failed")).toBe(false);
+    await reset(db);
+  });
+  it("revokes with the Services ID found in the ID token", async () => {
+    await addApple(db, {
+      refresh: "test-only-apple-refresh",
+      id: await idToken([SERVICES_ID, "other"]),
+    });
+    await leave();
+    expect(appleRevoked.map((r) => r.client_id)).toEqual([SERVICES_ID]);
+    await reset(db);
+  });
+  it("falls back to the Services ID when the ID token has no audience", async () => {
+    await addApple(db, { refresh: "test-only-apple-refresh", id: "garbage" });
+    await leave();
+    expect(appleRevoked.map((r) => r.client_id)).toEqual([SERVICES_ID]);
+    await reset(db);
+  });
+  it("revokes an access token alone with the access_token hint", async () => {
+    await addApple(db, {
+      access: "test-only-apple-access",
+      id: await idToken(SERVICES_ID),
+    });
+    await leave();
+    expect(appleRevoked).toEqual([
+      {
+        client_id: SERVICES_ID,
+        token: "test-only-apple-access",
+        token_type_hint: "access_token",
+      },
+    ]);
+    await reset(db);
+  });
+  // A Web sign-in's Services-ID refresh token stays when a later iOS sign-in
+  // replaces the ID token (bundle-ID aud) without a new refresh token.
+  it("retries once with the other client ID when Apple refuses the first", async () => {
+    for (const [aud, first, other] of [
+      [BUNDLE_ID, BUNDLE_ID, SERVICES_ID],
+      [SERVICES_ID, SERVICES_ID, BUNDLE_ID],
+    ]) {
+      appleRevokeStatus = (clientId) => (clientId === first ? 400 : 200);
+      await addApple(db, {
+        refresh: "test-only-apple-refresh",
+        id: await idToken(aud),
+      });
+      await expect(leave()).resolves.toEqual({ deleted: true });
+      expect(appleRevoked).toEqual(
+        [first, other].map((client_id) => ({
+          client_id,
+          token: "test-only-apple-refresh",
+          token_type_hint: "refresh_token",
+        })),
+      );
+      expect(hasLog("token_revoke_failed")).toBe(false);
+      await reset(db);
+    }
+  });
+  it("falls through to the Services ID when the ID token has another audience", async () => {
+    appleRevokeStatus = (clientId) => (clientId === SERVICES_ID ? 200 : 400);
+    await addApple(db, {
+      refresh: "test-only-apple-refresh",
+      id: await idToken("com.example.other"),
+    });
+    await expect(leave()).resolves.toEqual({ deleted: true });
+    expect(appleRevoked.map((r) => r.client_id)).toEqual([
+      "com.example.other",
+      SERVICES_ID,
+    ]);
+    expect(hasLog("token_revoke_failed")).toBe(false);
+    await reset(db);
+  });
+  it("completes the deletion and logs when Apple refuses both client IDs", async () => {
+    appleRevokeStatus = () => 400;
+    await addApple(db, {
+      refresh: "test-only-apple-refresh",
+      id: await idToken(BUNDLE_ID),
+    });
+    await expect(leave()).resolves.toEqual({ deleted: true });
+    expect(appleRevoked.map((r) => r.client_id)).toEqual([
+      BUNDLE_ID,
+      SERVICES_ID,
+    ]);
+    await expect.poll(() => hasLog("token_revoke_failed")).toBe(true);
+    expect(logs.join("")).not.toContain("test-only-apple-refresh");
+    expect(
+      await db
+        .prepare(
+          "SELECT deleted_at IS NOT NULL AS gone FROM user WHERE id='demo-outsider'",
+        )
+        .first(),
+    ).toEqual({ gone: 1 });
+    await reset(db);
+  });
+  it("does not revoke Apple access when the batch fails", async () => {
+    await addApple(db, {
+      refresh: "test-only-apple-refresh",
+      id: await idToken(BUNDLE_ID),
+    });
+    await db
+      .prepare(
+        "CREATE TRIGGER fail_outsider_deletion BEFORE UPDATE ON user WHEN NEW.id='demo-outsider' AND NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(ABORT,'forced failure'); END",
+      )
+      .run();
+    try {
+      await expect(leave()).rejects.toBeDefined();
+    } finally {
+      await db.prepare("DROP TRIGGER fail_outsider_deletion").run();
+    }
+    expect(appleRevoked).toEqual([]);
+    await reset(db);
+  });
+  it("skips the revoke and logs it when the Apple secrets are unset", async () => {
+    await addApple(dbOff, {
+      refresh: "test-only-apple-refresh",
+      id: await idToken(BUNDLE_ID),
+    });
+    await expect(leave(client("demo-outsider", () => mfOff))).resolves.toEqual({
+      deleted: true,
+    });
+    expect(appleRevoked).toEqual([]);
+    await expect.poll(() => hasLog("token_revoke_skipped")).toBe(true);
+    await reset(dbOff);
   });
 });

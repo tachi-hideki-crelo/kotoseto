@@ -1,5 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import {
+  APPLE_BUNDLE_ID,
+  appleReady,
+  appleTokenAudience,
+  revokeAppleToken,
+} from "@taskroom/auth";
+import {
   ACCOUNT_DELETION_CONFIRMATION,
   ACCOUNT_DELETION_CONFLICT,
   ACCOUNT_DELETION_OWNER_BLOCKED,
@@ -8,7 +14,7 @@ import {
 } from "@taskroom/shared";
 import { symmetricDecrypt } from "better-auth/crypto";
 import type { z } from "zod";
-import type { Context } from "./context";
+import type { Context, Env } from "./context";
 import {
   departureStatements,
   projectDeletionStatements,
@@ -143,11 +149,11 @@ export function deletionGuard(ctx: Context, sets: DeletionSets) {
 // Better Auth stores OAuth tokens with symmetricEncrypt keyed by the secret
 // (account.encryptOAuthTokens, no rotating `secrets`). Rows from before that
 // setting are plain text and are used as they are.
-async function plainToken(ctx: Context, token: string) {
+async function plainToken(env: Env, token: string) {
   if (token.length % 2 || !/^[0-9a-f]+$/i.test(token)) return token;
   try {
     return await symmetricDecrypt({
-      key: ctx.env.BETTER_AUTH_SECRET,
+      key: env.BETTER_AUTH_SECRET,
       data: token,
     });
   } catch {
@@ -165,17 +171,17 @@ async function googleTokens(ctx: Context) {
   ).flatMap(({ token }) => (token ? [token] : []));
 }
 // Best effort: a failure is logged without the token or the provider's reply.
-async function revokeGoogle(ctx: Context, tokens: string[]) {
+async function revokeGoogle(env: Env, tokens: string[]) {
   // In parallel, so each token's timeout does not add to the response time.
-  await Promise.all(tokens.map((token) => revokeToken(ctx, token)));
+  await Promise.all(tokens.map((token) => revokeToken(env, token)));
 }
-async function revokeToken(ctx: Context, token: string) {
+async function revokeToken(env: Env, token: string) {
   try {
     const response = await fetch("https://oauth2.googleapis.com/revoke", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        token: await plainToken(ctx, token),
+        token: await plainToken(env, token),
       }).toString(),
       redirect: "manual",
       signal: AbortSignal.timeout(5000),
@@ -187,6 +193,128 @@ async function revokeToken(ctx: Context, token: string) {
       JSON.stringify({ event: "token_revoke_failed", provider: "google" }),
     );
   }
+}
+
+export type AppleRow = {
+  refresh_token: string | null;
+  access_token: string | null;
+  id_token: string | null;
+};
+// Read before the batch deletes the account rows; decrypted when revoked.
+async function appleTokens(ctx: Context) {
+  return rows<AppleRow>(
+    ctx,
+    "SELECT refresh_token,access_token,id_token FROM account WHERE user_id=? AND provider_id='apple'",
+    ctx.user.id,
+  );
+}
+// True while none of the user's Apple account rows holds a token other than
+// the ones read, so the tokens revoked after the deletion are the ones it
+// deleted (stored tokens are encrypted with a fresh IV, so a re-stored token
+// also differs).
+export const appleTokenGuard = {
+  query:
+    "NOT EXISTS(SELECT 1 FROM account WHERE user_id=? AND provider_id='apple' AND coalesce(refresh_token,access_token,'') NOT IN (SELECT value FROM json_each(?)))",
+  values: (userId: string, read: AppleRow[]) => [
+    userId,
+    JSON.stringify(
+      read.map((row) => row.refresh_token ?? row.access_token ?? ""),
+    ),
+  ],
+};
+// revokeApple tries at most this many client IDs per token (the `aud`, the
+// Services ID, the bundle ID), one fetch each.
+const APPLE_REVOKE_ATTEMPTS = 3;
+// Best effort, like Google. A token must be revoked with the client ID that
+// obtained it: the `aud` of the stored ID token (the bundle ID for iOS, the
+// Services ID for Web/Android). The stored ID token can be from a later sign-in
+// than the refresh token (a Web sign-in, then an iOS one whose code exchange
+// failed), so a refusal moves on to the next client ID: the `aud`, then the
+// Services ID and the bundle ID, all within the same 5-second limit.
+async function revokeApple(env: Env, accounts: AppleRow[]) {
+  await Promise.all(
+    accounts.map(async (account) => {
+      const token = account.refresh_token ?? account.access_token;
+      if (!token) return;
+      if (!appleReady(env)) {
+        console.warn(
+          JSON.stringify({ event: "token_revoke_skipped", provider: "apple" }),
+        );
+        return;
+      }
+      try {
+        const idToken = account.id_token
+          ? await plainToken(env, account.id_token)
+          : null;
+        const clientIds = new Set([
+          appleTokenAudience(idToken) ?? env.APPLE_SERVICE_ID,
+          env.APPLE_SERVICE_ID,
+          APPLE_BUNDLE_ID,
+        ]);
+        const revoke = {
+          token: await plainToken(env, token),
+          hint: account.refresh_token
+            ? ("refresh_token" as const)
+            : ("access_token" as const),
+          signal: AbortSignal.timeout(5000),
+        };
+        for (const clientId of [...clientIds].slice(0, APPLE_REVOKE_ATTEMPTS)) {
+          try {
+            await revokeAppleToken(env, { ...revoke, clientId });
+            return;
+          } catch {}
+        }
+        throw new Error("every client ID was refused");
+      } catch {
+        console.warn(
+          JSON.stringify({ event: "token_revoke_failed", provider: "apple" }),
+        );
+      }
+    }),
+  );
+}
+
+export type ProviderTokens = { google: string[]; apple: AppleRow[] };
+// The Google and Apple tokens of many users in one query, by user ID, for the
+// unconfirmed-account cleanup. Read before the delete (the account rows
+// cascade), revoked with revokeProviderTokens only for the users it deleted.
+export async function providerTokensByUser(env: Env, userIds: string[]) {
+  const found = (
+    await env.DB.prepare(
+      "SELECT user_id,provider_id,refresh_token,access_token,id_token FROM account WHERE user_id IN (SELECT value FROM json_each(?)) AND provider_id IN ('google','apple')",
+    )
+      .bind(JSON.stringify(userIds))
+      .all<AppleRow & { user_id: string; provider_id: string }>()
+  ).results;
+  const byUser = new Map<string, ProviderTokens>();
+  for (const { user_id, provider_id, ...row } of found) {
+    const tokens = byUser.get(user_id) ?? { google: [], apple: [] };
+    byUser.set(user_id, tokens);
+    if (provider_id === "apple") tokens.apple.push(row);
+    else {
+      // Like googleTokens.
+      const token = row.refresh_token ?? row.access_token;
+      if (token) tokens.google.push(token);
+    }
+  }
+  return byUser;
+}
+// The most fetches revokeProviderTokens can make for these tokens: one per
+// Google token, and per Apple token one per client ID it may try (none when
+// Apple is not configured, since the revoke is then skipped).
+export function revokeFetchCost(env: Env, tokens: ProviderTokens) {
+  const apple = appleReady(env)
+    ? tokens.apple.filter((row) => row.refresh_token ?? row.access_token)
+        .length * APPLE_REVOKE_ATTEMPTS
+    : 0;
+  return tokens.google.length + apple;
+}
+// Best effort and in parallel, each with its own 5-second limit; never throws.
+export async function revokeProviderTokens(env: Env, tokens: ProviderTokens) {
+  await Promise.all([
+    revokeGoogle(env, tokens.google),
+    revokeApple(env, tokens.apple),
+  ]);
 }
 
 // Rows deleted by their user_id column, in this order (user_profiles refers to
@@ -359,55 +487,76 @@ export async function deleteAccount(
     JSON.stringify(shown),
     ctx.user.id,
   );
-  // The batch deletes the account rows, so read the tokens first.
-  const tokens = await googleTokens(ctx);
   const now = new Date();
-  let result: { deleted: true };
-  try {
-    result = await atomic(
+  const statements = () => [
+    // Each transfer has its own event_key (host:<operationId>:<projectId>).
+    ...transfers.flatMap((transfer) =>
+      transferStatements(
+        ctx,
+        transfer.projectId,
+        transfer.userId,
+        `${input.operationId}:${transfer.projectId}`,
+        DELETED_NAME,
+      ),
+    ),
+    ...projectDeletionStatements(ctx, deletions, now.toISOString()),
+    ...departureStatements(ctx, departures, ctx.user.id),
+    // Runs before the user row loses its email. No invitation the user
+    // accepted or that is addressed to them keeps the address, and an
+    // unused one (also in projects they never joined) is revoked.
+    sql(
       ctx,
-      "account.delete",
-      input,
-      guard,
-      { deleted: true as const },
-      [
-        // Each transfer has its own event_key (host:<operationId>:<projectId>).
-        ...transfers.flatMap((transfer) =>
-          transferStatements(
-            ctx,
-            transfer.projectId,
-            transfer.userId,
-            `${input.operationId}:${transfer.projectId}`,
-            DELETED_NAME,
-          ),
-        ),
-        ...projectDeletionStatements(ctx, deletions, now.toISOString()),
-        ...departureStatements(ctx, departures, ctx.user.id),
-        // Runs before the user row loses its email. No invitation the user
-        // accepted or that is addressed to them keeps the address, and an
-        // unused one (also in projects they never joined) is revoked.
-        sql(
-          ctx,
-          "UPDATE invitations SET email=?,revoked=CASE WHEN accepted_by IS NULL THEN 1 ELSE revoked END WHERE accepted_by=? OR lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
-          `deleted-${ctx.user.id}@deleted.invalid`,
-          ctx.user.id,
-          ctx.user.id,
-        ),
-        ...personalDataStatements(ctx, input.operationId, now),
-      ],
-    );
-  } catch (error) {
-    if (
-      error instanceof ORPCError &&
-      error.code === "CONFLICT" &&
-      error.message !== OPERATION_REUSED
-    )
-      throw conflict();
-    throw error;
+      "UPDATE invitations SET email=?,revoked=CASE WHEN accepted_by IS NULL THEN 1 ELSE revoked END WHERE accepted_by=? OR lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
+      `deleted-${ctx.user.id}@deleted.invalid`,
+      ctx.user.id,
+      ctx.user.id,
+    ),
+    ...personalDataStatements(ctx, input.operationId, now),
+  ];
+  let result: { deleted: true } | undefined;
+  let tokens: string[] = [];
+  let appleAccounts: AppleRow[] = [];
+  // The batch deletes the account rows, so the tokens are read first. A
+  // concurrent native-token call may store a new Apple refresh token in
+  // between; the guard then fails the batch, and it is retried once with the
+  // tokens read again, so the token revoked afterwards is the one deleted.
+  // A changed plan (members, hosts) also fails the guard; its retry fails the
+  // same way and returns the usual conflict.
+  for (let attempt = 0; !result; attempt++) {
+    [tokens, appleAccounts] = await Promise.all([
+      googleTokens(ctx),
+      appleTokens(ctx),
+    ]);
+    try {
+      result = await atomic(
+        ctx,
+        "account.delete",
+        input,
+        {
+          query: `${guard.query} AND ${appleTokenGuard.query}`,
+          values: [
+            ...guard.values,
+            ...appleTokenGuard.values(ctx.user.id, appleAccounts),
+          ],
+        },
+        { deleted: true as const },
+        statements(),
+      );
+    } catch (error) {
+      if (
+        error instanceof ORPCError &&
+        error.code === "CONFLICT" &&
+        error.message !== OPERATION_REUSED
+      ) {
+        if (attempt === 0) continue;
+        throw conflict();
+      }
+      throw error;
+    }
   }
-  // Only after the deletion committed, so a failed batch leaves Google access
-  // in place together with the account. Awaited so the result is deterministic.
-  await revokeGoogle(ctx, tokens);
+  // Only after the deletion committed, so a failed batch leaves Google and Apple
+  // access in place together with the account. Awaited so the result is deterministic.
+  await revokeProviderTokens(ctx.env, { google: tokens, apple: appleAccounts });
   notify(ctx, `user:${ctx.user.id}`);
   for (const projectId of shown) notify(ctx, projectId);
   for (const { userId } of recipients) notify(ctx, `user:${userId}`);

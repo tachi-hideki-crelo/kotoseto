@@ -20,9 +20,11 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 
 本番の公開設定は `AUTH_MAIL_FROM=kotoseto@crelo.dev`、`AUTH_EMAIL_ENABLED=true` です。送信元と有効化の設定は `apps/server/wrangler.jsonc` に保持し、キーの値はCloudflareのSecretにだけ保存します。設定・キー・ドメイン認証のいずれかが欠けた状態で、新しいログインをメール確認なしに通すことはありません。公開後は `/api/config` の `emailReady: true` とResendの配信結果を確認します。
 
-登録は誰でもでき、メールアドレスとパスワードによる登録・ログイン、およびGoogleでの新しいログインに6桁の確認コードを要求します。コードは5分で失効し、確認前のセッションはタスク・チャット・添付などにアクセスできません。導入前から有効だったセッションを一括で失効させる変更ではありません。スマホは確認画面に対応した0.1.21以降を使用してください。
+登録は誰でもでき、メールアドレスとパスワードによる登録・ログイン、およびGoogleまたはAppleでの新しいログインに6桁の確認コードを要求します。コードは5分で失効し、確認前のセッションはタスク・チャット・添付などにアクセスできません。導入前から有効だったセッションを一括で失効させる変更ではありません。スマホは確認画面に対応した0.1.21以降を使用してください。
 
 送信は宛先ごとに1分1通・1時間5通、コトセト全体でUTCの1日90通を上限にします。90通は用途ごとの枠に分け、確認前の登録者への確認コード・パスワード再設定・招待メール・持ち主あての通報のお知らせ（1日20通まで）は、どの順番で使い切られても全体が70通に達したら送らない（通報は保存したまま）ので、確認済みの利用者のログイン確認コードには毎日20通以上が残ります。送信結果が不明な予約も数え、重複送信は同じIdempotency Keyで防ぎます。Resendの無料枠は同じチームのほかのサービスとも共有されるため、Resend側の使用量も確認してください。送信失敗は `auth_email_failed` の分類とHTTPステータスだけを記録し、宛先・コード・キー・外部エラー本文はログに出しません。再送の待ち時間を保持し、メール確認を省略する自動的な切り替えは行いません。
+
+Appleでメールアドレスを非公開にした人には、`xxxx@privaterelay.appleid.com` の中継用アドレスが渡ります。このアドレスへのメール（確認コード・パスワードの再設定など）は、送信元のドメインがAppleの「Sign in with Apple for Email Communication」に登録されているときだけ届きます。`AUTH_MAIL_FROM` のドメイン（現在は `kotoseto@crelo.dev`）を、持ち主が（Appleのサインインを本番で使い始める前に）[Apple Developerの Services > Sign in with Apple for Email Communication](https://developer.apple.com/account/resources/services/list)に登録する必要があります（持ち主の作業。登録の確認はまだです）。`AUTH_MAIL_FROM` を別のドメインへ変えるときは、先にそのドメインを登録します。登録がないと、中継用アドレスの人は確認コードを受け取れず、ログインできません。同じメールアドレスで確認済みの既存アカウントがあるときだけ、Appleのログインはそのアカウントにつながります。非公開にした人は別のアカウントになります。
 
 登録の確認メールの枠（1日30通。下の「新規登録は1日50件まで」とは別の上限で、メールの通数を数えます）は、大量の偽の登録で使い切られることがあります。その場合、UTCのその日が終わるまで新しいメールアドレスでの登録だけができなくなります。確認コードを一度通した利用者と、登録の公開より前（招待制の時期）からいる利用者のログインには専用の枠が残るので、影響を受けません。影響を受けるのは、公開後に登録して、まだ一度も確認コードを通していない人だけです。対策として、メールアドレスでの新規登録にボット対策（Cloudflare Turnstile、無料）を入れました（2026-10-31（日本時間）に持ち主が決定し、同じ日に本番で有効にした。Resendの有料プラン（月$20）はボットの登録そのものを止められないため見送り、正しい利用者が増えて無料枠が足りなくなったら改めて検討します）。
 
@@ -45,14 +47,14 @@ Resendの既存チーム `crelo1119` と認証済みドメイン `crelo.dev` を
 
 メールアドレスでの新規登録は、コトセト全体でUTCの1日50件までです（日本時間の午前9時にリセットされます）。上限に達した日は、画面に「本日の新規登録の受付が上限に達しました」と表示され、GoogleとAppleでの登録は影響を受けません。形式が正しくない登録要求や、登録済みのメールアドレス・短すぎるパスワードなどで失敗した要求は数えません。同じメールアドレスでの登録は、同時に送られても1日1件として数えます。上限は厳密で、同時に多数の登録が来ても50件を超えません。また、登録から7日たっても確認コードを一度も通していないアカウントは、日次整理で1日200件まで削除します（招待制の時期のアカウント、確認コードを通した人、確認済みのセッションを今持っている人、プロジェクトなどのデータに関わるアカウントは削除しません）。ログイン確認コードを無効にしている間（`AUTH_EMAIL_ENABLED` が未設定または `false`）は、全員が確認コード無しでログインして確認の記録が付かないため、この削除自体を行いません。偽の登録が無限に増えないようにするための仕組みで、追加の費用はかかりません。
 
-Googleでの新規登録には、1日の上限を設けていません（Appleでのログインはまだ無く、入れるときに同じ方針でよいか決めます）。Googleの同意画面を本番環境に公開して、Googleなら誰でも登録できるようになったあとも、この方針は変えません（2026-10-31（日本時間）に持ち主が決定。様子を見る）。理由は次の4つです。
+GoogleとAppleでの新規登録には、1日の上限を設けていません（上限をかけるのは、メールアドレスでの登録 `/sign-up/email` だけです。Appleも、提供元がアカウントを確認済みなので、Googleと同じ方針にしました）。Googleの同意画面を本番環境に公開して、Googleなら誰でも登録できるようになったあとも、この方針は変えません（2026-10-31（日本時間）に持ち主が決定。様子を見る）。理由は次の4つです。
 
-- Googleでの登録には、Googleアカウントそのものを用意する手間がかかります。
-- Googleでのログインは、IPごとに10分に20回までです。
-- Googleでログインしても、確認コードを通さないとデータを使えません。
+- GoogleやAppleでの登録には、GoogleアカウントやApple IDそのものを用意する手間がかかります。
+- GoogleとAppleでのログイン（開始の `/sign-in/social`）は、合わせてIPごとに10分に20回までです。
+- GoogleやAppleでログインしても、確認コードを通さないとデータを使えません。
 - 確認を通さなかったアカウントは、上の日次整理で消えます（ログイン確認コードが有効な間だけです。本番は `AUTH_EMAIL_ENABLED=true` なので、この前提が成り立っています。これを止めるときは、この方針も見直してください）。
 
-D1の `user` の件数が急に増えたときや、確認コードを通していないGoogleアカウントが日次整理（1日200件まで）を上回って増えるときは、上限を設けることを検討してください。
+D1の `user` の件数が急に増えたときや、確認コードを通していないGoogle・Appleのアカウントが日次整理（1日200件まで）を上回って増えるときは、上限を設けることを検討してください。
 
 招待メールの枠（1日25通）とパスワード再設定の枠（1日15通）も、登録した複数のアカウントから使い切られることがあります。招待メールの枠がなくなった日は、招待を作ると画面に招待リンクが残るので、リンクをチャットなどで直接共有してください。再設定の枠がなくなった日は、パスワードを忘れた人はGoogleでログインするか、UTCの翌日に再設定してください。どちらの場合も、確認コードを一度通した利用者と、登録の公開より前からいる利用者のログインには影響しません。上限で断られた送信は、宛先ごとの1分・1時間の回数を使いません。
 
@@ -111,7 +113,7 @@ cd apps/server
 bunx wrangler tail
 ```
 
-確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed`、`token_revoke_failed`、`account_deleted`、`report_mail_failed`、`report_mail_skipped`、`report_cleanup_failed` です。`report_mail_failed` と `report_mail_skipped` は、通報を運営者へ知らせるメールが送れなかった印で、通報の ID だけを記録します（中身・宛先は出しません）。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed`、`token_revoke_failed`、`token_revoke_skipped`、`apple_token_exchange_failed`、`apple_client_secret_failed`、`account_deleted`、`report_mail_failed`、`report_mail_skipped`、`report_cleanup_failed` です。`report_mail_failed` と `report_mail_skipped` は、通報を運営者へ知らせるメールが送れなかった印で、通報の ID だけを記録します（中身・宛先は出しません）。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
 
 通知は毎分、完了タスク・添付・端末登録の整理（と、閉じて1年たった通報の削除 `closed_reports`）は毎日18:00 UTC（翌日03:00 JST）に実行します。R2へのSQLコピーは別の週次ジョブで、土曜19:00 UTC（日曜04:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大15件で、失敗したファイルは次回再試行します。15件を超える滞留がある場合は次回以降のジョブで削除されます。
 
@@ -343,7 +345,9 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。匿名にした行は通常は残ります。ログインを一度も確認しておらず、参照も無い場合に限り、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。
 
-退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。トークンはD1 batchの前に読み、batchが成功してから（5秒の待ち時間で）取り消すので、batchが失敗したときはアカウントもGoogleへのアクセスも残ります。取り消しに失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンの取り消しは、Sign in with Apple を足す PR 4 で加えます。
+退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。トークンはD1 batchの前に読み、batchが成功してから（5秒の待ち時間で）取り消すので、batchが失敗したときはアカウントもGoogleへのアクセスも残ります。取り消しに失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンも、Googleと並行して取り消します（`https://appleid.apple.com/auth/revoke`）。更新用のトークンがあればそれを、なければアクセス用のトークンを取り消し、クライアントIDには保存してあるIDトークンの `aud`（iOSは `dev.crelo.kotoseto`、Web・AndroidはServices ID）を使います（読めないときは `APPLE_SERVICE_ID`）。Appleに断られたときは、もう一方のクライアントID（`dev.crelo.kotoseto` とServices IDの、使わなかったほう）で1回だけやり直します（WebでAppleのログインをしたあと、iOSでログインして更新用のトークンへの換える処理だけが失敗すると、IDトークンはiOSのもの、更新用のトークンはWebのもの、と食い違うため）。2回とも5秒の待ち時間の中で行います。両方とも失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"apple"}` を記録します。退会の前にAppleのSecretを消していたときは、取り消しを試さず `{"event":"token_revoke_skipped","provider":"apple"}` を記録します。iOSは、サインイン直後にAppleの認可コードを `POST /api/auth/apple/native-token` へ送り、サーバーが更新用のトークンに換えて暗号化して保存します（認可コードがログイン中の人のAppleアカウントのものでないときは保存せず409を返し、換えたトークンを `dev.crelo.kotoseto` で取り消します。取り消しの失敗は記録しません。この換える処理が失敗したときは `{"event":"apple_token_exchange_failed"}` を記録します。ログインは止まりません。そのアカウントは更新用のトークンが無いため、退会時にAppleのアクセス権を取り消せないことがあります）。
+
+確認コードを一度も通さなかったアカウントの日次整理（`apps/server/src/jobs.ts` の `cleanupUnconfirmedUsers`）も、消したアカウントのGoogleとAppleのトークンを、退会と同じ方法で取り消します（iOSは確認コードを通す前に更新用のトークンを保存するため）。対象の候補（最大200件）を選び、そのトークンを読んでから、同じ条件を付け直して消します。取り消すのは、実際に消えたアカウントのトークンだけです。候補を選んだあとに確認コードを通した人は消えず、トークンも取り消しません。削除が失敗したときは、何も取り消しません。取り消しはアカウントごとに並行して行い、それぞれ5秒の待ち時間です。無料プランでは1回の実行で外部へのリクエストが50件までなので、取り消しのリクエストは1回の整理で20件まで（`CLEANUP_REVOKE_FETCH_BUDGET`。Googleは1トークン1件、Appleはやり直しを含めて1トークン最大3件として数え、AppleのSecretが無いときは0件）に抑えます。候補は作成日時の古い順に見て、トークンを持つアカウントは枠に収まる分だけ消し、収まらないアカウントは消さずに次の日の整理へ回します（次の日は先に処理されます）。トークンを持たないアカウントは、枠に関係なく消します。失敗しても整理は止めず、退会と同じ `token_revoke_failed`・`token_revoke_skipped` を記録します。また、メールアドレスを非公開にした人は、`AUTH_MAIL_FROM` のドメインをAppleの「Sign in with Apple for Email Communication」に登録するまで確認コードを受け取れないので、このまま日次整理で消えます（上の「登録・ログインの確認メール」）。
 
 ### バックアップ
 

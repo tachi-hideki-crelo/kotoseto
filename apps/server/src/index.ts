@@ -11,7 +11,13 @@ import {
   widgetCalendarInput,
   widgetDayInput,
 } from "@taskroom/api/widget-calendar";
-import { createAuth, SUSPENDED_MESSAGE } from "@taskroom/auth";
+import {
+  appleClientSecret,
+  appleReady,
+  createAuth,
+  SUSPENDED_MESSAGE,
+} from "@taskroom/auth";
+import { storeNativeAppleToken } from "@taskroom/auth/apple";
 import { emailReady } from "@taskroom/auth/email";
 import {
   confirmationStatus,
@@ -42,6 +48,27 @@ import {
 
 export { SyncRoom } from "./sync";
 
+// Apple's web sign-in (responseMode form_post) posts its result from Apple's
+// page: Origin is Apple's, or "null" when the browser hides it. Only that one
+// POST skips the origin check; Better Auth answers it with nothing but a
+// redirect to the GET callback, where its state cookie and PKCE checks apply.
+// The rate limit and body limit still apply. A missing Origin is judged by
+// validOrigin as everywhere else. Apple always posts an HTML form, so any
+// other content type keeps the origin check.
+const APPLE_FORM_POST_ORIGINS = ["https://appleid.apple.com", "null"];
+function appleFormPost(request: Request, path: string, env: Env) {
+  return (
+    request.method === "POST" &&
+    path === "/api/auth/callback/apple" &&
+    appleReady(env) &&
+    APPLE_FORM_POST_ORIGINS.includes(request.headers.get("Origin") ?? "") &&
+    request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() ===
+      "application/x-www-form-urlencoded"
+  );
+}
+
+let appleSecretFailureLoggedAt = Number.NEGATIVE_INFINITY;
+
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", async (c, next) => {
   c.header("X-Frame-Options", "DENY");
@@ -61,7 +88,11 @@ app.use("/api/*", async (c, next) => {
   const protectedRequest =
     (c.req.method !== "GET" && !publicApkHead) ||
     Boolean(c.req.header("Upgrade"));
-  if (protectedRequest && !validOrigin(c.req.raw, c.env))
+  if (
+    protectedRequest &&
+    !appleFormPost(c.req.raw, c.req.path, c.env) &&
+    !validOrigin(c.req.raw, c.env)
+  )
     return c.json({ message: "許可されていない送信元です" }, 403);
   if (protectedRequest) {
     const syncHandshake =
@@ -100,6 +131,7 @@ app.get("/api/config", (c) =>
   c.json({
     local: isLocal(c.req.raw, c.env),
     googleReady: !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
+    appleReady: appleReady(c.env),
     emailReady: emailReady(c.env),
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
   }),
@@ -191,10 +223,65 @@ app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
   }
   return c.json({ message: "Not found" }, 404);
 });
-app.on(["GET", "POST"], "/api/auth/*", (c) => {
+app.post("/api/auth/apple/native-token", async (c) => {
+  if (!appleReady(c.env)) return c.json({ message: "Not found" }, 404);
   if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
     return c.json({ message: "ログインの接続設定が必要です" }, 503);
-  return createAuth(c.env, createDb(c.env)).handler(c.req.raw);
+  const session = await createAuth(c.env, createDb(c.env)).api.getSession({
+    headers: c.req.raw.headers,
+  });
+  if (!session)
+    return c.json({ message: "ログインをやり直してください。" }, 401);
+  // A session that slipped in around a suspension or deletion stores nothing.
+  // Unconfirmed sessions are accepted on purpose, so email_confirmed is not checked.
+  const active = await c.env.DB.prepare(
+    "SELECT 1 FROM user WHERE id=? AND deleted_at IS NULL AND suspended_at IS NULL",
+  )
+    .bind(session.user.id)
+    .first();
+  if (!active)
+    return c.json({ message: "ログインをやり直してください。" }, 401);
+  const body = z
+    .object({ authorizationCode: z.string().min(1).max(2048) })
+    .strict()
+    .safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ message: "Bad request" }, 400);
+  try {
+    const outcome = await storeNativeAppleToken(
+      c.env,
+      session.user.id,
+      body.data.authorizationCode,
+    );
+    if (outcome === "mismatch")
+      return c.json({ message: "Apple のアカウントが一致しません。" }, 409);
+  } catch {
+    // Any failure (Apple refusal, timeout, network) is "Apple refused". Never
+    // log the error: it may hold token material.
+    console.error(JSON.stringify({ event: "apple_token_exchange_failed" }));
+    return c.json({ message: "Apple との通信に失敗しました。" }, 502);
+  }
+  return c.body(null, 204);
+});
+app.on(["GET", "POST"], "/api/auth/*", async (c) => {
+  if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
+    return c.json({ message: "ログインの接続設定が必要です" }, 503);
+  let secret: string | undefined;
+  if (appleReady(c.env))
+    try {
+      secret = await appleClientSecret(c.env, c.env.APPLE_SERVICE_ID);
+    } catch {
+      // A bad key must not take down every auth route; Apple code exchange
+      // fails on its own. Never log the error: it may hold key material.
+      // Every auth request lands here while the key is bad, so log at most
+      // once a minute per isolate.
+      if (Date.now() - appleSecretFailureLoggedAt >= 60_000) {
+        appleSecretFailureLoggedAt = Date.now();
+        console.error(JSON.stringify({ event: "apple_client_secret_failed" }));
+      }
+    }
+  return createAuth(c.env, createDb(c.env), {
+    appleClientSecret: secret,
+  }).handler(c.req.raw);
 });
 const rpc = new RPCHandler(appRouter, {
   interceptors: [

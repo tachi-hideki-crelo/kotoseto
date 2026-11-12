@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
+import { symmetricEncrypt } from "better-auth/crypto";
+import { SignJWT } from "jose";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
@@ -2624,6 +2626,408 @@ describe("never-confirmed account cleanup", () => {
         .bind(`${prefix}%`)
         .run();
     }
+  });
+  describe("provider tokens of deleted accounts", () => {
+    const now = new Date("2026-11-20T00:00:00.000Z");
+    const SECRET = "test-only-cleanup-revoke-secret";
+    const BUNDLE_ID = "dev.crelo.kotoseto";
+    const encrypted = (data: string) => symmetricEncrypt({ key: SECRET, data });
+    async function applePrivateKey() {
+      const pair = await crypto.subtle.generateKey(
+        { name: "ECDSA", namedCurve: "P-256" },
+        true,
+        ["sign", "verify"],
+      );
+      const body = btoa(
+        String.fromCharCode(
+          ...new Uint8Array(
+            await crypto.subtle.exportKey("pkcs8", pair.privateKey),
+          ),
+        ),
+      );
+      return `-----BEGIN PRIVATE KEY-----\n${body.match(/.{1,64}/g)?.join("\n")}\n-----END PRIVATE KEY-----`;
+    }
+    const appleSecrets = async () => ({
+      APPLE_TEAM_ID: "TEAM123456",
+      APPLE_KEY_ID: "KEY1234567",
+      APPLE_PRIVATE_KEY: await applePrivateKey(),
+      APPLE_SERVICE_ID: "dev.crelo.service",
+    });
+    const env = (extra: Record<string, string> = {}) =>
+      ({
+        DB: db,
+        AUTH_EMAIL_ENABLED: "true",
+        BETTER_AUTH_SECRET: SECRET,
+        ...extra,
+      }) as unknown as import("../packages/api/src/context").Env;
+    // A 30-day-old, never-confirmed account holding a Google and an Apple
+    // refresh token, encrypted the way Better Auth stores them.
+    async function seed(
+      prefix: string,
+      name: string,
+      opts: { google?: boolean; createdAt?: number } = {},
+    ) {
+      const id = `${prefix}-${name}`;
+      const at = opts.createdAt ?? now.getTime() - 30 * DAY;
+      await db
+        .prepare(
+          "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at,invited_era) VALUES(?,?,?,0,?,?,NULL,0)",
+        )
+        .bind(id, name, `${id}@example.test`, at, at)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO session(id,expires_at,token,created_at,updated_at,user_id,email_confirmed) VALUES(?,?,?,?,?,?,0)",
+        )
+        .bind(`${id}-s`, at + DAY, `${id}-token`, at, at, id)
+        .run();
+      const idToken = await new SignJWT({})
+        .setProtectedHeader({ alg: "HS256" })
+        .setAudience(BUNDLE_ID)
+        .sign(new TextEncoder().encode("test-only-not-verified"));
+      await db.batch([
+        ...(opts.google === false
+          ? []
+          : [
+              db
+                .prepare(
+                  "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,access_token,created_at,updated_at) VALUES(?,?,'google',?,?,?,?,?)",
+                )
+                .bind(
+                  `${id}-google`,
+                  `${id}-google-sub`,
+                  id,
+                  await encrypted(`${id}-google-refresh`),
+                  await encrypted(`${id}-google-access`),
+                  at,
+                  at,
+                ),
+            ]),
+        db
+          .prepare(
+            "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,id_token,created_at,updated_at) VALUES(?,?,'apple',?,?,?,?,?)",
+          )
+          .bind(
+            `${id}-apple`,
+            `${id}-apple-sub`,
+            id,
+            await encrypted(`${id}-apple-refresh`),
+            await encrypted(idToken),
+            at,
+            at,
+          ),
+      ]);
+      return id;
+    }
+    function intercept() {
+      const google: string[] = [];
+      const apple: Record<string, string>[] = [];
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          const url =
+            typeof input === "string"
+              ? input
+              : input instanceof URL
+                ? input.href
+                : input.url;
+          const form = new URLSearchParams(String(init?.body ?? ""));
+          if (url === "https://oauth2.googleapis.com/revoke")
+            google.push(form.get("token") ?? "");
+          else if (url === "https://appleid.apple.com/auth/revoke")
+            apple.push({
+              client_id: form.get("client_id") ?? "",
+              token: form.get("token") ?? "",
+              token_type_hint: form.get("token_type_hint") ?? "",
+            });
+          else return new Response(null, { status: 404 });
+          return new Response(null, { status: 200 });
+        });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const logged = (event: string, provider: string) =>
+        warn.mock.calls.some(
+          ([line]) => line === JSON.stringify({ event, provider }),
+        );
+      return {
+        google,
+        apple,
+        logged,
+        restore() {
+          fetchMock.mockRestore();
+          warn.mockRestore();
+        },
+      };
+    }
+    const exists = async (id: string) =>
+      (await db.prepare("SELECT 1 FROM user WHERE id=?").bind(id).first()) !==
+      null;
+    const cleanup = (prefix: string) =>
+      db.prepare("DELETE FROM user WHERE id LIKE ?").bind(`${prefix}%`).run();
+
+    it("revokes the Google and Apple tokens of a deleted account", async () => {
+      const { cleanupUnconfirmedUsers } = await import(
+        "../apps/server/src/jobs"
+      );
+      const prefix = `rv-gone-${op()}`;
+      const id = await seed(prefix, "gone");
+      const seen = intercept();
+      try {
+        await cleanupUnconfirmedUsers(env(await appleSecrets()), now);
+        expect(await exists(id)).toBe(false);
+        expect(seen.google).toContain(`${id}-google-refresh`);
+        expect(seen.google).not.toContain(`${id}-google-access`);
+        expect(seen.apple).toContainEqual({
+          client_id: BUNDLE_ID,
+          token: `${id}-apple-refresh`,
+          token_type_hint: "refresh_token",
+        });
+        expect(seen.logged("token_revoke_failed", "google")).toBe(false);
+        expect(seen.logged("token_revoke_failed", "apple")).toBe(false);
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
+    it("revokes nothing for an account the cleanup keeps", async () => {
+      const { cleanupUnconfirmedUsers } = await import(
+        "../apps/server/src/jobs"
+      );
+      const prefix = `rv-kept-${op()}`;
+      const confirmed = await seed(prefix, "confirmed");
+      await db
+        .prepare("UPDATE session SET email_confirmed=1 WHERE id=?")
+        .bind(`${confirmed}-s`)
+        .run();
+      const suspended = await seed(prefix, "suspended");
+      await db
+        .prepare("UPDATE user SET suspended_at=? WHERE id=?")
+        .bind(now.getTime() - 20 * DAY, suspended)
+        .run();
+      const seen = intercept();
+      try {
+        await cleanupUnconfirmedUsers(env(await appleSecrets()), now);
+        for (const kept of [confirmed, suspended]) {
+          expect(await exists(kept), kept).toBe(true);
+          expect(seen.google.filter((token) => token.startsWith(kept))).toEqual(
+            [],
+          );
+          expect(
+            seen.apple.filter(({ token }) => token.startsWith(kept)),
+          ).toEqual([]);
+        }
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
+    it("keeps, and revokes nothing for, an account confirmed after it was picked", async () => {
+      const { cleanupUnconfirmedUsers } = await import(
+        "../apps/server/src/jobs"
+      );
+      const prefix = `rv-race-${op()}`;
+      const id = await seed(prefix, "confirming");
+      // The login code is confirmed between reading the candidates and the
+      // delete.
+      const racing = {
+        prepare(query: string) {
+          const statement = db.prepare(query);
+          if (!query.startsWith("DELETE FROM user")) return statement;
+          return {
+            bind: (...values: unknown[]) => {
+              const bound = statement.bind(...values);
+              return {
+                all: async () => {
+                  await db
+                    .prepare("UPDATE session SET email_confirmed=1 WHERE id=?")
+                    .bind(`${id}-s`)
+                    .run();
+                  return bound.all();
+                },
+              };
+            },
+          };
+        },
+      } as unknown as D1Database;
+      const seen = intercept();
+      try {
+        await cleanupUnconfirmedUsers(
+          { ...env(await appleSecrets()), DB: racing },
+          now,
+        );
+        expect(await exists(id)).toBe(true);
+        expect(seen.google.filter((token) => token.startsWith(id))).toEqual([]);
+        expect(seen.apple.filter(({ token }) => token.startsWith(id))).toEqual(
+          [],
+        );
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
+    it("caps the revoke fetches per run and leaves the rest for the next run", async () => {
+      const { cleanupUnconfirmedUsers, CLEANUP_REVOKE_FETCH_BUDGET } =
+        await import("../apps/server/src/jobs");
+      const prefix = `rv-cap-${op()}`;
+      // Ten Apple-only accounts, oldest first, then a newer one without
+      // tokens. An Apple revoke can try three client IDs.
+      const holders: string[] = [];
+      for (let index = 0; index < 10; index++)
+        holders.push(
+          await seed(prefix, `apple-${index}`, {
+            google: false,
+            createdAt: now.getTime() - 30 * DAY + index * 1000,
+          }),
+        );
+      const plain = `${prefix}-plain`;
+      const at = now.getTime() - 8 * DAY;
+      await db
+        .prepare(
+          "INSERT INTO user(id,name,email,email_verified,created_at,updated_at,login_confirmed_at,invited_era) VALUES(?,?,?,0,?,?,NULL,0)",
+        )
+        .bind(plain, "plain", `${plain}@example.test`, at, at)
+        .run();
+      const perRun = Math.floor(CLEANUP_REVOKE_FETCH_BUDGET / 3);
+      expect(perRun).toBeGreaterThan(0);
+      expect(perRun).toBeLessThan(holders.length);
+      const seen = intercept();
+      try {
+        const secrets = await appleSecrets();
+        await cleanupUnconfirmedUsers(env(secrets), now);
+        const first = holders.slice(0, perRun);
+        const deferred = holders.slice(perRun);
+        for (const id of first) expect(await exists(id), id).toBe(false);
+        for (const id of deferred) expect(await exists(id), id).toBe(true);
+        // A candidate without tokens costs nothing and is always deleted.
+        expect(await exists(plain)).toBe(false);
+        expect(seen.apple.map(({ token }) => token).sort()).toEqual(
+          first.map((id) => `${id}-apple-refresh`).sort(),
+        );
+        seen.apple.length = 0;
+        await cleanupUnconfirmedUsers(env(secrets), now);
+        for (const id of holders) expect(await exists(id), id).toBe(false);
+        expect(seen.apple.map(({ token }) => token).sort()).toEqual(
+          deferred.map((id) => `${id}-apple-refresh`).sort(),
+        );
+        expect(seen.google).toEqual([]);
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
+    it("keeps an account whose token was stored again after the read, for the next run", async () => {
+      const { cleanupUnconfirmedUsers } = await import(
+        "../apps/server/src/jobs"
+      );
+      const prefix = `rv-race-${op()}`;
+      const raced = await seed(prefix, "raced");
+      const other = await seed(prefix, "other", {
+        createdAt: now.getTime() - 29 * DAY,
+      });
+      const fresh = await encrypted(`${raced}-apple-refresh-2`);
+      // A sign-in or native-token call stores a new Apple token between the
+      // token read and the delete.
+      const racingDb = {
+        prepare: (query: string) => {
+          const statement = db.prepare(query);
+          if (!query.startsWith("DELETE FROM user")) return statement;
+          return {
+            bind: (...values: unknown[]) => ({
+              all: async <T>() => {
+                await db
+                  .prepare(
+                    "UPDATE account SET refresh_token=? WHERE user_id=? AND provider_id='apple'",
+                  )
+                  .bind(fresh, raced)
+                  .run();
+                return statement.bind(...values).all<T>();
+              },
+            }),
+          };
+        },
+      } as unknown as D1Database;
+      const seen = intercept();
+      try {
+        const secrets = await appleSecrets();
+        await cleanupUnconfirmedUsers({ ...env(secrets), DB: racingDb }, now);
+        expect(await exists(raced)).toBe(true);
+        expect(await exists(other)).toBe(false);
+        expect(seen.apple.map(({ token }) => token)).toEqual([
+          `${other}-apple-refresh`,
+        ]);
+        expect(seen.google).toEqual([`${other}-google-refresh`]);
+        // The next run reads the new token and revokes that one.
+        seen.apple.length = 0;
+        seen.google.length = 0;
+        await cleanupUnconfirmedUsers(env(secrets), now);
+        expect(await exists(raced)).toBe(false);
+        expect(seen.apple.map(({ token }) => token)).toEqual([
+          `${raced}-apple-refresh-2`,
+        ]);
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
+    it("skips an account that alone exceeds the revoke budget, without holding back newer ones", async () => {
+      const { cleanupUnconfirmedUsers, CLEANUP_REVOKE_FETCH_BUDGET } =
+        await import("../apps/server/src/jobs");
+      const prefix = `rv-big-${op()}`;
+      const big = await seed(prefix, "big", {
+        createdAt: now.getTime() - 30 * DAY,
+      });
+      // More Google tokens than the whole budget allows.
+      for (let index = 0; index < CLEANUP_REVOKE_FETCH_BUDGET; index++)
+        await db
+          .prepare(
+            "INSERT INTO account(id,account_id,provider_id,user_id,refresh_token,created_at,updated_at) VALUES(?,?,'google',?,?,?,?)",
+          )
+          .bind(
+            `${big}-g${index}`,
+            `${big}-g${index}-sub`,
+            big,
+            await encrypted(`${big}-g${index}-refresh`),
+            now.getTime(),
+            now.getTime(),
+          )
+          .run();
+      const newer = await seed(prefix, "newer", {
+        createdAt: now.getTime() - 29 * DAY,
+      });
+      const seen = intercept();
+      try {
+        await cleanupUnconfirmedUsers(env(await appleSecrets()), now);
+        expect(await exists(big)).toBe(true);
+        expect(await exists(newer)).toBe(false);
+        expect(console.warn).toHaveBeenCalledWith(
+          JSON.stringify({ event: "cleanup_revoke_oversized", count: 1 }),
+        );
+        expect(seen.google).toEqual([`${newer}-google-refresh`]);
+        expect(seen.apple.map(({ token }) => token)).toEqual([
+          `${newer}-apple-refresh`,
+        ]);
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
+    it("still deletes, and logs the skipped Apple revoke, without the Apple secrets", async () => {
+      const { cleanupUnconfirmedUsers } = await import(
+        "../apps/server/src/jobs"
+      );
+      const prefix = `rv-skip-${op()}`;
+      const id = await seed(prefix, "gone");
+      const seen = intercept();
+      try {
+        await cleanupUnconfirmedUsers(env(), now);
+        expect(await exists(id)).toBe(false);
+        expect(seen.google).toContain(`${id}-google-refresh`);
+        expect(seen.apple).toEqual([]);
+        expect(seen.logged("token_revoke_skipped", "apple")).toBe(true);
+      } finally {
+        seen.restore();
+        await cleanup(prefix);
+      }
+    });
   });
 });
 

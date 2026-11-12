@@ -25,13 +25,19 @@ it("keeps only an allow-listed settings target in the Google callback", () => {
   );
 });
 
-it("reads only the code of a Google sign-in error", () => {
+it("reads only the code of a Google or Apple sign-in error", () => {
   expect(oauthLoginError("?error=ACCOUNT_SUSPENDED&error_description=x")).toBe(
     SUSPENDED_MESSAGE,
   );
-  expect(oauthLoginError("?error=access_denied&error_description=偽の文")).toBe(
-    "Googleでログインできませんでした。もう一度お試しください。",
-  );
+  // Google and Apple share the error page, so the text names neither.
+  for (const code of [
+    "access_denied",
+    "user_cancelled_authorize",
+    "account_not_linked",
+  ])
+    expect(oauthLoginError(`?error=${code}&error_description=偽の文`)).toBe(
+      "ログインできませんでした。もう一度お試しください。",
+    );
   expect(oauthLoginError("?project=p1")).toBeNull();
 });
 

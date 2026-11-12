@@ -6,7 +6,8 @@ function setup() {
   let required = true;
   const authenticated = vi.fn(async () => {}),
     cancel = vi.fn(async () => {}),
-    google = vi.fn(async () => {});
+    google = vi.fn(async () => {}),
+    apple = vi.fn(async () => {});
   const request = vi.fn(async (path: string) => {
     if (path === "/confirmation/verify") {
       required = false;
@@ -26,9 +27,10 @@ function setup() {
     authenticated,
     cancel,
     google,
+    apple,
     resetRedirect: "https://example.test/reset-password",
   });
-  return { flow, request, authenticated, cancel, google };
+  return { flow, request, authenticated, cancel, google, apple };
 }
 describe("shared Web and native authentication flow", () => {
   it("keeps the server's resend cooldown even when email delivery fails", async () => {
@@ -179,6 +181,49 @@ describe("shared Web and native authentication flow", () => {
     await pending.flow.load();
     expect(pending.flow.state.mode).toBe("confirm");
     expect(pending.google).not.toHaveBeenCalled();
+  });
+  it("runs Apple like Google: begin, the transport, then the confirmation check", async () => {
+    const order: string[] = [];
+    const { request, authenticated, cancel } = setup();
+    const flow = new AuthFlow({
+      request: async (path: string) => {
+        order.push(path);
+        return request(path);
+      },
+      begin: async () => {
+        order.push("begin");
+      },
+      apple: async () => {
+        order.push("apple");
+      },
+      authenticated,
+      cancel,
+      google: async () => {},
+      resetRedirect: "https://example.test/reset-password",
+    });
+    await flow.apple();
+    expect(order.slice(0, 3)).toEqual([
+      "begin",
+      "apple",
+      "/confirmation/status",
+    ]);
+    expect(flow.state.mode).toBe("confirm");
+  });
+  it("does nothing when the transport has no Apple support", async () => {
+    const { request, authenticated, cancel } = setup();
+    const begin = vi.fn(async () => {});
+    const flow = new AuthFlow({
+      request,
+      begin,
+      authenticated,
+      cancel,
+      google: async () => {},
+      resetRedirect: "https://example.test/reset-password",
+    });
+    await flow.apple();
+    expect(begin).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    expect(flow.state.mode).toBe("login");
   });
   it("serializes credential submissions without retaining credentials in form state", async () => {
     const { flow, request } = setup();

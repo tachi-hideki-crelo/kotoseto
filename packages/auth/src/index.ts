@@ -15,6 +15,7 @@ import {
 import { betterAuth } from "better-auth/minimal";
 import type { OAuth2Tokens } from "better-auth/oauth2";
 import { z } from "zod";
+import { APPLE_BUNDLE_ID, type AppleConfig, appleReady } from "./apple";
 import {
   codeDigest,
   confirmationEnabled,
@@ -23,13 +24,14 @@ import {
 } from "./email";
 import { turnstileEnabled, verifyTurnstile } from "./turnstile";
 
+export * from "./apple";
 export { SUSPENDED_MESSAGE };
 
 const DAILY_SIGNUP_CAP = 50;
 const signupDayKey = (now: number) =>
   `signup:service:day:${Math.floor(now / 86_400_000)}`;
 
-export interface AuthConfig {
+export interface AuthConfig extends AppleConfig {
   DB: D1Database;
   APP_ORIGIN: string;
   APP_ENV: string;
@@ -49,6 +51,7 @@ export function createAuth(
   database: Database,
   options: {
     googleRefreshAccessToken?: (refreshToken: string) => Promise<OAuth2Tokens>;
+    appleClientSecret?: string;
   } = {},
 ) {
   const ready = emailReady(env);
@@ -85,7 +88,12 @@ export function createAuth(
         else console.warn(entry);
       },
     },
-    trustedOrigins: [env.APP_ORIGIN, "kotoseto://"],
+    // Apple posts the web sign-in result back with form_post from its origin.
+    trustedOrigins: [
+      env.APP_ORIGIN,
+      "kotoseto://",
+      ...(appleReady(env) ? ["https://appleid.apple.com"] : []),
+    ],
     plugins: [expo()],
     emailAndPassword: {
       enabled: ready,
@@ -112,8 +120,8 @@ export function createAuth(
         });
       },
     },
-    socialProviders:
-      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+    socialProviders: {
+      ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
         ? {
             google: {
               clientId: env.GOOGLE_CLIENT_ID,
@@ -125,7 +133,17 @@ export function createAuth(
                 : {}),
             },
           }
-        : {},
+        : {}),
+      ...(appleReady(env)
+        ? {
+            apple: {
+              clientId: env.APPLE_SERVICE_ID,
+              clientSecret: options.appleClientSecret ?? "",
+              appBundleIdentifier: APPLE_BUNDLE_ID,
+            },
+          }
+        : {}),
+    },
     session: {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
@@ -139,7 +157,9 @@ export function createAuth(
         },
       },
     },
-    account: { encryptOAuthTokens: true },
+    // No trustedProviders: an OAuth sign-in joins an existing user only when the
+    // provider verified the email and the local user's email is verified too.
+    account: { encryptOAuthTokens: true, accountLinking: { enabled: true } },
     rateLimit: {
       enabled: true,
       storage: "database",
@@ -249,7 +269,12 @@ export function createAuth(
           // or a retry after the account insert failed) goes through without
           // being counted again. OAuth creation is not capped.
           before: async (user, context) => {
-            if (context?.path !== "/sign-up/email") return;
+            // Apple sends a name only on the first authorization, and not at
+            // all when the person hides it.
+            const named = user.name?.trim()
+              ? undefined
+              : { data: { ...user, name: "ユーザー" } };
+            if (context?.path !== "/sign-up/email") return named;
             const now = Date.now(),
               expires = now + 2 * 86_400_000,
               day = signupDayKey(now);
@@ -270,6 +295,7 @@ export function createAuth(
                 message:
                   "本日の新規登録の受付が上限に達しました。日本時間の午前9時以降にもう一度お試しください。",
               });
+            return named;
           },
         },
       },

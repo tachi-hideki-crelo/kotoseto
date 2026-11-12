@@ -8,6 +8,8 @@ export const TURNSTILE_TOKEN_MAX_LENGTH = 2048;
 export const authConfigSchema = z.object({
   local: z.boolean(),
   googleReady: z.boolean(),
+  // Older servers omit it; treat as false.
+  appleReady: z.boolean().optional(),
   emailReady: z.boolean(),
   // Older servers omit it; null means sign-ups need no Turnstile token.
   turnstileSiteKey: z.string().nullish(),
@@ -73,6 +75,8 @@ export interface AuthTransport {
     headers?: Record<string, string>,
   ): Promise<unknown>;
   google(): Promise<void>;
+  // Optional: only transports that offer Sign in with Apple implement it.
+  apple?: () => Promise<void>;
   authenticated(): Promise<void>;
   cancel(): Promise<void>;
   resetRedirect: string;
@@ -184,6 +188,13 @@ export class AuthFlow {
     this.run(async () => {
       await this.transport.begin?.();
       await this.transport.google();
+      await this.check();
+    });
+  apple = () =>
+    this.run(async () => {
+      if (!this.transport.apple) return;
+      await this.transport.begin?.();
+      await this.transport.apple();
       await this.check();
     });
   private async sendCode() {

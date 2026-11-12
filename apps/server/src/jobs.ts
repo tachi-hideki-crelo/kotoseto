@@ -1,3 +1,8 @@
+import {
+  providerTokensByUser,
+  revokeFetchCost,
+  revokeProviderTokens,
+} from "@taskroom/api/account";
 import type { Env } from "@taskroom/api/context";
 import { confirmationEnabled } from "@taskroom/auth/email";
 import { CONFIRMATION_WINDOW } from "@taskroom/auth/login-confirmation";
@@ -172,9 +177,21 @@ export const USER_RESTRICT_REFERENCES = [
 // Open registration lets bots create accounts that never pass an emailed code.
 // They cannot reach app data, so remove them after a week. Invitation-era and
 // code-confirmed accounts, and anything that owns or is part of shared data,
-// stay. One statement; session/account rows cascade.
+// stay. Session/account rows cascade, so the Google and Apple tokens of the
+// candidates are read first and revoked, best effort, only for the accounts
+// the delete removed. The delete repeats the whole condition, so an account
+// confirmed since the candidates were picked stays and keeps its tokens.
 // Up to 200 accounts a day; keep this above DAILY_SIGNUP_CAP (packages/auth)
 // so the cleanup keeps pace if that cap is raised.
+//
+// The Workers Free plan allows 50 subrequests per invocation, shared by the
+// whole daily maintenance: the attachment and avatar steps can make up to 17
+// R2 calls before this one. 20 revoke fetches leave room for those and a
+// margin. An account whose worst-case revoke cost no longer fits is not
+// deleted this run; candidates are taken oldest first, so it comes first
+// tomorrow. One whose cost alone exceeds the budget is kept and skipped.
+// Accounts without tokens cost nothing and are always deleted.
+export const CLEANUP_REVOKE_FETCH_BUDGET = 20;
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   // A suspended account is kept: deleting it would lift the suspension and
   // free the email address for a new sign-up.
@@ -192,11 +209,70 @@ export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
       "NOT EXISTS(SELECT 1 FROM session s WHERE s.user_id=user.id AND s.expires_at>?)",
     )
     .join(" AND ");
-  await env.DB.prepare(
-    `DELETE FROM user WHERE id IN (SELECT id FROM user WHERE login_confirmed_at IS NULL AND invited_era=0 AND suspended_at IS NULL AND created_at<=? AND ${unused} LIMIT 200)`,
-  )
-    .bind(now.getTime() - 7 * 86_400_000, now.getTime())
-    .run();
+  const condition = `login_confirmed_at IS NULL AND invited_era=0 AND suspended_at IS NULL AND created_at<=? AND ${unused}`;
+  const values = [now.getTime() - 7 * 86_400_000, now.getTime()];
+  const candidates = (
+    await env.DB.prepare(
+      `SELECT id FROM user WHERE ${condition} ORDER BY created_at,id LIMIT 200`,
+    )
+      .bind(...values)
+      .all<{ id: string }>()
+  ).results.map(({ id }) => id);
+  if (!candidates.length) return;
+  const tokens = await providerTokensByUser(env, candidates);
+  let spent = 0;
+  let full = false;
+  let oversized = 0;
+  const chosen = candidates.filter((id) => {
+    const found = tokens.get(id);
+    const cost = found ? revokeFetchCost(env, found) : 0;
+    if (!cost) return true;
+    // One account that alone exceeds the budget can never fit: skip it so it
+    // does not hold back every newer candidate.
+    if (cost > CLEANUP_REVOKE_FETCH_BUDGET) {
+      oversized++;
+      return false;
+    }
+    // Stop at the first that does not fit, so the order stays oldest first.
+    if (full || spent + cost > CLEANUP_REVOKE_FETCH_BUDGET) {
+      full = true;
+      return false;
+    }
+    spent += cost;
+    return true;
+  });
+  // These stay in the oldest-first window, so a growing count needs a look.
+  if (oversized)
+    console.warn(
+      JSON.stringify({ event: "cleanup_revoke_oversized", count: oversized }),
+    );
+  if (!chosen.length) return;
+  // Only accounts whose stored tokens are still the ones read are deleted, so
+  // the tokens revoked below are the ones deleted. A token stored in between
+  // (a sign-in, a native-token call) keeps the account for the next run.
+  // Stored tokens are encrypted with a fresh IV, so every value is distinct.
+  const read = [""];
+  for (const id of chosen) {
+    const found = tokens.get(id);
+    if (!found) continue;
+    read.push(...found.google);
+    for (const row of found.apple)
+      read.push(row.refresh_token ?? row.access_token ?? "");
+  }
+  const deleted = (
+    await env.DB.prepare(
+      `DELETE FROM user WHERE id IN (SELECT value FROM json_each(?)) AND ${condition} AND NOT EXISTS(SELECT 1 FROM account a WHERE a.user_id=user.id AND a.provider_id IN ('google','apple') AND coalesce(a.refresh_token,a.access_token,'') NOT IN (SELECT value FROM json_each(?))) RETURNING id`,
+    )
+      .bind(JSON.stringify(chosen), ...values, JSON.stringify(read))
+      .all<{ id: string }>()
+  ).results.flatMap(({ id }) => {
+    const found = tokens.get(id);
+    return found ? [found] : [];
+  });
+  await revokeProviderTokens(env, {
+    google: deleted.flatMap(({ google }) => google),
+    apple: deleted.flatMap(({ apple }) => apple),
+  });
 }
 
 // Reports are the operator's record; a year after being closed they go.

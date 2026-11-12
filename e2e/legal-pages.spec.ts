@@ -121,6 +121,24 @@ test("the privacy policy covers reports and blocks and their retention", async (
   ).toBeVisible();
 });
 
+test("the privacy policy covers Sign in with Apple and its revision date", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await expect(
+    page.getByText("Apple でサインインした場合は、Apple"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Apple Inc.（米国）：Sign in with Apple"),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Google と Apple から受け取るアクセス用と更新用のトークンは暗号化して保存します",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText("2026年11月10日改定")).toBeVisible();
+});
+
 test("the login screen states the consent with both links", async ({
   page,
 }) => {
@@ -135,6 +153,17 @@ test("a suspended Google sign-in comes back with the suspension text", async ({
 }) => {
   await page.goto("/?error=ACCOUNT_SUSPENDED&error_description=偽の文");
   await expect(page.getByRole("alert")).toHaveText(SUSPENDED_MESSAGE);
+  await expect(page.getByText("偽の文")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("a failed Google or Apple sign-in comes back with a provider-neutral text", async ({
+  page,
+}) => {
+  await page.goto("/?error=user_cancelled_authorize&error_description=偽の文");
+  await expect(page.getByRole("alert")).toHaveText(
+    "ログインできませんでした。もう一度お試しください。",
+  );
   await expect(page.getByText("偽の文")).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
 });

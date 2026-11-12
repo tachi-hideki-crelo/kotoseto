@@ -11,7 +11,8 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "dev.crelo.kotoseto"
+      "bundleIdentifier": "dev.crelo.kotoseto",
+      "usesAppleSignIn": true
     },
     "android": {
       "versionCode": 54,
@@ -33,6 +34,7 @@
       "expo-sqlite",
       "expo-sharing",
       "expo-notifications",
+      "expo-apple-authentication",
       [
         "expo-widgets",
         {
