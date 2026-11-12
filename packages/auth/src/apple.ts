@@ -159,34 +159,46 @@ export async function storeNativeAppleToken(
   code: string,
 ): Promise<"stored" | "mismatch"> {
   const { refreshToken, idToken, sub } = await exchangeAppleCode(env, code);
-  const result = await env.DB.prepare(
-    "UPDATE account SET refresh_token=?, id_token=?, updated_at=? WHERE user_id=? AND provider_id='apple' AND account_id=?",
-  )
-    .bind(
-      await symmetricEncrypt({
-        key: env.BETTER_AUTH_SECRET,
-        data: refreshToken,
-      }),
-      idToken,
-      Date.now(),
-      userId,
-      sub,
-    )
-    .run();
-  if (result.meta.changes > 0) return "stored";
-  // The code was not this user's Apple account, so the token is not kept:
-  // revoke it, best effort, with the bundle ID that exchanged it. Log only
-  // the event, never the error: it may hold token material.
+  // A token that is not kept is revoked, best effort, with the bundle ID that
+  // exchanged it: otherwise nothing could revoke it later. Log only the
+  // event, never the error: it may hold token material.
+  const discard = async () => {
+    try {
+      await revokeAppleToken(env, {
+        token: refreshToken,
+        hint: "refresh_token",
+        clientId: APPLE_BUNDLE_ID,
+      });
+    } catch {
+      console.warn(
+        JSON.stringify({ event: "token_revoke_failed", provider: "apple" }),
+      );
+    }
+  };
+  let changes: number;
   try {
-    await revokeAppleToken(env, {
-      token: refreshToken,
-      hint: "refresh_token",
-      clientId: APPLE_BUNDLE_ID,
-    });
-  } catch {
-    console.warn(
-      JSON.stringify({ event: "token_revoke_failed", provider: "apple" }),
-    );
+    const result = await env.DB.prepare(
+      "UPDATE account SET refresh_token=?, id_token=?, updated_at=? WHERE user_id=? AND provider_id='apple' AND account_id=?",
+    )
+      .bind(
+        await symmetricEncrypt({
+          key: env.BETTER_AUTH_SECRET,
+          data: refreshToken,
+        }),
+        idToken,
+        Date.now(),
+        userId,
+        sub,
+      )
+      .run();
+    changes = result.meta.changes;
+  } catch (error) {
+    // Not stored, so it is not kept either.
+    await discard();
+    throw error;
   }
+  if (changes > 0) return "stored";
+  // The code was not this user's Apple account, so the token is not kept.
+  await discard();
   return "mismatch";
 }

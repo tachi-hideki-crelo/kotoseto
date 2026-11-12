@@ -255,6 +255,41 @@ describe("storeNativeAppleToken", () => {
   });
 });
 
+describe("storeNativeAppleToken when saving fails", () => {
+  it("revokes the exchanged token and rethrows", async () => {
+    const token = await idToken({ sub: "apple-sub-9", aud: APPLE_BUNDLE_ID });
+    const revoked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/auth/token"))
+        return Response.json({
+          refresh_token: "kept-nowhere",
+          id_token: token,
+        });
+      revoked.push(new URLSearchParams(init.body as string).get("token") ?? "");
+      return new Response(null, { status: 200 });
+    });
+    const failure = new Error("D1 unavailable");
+    const DB = {
+      prepare: () => ({
+        bind: () => ({
+          run: async () => {
+            throw failure;
+          },
+        }),
+      }),
+    };
+    const env = {
+      ...config(),
+      DB,
+      BETTER_AUTH_SECRET: "x".repeat(32),
+    } as unknown as Parameters<typeof storeNativeAppleToken>[0];
+    await expect(storeNativeAppleToken(env, "user-1", "code")).rejects.toBe(
+      failure,
+    );
+    expect(revoked).toEqual(["kept-nowhere"]);
+  });
+});
+
 describe("appleTokenAudience", () => {
   it("reads aud, first element of an array, else null", async () => {
     expect(appleTokenAudience(await idToken({ aud: "a.b" }))).toBe("a.b");
