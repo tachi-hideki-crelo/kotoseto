@@ -1217,6 +1217,46 @@ describe("Apple token revocation on account deletion", () => {
     await mfOff?.dispose();
   });
 
+  it("guards the deletion on the Apple tokens it read", async () => {
+    const { appleTokenGuard } = await import("../packages/api/src/account");
+    await addApple(db, { refresh: "test-only-apple-refresh" });
+    const read = await db
+      .prepare(
+        "SELECT refresh_token,access_token,id_token FROM account WHERE user_id='demo-outsider' AND provider_id='apple'",
+      )
+      .all<{
+        refresh_token: string | null;
+        access_token: string | null;
+        id_token: string | null;
+      }>();
+    const holds = async () =>
+      (
+        await db
+          .prepare(`SELECT ${appleTokenGuard.query} AS ok`)
+          .bind(...appleTokenGuard.values("demo-outsider", read.results))
+          .first<{ ok: number }>()
+      )?.ok;
+    expect(await holds()).toBe(1);
+    // A concurrent native-token call stores a new refresh token.
+    await db
+      .prepare(
+        "UPDATE account SET refresh_token=? WHERE user_id='demo-outsider' AND provider_id='apple'",
+      )
+      .bind(await encrypted("test-only-apple-refresh-2"))
+      .run();
+    expect(await holds()).toBe(0);
+    // Without Apple rows, nothing can differ.
+    expect(
+      (
+        await db
+          .prepare(`SELECT ${appleTokenGuard.query} AS ok`)
+          .bind(...appleTokenGuard.values("demo-member", []))
+          .first<{ ok: number }>()
+      )?.ok,
+    ).toBe(1);
+    await reset(db);
+  });
+
   it("revokes with the bundle ID found in the ID token", async () => {
     await addApple(db, {
       refresh: "test-only-apple-refresh",

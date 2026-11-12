@@ -195,7 +195,7 @@ async function revokeToken(env: Env, token: string) {
   }
 }
 
-type AppleRow = {
+export type AppleRow = {
   refresh_token: string | null;
   access_token: string | null;
   id_token: string | null;
@@ -208,6 +208,20 @@ async function appleTokens(ctx: Context) {
     ctx.user.id,
   );
 }
+// True while none of the user's Apple account rows holds a token other than
+// the ones read, so the tokens revoked after the deletion are the ones it
+// deleted (stored tokens are encrypted with a fresh IV, so a re-stored token
+// also differs).
+export const appleTokenGuard = {
+  query:
+    "NOT EXISTS(SELECT 1 FROM account WHERE user_id=? AND provider_id='apple' AND coalesce(refresh_token,access_token,'') NOT IN (SELECT value FROM json_each(?)))",
+  values: (userId: string, read: AppleRow[]) => [
+    userId,
+    JSON.stringify(
+      read.map((row) => row.refresh_token ?? row.access_token ?? ""),
+    ),
+  ],
+};
 // revokeApple tries at most this many client IDs per token (the `aud`, the
 // Services ID, the bundle ID), one fetch each.
 const APPLE_REVOKE_ATTEMPTS = 3;
@@ -473,54 +487,70 @@ export async function deleteAccount(
     JSON.stringify(shown),
     ctx.user.id,
   );
-  // The batch deletes the account rows, so read the tokens first.
-  const [tokens, appleAccounts] = await Promise.all([
-    googleTokens(ctx),
-    appleTokens(ctx),
-  ]);
   const now = new Date();
-  let result: { deleted: true };
-  try {
-    result = await atomic(
+  const statements = () => [
+    // Each transfer has its own event_key (host:<operationId>:<projectId>).
+    ...transfers.flatMap((transfer) =>
+      transferStatements(
+        ctx,
+        transfer.projectId,
+        transfer.userId,
+        `${input.operationId}:${transfer.projectId}`,
+        DELETED_NAME,
+      ),
+    ),
+    ...projectDeletionStatements(ctx, deletions, now.toISOString()),
+    ...departureStatements(ctx, departures, ctx.user.id),
+    // Runs before the user row loses its email. No invitation the user
+    // accepted or that is addressed to them keeps the address, and an
+    // unused one (also in projects they never joined) is revoked.
+    sql(
       ctx,
-      "account.delete",
-      input,
-      guard,
-      { deleted: true as const },
-      [
-        // Each transfer has its own event_key (host:<operationId>:<projectId>).
-        ...transfers.flatMap((transfer) =>
-          transferStatements(
-            ctx,
-            transfer.projectId,
-            transfer.userId,
-            `${input.operationId}:${transfer.projectId}`,
-            DELETED_NAME,
-          ),
-        ),
-        ...projectDeletionStatements(ctx, deletions, now.toISOString()),
-        ...departureStatements(ctx, departures, ctx.user.id),
-        // Runs before the user row loses its email. No invitation the user
-        // accepted or that is addressed to them keeps the address, and an
-        // unused one (also in projects they never joined) is revoked.
-        sql(
-          ctx,
-          "UPDATE invitations SET email=?,revoked=CASE WHEN accepted_by IS NULL THEN 1 ELSE revoked END WHERE accepted_by=? OR lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
-          `deleted-${ctx.user.id}@deleted.invalid`,
-          ctx.user.id,
-          ctx.user.id,
-        ),
-        ...personalDataStatements(ctx, input.operationId, now),
-      ],
-    );
-  } catch (error) {
-    if (
-      error instanceof ORPCError &&
-      error.code === "CONFLICT" &&
-      error.message !== OPERATION_REUSED
-    )
-      throw conflict();
-    throw error;
+      "UPDATE invitations SET email=?,revoked=CASE WHEN accepted_by IS NULL THEN 1 ELSE revoked END WHERE accepted_by=? OR lower(email)=(SELECT lower(email) FROM user WHERE id=?)",
+      `deleted-${ctx.user.id}@deleted.invalid`,
+      ctx.user.id,
+      ctx.user.id,
+    ),
+    ...personalDataStatements(ctx, input.operationId, now),
+  ];
+  let result: { deleted: true } | undefined;
+  let tokens: string[] = [];
+  let appleAccounts: AppleRow[] = [];
+  // The batch deletes the account rows, so the tokens are read first. A
+  // concurrent native-token call may store a new Apple refresh token in
+  // between; the guard then fails the batch, and it is retried once with the
+  // tokens read again, so the token revoked afterwards is the one deleted.
+  for (let attempt = 0; !result; attempt++) {
+    [tokens, appleAccounts] = await Promise.all([
+      googleTokens(ctx),
+      appleTokens(ctx),
+    ]);
+    try {
+      result = await atomic(
+        ctx,
+        "account.delete",
+        input,
+        {
+          query: `${guard.query} AND ${appleTokenGuard.query}`,
+          values: [
+            ...guard.values,
+            ...appleTokenGuard.values(ctx.user.id, appleAccounts),
+          ],
+        },
+        { deleted: true as const },
+        statements(),
+      );
+    } catch (error) {
+      if (
+        error instanceof ORPCError &&
+        error.code === "CONFLICT" &&
+        error.message !== OPERATION_REUSED
+      ) {
+        if (attempt === 0) continue;
+        throw conflict();
+      }
+      throw error;
+    }
   }
   // Only after the deletion committed, so a failed batch leaves Google and Apple
   // access in place together with the account. Awaited so the result is deterministic.
