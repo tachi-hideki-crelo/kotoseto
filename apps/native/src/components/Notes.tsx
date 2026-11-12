@@ -357,6 +357,14 @@ function NoteEditor({
       ]);
     else onClose();
   }
+  // A tap outside the sheet keeps the changes: it saves and closes. When the
+  // note cannot be saved (offline, emptied, or a save just failed, such as
+  // after an edit on another device), ask before dropping them instead.
+  function closeFromBackdrop() {
+    if (busy) return;
+    if (dirty && !saveDisabled && !error) void save();
+    else close();
+  }
   async function save() {
     if (!editable || busy) return;
     Keyboard.dismiss();
@@ -513,6 +521,7 @@ function NoteEditor({
       }
       visible
       onClose={converting ? () => !busy && setConverting(false) : close}
+      onBackdrop={converting ? undefined : closeFromBackdrop}
     >
       <ScrollView
         contentContainerStyle={styles.editor}

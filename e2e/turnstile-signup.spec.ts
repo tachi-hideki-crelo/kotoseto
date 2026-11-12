@@ -53,7 +53,7 @@ test("sign-up waits for Turnstile and sends a fresh token on each try", async ({
   await page.getByRole("button", { name: "新規登録" }).click();
   await page.getByLabel("名前").fill("確認テスト");
   await page.getByLabel("メールアドレス").fill("turnstile@example.test");
-  await page.getByLabel(/パスワード/).fill("test-only-password-42");
+  await page.locator("#auth-password").fill("test-only-password-42");
   const submit = page.getByRole("button", { name: "登録して確認メールを送信" });
   await expect(submit).toBeDisabled();
   await expect(
@@ -80,7 +80,7 @@ test("sign-up waits for Turnstile and sends a fresh token on each try", async ({
   // The used token is dropped: the button waits for a new challenge.
   await expect(submit).toBeDisabled();
   await page.evaluate(() => window.solveTurnstile());
-  await page.getByLabel(/パスワード/).fill("test-only-password-42");
+  await page.locator("#auth-password").fill("test-only-password-42");
   await submit.click();
   await expect.poll(() => tokens).toEqual(["token-1", "token-2"]);
 });

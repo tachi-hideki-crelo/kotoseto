@@ -97,7 +97,7 @@ function TaskCard({
   task: Task;
   snapshot: Snapshot;
   onOpen: () => void;
-  onChange: (fields: Partial<TaskFields>) => void;
+  onChange: (fields: Partial<TaskFields>) => Promise<unknown>;
   disabled: boolean;
   draggable?: boolean;
 }) {
@@ -166,7 +166,7 @@ function TaskCardContent({
   task: Task;
   snapshot: Snapshot;
   onOpen?: () => void;
-  onChange?: (fields: Partial<TaskFields>) => void;
+  onChange?: (fields: Partial<TaskFields>) => Promise<unknown>;
   disabled: boolean;
   dragHandle?: ReactNode;
 }) {
@@ -253,7 +253,7 @@ function BoardColumn({
             task={task}
             snapshot={props.snapshot}
             onOpen={() => props.onOpen(task)}
-            onChange={(fields) => void props.onChange(task, fields)}
+            onChange={(fields) => props.onChange(task, fields)}
             disabled={props.disabled}
             draggable
           />
@@ -418,7 +418,7 @@ function TaskListRow({
           task={task}
           disabled={disabled}
           onToggle={() =>
-            void onChange(task, {
+            onChange(task, {
               status: task.status === "done" ? "todo" : "done",
             })
           }

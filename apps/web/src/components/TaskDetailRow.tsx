@@ -37,9 +37,10 @@ export default function TaskDetailRow({
         onToggle={() => {
           if (busy || disabled) return;
           setBusy(true);
-          void onStatus(task, task.status === "done" ? "todo" : "done").finally(
-            () => setBusy(false),
-          );
+          return onStatus(
+            task,
+            task.status === "done" ? "todo" : "done",
+          ).finally(() => setBusy(false));
         }}
       />
       <button

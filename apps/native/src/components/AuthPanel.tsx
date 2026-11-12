@@ -80,6 +80,7 @@ export function AuthPanel() {
   const state = useSyncExternalStore(flow.subscribe, flow.snapshot);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(0);
@@ -259,22 +260,36 @@ export function AuthPanel() {
                           パスワード
                           {state.mode === "register" ? "（10文字以上）" : ""}
                         </Text>
-                        <TextInput
-                          accessibilityLabel="パスワード"
-                          style={styles.input}
-                          value={password}
-                          onChangeText={setPassword}
-                          secureTextEntry
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          autoComplete={
-                            state.mode === "register"
-                              ? "new-password"
-                              : "current-password"
-                          }
-                          maxLength={128}
-                          editable={!disabled}
-                        />
+                        <View style={styles.passwordField}>
+                          <TextInput
+                            accessibilityLabel="パスワード"
+                            style={[styles.input, styles.passwordInput]}
+                            value={password}
+                            onChangeText={setPassword}
+                            secureTextEntry={!showPassword}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            autoComplete={
+                              state.mode === "register"
+                                ? "new-password"
+                                : "current-password"
+                            }
+                            maxLength={128}
+                            editable={!disabled}
+                          />
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="パスワードを表示"
+                            accessibilityState={{ selected: showPassword }}
+                            hitSlop={4}
+                            style={styles.passwordToggle}
+                            onPress={() => setShowPassword((value) => !value)}
+                          >
+                            <Text style={styles.linkText}>
+                              {showPassword ? "隠す" : "表示"}
+                            </Text>
+                          </Pressable>
+                        </View>
                       </>
                     )}
                     {needsTurnstile && (
@@ -465,6 +480,17 @@ const createStyles = (colors: AppColors) =>
       minHeight: 48,
     },
     code: { letterSpacing: 8, fontSize: 22 },
+    passwordField: { justifyContent: "center" },
+    passwordInput: { paddingRight: 64 },
+    passwordToggle: {
+      position: "absolute",
+      right: 4,
+      minWidth: 52,
+      minHeight: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 10,
+    },
     google: {
       borderColor: colors.input,
       borderWidth: 1,

@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
   nextRecurrenceIndex,
   type RecurringTask,
+  type RecurringTaskEdit,
   recurrenceDates,
   recurrenceRuleSchema,
   taskFieldsSchema,
@@ -16,6 +17,7 @@ import {
   replayOperation,
   rows,
   sql,
+  writeGuard,
 } from "./services";
 
 export const recurringColumns =
@@ -131,6 +133,77 @@ export async function setRecurringActive(
         input.active ? ctx.user.id : row.creatorId,
         index ?? row.nextOccurrence,
         input.active ? (dates?.addDate ?? null) : row.nextAddDate,
+        new Date().toISOString(),
+        input.id,
+        input.version,
+      ),
+    ],
+    true,
+  );
+  notify(ctx, row.projectId);
+  return result;
+}
+export async function updateRecurringTask(
+  ctx: Context,
+  input: RecurringTaskEdit & {
+    id: string;
+    version: number;
+    operationId: string;
+  },
+) {
+  const row = await sql(
+    ctx,
+    `SELECT ${recurringColumns} FROM recurring_tasks r JOIN project_members m ON m.project_id=r.project_id AND m.user_id=? WHERE r.id=?`,
+    ctx.user.id,
+    input.id,
+  ).first<RecurringRow>();
+  if (!row)
+    throw new ORPCError("NOT_FOUND", { message: "定期タスクが見つかりません" });
+  const record = parseRecurringRow(row);
+  const template = taskFieldsSchema.parse({
+    ...record.template,
+    title: input.title,
+    description: input.description,
+    priority: input.priority,
+    assigneeId: input.assigneeId,
+  });
+  const rule = recurrenceRuleSchema.parse({
+    ...record.rule,
+    advanceDays: input.advanceDays,
+  });
+  // Only the addition date of the queued occurrence moves. A stopped schedule
+  // recalculates it when resumed, so its stored date is kept.
+  const nextAddDate =
+    record.active && row.nextAddDate !== null
+      ? (recurrenceDates(template, rule, record.nextOccurrence)?.addDate ??
+        null)
+      : row.nextAddDate;
+  if (record.active && row.nextAddDate !== null && !nextAddDate)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "次回の追加日を計算できません",
+    });
+  const guard = writeGuard(
+    ctx,
+    row.projectId,
+    [],
+    input.assigneeId ? [input.assigneeId] : [],
+  );
+  guard.query +=
+    " AND EXISTS(SELECT 1 FROM recurring_tasks WHERE id=? AND version=?)";
+  guard.values.push(input.id, input.version);
+  const result = await atomic(
+    ctx,
+    "recurring.update",
+    input,
+    guard,
+    { version: input.version + 1 },
+    [
+      sql(
+        ctx,
+        "UPDATE recurring_tasks SET template_json=?,advance_days=?,next_add_date=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+        JSON.stringify(template),
+        rule.advanceDays,
+        nextAddDate,
         new Date().toISOString(),
         input.id,
         input.version,

@@ -13,6 +13,7 @@ import {
   profileSaveSchema,
   projectEmojiSchema,
   REPORT_REASONS,
+  recurringTaskEditSchema,
   SUMMARY_CARD_COMPAT_IDS,
   statusSchema,
   taskCreationSchema,
@@ -79,6 +80,7 @@ import {
   deleteRecurringTask,
   listRecurringTasks,
   setRecurringActive,
+  updateRecurringTask,
 } from "../recurring";
 import { createReport } from "../reports";
 import {
@@ -427,6 +429,19 @@ export const appRouter = {
       .handler(({ context, input }) =>
         runService("recurring.active", context, () =>
           setRecurringActive(context, input),
+        ),
+      ),
+    update: p
+      .input(
+        operationSchema.extend({
+          id: idSchema,
+          version: z.number().int().positive(),
+          ...recurringTaskEditSchema.shape,
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("recurring.update", context, () =>
+          updateRecurringTask(context, input),
         ),
       ),
   },

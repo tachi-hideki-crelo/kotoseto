@@ -8,13 +8,7 @@ import {
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, errorMessage } from "../lib/api";
 import type { DragItem } from "../lib/mobile-drag";
 import { operationFor, type PendingOperation } from "../lib/operation";
@@ -47,9 +41,13 @@ export function TaskItem({
     status: Status;
     version: number;
   } | null>(null);
+  // Shown from the tap until the write settles, so the box changes at once
+  // instead of after the save and the refresh that follows it.
+  const [optimistic, setOptimistic] = useState<Status | null>(null);
   const pending = useRef<PendingOperation | null>(null);
-  const latest =
+  const confirmed =
     saved && saved.version > task.version ? { ...task, ...saved } : task;
+  const latest = optimistic ? { ...confirmed, status: optimistic } : confirmed;
   const project = workspace.data?.projects.find(
     (item) => item.id === task.projectId,
   );
@@ -63,8 +61,9 @@ export function TaskItem({
   ].filter(Boolean);
   async function toggle() {
     if (!workspace.editable || busy || interactionDisabled) return;
-    const status: Status = latest.status === "done" ? "todo" : "done";
-    const input = { id: task.id, version: latest.version, status };
+    const status: Status = confirmed.status === "done" ? "todo" : "done";
+    const input = { id: task.id, version: confirmed.version, status };
+    setOptimistic(status);
     setBusy(true);
     setError(null);
     try {
@@ -80,6 +79,7 @@ export function TaskItem({
       setError(errorMessage(cause));
       await workspace.refresh(true);
     } finally {
+      setOptimistic(null);
       setBusy(false);
     }
   }
@@ -111,11 +111,7 @@ export function TaskItem({
             },
           ]}
         >
-          {busy ? (
-            <ActivityIndicator size="small" color={colors.foreground} />
-          ) : (
-            latest.status === "done" && <Text style={styles.tick}>✓</Text>
-          )}
+          {latest.status === "done" && <Text style={styles.tick}>✓</Text>}
         </View>
       </Pressable>
       <DragHandle

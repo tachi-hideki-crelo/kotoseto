@@ -504,6 +504,128 @@ describe("recurring task creation and access", () => {
   });
 });
 
+describe("editing a recurring task", () => {
+  const edit = {
+    title: "編集した定期タスク",
+    description: "編集した説明",
+    priority: "low" as const,
+    assigneeId: "demo-owner",
+    advanceDays: 3,
+  };
+  it("changes what later additions contain and when they are added", async () => {
+    const { series } = await create();
+    const input = { ...edit, id: series.id, version: 1, operationId: op() };
+    expect(await member.recurringTasks.update(input)).toEqual({ version: 2 });
+    // A retried request with a lost response returns the same result.
+    expect(await member.recurringTasks.update(input)).toEqual({ version: 2 });
+    const saved = required(
+      (await owner.recurringTasks.list({})).tasks.find(
+        (item) => item.id === series.id,
+      ),
+    );
+    const next = required(recurrenceDates(saved.template, saved.rule, 1));
+    expect(saved).toMatchObject({
+      version: 2,
+      rule: { ...rule, advanceDays: 3 },
+      nextOccurrence: series.nextOccurrence,
+      nextAddDate: next.addDate,
+      template: {
+        title: edit.title,
+        description: edit.description,
+        priority: edit.priority,
+        assigneeId: edit.assigneeId,
+        dueDate: fields.dueDate,
+      },
+    });
+    expect(await generateRecurringTasks(env, atDay(next.addDate))).toBe(1);
+    expect(
+      (await owner.tasks.get({ id: `repeat-${series.id}-1` })).task,
+    ).toMatchObject({
+      title: edit.title,
+      description: edit.description,
+      priority: edit.priority,
+      assigneeId: edit.assigneeId,
+      dueDate: next.dueDate,
+    });
+  });
+  it("keeps a stopped schedule stopped and its addition date for resume", async () => {
+    const { series } = await create();
+    await owner.recurringTasks.setActive({
+      id: series.id,
+      version: 1,
+      active: false,
+      operationId: op(),
+    });
+    await owner.recurringTasks.update({
+      ...edit,
+      id: series.id,
+      version: 2,
+      operationId: op(),
+    });
+    expect(
+      (await owner.recurringTasks.list({})).tasks.find(
+        (item) => item.id === series.id,
+      ),
+    ).toMatchObject({
+      active: false,
+      nextAddDate: series.nextAddDate,
+      template: { title: edit.title },
+    });
+  });
+  it("rejects outsiders, stale versions, invalid input and non-member assignees", async () => {
+    const { series } = await create();
+    await expect(
+      outsider.recurringTasks.update({
+        ...edit,
+        id: series.id,
+        version: 1,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      owner.recurringTasks.update({
+        ...edit,
+        assigneeId: "demo-outsider",
+        id: series.id,
+        version: 1,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      owner.recurringTasks.update({
+        ...edit,
+        title: "  ",
+        id: series.id,
+        version: 1,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      owner.recurringTasks.update({
+        ...edit,
+        advanceDays: 366,
+        id: series.id,
+        version: 1,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await owner.recurringTasks.update({
+      ...edit,
+      id: series.id,
+      version: 1,
+      operationId: op(),
+    });
+    await expect(
+      member.recurringTasks.update({
+        ...edit,
+        title: "古い版からの変更",
+        id: series.id,
+        version: 1,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
 describe("server-side recurring generation", () => {
   it("waits until the configured date in Japan, then generates once under concurrent retries", async () => {
     const { series } = await create();

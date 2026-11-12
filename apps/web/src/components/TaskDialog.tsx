@@ -132,7 +132,34 @@ export default function TaskDialog({
     [uploading, setUploading] = useState(false),
     [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
+  // What a new task starts with, to tell whether closing would lose input.
+  const draft = JSON.stringify({
+    project,
+    title,
+    description,
+    status,
+    priority,
+    assignee,
+    dueMode,
+    date,
+    time,
+    startMode,
+    startDate,
+    startTime,
+    recurrence,
+    completionNotificationOverride,
+    files: files.map((file) => file.id),
+  });
+  const initialDraft = useRef(draft);
+  // A file still uploading counts as input: it is not in `files` until done.
+  const unsaved = !task && (draft !== initialDraft.current || uploading);
+  function close() {
+    if (unsaved) {
+      if (!busy) setConfirmDiscard(true);
+    } else onClose();
+  }
   const saveButton = useSingleTapSubmit();
   useEffect(() => {
     if (!confirmDelete) return;
@@ -333,7 +360,7 @@ export default function TaskDialog({
               : "新しいタスク"
       }
       drawer
-      onClose={onClose}
+      onClose={close}
     >
       <form onSubmit={save} className="task-form">
         {note && (
@@ -602,7 +629,7 @@ export default function TaskDialog({
         )}
         {task?.recurringTaskId && (
           <p className="form-hint">
-            定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は、設定の「定期タスクの管理」から停止・再開できます。
+            定期タスクの1回分です。編集はこのタスクだけに反映されます。今後の自動追加は、設定の「定期タスクの管理」から編集・停止・再開できます。
           </p>
         )}
         <UploadField
@@ -699,6 +726,22 @@ export default function TaskDialog({
   return (
     <>
       {detailDialog}
+      {confirmDiscard && (
+        <Modal title="未保存の変更" onClose={() => setConfirmDiscard(false)}>
+          <div className="modal-body stack-form">
+            <p>入力した内容を保存せずにタスクの作成をやめますか？</p>
+            <div className="form-actions">
+              <Button
+                variant="outline"
+                onClick={() => setConfirmDiscard(false)}
+              >
+                編集を続ける
+              </Button>
+              <Button onClick={onClose}>保存せずに閉じる</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {confirmDelete && task && (
         <Modal
           title="タスクを削除"

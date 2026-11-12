@@ -223,6 +223,21 @@ export const taskCreationSchema = taskFieldsSchema
     "定期タスクには有効な期限と次回の期限を指定してください",
   );
 export type TaskCreationFields = z.infer<typeof taskCreationSchema>;
+// What can be changed on a saved recurring task: the content of the tasks it
+// adds and how many days ahead it adds them. The deadline and the interval
+// stay, because each added task is numbered by its place in that schedule.
+export const recurringTaskEditSchema = z.object({
+  title: z.string().trim().min(1, "タイトルを入力してください").max(200),
+  description: z.string().max(10000),
+  priority: prioritySchema,
+  assigneeId: idSchema.nullable(),
+  advanceDays: z
+    .number({ error: "追加する日を整数で入力してください" })
+    .int("追加する日を整数で入力してください")
+    .min(0, "追加日は0〜365日前で指定してください")
+    .max(365, "追加日は0〜365日前で指定してください"),
+});
+export type RecurringTaskEdit = z.infer<typeof recurringTaskEditSchema>;
 export interface RecurringTask {
   id: string;
   projectId: string;

@@ -1,21 +1,27 @@
 import {
+  PRIORITY_LABELS,
+  type Priority,
   type RecurringTask,
   recurrenceDates,
   recurrenceLabel,
+  recurringTaskEditSchema,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ConfirmActionSheet } from "../components/ConfirmActionSheet";
+import { ModalSheet } from "../components/ModalSheet";
 import { api, errorMessage, isUnauthorized } from "../lib/api";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
@@ -95,6 +101,7 @@ function RecurringList({ projectId }: { projectId: string }) {
   const [deleting, setDeleting] = useState<RecurringTask | null>(null);
   const [revision, setRevision] = useState(0);
   const [moreError, setMoreError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<RecurringTask | null>(null);
   const request = useRef<AbortController | null>(null);
   const lock = useRef(false);
   const pending = useRef<PendingOperation | null>(null);
@@ -350,6 +357,21 @@ function RecurringList({ projectId }: { projectId: string }) {
                   ]}
                   onPress={() => {
                     setError(null);
+                    setNotice(null);
+                    setEditing(task);
+                  }}
+                >
+                  <Text style={styles.link}>編集</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!!busy || loading}
+                  style={[
+                    styles.button,
+                    (!!busy || loading) && styles.disabled,
+                  ]}
+                  onPress={() => {
+                    setError(null);
                     setDeleting(task);
                   }}
                 >
@@ -369,6 +391,21 @@ function RecurringList({ projectId }: { projectId: string }) {
           </Pressable>
         )}
       </View>
+      {editing && (
+        <RecurringEditSheet
+          key={`${editing.id}:${editing.version}`}
+          task={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            setNotice(
+              "定期タスクを更新しました。これから追加するタスクに反映します。",
+            );
+            setRevision((current) => current + 1);
+            await workspace.refresh(true);
+          }}
+        />
+      )}
       <ConfirmActionSheet
         title="定期タスクの設定を削除"
         visible={!!deleting}
@@ -389,6 +426,189 @@ function RecurringList({ projectId }: { projectId: string }) {
         </Text>
       </ConfirmActionSheet>
     </>
+  );
+}
+
+// Edits what the schedule adds from now on. Tasks already added keep their content.
+function RecurringEditSheet({
+  task,
+  onClose,
+  onSaved,
+}: {
+  task: RecurringTask;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const workspace = useWorkspace();
+  const { colors, styles } = useThemedStyles(createStyles);
+  const [title, setTitle] = useState(task.template.title);
+  const [description, setDescription] = useState(task.template.description);
+  const [priority, setPriority] = useState<Priority>(task.template.priority);
+  const [assigneeId, setAssigneeId] = useState(task.template.assigneeId);
+  const [advanceDays, setAdvanceDays] = useState(String(task.rule.advanceDays));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef<PendingOperation | null>(null);
+  const people =
+    workspace.data?.people.filter(
+      (person) => person.projectId === task.projectId,
+    ) ?? [];
+  async function save() {
+    if (!workspace.editable || busy) return;
+    const parsed = recurringTaskEditSchema.safeParse({
+      title,
+      description,
+      priority,
+      assigneeId,
+      advanceDays: /^\d+$/.test(advanceDays.trim())
+        ? Number(advanceDays.trim())
+        : Number.NaN,
+    });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
+      return;
+    }
+    const input = { ...parsed.data, id: task.id, version: task.version };
+    pending.current = operationFor(pending.current, input, Crypto.randomUUID);
+    setBusy(true);
+    setError(null);
+    let saved = false;
+    try {
+      await api.recurringTasks.update({
+        ...input,
+        operationId: pending.current.id,
+      });
+      pending.current = null;
+      saved = true;
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+    // The update is stored; a failed reload afterwards is not a save error
+    // and must not leave the sheet open on an outdated version.
+    if (saved) await onSaved().catch(() => undefined);
+  }
+  return (
+    <ModalSheet
+      title="定期タスクを編集"
+      visible
+      onClose={() => {
+        if (busy) return;
+        const changed =
+          title !== task.template.title ||
+          description !== task.template.description ||
+          priority !== task.template.priority ||
+          assigneeId !== task.template.assigneeId ||
+          advanceDays !== String(task.rule.advanceDays);
+        if (!changed) onClose();
+        else
+          Alert.alert("未保存の変更", "変更を保存せずに閉じますか？", [
+            { text: "編集を続ける", style: "cancel" },
+            {
+              text: "保存せずに閉じる",
+              style: "destructive",
+              onPress: onClose,
+            },
+          ]);
+      }}
+    >
+      <ScrollView
+        contentContainerStyle={styles.sheet}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={styles.hint}>
+          これから追加するタスクに反映します。追加済みのタスクは変わりません。期限と繰り返しの間隔（
+          {recurrenceLabel(task.rule)}
+          ）を変えるときは、設定を削除して作り直してください。
+        </Text>
+        <Text style={styles.label}>タイトル</Text>
+        <TextInput
+          accessibilityLabel="タイトル"
+          style={styles.input}
+          value={title}
+          onChangeText={setTitle}
+          maxLength={200}
+          editable={!busy}
+        />
+        <Text style={styles.label}>説明</Text>
+        <TextInput
+          accessibilityLabel="説明"
+          style={[styles.input, styles.multiline]}
+          value={description}
+          onChangeText={setDescription}
+          maxLength={10000}
+          multiline
+          textAlignVertical="top"
+          editable={!busy}
+        />
+        <Text style={styles.label}>優先度</Text>
+        <View style={styles.projects}>
+          {(Object.keys(PRIORITY_LABELS) as Priority[]).map((item) => (
+            <Pressable
+              key={item}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: priority === item }}
+              disabled={busy}
+              onPress={() => setPriority(item)}
+              style={[styles.chip, priority === item && styles.selectedChip]}
+            >
+              <Text style={styles.text}>{PRIORITY_LABELS[item]}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={styles.label}>担当者</Text>
+        <View style={styles.projects}>
+          {[{ id: null, name: "未割り当て" }, ...people].map((person) => (
+            <Pressable
+              key={person.id ?? "none"}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: assigneeId === person.id }}
+              disabled={busy}
+              onPress={() => setAssigneeId(person.id)}
+              style={[
+                styles.chip,
+                assigneeId === person.id && styles.selectedChip,
+              ]}
+            >
+              <Text style={styles.text}>{person.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={styles.label}>期限の何日前に追加するか</Text>
+        <TextInput
+          accessibilityLabel="期限の何日前に追加するか"
+          style={styles.input}
+          value={advanceDays}
+          onChangeText={setAdvanceDays}
+          keyboardType="number-pad"
+          maxLength={3}
+          editable={!busy}
+        />
+        {error && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        )}
+      </ScrollView>
+      <View style={styles.sheetFooter}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy || !workspace.editable}
+          onPress={() => void save()}
+          style={[
+            styles.primary,
+            (busy || !workspace.editable) && styles.disabled,
+          ]}
+        >
+          {busy ? (
+            <ActivityIndicator color={colors.primaryForeground} />
+          ) : (
+            <Text style={styles.primaryText}>保存する</Text>
+          )}
+        </Pressable>
+      </View>
+    </ModalSheet>
   );
 }
 
@@ -440,4 +660,33 @@ const createStyles = (colors: AppColors) =>
     },
     disabled: { opacity: 0.5 },
     error: { color: colors.destructive, fontSize: 14 },
+    sheet: { padding: 16, gap: 10 },
+    input: {
+      color: colors.foreground,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      padding: 12,
+      minHeight: 45,
+      fontSize: 15,
+    },
+    multiline: { height: 105 },
+    sheetFooter: {
+      padding: 16,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    primary: {
+      backgroundColor: colors.primary,
+      borderRadius: 14,
+      alignItems: "center",
+      padding: 15,
+      minHeight: 48,
+    },
+    primaryText: {
+      color: colors.primaryForeground,
+      fontSize: 14,
+      fontWeight: "700",
+    },
   });
