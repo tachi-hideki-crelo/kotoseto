@@ -117,6 +117,7 @@ export function TimelineView({
         <ScrollPeek
           enabled={peek}
           height={rowHeight * (COLLAPSED_LIMIT + 1)}
+          resetKey={month}
           onNearEnd={renderMore}
         >
           <View style={styles.timeline}>

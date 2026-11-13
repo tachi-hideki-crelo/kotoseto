@@ -30,11 +30,14 @@ import { usePageScrollHold } from "./MobileDrag";
 export function ScrollPeek({
   enabled,
   height,
+  resetKey,
   onNearEnd,
   children,
 }: {
   enabled: boolean;
   height: number | undefined;
+  // 変わったら、中身が入れ替わったとみなして先頭へ戻す（タイムラインの月など）。
+  resetKey?: string;
   // 続きの終わり近くまでスクロールしたとき。続きを追加で描画するのに使う。
   onNearEnd?: () => void;
   children: ReactNode;
@@ -66,6 +69,10 @@ export function ScrollPeek({
     if (!enabled) scrollTo(0);
     else if (current.current > max) scrollTo(max);
   }, [enabled, max, scrollTo]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey only signals that the content was replaced.
+  useEffect(() => {
+    scrollTo(0);
+  }, [resetKey, scrollTo]);
   const release = useCallback(() => {
     setDragging(false);
     if (!holding.current) return;
