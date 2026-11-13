@@ -1,0 +1,111 @@
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import {
+  PeekTaskList,
+  ScrollPeek,
+} from "../apps/native/src/components/ScrollPeek";
+import { AppThemeProvider } from "../apps/native/src/lib/theme";
+import { COLLAPSED_LIMIT, nextLimit } from "../apps/native/src/lib/view-limit";
+
+interface Responder {
+  onPanResponderGrant: () => void;
+  onPanResponderRelease: () => void;
+  onPanResponderTerminate: () => void;
+}
+const { responders, hold } = vi.hoisted(() => ({
+  responders: [] as Responder[],
+  hold: vi.fn(),
+}));
+vi.mock("react-native", () => {
+  const View = ({
+    children,
+    testID,
+  }: {
+    children?: ReactNode;
+    testID?: string;
+  }) => createElement("div", { "data-testid": testID }, children);
+  class Value {
+    constructor(public value: number) {}
+    setValue(next: number) {
+      this.value = next;
+    }
+  }
+  return {
+    View,
+    Animated: { View, Value, multiply: () => new Value(0) },
+    PanResponder: {
+      create: (config: Responder) => {
+        responders.push(config);
+        return { panHandlers: {} };
+      },
+    },
+    StyleSheet: { create: <T>(styles: T) => styles },
+    useColorScheme: () => "light",
+  };
+});
+vi.mock("../apps/native/src/components/MobileDrag", () => ({
+  usePageScrollHold: () => hold,
+}));
+
+const tasks = Array.from({ length: 10 }, (_, index) => ({
+  id: `task-${index + 1}`,
+}));
+function render(items: { id: string }[], limit: number) {
+  return renderToStaticMarkup(
+    createElement(
+      AppThemeProvider,
+      { mode: "light" },
+      createElement(PeekTaskList<{ id: string }>, {
+        items,
+        limit,
+        renderItem: (item) => createElement("p", {}, item.id),
+      }),
+    ),
+  );
+}
+const shown = (html: string) => html.match(/<p>task-\d+<\/p>/g)?.length ?? 0;
+
+describe("collapsed view task list", () => {
+  it("shows three tasks with the knob gutter until the window is measured", () => {
+    const html = render(tasks, COLLAPSED_LIMIT);
+    expect(shown(html)).toBe(3);
+    expect(html).toContain('data-testid="scroll-peek-knob"');
+  });
+  it("shows every task without a knob once expanded", () => {
+    const html = render(tasks, nextLimit(COLLAPSED_LIMIT));
+    expect(shown(html)).toBe(10);
+    expect(html).not.toContain("scroll-peek-knob");
+  });
+  it("needs no knob when nothing is hidden", () => {
+    const html = render(tasks.slice(0, 3), COLLAPSED_LIMIT);
+    expect(shown(html)).toBe(3);
+    expect(html).not.toContain("scroll-peek-knob");
+  });
+});
+
+describe("view scroll knob hold", () => {
+  it("holds the page once per touch and lets go exactly once", () => {
+    responders.length = 0;
+    hold.mockClear();
+    renderToStaticMarkup(
+      createElement(
+        AppThemeProvider,
+        { mode: "light" },
+        createElement(ScrollPeek, {
+          enabled: true,
+          height: 120,
+          children: "tasks",
+        }),
+      ),
+    );
+    const knob = responders.at(-1);
+    if (!knob) throw new Error("the knob responder was not created");
+    knob.onPanResponderGrant();
+    knob.onPanResponderGrant();
+    expect(hold.mock.calls).toEqual([[true]]);
+    knob.onPanResponderRelease();
+    knob.onPanResponderTerminate();
+    expect(hold.mock.calls).toEqual([[true], [false]]);
+  });
+});

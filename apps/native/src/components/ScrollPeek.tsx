@@ -1,0 +1,291 @@
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Animated, PanResponder, StyleSheet, View } from "react-native";
+import { type AppColors, useThemedStyles } from "../lib/theme";
+import {
+  COLLAPSED_LIMIT,
+  canPeekScroll,
+  maxScrollOffset,
+  nearScrollEnd,
+  nextPeekRendered,
+  offsetForThumbDrag,
+  PEEK_RENDER_STEP,
+  thumbHeight,
+  thumbOffset,
+} from "../lib/view-limit";
+import { usePageScrollHold } from "./MobileDrag";
+
+// しまった状態（enabled）のビューの中身を、決まった高さの窓に収める。
+// 窓の中身は指でスワイプしてもスクロールしない（ページ全体のスクロールを妨げない）。
+// 右側のツマミを押さえて動かしたときだけ、窓の中がスクロールする。
+// enabled が切り替わっても children の親は変えない（タスクを作り直さず、状態を保つ）。
+// 高さが決まるまで（undefined の間）は窓を固定せず、中身そのままの高さで表示する。
+// 読み上げ機能では、続きは「さらに表示」で開いて読む（ツマミは読み上げの対象にしない）。
+export function ScrollPeek({
+  enabled,
+  height,
+  resetKey,
+  onNearEnd,
+  children,
+}: {
+  enabled: boolean;
+  height: number | undefined;
+  // 変わったら、中身が入れ替わったとみなして先頭へ戻す（タイムラインの月など）。
+  resetKey?: string;
+  // 続きの終わり近くまでスクロールしたとき。続きを追加で描画するのに使う。
+  onNearEnd?: () => void;
+  children: ReactNode;
+}) {
+  const { styles } = useThemedStyles(createStyles);
+  const holdPageScroll = usePageScrollHold();
+  const [contentHeight, setContentHeight] = useState(0);
+  // 中身の高さは常に覚えておき、窓を使うときだけ state に入れて描き直す。
+  const measuredContent = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const offset = useRef(new Animated.Value(0)).current;
+  const current = useRef(0);
+  // このツマミがページのスクロールを止めているか。止めた分だけ戻す。
+  const holding = useRef(false);
+  // 同じ中身の高さで onNearEnd を何度も呼ばないように、呼んだときの高さを覚える。
+  const nearEndFor = useRef(-1);
+  const windowHeight = enabled ? (height ?? 0) : 0;
+  const latest = useRef({ windowHeight, contentHeight, onNearEnd });
+  latest.current = { windowHeight, contentHeight, onNearEnd };
+  const scrollTo = useCallback(
+    (next: number) => {
+      current.current = next;
+      offset.setValue(next);
+    },
+    [offset],
+  );
+  const max = maxScrollOffset(windowHeight, contentHeight);
+  const scrollable = enabled && height !== undefined && max > 0;
+  // 中身が減ったり窓を外したりしたら、はみ出した位置に残らないように戻す。
+  useEffect(() => {
+    if (!enabled) scrollTo(0);
+    else if (current.current > max) scrollTo(max);
+  }, [enabled, max, scrollTo]);
+  // 窓を使い始めたら、それまでに測った高さを反映する。
+  useEffect(() => {
+    if (enabled) setContentHeight(measuredContent.current);
+  }, [enabled]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey only signals that the content was replaced.
+  useEffect(() => {
+    scrollTo(0);
+    nearEndFor.current = -1;
+  }, [resetKey, scrollTo]);
+  const release = useCallback(() => {
+    setDragging(false);
+    if (!holding.current) return;
+    holding.current = false;
+    holdPageScroll(false);
+  }, [holdPageScroll]);
+  // ツマミを押さえている途中で消えたら、止めていたページのスクロールを戻す。
+  useEffect(
+    () => () => {
+      if (!holding.current) return;
+      holding.current = false;
+      holdPageScroll(false);
+    },
+    [holdPageScroll],
+  );
+  // 窓を外したら、押さえていた分も戻す。
+  useEffect(() => {
+    if (!scrollable) release();
+  }, [scrollable, release]);
+  const responder = useMemo(() => {
+    // ドラッグの基準。中身が増えたら、その時点の位置と指の位置で取り直す。
+    let base = { offset: 0, dy: 0, content: 0 };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        base = {
+          offset: current.current,
+          dy: 0,
+          content: latest.current.contentHeight,
+        };
+        setDragging(true);
+        if (!holding.current) {
+          holding.current = true;
+          holdPageScroll(true);
+        }
+      },
+      onPanResponderMove: (_event, gesture) => {
+        const { windowHeight: window, contentHeight: content } = latest.current;
+        if (content !== base.content)
+          base = { offset: current.current, dy: gesture.dy, content };
+        const next = offsetForThumbDrag(
+          base.offset,
+          gesture.dy - base.dy,
+          window,
+          content,
+        );
+        scrollTo(next);
+        if (
+          nearScrollEnd(next, window, content) &&
+          nearEndFor.current !== content
+        ) {
+          nearEndFor.current = content;
+          latest.current.onNearEnd?.();
+        }
+      },
+      onPanResponderRelease: release,
+      onPanResponderTerminate: release,
+      onPanResponderTerminationRequest: () => false,
+      onShouldBlockNativeResponder: () => true,
+    });
+  }, [holdPageScroll, release, scrollTo]);
+  const thumb = thumbHeight(windowHeight, contentHeight);
+  const contentShift = useMemo(() => Animated.multiply(offset, -1), [offset]);
+  const thumbShift = useMemo(
+    () =>
+      max > 0
+        ? Animated.multiply(
+            offset,
+            thumbOffset(max, windowHeight, contentHeight) / max,
+          )
+        : new Animated.Value(0),
+    [offset, max, windowHeight, contentHeight],
+  );
+  return (
+    <View style={[styles.frame, enabled && height !== undefined && { height }]}>
+      <View style={[styles.window, enabled && styles.clip]}>
+        <Animated.View
+          style={{ transform: [{ translateY: contentShift }] }}
+          onLayout={(event) => {
+            measuredContent.current = event.nativeEvent.layout.height;
+            if (enabled) setContentHeight(measuredContent.current);
+          }}
+        >
+          {children}
+        </Animated.View>
+      </View>
+      {/* しまった状態では最初から余白を取り、測った後に幅が変わって跳ねないようにする。 */}
+      {enabled && (
+        <View
+          {...(scrollable ? responder.panHandlers : {})}
+          testID="scroll-peek-knob"
+          style={styles.gutter}
+          hitSlop={{ left: 8, right: 8 }}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {scrollable && (
+            <>
+              <View style={styles.track} />
+              <Animated.View
+                style={[
+                  styles.thumb,
+                  dragging && styles.thumbActive,
+                  { height: thumb, transform: [{ translateY: thumbShift }] },
+                ]}
+              />
+            </>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+// 読み上げ機能から隠す（窓の外にあるタスク用）。
+export const hiddenFromScreenReader = {
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const;
+
+// 続きを少しずつ描画する件数。ツマミで終わり近くまで来たら増やす。
+// resetKey が変わったら（タイムラインの月など）、最初の件数に戻す。
+export function usePeekRendered(resetKey?: string) {
+  const [state, setState] = useState({
+    key: resetKey,
+    rendered: PEEK_RENDER_STEP,
+  });
+  const rendered = state.key === resetKey ? state.rendered : PEEK_RENDER_STEP;
+  const more = useCallback(
+    () =>
+      setState((prev) => ({
+        key: resetKey,
+        rendered: nextPeekRendered(
+          prev.key === resetKey ? prev.rendered : PEEK_RENDER_STEP,
+        ),
+      })),
+    [resetKey],
+  );
+  return [rendered, more] as const;
+}
+
+// タスクの一覧。しまった状態で 4 件以上あるときは、3 件ぶんの高さの窓に入れ、
+// 右側のツマミで続きをスクロールして見られるようにする。
+export function PeekTaskList<T extends { id: string }>({
+  items,
+  limit,
+  renderItem,
+}: {
+  items: T[];
+  limit: number;
+  renderItem: (item: T) => ReactNode;
+}) {
+  const [height, setHeight] = useState<number>();
+  const [rendered, more] = usePeekRendered();
+  const peek = canPeekScroll(items.length, limit);
+  // 高さが決まるまでは 3 件だけ出す（3 件ぶんより高く表示されて跳ねないように）。
+  const count = !peek
+    ? limit
+    : height === undefined
+      ? COLLAPSED_LIMIT
+      : rendered;
+  return (
+    <ScrollPeek enabled={peek} height={height} onNearEnd={more}>
+      {items.slice(0, count).map((item, index) => (
+        <View
+          key={item.id}
+          {...(peek && index >= COLLAPSED_LIMIT ? hiddenFromScreenReader : {})}
+          onLayout={
+            // 3 件目の下端までを窓の高さにすると、ちょうど 3 件が見える。
+            index === COLLAPSED_LIMIT - 1
+              ? (event) => {
+                  const { y, height: itemHeight } = event.nativeEvent.layout;
+                  setHeight(y + itemHeight);
+                }
+              : undefined
+          }
+        >
+          {renderItem(item)}
+        </View>
+      ))}
+    </ScrollPeek>
+  );
+}
+
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    frame: { flexDirection: "row" },
+    window: { flex: 1 },
+    clip: { overflow: "hidden" },
+    gutter: { width: 22, marginLeft: 4, alignItems: "center" },
+    track: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      width: 2,
+      borderRadius: 1,
+      backgroundColor: colors.border,
+    },
+    thumb: {
+      position: "absolute",
+      top: 0,
+      width: 8,
+      borderRadius: 4,
+      backgroundColor: colors.primary,
+      opacity: 0.55,
+    },
+    thumbActive: { width: 12, borderRadius: 6, opacity: 1 },
+  });

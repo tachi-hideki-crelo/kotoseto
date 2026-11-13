@@ -141,3 +141,9 @@ export function dragScrollStep(point: DragPoint, viewport: DragRect) {
   if (bottomDistance < edge) return Math.ceil(18 * (1 - bottomDistance / edge));
   return 0;
 }
+
+// How many controls (view scroll knobs) are holding the page still. Each hold
+// is paired with one release; a stray release never goes below zero.
+export function nextPageScrollHolds(count: number, held: boolean) {
+  return Math.max(0, count + (held ? 1 : -1));
+}

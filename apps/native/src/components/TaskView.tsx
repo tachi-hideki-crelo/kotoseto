@@ -28,6 +28,7 @@ import { type AppColors, useThemedStyles } from "../lib/theme";
 import { COLLAPSED_LIMIT, nextLimit } from "../lib/view-limit";
 import { DragHandle, DragTargetView } from "./MobileDrag";
 import { MonthCalendar } from "./MonthCalendar";
+import { PeekTaskList } from "./ScrollPeek";
 import { ShowMore } from "./ShowMore";
 import { TimelineView } from "./TimelineView";
 
@@ -59,7 +60,9 @@ export function TaskView({
   style?: StyleProp<ViewStyle>;
 }) {
   const { styles } = useThemedStyles(createStyles);
-  const { columnsForView } = useColumns();
+  const { columnsForView, wide } = useColumns();
+  // 広い画面で全幅にしたボードは、列を横に並べる。縦長のスマホでは縦に並べる。
+  const sideBySide = wide && columnsForView(view.id) === 1;
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(COLLAPSED_LIMIT);
@@ -84,7 +87,6 @@ export function TaskView({
       view,
     ],
   );
-  const visible = tasks.slice(0, limit);
   const typeLabel = {
     list: "一覧",
     calendar: "カレンダー",
@@ -174,9 +176,11 @@ export function TaskView({
           {!tasks.length && (
             <Text style={styles.empty}>表示するタスクはありません。</Text>
           )}
-          {visible.map((task) => (
-            <View key={task.id}>{renderTask(task, false)}</View>
-          ))}
+          <PeekTaskList
+            items={tasks}
+            limit={limit}
+            renderItem={(task) => renderTask(task, false)}
+          />
           <ShowMore
             total={tasks.length}
             limit={limit}
@@ -187,15 +191,17 @@ export function TaskView({
         </View>
       )}
       {view.type === "board" && (
-        <View style={styles.board}>
+        <View
+          style={[styles.board, sideBySide && styles.boardRow]}
+          testID={`board:${view.id}`}
+        >
           {statusesForBoard(view).map((status) => {
             const columnTasks = tasks.filter((task) => task.status === status);
             const columnLimit = columnLimits[status] ?? COLLAPSED_LIMIT;
-            const column = columnTasks.slice(0, columnLimit);
             return (
               <DragTargetView
                 key={status}
-                style={styles.column}
+                style={[styles.column, sideBySide && styles.columnInRow]}
                 testID={`board-column:${view.id}:${status}`}
                 target={{
                   key: `board:${view.id}:${status}`,
@@ -215,18 +221,22 @@ export function TaskView({
                 <Text style={styles.columnTitle}>
                   {STATUS_LABELS[status]} · {columnTasks.length}
                 </Text>
-                {!column.length && <Text style={styles.empty}>タスクなし</Text>}
-                {column.map((task) => (
-                  <View key={task.id}>
-                    {renderTask(task, true, {
+                {!columnTasks.length && (
+                  <Text style={styles.empty}>タスクなし</Text>
+                )}
+                <PeekTaskList
+                  items={columnTasks}
+                  limit={columnLimit}
+                  renderItem={(task) =>
+                    renderTask(task, true, {
                       key: `board:${view.id}:${task.id}`,
                       kind: "task",
                       scope: view.id,
                       id: task.id,
                       label: task.title,
-                    })}
-                  </View>
-                ))}
+                    })
+                  }
+                />
                 <ShowMore
                   total={columnTasks.length}
                   limit={columnLimit}
@@ -312,7 +322,9 @@ const createStyles = (colors: AppColors) =>
     disabled: { opacity: 0.3 },
     empty: { color: colors.mutedForeground, fontSize: 12, paddingVertical: 10 },
     board: { gap: 10 },
+    boardRow: { flexDirection: "row", alignItems: "flex-start" },
     column: { backgroundColor: colors.muted, borderRadius: 18, padding: 10 },
+    columnInRow: { flex: 1, flexBasis: 0, minWidth: 0 },
     columnTitle: {
       color: colors.foreground,
       fontSize: 12,

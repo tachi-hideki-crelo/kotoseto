@@ -10,6 +10,7 @@ import {
   dropPlacement,
   measureDragRect,
   movedEnough,
+  nextPageScrollHolds,
   reorderByTarget,
 } from "../apps/native/src/lib/mobile-drag";
 
@@ -175,5 +176,21 @@ describe("drag edge scrolling", () => {
     expect(dragScrollStep({ x: 200, y: 701 }, viewport)).toBe(0);
     expect(dragScrollStep({ x: 200, y: 99 }, viewport)).toBe(0);
     expect(dragScrollStep({ x: 400, y: 699 }, viewport)).toBe(0);
+  });
+});
+
+describe("page scroll holds", () => {
+  it("keeps the page still until every knob lets go", () => {
+    let count = 0;
+    count = nextPageScrollHolds(count, true);
+    count = nextPageScrollHolds(count, true);
+    expect(count).toBe(2);
+    count = nextPageScrollHolds(count, false);
+    expect(count > 0).toBe(true);
+    count = nextPageScrollHolds(count, false);
+    expect(count).toBe(0);
+  });
+  it("ignores a release without a hold", () => {
+    expect(nextPageScrollHolds(0, false)).toBe(0);
   });
 });
