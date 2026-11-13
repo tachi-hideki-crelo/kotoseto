@@ -21,16 +21,19 @@ import {
 } from "../lib/view-limit";
 import { usePageScrollHold } from "./MobileDrag";
 
-// しまった状態のビューの中身を、決まった高さの窓に収める。
+// しまった状態（enabled）のビューの中身を、決まった高さの窓に収める。
 // 窓の中身は指でスワイプしてもスクロールしない（ページ全体のスクロールを妨げない）。
 // 右側のツマミを押さえて動かしたときだけ、窓の中がスクロールする。
+// enabled が切り替わっても children の親は変えない（タスクを作り直さず、状態を保つ）。
 // 高さが決まるまで（undefined の間）は窓を固定せず、中身そのままの高さで表示する。
 // 読み上げ機能では、続きは「さらに表示」で開いて読む（ツマミは読み上げの対象にしない）。
 export function ScrollPeek({
+  enabled,
   height,
   onNearEnd,
   children,
 }: {
+  enabled: boolean;
   height: number | undefined;
   // 続きの終わり近くまでスクロールしたとき。続きを追加で描画するのに使う。
   onNearEnd?: () => void;
@@ -44,7 +47,9 @@ export function ScrollPeek({
   const current = useRef(0);
   // このツマミがページのスクロールを止めているか。止めた分だけ戻す。
   const holding = useRef(false);
-  const windowHeight = height ?? 0;
+  // 同じ中身の高さで onNearEnd を何度も呼ばないように、呼んだときの高さを覚える。
+  const nearEndFor = useRef(-1);
+  const windowHeight = enabled ? (height ?? 0) : 0;
   const latest = useRef({ windowHeight, contentHeight, onNearEnd });
   latest.current = { windowHeight, contentHeight, onNearEnd };
   const scrollTo = useCallback(
@@ -55,11 +60,12 @@ export function ScrollPeek({
     [offset],
   );
   const max = maxScrollOffset(windowHeight, contentHeight);
-  const scrollable = height !== undefined && max > 0;
-  // 中身が減ったら、はみ出した位置に残らないように戻す。
+  const scrollable = enabled && height !== undefined && max > 0;
+  // 中身が減ったり窓を外したりしたら、はみ出した位置に残らないように戻す。
   useEffect(() => {
-    if (current.current > max) scrollTo(max);
-  }, [max, scrollTo]);
+    if (!enabled) scrollTo(0);
+    else if (current.current > max) scrollTo(max);
+  }, [enabled, max, scrollTo]);
   const release = useCallback(() => {
     setDragging(false);
     if (!holding.current) return;
@@ -68,13 +74,22 @@ export function ScrollPeek({
   }, [holdPageScroll]);
   // ツマミを押さえている途中で消えたら、止めていたページのスクロールを戻す。
   useEffect(() => release, [release]);
+  // 窓を外したら、押さえていた分も戻す。
+  useEffect(() => {
+    if (!scrollable) release();
+  }, [scrollable, release]);
   const responder = useMemo(() => {
-    let start = 0;
+    // ドラッグの基準。中身が増えたら、その時点の位置と指の位置で取り直す。
+    let base = { offset: 0, dy: 0, content: 0 };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
-        start = current.current;
+        base = {
+          offset: current.current,
+          dy: 0,
+          content: latest.current.contentHeight,
+        };
         setDragging(true);
         if (!holding.current) {
           holding.current = true;
@@ -83,9 +98,22 @@ export function ScrollPeek({
       },
       onPanResponderMove: (_event, gesture) => {
         const { windowHeight: window, contentHeight: content } = latest.current;
-        const next = offsetForThumbDrag(start, gesture.dy, window, content);
+        if (content !== base.content)
+          base = { offset: current.current, dy: gesture.dy, content };
+        const next = offsetForThumbDrag(
+          base.offset,
+          gesture.dy - base.dy,
+          window,
+          content,
+        );
         scrollTo(next);
-        if (nearScrollEnd(next, window, content)) latest.current.onNearEnd?.();
+        if (
+          nearScrollEnd(next, window, content) &&
+          nearEndFor.current !== content
+        ) {
+          nearEndFor.current = content;
+          latest.current.onNearEnd?.();
+        }
       },
       onPanResponderRelease: release,
       onPanResponderTerminate: release,
@@ -106,8 +134,8 @@ export function ScrollPeek({
     [offset, max, windowHeight, contentHeight],
   );
   return (
-    <View style={[styles.frame, height !== undefined && { height }]}>
-      <View style={styles.window}>
+    <View style={[styles.frame, enabled && height !== undefined && { height }]}>
+      <View style={[styles.window, enabled && styles.clip]}>
         <Animated.View
           style={{ transform: [{ translateY: contentShift }] }}
           onLayout={(event) =>
@@ -117,40 +145,39 @@ export function ScrollPeek({
           {children}
         </Animated.View>
       </View>
-      {scrollable && (
+      {/* しまった状態では最初から余白を取り、測った後に幅が変わって跳ねないようにする。 */}
+      {enabled && (
         <View
-          {...responder.panHandlers}
+          {...(scrollable ? responder.panHandlers : {})}
           testID="scroll-peek-knob"
           style={styles.gutter}
           hitSlop={{ left: 8, right: 8 }}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <View style={styles.track} />
-          <Animated.View
-            style={[
-              styles.thumb,
-              dragging && styles.thumbActive,
-              { height: thumb, transform: [{ translateY: thumbShift }] },
-            ]}
-          />
+          {scrollable && (
+            <>
+              <View style={styles.track} />
+              <Animated.View
+                style={[
+                  styles.thumb,
+                  dragging && styles.thumbActive,
+                  { height: thumb, transform: [{ translateY: thumbShift }] },
+                ]}
+              />
+            </>
+          )}
         </View>
       )}
     </View>
   );
 }
 
-// 窓の外にあるタスクを、読み上げ機能から隠す。
-export function HiddenFromScreenReader({ children }: { children: ReactNode }) {
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      {children}
-    </View>
-  );
-}
+// 読み上げ機能から隠す（窓の外にあるタスク用）。
+export const hiddenFromScreenReader = {
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const;
 
 // 続きを少しずつ描画する件数。ツマミで終わり近くまで来たら増やす。
 export function usePeekRendered() {
@@ -172,30 +199,32 @@ export function PeekTaskList<T extends { id: string }>({
 }) {
   const [height, setHeight] = useState<number>();
   const [rendered, more] = usePeekRendered();
-  if (!canPeekScroll(items.length, limit))
-    return (
-      <>
-        {items.slice(0, limit).map((item) => (
-          <View key={item.id}>{renderItem(item)}</View>
-        ))}
-      </>
-    );
+  const peek = canPeekScroll(items.length, limit);
+  // 高さが決まるまでは 3 件だけ出す（3 件ぶんより高く表示されて跳ねないように）。
+  const count = !peek
+    ? limit
+    : height === undefined
+      ? COLLAPSED_LIMIT
+      : rendered;
   return (
-    <ScrollPeek height={height} onNearEnd={more}>
-      {/* 最初の 3 件の高さを、そのまま窓の高さにする。 */}
-      <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-        {items.slice(0, COLLAPSED_LIMIT).map((item) => (
-          <View key={item.id}>{renderItem(item)}</View>
-        ))}
-      </View>
-      {/* 高さが決まるまでは続きを出さない（3 件ぶんより高く表示されて跳ねないように）。 */}
-      {height !== undefined && (
-        <HiddenFromScreenReader>
-          {items.slice(COLLAPSED_LIMIT, rendered).map((item) => (
-            <View key={item.id}>{renderItem(item)}</View>
-          ))}
-        </HiddenFromScreenReader>
-      )}
+    <ScrollPeek enabled={peek} height={height} onNearEnd={more}>
+      {items.slice(0, count).map((item, index) => (
+        <View
+          key={item.id}
+          {...(peek && index >= COLLAPSED_LIMIT ? hiddenFromScreenReader : {})}
+          onLayout={
+            // 3 件目の下端までを窓の高さにすると、ちょうど 3 件が見える。
+            index === COLLAPSED_LIMIT - 1
+              ? (event) => {
+                  const { y, height: itemHeight } = event.nativeEvent.layout;
+                  setHeight(y + itemHeight);
+                }
+              : undefined
+          }
+        >
+          {renderItem(item)}
+        </View>
+      ))}
     </ScrollPeek>
   );
 }
@@ -203,7 +232,8 @@ export function PeekTaskList<T extends { id: string }>({
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
     frame: { flexDirection: "row" },
-    window: { flex: 1, overflow: "hidden" },
+    window: { flex: 1 },
+    clip: { overflow: "hidden" },
     gutter: { width: 22, marginLeft: 4, alignItems: "center" },
     track: {
       position: "absolute",

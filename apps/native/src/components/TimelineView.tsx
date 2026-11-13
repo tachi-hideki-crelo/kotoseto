@@ -13,7 +13,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { COLLAPSED_LIMIT, canPeekScroll, nextLimit } from "../lib/view-limit";
 import { DescriptionMark } from "./DescriptionMark";
-import { PeekTaskList, ScrollPeek, usePeekRendered } from "./ScrollPeek";
+import {
+  hiddenFromScreenReader,
+  PeekTaskList,
+  ScrollPeek,
+  usePeekRendered,
+} from "./ScrollPeek";
 import { ShowMore } from "./ShowMore";
 
 const dayWidth = 38,
@@ -50,12 +55,7 @@ export function TimelineView({
   const shownRows = rows.slice(0, peek ? rendered : limit);
   // 窓の外にある行は、読み上げ機能から隠す（続きは「さらに表示」で読む）。
   const hiddenRow = (index: number) =>
-    peek && index >= COLLAPSED_LIMIT
-      ? ({
-          accessibilityElementsHidden: true,
-          importantForAccessibility: "no-hide-descendants",
-        } as const)
-      : {};
+    peek && index >= COLLAPSED_LIMIT ? hiddenFromScreenReader : {};
   const today = tokyoDate();
   const scroll = useRef<ScrollView>(null);
   const initialOffset = Math.max(0, days.indexOf(today) - 1) * dayWidth;
@@ -114,8 +114,8 @@ export function TimelineView({
         開始から期限までの期間 · 横にスクロールできます
       </Text>
       <View style={styles.timelineFrame}>
-        <MaybePeek
-          peek={peek}
+        <ScrollPeek
+          enabled={peek}
           height={rowHeight * (COLLAPSED_LIMIT + 1)}
           onNearEnd={renderMore}
         >
@@ -236,7 +236,7 @@ export function TimelineView({
               </View>
             </ScrollView>
           </View>
-        </MaybePeek>
+        </ScrollPeek>
       </View>
       {!rows.length && (
         <Text style={styles.empty}>
@@ -375,22 +375,3 @@ const createStyles = (colors: AppColors) =>
     empty: { color: colors.mutedForeground, fontSize: 12, paddingVertical: 12 },
     more: { minHeight: 44, justifyContent: "center", paddingVertical: 12 },
   });
-
-function MaybePeek({
-  peek,
-  height,
-  onNearEnd,
-  children,
-}: {
-  peek: boolean;
-  height: number;
-  onNearEnd: () => void;
-  children: ReactNode;
-}) {
-  if (!peek) return children;
-  return (
-    <ScrollPeek height={height} onNearEnd={onNearEnd}>
-      {children}
-    </ScrollPeek>
-  );
-}
