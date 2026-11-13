@@ -30,6 +30,7 @@ import {
   LONG_PRESS_MS,
   measureDragRect,
   movedEnough,
+  nextPageScrollHolds,
 } from "../lib/mobile-drag";
 import { useAppColors } from "../lib/theme";
 
@@ -82,7 +83,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const [pageScrollHolds, setPageScrollHolds] = useState(0);
   const holdPageScroll = useCallback(
     (held: boolean) =>
-      setPageScrollHolds((count) => Math.max(0, count + (held ? 1 : -1))),
+      setPageScrollHolds((count) => nextPageScrollHolds(count, held)),
     [],
   );
   const [preview, setPreview] = useState<{
