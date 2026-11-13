@@ -78,6 +78,7 @@ export function ScrollPeek({
   // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey only signals that the content was replaced.
   useEffect(() => {
     scrollTo(0);
+    nearEndFor.current = -1;
   }, [resetKey, scrollTo]);
   const release = useCallback(() => {
     setDragging(false);
@@ -86,7 +87,14 @@ export function ScrollPeek({
     holdPageScroll(false);
   }, [holdPageScroll]);
   // ツマミを押さえている途中で消えたら、止めていたページのスクロールを戻す。
-  useEffect(() => release, [release]);
+  useEffect(
+    () => () => {
+      if (!holding.current) return;
+      holding.current = false;
+      holdPageScroll(false);
+    },
+    [holdPageScroll],
+  );
   // 窓を外したら、押さえていた分も戻す。
   useEffect(() => {
     if (!scrollable) release();
