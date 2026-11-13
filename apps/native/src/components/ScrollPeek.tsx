@@ -45,6 +45,8 @@ export function ScrollPeek({
   const { styles } = useThemedStyles(createStyles);
   const holdPageScroll = usePageScrollHold();
   const [contentHeight, setContentHeight] = useState(0);
+  // 中身の高さは常に覚えておき、窓を使うときだけ state に入れて描き直す。
+  const measuredContent = useRef(0);
   const [dragging, setDragging] = useState(false);
   const offset = useRef(new Animated.Value(0)).current;
   const current = useRef(0);
@@ -69,6 +71,10 @@ export function ScrollPeek({
     if (!enabled) scrollTo(0);
     else if (current.current > max) scrollTo(max);
   }, [enabled, max, scrollTo]);
+  // 窓を使い始めたら、それまでに測った高さを反映する。
+  useEffect(() => {
+    if (enabled) setContentHeight(measuredContent.current);
+  }, [enabled]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey only signals that the content was replaced.
   useEffect(() => {
     scrollTo(0);
@@ -145,9 +151,10 @@ export function ScrollPeek({
       <View style={[styles.window, enabled && styles.clip]}>
         <Animated.View
           style={{ transform: [{ translateY: contentShift }] }}
-          onLayout={(event) =>
-            setContentHeight(event.nativeEvent.layout.height)
-          }
+          onLayout={(event) => {
+            measuredContent.current = event.nativeEvent.layout.height;
+            if (enabled) setContentHeight(measuredContent.current);
+          }}
         >
           {children}
         </Animated.View>
@@ -187,9 +194,23 @@ export const hiddenFromScreenReader = {
 } as const;
 
 // 続きを少しずつ描画する件数。ツマミで終わり近くまで来たら増やす。
-export function usePeekRendered() {
-  const [rendered, setRendered] = useState(PEEK_RENDER_STEP);
-  const more = useCallback(() => setRendered(nextPeekRendered), []);
+// resetKey が変わったら（タイムラインの月など）、最初の件数に戻す。
+export function usePeekRendered(resetKey?: string) {
+  const [state, setState] = useState({
+    key: resetKey,
+    rendered: PEEK_RENDER_STEP,
+  });
+  const rendered = state.key === resetKey ? state.rendered : PEEK_RENDER_STEP;
+  const more = useCallback(
+    () =>
+      setState((prev) => ({
+        key: resetKey,
+        rendered: nextPeekRendered(
+          prev.key === resetKey ? prev.rendered : PEEK_RENDER_STEP,
+        ),
+      })),
+    [resetKey],
+  );
   return [rendered, more] as const;
 }
 

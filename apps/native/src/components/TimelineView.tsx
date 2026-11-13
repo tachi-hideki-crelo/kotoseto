@@ -51,7 +51,7 @@ export function TimelineView({
   // しまった状態で 4 件以上あるときは、日付の行と 3 件ぶんの高さに収め、
   // 右側のツマミでスクロールして続きを見られるようにする。
   const peek = canPeekScroll(rows.length, limit);
-  const [rendered, renderMore] = usePeekRendered();
+  const [rendered, renderMore] = usePeekRendered(month);
   const shownRows = rows.slice(0, peek ? rendered : limit);
   // 窓の外にある行は、読み上げ機能から隠す（続きは「さらに表示」で読む）。
   const hiddenRow = (index: number) =>
