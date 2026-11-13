@@ -2,13 +2,14 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
-## Android 0.1.54: ビューを 3 件にしまい、ツマミで続きを見る・広い画面でボードの列を横並び（2026-11-13）
+## Android 0.1.54: ビューを 3 件にしまい、ツマミで続きを見る・広い画面でボードの列を横並び（2026-11-13。配布済み、実機で確認済み）
 
 - PR #95 で、スマホアプリのビューは 3 件までしまって表示し、4 件以上あるときは右側のツマミを押さえて動かすと、しまったままビューの中をスクロールできるようにした。広い画面（幅 600 以上）で全幅にしたボードビューは、「未着手」「進行中」「完了」を横に並べる。
 - Android `0.1.54` / versionCode `55` を、PR #95 のマージ後の main（`5b7b708`）にバージョンの更新を足したコミット（`db0297a`）から `eas build --local`（preview、eas-cli 27.7.2）で作成した。`:kotoseto-glance:testReleaseUnitTest` を含むビルドは成功した。署名証明書は配布中の 0.1.53 と同一（SHA-256 `e74f6219…375d`）、署名は v2 のみ。`aapt2 dump badging` の出力は、バージョンの行以外 0.1.53 と一致した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソースの一致を確かめた。同梱ソースの `ScrollPeek.tsx`・`TaskView.tsx`・`TimelineView.tsx`・`MobileDrag.tsx`・`view-limit.ts`・`mobile-drag.ts`・`AuthPanel.tsx` がリポジトリと一致し、接続先が本番（`https://kotoseto.com`）で、ローカルの API を含まないことも確かめた。111,431,724 バイト、SHA-256 `e47bfbb51bfc98ec6032e40ff94d7c5cff1edd5b8efebab0516cac4934795e64`。
 - この版から、PR #88 の Apple でのログインのコードも入る。本番の `/api/config` は `appleReady: false` なので、Apple のボタンはまだ出ない。
-- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.54-<sha256>.apk` へ登録し、取得し直したファイルの SHA-256 とサイズが一致することを確かめた。配布情報は `scripts/create-native-release.mjs` で作った。`ANDROID_RELEASE` の切り替えは、この PR のマージ後の本番公開で行う。
-- 未確認: Android 実機での動き（ツマミのスクロール、横向き・タブレットでのボードの横並び）、iOS（未配布）。
+- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.54-<sha256>.apk` へ登録し、取得し直したファイルの SHA-256 とサイズが一致することを確かめた。配布情報は `scripts/create-native-release.mjs` で作った。PR #96 のマージ後、本番の配布用URLから取得したファイルの SHA-256 と署名証明書も一致した（配布用URLは本番に設定された版だけを返し、0.1.53 のURLは 404 になったので、`ANDROID_RELEASE` の切り替えも確かめられた）。
+- 持ち主が Android 実機を 0.1.54 に更新し、ツマミでのスクロール、ページのスクロールを妨げないこと、広い画面でのボードの横並びを確かめて、問題ないと報告した（2026-11-13）。
+- 未確認: iOS（未配布）。
 
 ## Android 0.1.53: ウィジェットで完了したタスクにチェックを付けてから隠す（2026-11-13。配布済み、実機で確認済み）
 
