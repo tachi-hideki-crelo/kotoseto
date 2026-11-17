@@ -16,17 +16,17 @@
    - 最終行の `<!-- claude-review-verdict: PASS|FAIL -->` で判定する。
    - 下書きの PR では動かない（下書きを外すと動く）。fork と Dependabot の PR では、Secrets が渡らないため動かない。
      fork と Dependabot の PR は、Claude レビュー無しで進めてよいか、持ち主に確認する。持ち主が認めたことは PR コメントに残す。
-2. **Mac のレビュー**（持ち主の Mac の見回り `~/.claude/scripts/pr-review-watcher.py`。2 組が並列に動く）
+2. **Mac のレビュー**（持ち主の Mac の見回り `~/.claude/scripts/pr-review-watcher.py`。2 組。両方が動くときは並列）
    - **汎用の組（どちらか 1 つ）**: ふだんは **Gemini**（Antigravity CLI、Gemini 4 Hydrogen Medium）。Gemini が利用上限などで使えないときだけ、**Codex**（Codex CLI、GPT-6.1 Terra・medium）が代わりにレビューする。判定は `<!-- gemini-review-verdict: PASS|FAIL -->` か `<!-- codex-review-verdict: … -->` のどちらか 1 つ。**この組は、`/local-review` の依頼のときだけ動く**（PR を作ったときや push のときは動かない。利用上限の節約）。
-   - **SWE-2 の組（毎回）**: **SWE-2**（Devin CLI、無料の SWE-2 Max）。PR を作ったときと、`/local-review` のときにレビューする。判定は `<!-- swe2-review-verdict: PASS|FAIL -->`。
+   - **SWE-2 の組**: **SWE-2**（Devin CLI、無料の SWE-2 Max）。PR を作ったときと、`/local-review` のときにレビューする。判定は `<!-- swe2-review-verdict: PASS|FAIL -->`。
    - 持ち主の Mac が、開いている PR を 1 分ごとに見回り、PR を作ったときは SWE-2 を、`/local-review` のときは両方の組を自動でレビューして、PR にコメントする。
    - クラウドのセッションからは実行できない。Mac が閉じている間は付かないので、付くまで待つ。
    - 下書き・fork・Dependabot の PR はレビューしない。下書きを外すと、レビューが付く。
-   - 最後のレビューを頼むときは、PR に `/local-review` とだけコメントする（両方の組が最新コミットを見る）。
+   - 最後のレビューを頼むときは、持ち主のアカウントで、PR に `/local-review` とだけコメントする（両方の組が最新コミットを見る。ほかのアカウントのコメントでは動かない）。
      ```bash
      gh pr comment <PR番号> --body "/local-review"
      ```
-   - `/local-review` のあと、レビュー中に push されて判定が古いコミットのものになったときは、見回りが最新コミットを自動でレビューし直す。
+   - 判定が付いたあとに push したときは、自動ではレビューし直さない（Gemini / Codex も SWE-2 も動かない）。直し終えたら、もう一度 `/local-review` を頼む。レビューの最中に push されたときだけは、見回りが新しい最新コミットを自動で見直す。
 
 使わないもの: Pullfrog は廃止した（2026-11-17）。`pullfrog.yml` は置かず、`@pullfrog` での依頼もしない。`@codex review`（ChatGPT Codex の GitHub アプリ）も使わない。
 
@@ -48,7 +48,7 @@
 - ここに出てくるスクリプトとツールは、リポジトリの外にある（持ち主の Mac の `~/.claude/scripts/` と、Claude デスクトップアプリ）。
 - PR を作ったら、Claude デスクトップアプリの Auto-fix を入れる（`mcp__ccd_pr__set_monitor` に PR の URL と `auto_fix: true`）。CI の失敗・コンフリクト・Claude レビューのコメントを、アプリが知らせてくれる。
 - Mac のレビュー（Gemini / Codex / SWE-2）のコメントは、持ち主のアカウントで投稿されるため、Auto-fix の知らせが来ない。PR を作った直後と `/local-review` の依頼直後に、`~/.claude/scripts/wait-pr-reviews.sh <PR番号> <owner/repo>` をバックグラウンドで動かし、終わったらすぐ報告する（`/local-review` の前は SWE-2 だけ、後は両方の組を待つ）。
-  - 終了コード 0 は、最新コミットの判定が揃った。4 は、判定は揃ったが一部が最新コミットより前のコミットに対するもの（レビュー中に push した場合）。その判定（FAIL なら指摘も）をすぐ報告し、マージ前に最新コミットの判定を待つ。
+  - 終了コード 0 は、最新コミットの判定が揃った。4 は、判定は揃ったが一部が最新コミットより前のコミットに対するもの（判定のあとに push した場合）。その判定（FAIL なら指摘も）をすぐ報告し、直し終えたらもう一度 `/local-review` を頼んで、マージ前に最新コミットの判定を待つ。
   - 時間切れ（終了コード 2）のときは、`~/.local/state/pr-review-watcher/watcher.log` を確認して、持ち主に状況を伝える。
   - 終了コード 5 は、判定の無い組のレビュー役がすべて利用上限で止まっている（Gemini と Codex の両方、または SWE-2）。表示された再開の時刻と届いている判定をすぐ報告し、そのレビュー役無しで進めてよいか（マージしてよいか）を持ち主に確認する。API キー経由・有料のモデルには切り替えない。
 - クラウドやスマートフォンのセッションでは、これらは使えない。Mac のレビューは、Mac が付けるのを待つ。
