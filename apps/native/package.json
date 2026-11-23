@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@better-auth/expo": "1.7.5",
+    "@better-auth/expo": "1.7.27",
     "@expo/ui": "~57.0.20",
     "@orpc/client": "1.15.4",
     "@taskroom/api": "workspace:*",
