@@ -33,6 +33,7 @@
   },
   "globalEnv": [
     "BETTER_AUTH_SECRET",
+    "BETTER_AUTH_SECRETS",
     "BETTER_AUTH_URL",
     "CI",
     "CORS_ORIGIN",

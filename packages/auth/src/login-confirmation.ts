@@ -1,5 +1,6 @@
 import { APIError } from "better-auth/api";
 import { codeDigest, type EmailConfig, sendAuthEmail } from "./email";
+import { signingSecret } from "./secrets";
 
 export interface ConfirmationIdentity {
   sessionId: string;
@@ -96,7 +97,7 @@ export async function sendLoginConfirmation(
     nonce = crypto.randomUUID(),
     code = randomCode();
   const hash = await codeDigest(
-    env.BETTER_AUTH_SECRET,
+    signingSecret(env),
     `${identity.sessionId}:${nonce}:${code}`,
   );
   const pool = await confirmationPool(env, identity.userId);
@@ -202,7 +203,7 @@ export async function verifyLoginConfirmation(
     throw invalid();
   }
   const actual = await codeDigest(
-    env.BETTER_AUTH_SECRET,
+    signingSecret(env),
     `${identity.sessionId}:${row.nonce}:${code}`,
   );
   if (!equalDigest(actual, row.hash)) {

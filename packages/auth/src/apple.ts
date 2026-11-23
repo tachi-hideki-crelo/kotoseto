@@ -1,6 +1,7 @@
 import { symmetricEncrypt } from "better-auth/crypto";
 import { decodeJwt, importPKCS8, SignJWT } from "jose";
 import type { AuthConfig } from "./index";
+import { tokenKey } from "./secrets";
 
 export const APPLE_BUNDLE_ID = "dev.crelo.kotoseto";
 const APPLE_ORIGIN = "https://appleid.apple.com";
@@ -182,7 +183,7 @@ export async function storeNativeAppleToken(
     )
       .bind(
         await symmetricEncrypt({
-          key: env.BETTER_AUTH_SECRET,
+          key: tokenKey(env),
           data: refreshToken,
         }),
         idToken,

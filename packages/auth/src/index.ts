@@ -22,9 +22,11 @@ import {
   emailReady,
   sendAuthEmail,
 } from "./email";
+import { rotatedSecrets, signingSecret } from "./secrets";
 import { turnstileEnabled, verifyTurnstile } from "./turnstile";
 
 export * from "./apple";
+export * from "./secrets";
 export { SUSPENDED_MESSAGE };
 
 const DAILY_SIGNUP_CAP = 50;
@@ -36,6 +38,7 @@ export interface AuthConfig extends AppleConfig {
   APP_ORIGIN: string;
   APP_ENV: string;
   BETTER_AUTH_SECRET: string;
+  BETTER_AUTH_SECRETS?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   OWNER_EMAIL?: string;
@@ -59,7 +62,10 @@ export function createAuth(
     database: drizzleAdapter(database, { provider: "sqlite", schema }),
     baseURL: env.APP_ORIGIN,
     basePath: "/api/auth",
+    // With BETTER_AUTH_SECRETS set, Better Auth signs with its first entry and
+    // keeps this one only to decrypt tokens stored before the rotation.
     secret: env.BETTER_AUTH_SECRET,
+    secrets: rotatedSecrets(env),
     logger: {
       level: "warn",
       log: (level, message, ...args) => {
@@ -278,7 +284,7 @@ export function createAuth(
             const now = Date.now(),
               expires = now + 2 * 86_400_000,
               day = signupDayKey(now);
-            const address = `signup:address:${Math.floor(now / 86_400_000)}:${await codeDigest(env.BETTER_AUTH_SECRET, user.email.trim().toLowerCase())}`;
+            const address = `signup:address:${Math.floor(now / 86_400_000)}:${await codeDigest(signingSecret(env), user.email.trim().toLowerCase())}`;
             const [, , reserved] = await env.DB.batch([
               env.DB.prepare(
                 "INSERT INTO request_limits(key,count,expires_at) SELECT ?,1,? WHERE COALESCE((SELECT count FROM request_limits WHERE key=?),0)<? ON CONFLICT(key) DO NOTHING",

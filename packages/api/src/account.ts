@@ -4,6 +4,7 @@ import {
   appleReady,
   appleTokenAudience,
   revokeAppleToken,
+  tokenKey,
 } from "@taskroom/auth";
 import {
   ACCOUNT_DELETION_CONFIRMATION,
@@ -146,14 +147,20 @@ export function deletionGuard(ctx: Context, sets: DeletionSets) {
   };
 }
 
-// Better Auth stores OAuth tokens with symmetricEncrypt keyed by the secret
-// (account.encryptOAuthTokens, no rotating `secrets`). Rows from before that
-// setting are plain text and are used as they are.
-async function plainToken(env: Env, token: string) {
-  if (token.length % 2 || !/^[0-9a-f]+$/i.test(token)) return token;
+// Better Auth stores OAuth tokens with symmetricEncrypt
+// (account.encryptOAuthTokens): bare hex keyed by BETTER_AUTH_SECRET, or,
+// after a rotation (BETTER_AUTH_SECRETS), a "$ba$<version>$<hex>" envelope.
+// Rows from before that setting are plain text and are used as they are.
+export async function plainToken(
+  env: Pick<Env, "BETTER_AUTH_SECRET" | "BETTER_AUTH_SECRETS">,
+  token: string,
+) {
+  const envelope = /^\$ba\$\d+\$[0-9a-f]+$/i.test(token);
+  if (!envelope && (token.length % 2 || !/^[0-9a-f]+$/i.test(token)))
+    return token;
   try {
     return await symmetricDecrypt({
-      key: env.BETTER_AUTH_SECRET,
+      key: tokenKey(env),
       data: token,
     });
   } catch {
