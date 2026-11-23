@@ -22,10 +22,12 @@ export interface VersionedSecret {
 
 const MIN_SECRET_LENGTH = 32;
 
-// Empty when unset. Null when set but malformed, so callers fail closed
-// instead of silently signing with the old key.
+// Empty when unset. Null when set but malformed (a blank value included,
+// which Better Auth's own BETTER_AUTH_SECRETS reading also rejects), so
+// callers fail closed instead of silently signing with the old key.
 function parseSecrets(raw: string | undefined): VersionedSecret[] | null {
-  if (raw === undefined || raw.trim() === "") return [];
+  if (raw === undefined) return [];
+  if (raw.trim() === "") return null;
   const seen = new Set<number>();
   const secrets: VersionedSecret[] = [];
   for (const entry of raw.split(",")) {

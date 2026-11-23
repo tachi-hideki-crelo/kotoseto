@@ -26,9 +26,6 @@ describe("auth secret configuration", () => {
     expect(rotatedSecrets(env)).toBeUndefined();
     expect(signingSecret(env)).toBe(OLD);
     expect(tokenKey(env)).toBe(OLD);
-    expect(rotatedSecrets({ ...env, BETTER_AUTH_SECRETS: " " })).toBe(
-      undefined,
-    );
   });
 
   it("signs with the first rotated secret and keeps the old one for decryption", () => {
@@ -48,6 +45,8 @@ describe("auth secret configuration", () => {
   });
 
   it.each([
+    "",
+    " ",
     NEW,
     `x:${NEW}`,
     "2:too-short",
@@ -60,9 +59,7 @@ describe("auth secret configuration", () => {
   });
 
   it("refuses a short BETTER_AUTH_SECRET even after a rotation", () => {
-    expect(
-      authSecretReady({ BETTER_AUTH_SECRET: "short", BETTER_AUTH_SECRETS: "" }),
-    ).toBe(false);
+    expect(authSecretReady({ BETTER_AUTH_SECRET: "short" })).toBe(false);
     expect(authSecretReady({ ...rotated, BETTER_AUTH_SECRET: "short" })).toBe(
       false,
     );
