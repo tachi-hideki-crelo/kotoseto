@@ -393,6 +393,11 @@ function TaskEditor({
           ...fresh,
           operationId: Crypto.randomUUID(),
         });
+        // The screen closes next; say why a second draft now exists.
+        Alert.alert(
+          "新しい下書きとして保存しました",
+          "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました。",
+        );
       }
       pendingDraft.current = null;
       setDraftRecord(saved);
