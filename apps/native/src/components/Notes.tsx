@@ -31,7 +31,10 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { isWideScreen } from "../lib/columns";
 import { NEW_NOTE_LINK } from "../lib/home-link";
-import { caretOnLastLine, noteBodyScrollTarget } from "../lib/note-body-scroll";
+import {
+  caretMirrorText,
+  noteCaretScrollTarget,
+} from "../lib/note-body-scroll";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { ModalSheet } from "./ModalSheet";
@@ -352,13 +355,13 @@ function NoteEditor({
   const [taskTitle, setTaskTitle] = useState("");
   // The body grows with its text and the sheet scrolls as a whole, so the end
   // of a long memo is never trapped inside a box under the keyboard or the
-  // save button. While the caret is on the last line, the sheet follows it.
+  // save button. The sheet follows the caret wherever it is: an invisible copy
+  // of the text up to the caret, laid out the same way, gives its height.
   const scroll = useRef<ScrollView>(null);
   const viewport = useRef({ height: 0, offset: 0 });
-  const bodyBox = useRef({ y: 0, height: 0 });
-  const bodyText = useRef(body);
-  bodyText.current = body;
-  const caret = useRef(body.length);
+  const bodyTop = useRef(0);
+  const caretBottom = useRef(0);
+  const [caret, setCaret] = useState(body.length);
   const bodyFocused = useRef(false);
   const followFrame = useRef<number | null>(null);
   useEffect(
@@ -373,12 +376,11 @@ function NoteEditor({
     if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
     followFrame.current = requestAnimationFrame(() => {
       followFrame.current = null;
-      if (
-        !bodyFocused.current ||
-        !caretOnLastLine(bodyText.current, caret.current)
-      )
-        return;
-      const y = noteBodyScrollTarget(bodyBox.current, viewport.current);
+      if (!bodyFocused.current) return;
+      const y = noteCaretScrollTarget(
+        bodyTop.current + caretBottom.current,
+        viewport.current,
+      );
       if (y !== null) scroll.current?.scrollTo({ y, animated: false });
     });
   }
@@ -641,37 +643,48 @@ function NoteEditor({
               editable={editable && !busy}
             />
             <Text style={styles.label}>メモの本文</Text>
-            <TextInput
-              accessibilityLabel="メモの本文"
-              style={[styles.input, styles.body]}
-              placeholder="メモを書いてください…"
-              placeholderTextColor={colors.mutedForeground}
-              value={body}
-              onChangeText={(text) => {
-                bodyText.current = text;
-                setBody(text);
-              }}
-              onSelectionChange={(event) => {
-                caret.current = event.nativeEvent.selection.end;
-                followCaret();
-              }}
-              onFocus={() => {
-                bodyFocused.current = true;
-              }}
-              onBlur={() => {
-                bodyFocused.current = false;
-              }}
+            <View
               onLayout={(event: LayoutChangeEvent) => {
-                const { y, height } = event.nativeEvent.layout;
-                bodyBox.current = { y, height };
+                bodyTop.current = event.nativeEvent.layout.y;
                 followCaret();
               }}
-              multiline
-              scrollEnabled={false}
-              textAlignVertical="top"
-              maxLength={10000}
-              editable={editable && !busy}
-            />
+            >
+              <TextInput
+                accessibilityLabel="メモの本文"
+                style={[styles.input, styles.body]}
+                placeholder="メモを書いてください…"
+                placeholderTextColor={colors.mutedForeground}
+                value={body}
+                onChangeText={setBody}
+                onSelectionChange={(event) => {
+                  setCaret(event.nativeEvent.selection.end);
+                }}
+                onFocus={() => {
+                  bodyFocused.current = true;
+                }}
+                onBlur={() => {
+                  bodyFocused.current = false;
+                }}
+                multiline
+                scrollEnabled={false}
+                textAlignVertical="top"
+                maxLength={10000}
+                editable={editable && !busy}
+              />
+              <Text
+                testID="note-caret-mirror"
+                pointerEvents="none"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.input, styles.body, styles.caretMirror]}
+                onLayout={(event: LayoutChangeEvent) => {
+                  caretBottom.current = event.nativeEvent.layout.height;
+                  followCaret();
+                }}
+              >
+                {caretMirrorText(body, caret)}
+              </Text>
+            </View>
             <Text style={styles.hint}>
               {dirty
                 ? "未保存の変更があります"
@@ -852,6 +865,15 @@ const createStyles = (colors: AppColors) =>
       fontSize: 15,
     },
     body: { minHeight: 220, lineHeight: 24 },
+    // Same box as the body, measured only to its own text (no minimum height).
+    caretMirror: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      minHeight: 0,
+      opacity: 0,
+    },
     label: { color: colors.mutedForeground, fontSize: 12, fontWeight: "700" },
     editor: { padding: 20, gap: 14 },
     editorFooter: {

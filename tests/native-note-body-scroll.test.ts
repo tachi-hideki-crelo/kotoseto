@@ -1,52 +1,36 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  caretOnLastLine,
+  caretMirrorText,
   NOTE_CARET_MARGIN,
-  noteBodyScrollTarget,
+  noteCaretScrollTarget,
 } from "../apps/native/src/lib/note-body-scroll";
 
 describe("memo body scrolling", () => {
-  it("follows the caret only while it is on the last line", () => {
-    expect(caretOnLastLine("first\nsecond", 12)).toBe(true);
-    expect(caretOnLastLine("first\nsecond", 8)).toBe(true);
-    expect(caretOnLastLine("first\nsecond", 3)).toBe(false);
-    // A new line typed at the end leaves the caret on the new, empty last line.
-    expect(caretOnLastLine("first\n", 6)).toBe(true);
-    expect(caretOnLastLine("", 0)).toBe(true);
+  it("lays out the text up to the caret, keeping an empty last line", () => {
+    expect(caretMirrorText("first\nsecond", 3)).toBe("fir\u200b");
+    expect(caretMirrorText("first\n", 6)).toBe("first\n\u200b");
+    expect(caretMirrorText("abc", 99)).toBe("abc\u200b");
+    expect(caretMirrorText("abc", -1)).toBe("\u200b");
   });
 
-  it("scrolls until the end of the body clears the visible edge", () => {
+  it("scrolls until the caret clears the visible edge, never back up", () => {
+    expect(noteCaretScrollTarget(1020, { height: 300, offset: 0 })).toBe(
+      1020 + NOTE_CARET_MARGIN - 300,
+    );
+    expect(noteCaretScrollTarget(200, { height: 400, offset: 0 })).toBeNull();
     expect(
-      noteBodyScrollTarget({ y: 120, height: 900 }, { height: 300, offset: 0 }),
-    ).toBe(120 + 900 + NOTE_CARET_MARGIN - 300);
-    // Already in view: no scroll.
-    expect(
-      noteBodyScrollTarget({ y: 120, height: 200 }, { height: 400, offset: 0 }),
+      noteCaretScrollTarget(1020, { height: 300, offset: 2000 }),
     ).toBeNull();
-    // Never scrolls back up past where the person already is.
-    expect(
-      noteBodyScrollTarget(
-        { y: 120, height: 900 },
-        { height: 300, offset: 2000 },
-      ),
-    ).toBeNull();
-    // Before the first layout there is nothing to measure.
-    expect(
-      noteBodyScrollTarget({ y: 0, height: 0 }, { height: 300, offset: 0 }),
-    ).toBeNull();
-    expect(
-      noteBodyScrollTarget({ y: 0, height: 500 }, { height: 0, offset: 0 }),
-    ).toBeNull();
+    expect(noteCaretScrollTarget(0, { height: 300, offset: 0 })).toBeNull();
+    expect(noteCaretScrollTarget(500, { height: 0, offset: 0 })).toBeNull();
   });
 
   it("lets the body grow inside the sheet's scroll instead of its own box", () => {
     const notes = readFileSync("apps/native/src/components/Notes.tsx", "utf8");
     expect(notes).toContain("scrollEnabled={false}");
     expect(notes).not.toContain("maxHeight: 360");
-    expect(notes).toContain(
-      "const y = noteBodyScrollTarget(bodyBox.current, viewport.current);",
-    );
+    expect(notes).toContain("{caretMirrorText(body, caret)}");
   });
 });
 
