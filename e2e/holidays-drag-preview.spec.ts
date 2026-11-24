@@ -66,8 +66,11 @@ test("the calendar marks holidays apart from tasks", async ({ page }) => {
   });
   await expect(holiday).toHaveCount(1);
   await expect(
-    holiday.getByRole("button", { name: /祝日 勤労感謝の日/ }),
+    holiday.getByRole("button", { name: "2026-11-23のタスクを見る" }),
   ).toBeVisible();
+  await expect(holiday.locator(".calendar-holiday-name")).toHaveText(
+    "勤労感謝の日",
+  );
   await expect(
     calendar.locator(".calendar-holiday", { hasText: "文化の日" }),
   ).toHaveCount(1);
@@ -113,7 +116,8 @@ test("dragging a view shows where it will land before letting go", async ({
 });
 
 test("today's circle leaves a holiday's name readable", async ({ page }) => {
-  await page.clock.install({ time: new Date("2026-11-23T03:00:00Z") });
+  // The clock is installed for every test; only move it to the holiday.
+  await page.clock.setFixedTime(new Date("2026-11-23T03:00:00Z"));
   await page.goto("/");
   const calendar = page.locator('[data-view-id="view-calendar"]');
   await calendar.scrollIntoViewIfNeeded();

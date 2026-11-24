@@ -105,9 +105,11 @@ export function dragHoverLabel(
     placement: DragPlacement | null;
     grid: boolean;
     label: string;
+    idle?: boolean;
   } | null,
 ) {
   if (!hover) return "移動先の上で指を離してください";
+  if (hover.idle) return "元の場所です（離しても移動しません）";
   const name = hover.label ? `「${hover.label}」` : "ここ";
   if (!hover.placement) return `${name}へ移動`;
   const side = hover.grid

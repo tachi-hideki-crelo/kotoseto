@@ -216,6 +216,15 @@ describe("drop preview while dragging", () => {
     expect(
       dragHoverLabel({ placement: null, grid: false, label: "進行中" }),
     ).toBe("「進行中」へ移動");
+    // Over the column the task is already in.
+    expect(
+      dragHoverLabel({
+        placement: null,
+        grid: false,
+        label: "進行中",
+        idle: true,
+      }),
+    ).toBe("元の場所です（離しても移動しません）");
     expect(dragHoverLabel({ placement: null, grid: false, label: "" })).toBe(
       "ここへ移動",
     );

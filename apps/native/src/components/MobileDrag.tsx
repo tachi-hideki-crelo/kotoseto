@@ -46,6 +46,8 @@ interface TargetRegistration extends Omit<DragTarget, "rect"> {
   node: View;
   label?: string;
   reorder?: DragReorder;
+  // False when dropping this item here would change nothing.
+  accepts?: (item: DragItem) => boolean;
   enabled: () => boolean;
   onDrop: (item: DragItem, point: DragPoint, target: DragTarget) => void;
 }
@@ -54,6 +56,8 @@ interface DragHover {
   placement: DragPlacement | null;
   grid: boolean;
   label: string;
+  // Over the place the item already is: letting go changes nothing.
+  idle: boolean;
 }
 interface ScrollControl {
   node: ScrollView;
@@ -139,6 +143,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         : null,
       grid: registration.reorder?.grid ?? false,
       label: registration.label ?? "",
+      idle: registration.accepts ? !registration.accepts(current.item) : false,
     };
     // Every finger move lands here: re-render only when the answer changes.
     setHover((previous) =>
@@ -146,7 +151,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       previous.key === next.key &&
       previous.placement === next.placement &&
       previous.grid === next.grid &&
-      previous.label === next.label
+      previous.label === next.label &&
+      previous.idle === next.idle
         ? previous
         : next,
     );
@@ -448,6 +454,7 @@ export function DragTargetView({
   target,
   label,
   reorder,
+  accepts,
   enabled,
   onDrop,
   children,
@@ -457,14 +464,15 @@ export function DragTargetView({
   // Named in the dragged card's hint: "「今日」の下へ移動".
   label?: string;
   reorder?: DragReorder;
+  accepts?: TargetRegistration["accepts"];
   enabled: boolean;
   onDrop: TargetRegistration["onDrop"];
 }) {
   const drag = useContext(DragContext);
   const colors = useAppColors();
   const node = useRef<View>(null);
-  const latest = useRef({ enabled, onDrop });
-  latest.current = { enabled, onDrop };
+  const latest = useRef({ enabled, onDrop, accepts });
+  latest.current = { enabled, onDrop, accepts };
   const register = drag?.register;
   const { key, kind, scope, id } = target;
   const grid = reorder?.grid;
@@ -477,12 +485,14 @@ export function DragTargetView({
       id,
       label,
       reorder: grid === undefined ? undefined : { grid },
+      accepts: (item) => latest.current.accepts?.(item) ?? true,
       node: node.current,
       enabled: () => latest.current.enabled,
       onDrop: (...args) => latest.current.onDrop(...args),
     });
   }, [register, key, kind, scope, id, label, grid]);
-  const hover = drag?.hover?.key === target.key ? drag.hover : null;
+  const hover =
+    drag?.hover?.key === target.key && !drag.hover.idle ? drag.hover : null;
   // The item being moved leaves a dashed outline where it was.
   const isSource = drag?.sourceKey === target.key;
   return (

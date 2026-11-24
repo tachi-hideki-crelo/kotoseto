@@ -212,6 +212,9 @@ export function TaskView({
                   id: status,
                 }}
                 label={STATUS_LABELS[status]}
+                accepts={(item) =>
+                  tasks.find((task) => task.id === item.id)?.status !== status
+                }
                 enabled={editable}
                 onDrop={(item) => {
                   const task = tasks.find(

@@ -183,7 +183,8 @@ export default function CalendarView({
         <button
           type="button"
           className="calendar-day-button"
-          aria-label={`${date}${holiday ? `（祝日 ${holiday}）` : ""}のタスクを見る`}
+          // The holiday's name is read from the text beside the button.
+          aria-label={`${date}のタスクを見る`}
           onClick={(event) => {
             event.stopPropagation();
             interaction.current.onDay(date);
