@@ -154,14 +154,18 @@ export function TaskDraftList({
                 accessibilityLabel={`下書き「${taskDraftLabel(draft.fields)}」を削除`}
                 disabled={!editable || busy}
                 onPress={() =>
-                  Alert.alert("下書きを削除", "この下書きを削除します。", [
-                    { text: "キャンセル", style: "cancel" },
-                    {
-                      text: "削除",
-                      style: "destructive",
-                      onPress: () => void remove(draft),
-                    },
-                  ])
+                  Alert.alert(
+                    "下書きを削除",
+                    "この下書きを削除します。元に戻せません。",
+                    [
+                      { text: "キャンセル", style: "cancel" },
+                      {
+                        text: "削除",
+                        style: "destructive",
+                        onPress: () => void remove(draft),
+                      },
+                    ],
+                  )
                 }
                 style={styles.remove}
               >

@@ -328,8 +328,8 @@ export default function TaskDialog({
       toast.success(savedMessage(separate));
       onClose();
     } catch (cause) {
+      // The close question stays open, with the reason, to try again.
       setError(errorMessage(cause));
-      setConfirmDiscard(false);
     } finally {
       setBusy(false);
     }
@@ -1018,6 +1018,11 @@ export default function TaskDialog({
       {confirmDiscard && (
         <Modal title="未保存の変更" onClose={() => setConfirmDiscard(false)}>
           <div className="modal-body stack-form">
+            {error && (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            )}
             <p>
               入力した内容を保存せずにタスクの作成をやめますか？
               {canDraft ? "下書きに保存すると、あとで続きを書けます。" : ""}

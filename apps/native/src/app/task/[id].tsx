@@ -162,7 +162,22 @@ export default function TaskEditorRoute() {
           <Pressable
             accessibilityRole="button"
             onPress={() =>
-              router.replace({ pathname: "/task/[id]", params: { id: "new" } })
+              router.replace({
+                pathname: "/task/[id]",
+                // The view's context stays, as when a draft is opened.
+                params: {
+                  id: "new",
+                  ...(params.projectId ? { projectId: params.projectId } : {}),
+                  ...(params.projectIds
+                    ? { projectIds: params.projectIds }
+                    : {}),
+                  ...(params.dueDate ? { dueDate: params.dueDate } : {}),
+                  ...(params.priority ? { priority: params.priority } : {}),
+                  ...(params.assigneeId
+                    ? { assigneeId: params.assigneeId }
+                    : {}),
+                },
+              })
             }
           >
             <Text style={styles.link}>新しいタスクを作成</Text>
@@ -420,6 +435,11 @@ function TaskEditor({
   usePreventRemove(unsavedNewTask, ({ data }) => {
     if (leaving.current) {
       navigation.dispatch(data.action);
+      return;
+    }
+    // A save still running would finish after leaving "without saving".
+    if (busy) {
+      Alert.alert("保存中です", "保存が終わるまでお待ちください。");
       return;
     }
     // A file still uploading cannot go into a draft; finish or cancel it first.
