@@ -222,6 +222,8 @@ export async function atomic<T>(
   result: T,
   statements: D1PreparedStatement[],
   checkAffectedAfterFirst = false,
+  // Runs only when this call made the change, not when it replays one.
+  committed?: () => void,
 ): Promise<T> {
   const fingerprint = await digest(JSON.stringify(input));
   const replay = () => replayOperation<T>(ctx, kind, input, fingerprint);
@@ -281,6 +283,7 @@ export async function atomic<T>(
       });
     throw error;
   }
+  committed?.();
   return result;
 }
 export async function bootstrapWorkspace(ctx: Context) {

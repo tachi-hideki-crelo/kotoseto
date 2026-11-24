@@ -5,7 +5,7 @@ import {
   taskDraftVersionKey,
 } from "@taskroom/shared";
 import { FileClock, LoaderCircle, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { Button } from "./common";
 
@@ -49,9 +49,6 @@ export function TaskDraftPanel({
       return null;
     }
   }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
   async function remove(draft: TaskDraft) {
     setBusy(true);
     setError("");

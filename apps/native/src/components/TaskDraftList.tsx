@@ -25,6 +25,7 @@ export function TaskDraftList({
   visible,
   projects,
   editable,
+  uploading,
   currentDraftId,
   onClose,
   onOpen,
@@ -32,6 +33,9 @@ export function TaskDraftList({
   visible: boolean;
   projects: Pick<Project, "id" | "name" | "emoji">[];
   editable: boolean;
+  // A file still uploading would be lost on leaving, so no draft opens
+  // until it finishes.
+  uploading: boolean;
   // The draft already open in the editor, which is not offered again.
   currentDraftId?: string;
   onClose: () => void;
@@ -88,6 +92,11 @@ export function TaskDraftList({
         <Text style={styles.hint}>
           下書きはアカウントに保存され、ほかの端末でも続きを書けます。添付ファイルは保存されません。
         </Text>
+        {uploading && (
+          <Text style={styles.hint}>
+            添付ファイルのアップロードが終わるまで、下書きは開けません。
+          </Text>
+        )}
         {drafts === null && !error && (
           <ActivityIndicator color={colors.primary} />
         )}
@@ -101,7 +110,7 @@ export function TaskDraftList({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`下書き「${taskDraftLabel(draft.fields)}」の続きを書く`}
-                disabled={busy}
+                disabled={busy || uploading}
                 onPress={() => onOpen(draft)}
                 style={styles.open}
               >

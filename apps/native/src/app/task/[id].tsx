@@ -84,13 +84,17 @@ export default function TaskEditorRoute() {
   const { colors, styles } = useThemedStyles(createStyles);
   const draftId = params.id === "new" ? params.draftId : undefined;
   const [loaded, setLoaded] = useState<LoadedDraft<TaskDraft> | null>(null);
+  // Bumped by "try again" to fetch the draft once more.
+  const [attempt, setAttempt] = useState(0);
   const { sessionPending } = workspace;
   const loadKey = draftLoadKey(draftId, userId);
+  // Each try fetches anew, so "try again" runs the fetch once more.
+  const fetchKey = loadKey && `${loadKey}:${attempt}`;
   useEffect(() => {
     // Before the session is known (a cold start from a link), the request
     // would be refused; it runs once the session is settled, and again for
     // another signed-in person.
-    if (!draftId || !loadKey || sessionPending) return;
+    if (!draftId || !loadKey || !fetchKey || sessionPending) return;
     let current = true;
     void api.drafts
       .get({ id: draftId })
@@ -106,7 +110,7 @@ export default function TaskEditorRoute() {
     return () => {
       current = false;
     };
-  }, [draftId, loadKey, sessionPending]);
+  }, [draftId, loadKey, fetchKey, sessionPending]);
   const state = draftRouteState({
     draftId,
     userId,
@@ -129,6 +133,17 @@ export default function TaskEditorRoute() {
     return (
       <SafeAreaView style={styles.center}>
         <Text style={styles.error}>{state.message}</Text>
+        {state.retry && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setLoaded(null);
+              setAttempt((value) => value + 1);
+            }}
+          >
+            <Text style={styles.link}>もう一度試す</Text>
+          </Pressable>
+        )}
         {state.gone && (
           <Pressable
             accessibilityRole="button"
@@ -853,6 +868,7 @@ function TaskEditor({
           visible={draftsOpen}
           projects={snapshot.projects}
           editable={workspace.editable}
+          uploading={uploading}
           currentDraftId={draftRecord?.id}
           onClose={() => setDraftsOpen(false)}
           onOpen={(next) => {

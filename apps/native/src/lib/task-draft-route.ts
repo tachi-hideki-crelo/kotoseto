@@ -15,7 +15,8 @@ export interface LoadedDraft<T> {
 export type DraftRouteState =
   | { kind: "none" }
   | { kind: "loading" }
-  | { kind: "error"; message: string; gone: boolean }
+  // gone: the draft no longer exists. retry: fetching it again may work.
+  | { kind: "error"; message: string; gone: boolean; retry: boolean }
   | { kind: "ready" };
 
 // A loaded draft belongs to one person: after an account switch the old one
@@ -47,16 +48,18 @@ export function draftRouteState<T>({
       kind: "error",
       message: "下書きを開くには、ログインしてください。",
       gone: false,
+      retry: false,
     };
   const key = draftLoadKey(draftId, userId);
   if (!loaded || loaded.key !== key) return { kind: "loading" };
   if (loaded.error)
-    return { kind: "error", message: loaded.error, gone: false };
+    return { kind: "error", message: loaded.error, gone: false, retry: true };
   if (!loaded.draft)
     return {
       kind: "error",
       message: "下書きが見つかりません。削除された可能性があります。",
       gone: true,
+      retry: false,
     };
   if (workspace.hasData) return { kind: "ready" };
   if (workspace.loading) return { kind: "loading" };
@@ -66,6 +69,7 @@ export function draftRouteState<T>({
       workspace.error ??
       "タスクの一覧を読み込めないため、下書きを開けません。通信できる状態でもう一度お試しください。",
     gone: false,
+    retry: false,
   };
 }
 

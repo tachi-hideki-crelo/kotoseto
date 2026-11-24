@@ -34,6 +34,7 @@ describe("opening a saved draft in the task editor", () => {
       kind: "error",
       message: "下書きを開くには、ログインしてください。",
       gone: false,
+      retry: false,
     });
   });
 
@@ -49,10 +50,15 @@ describe("opening a saved draft in the task editor", () => {
         ...base,
         loaded: { key, draft: null, error: "通信できません" },
       }),
-    ).toEqual({ kind: "error", message: "通信できません", gone: false });
+    ).toEqual({
+      kind: "error",
+      message: "通信できません",
+      gone: false,
+      retry: true,
+    });
     expect(
       draftRouteState({ ...base, loaded: { key, draft: null } }),
-    ).toMatchObject({ kind: "error", gone: true });
+    ).toMatchObject({ kind: "error", gone: true, retry: false });
     expect(isNotFound({ code: "NOT_FOUND" })).toBe(true);
     expect(isNotFound({ code: "CONFLICT" })).toBe(false);
     expect(isNotFound(null)).toBe(false);
@@ -74,7 +80,12 @@ describe("opening a saved draft in the task editor", () => {
         loaded,
         workspace: { hasData: false, loading: false, error: "失敗しました" },
       }),
-    ).toEqual({ kind: "error", message: "失敗しました", gone: false });
+    ).toEqual({
+      kind: "error",
+      message: "失敗しました",
+      gone: false,
+      retry: false,
+    });
     // Offline with nothing kept: no error text, still not an endless wait.
     expect(
       draftRouteState({

@@ -316,10 +316,11 @@ export default function TaskDialog({
           ? fields.assigneeId
           : "",
       dueMode: fields.dueTime ? "time" : fields.dueDate ? "date" : "none",
-      date: fields.dueTime ? "" : fields.dueDate,
+      // The date stays under a time too, so switching to "date only" keeps it.
+      date: fields.dueDate,
       time: fields.dueTime ? `${fields.dueDate}T${fields.dueTime}` : "",
       startMode: fields.startTime ? "time" : fields.startDate ? "date" : "none",
-      startDate: fields.startTime ? "" : fields.startDate,
+      startDate: fields.startDate,
       startTime: fields.startTime
         ? `${fields.startDate}T${fields.startTime}`
         : "",

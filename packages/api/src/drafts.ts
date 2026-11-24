@@ -79,6 +79,7 @@ export async function readDraft(ctx: Context, id: string) {
 }
 
 // Tell this person's other open apps, so their draft lists stay current.
+// Only a change made now is told: a replayed request changed nothing.
 function notifyDrafts(ctx: Context) {
   notify(ctx, `user:${ctx.user.id}`);
 }
@@ -125,8 +126,8 @@ export async function saveDraft(
         ),
       ],
       true,
+      () => notifyDrafts(ctx),
     );
-    notifyDrafts(ctx);
     return readDraft(ctx, id);
   }
   // An early, readable answer at the limit. The atomic guard below is what
@@ -164,6 +165,8 @@ export async function saveDraft(
         now,
       ),
     ],
+    false,
+    () => notifyDrafts(ctx),
   ).catch(async (error) => {
     // Another save reached the limit first: say so, not a generic conflict.
     if (
@@ -175,7 +178,6 @@ export async function saveDraft(
       throw draftLimitError();
     throw error;
   });
-  notifyDrafts(ctx);
   return readDraft(ctx, result.id);
 }
 
@@ -217,7 +219,7 @@ export async function deleteDraft(
       ),
     ],
     true,
+    () => notifyDrafts(ctx),
   );
-  notifyDrafts(ctx);
   return result;
 }
