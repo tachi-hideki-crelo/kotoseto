@@ -140,8 +140,10 @@ export async function projectHost(ctx: Context, projectId: string) {
       message: "この操作はプロジェクトのホストだけが実行できます",
     });
 }
-// Run with a task's creation: the draft it was made from is used up. Only the
-// person's own draft can be named.
+// Run with a task's creation: the draft it was made from is used up, whatever
+// its version (a finished draft is always removed, even one added to on another
+// device), and a draft already gone is no error. Only the person's own draft
+// can be named.
 function consumeDraftStatement(ctx: Context, draftId: string) {
   return sql(
     ctx,
