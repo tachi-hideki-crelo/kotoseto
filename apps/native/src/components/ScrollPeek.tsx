@@ -180,13 +180,24 @@ export function ScrollPeek({
           {scrollable && (
             <>
               <View style={styles.track} />
+              {/* A raised grip with ridges reads as something to hold and slide. */}
               <Animated.View
+                testID="scroll-peek-thumb"
                 style={[
                   styles.thumb,
                   dragging && styles.thumbActive,
                   { height: thumb, transform: [{ translateY: thumbShift }] },
                 ]}
-              />
+              >
+                <View style={styles.grip}>
+                  {GRIP_RIDGES.map((ridge) => (
+                    <View
+                      key={ridge}
+                      style={[styles.ridge, dragging && styles.ridgeActive]}
+                    />
+                  ))}
+                </View>
+              </Animated.View>
             </>
           )}
         </View>
@@ -194,6 +205,9 @@ export function ScrollPeek({
     </View>
   );
 }
+
+// つまみの中央に並べる、指を掛ける溝の数。
+const GRIP_RIDGES = [0, 1, 2] as const;
 
 // 読み上げ機能から隠す（窓の外にあるタスク用）。
 export const hiddenFromScreenReader = {
@@ -270,22 +284,47 @@ const createStyles = (colors: AppColors) =>
     frame: { flexDirection: "row" },
     window: { flex: 1 },
     clip: { overflow: "hidden" },
-    gutter: { width: 22, marginLeft: 4, alignItems: "center" },
+    gutter: { width: 26, marginLeft: 4, alignItems: "center" },
     track: {
       position: "absolute",
       top: 0,
       bottom: 0,
-      width: 2,
-      borderRadius: 1,
-      backgroundColor: colors.border,
+      width: 6,
+      borderRadius: 3,
+      backgroundColor: colors.muted,
+      borderWidth: 1,
+      borderColor: colors.border,
     },
     thumb: {
       position: "absolute",
       top: 0,
-      width: 8,
-      borderRadius: 4,
+      width: 22,
+      borderRadius: 11,
       backgroundColor: colors.primary,
-      opacity: 0.55,
+      borderWidth: 2,
+      borderColor: colors.card,
+      alignItems: "center",
+      justifyContent: "center",
+      shadowColor: "#000",
+      shadowOpacity: 0.22,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 2 },
+      elevation: 3,
     },
-    thumbActive: { width: 12, borderRadius: 6, opacity: 1 },
+    thumbActive: {
+      width: 26,
+      borderRadius: 13,
+      shadowOpacity: 0.32,
+      shadowRadius: 7,
+      elevation: 6,
+    },
+    grip: { gap: 3, alignItems: "center" },
+    ridge: {
+      width: 10,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.primaryForeground,
+      opacity: 0.85,
+    },
+    ridgeActive: { width: 12, opacity: 1 },
   });

@@ -19,6 +19,7 @@ import {
   FlatList,
   type FlatListProps,
   Keyboard,
+  type LayoutChangeEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +31,11 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { isWideScreen } from "../lib/columns";
 import { NEW_NOTE_LINK } from "../lib/home-link";
+import {
+  caretMirrorText,
+  NOTE_MIRROR_INSET,
+  noteCaretScrollTarget,
+} from "../lib/note-body-scroll";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { ModalSheet } from "./ModalSheet";
@@ -348,6 +354,48 @@ function NoteEditor({
     !editable || busy || (!title.trim() && !body.trim()) || (!dirty && !!base);
   // タスクのタイトルは必須。無題のメモは変換時に入力してもらう。
   const [taskTitle, setTaskTitle] = useState("");
+  // The body grows with its text and the sheet scrolls as a whole, so the end
+  // of a long memo is never trapped inside a box under the keyboard or the
+  // save button. The sheet follows the caret wherever it is: an invisible copy
+  // of the text up to the caret, laid out the same way, gives its height.
+  const scroll = useRef<ScrollView>(null);
+  const viewport = useRef({ height: 0, offset: 0 });
+  const bodyTop = useRef(0);
+  const caretBottom = useRef(0);
+  const [caret, setCaret] = useState(body.length);
+  // The caret the person last placed, and the caret the copy was last laid
+  // out for. Until they match, the measurement belongs to an older caret.
+  const latestCaret = useRef(body.length);
+  const measuredCaret = useRef<number | null>(null);
+  const bodyFocused = useRef(false);
+  const convertingNow = useRef(converting);
+  convertingNow.current = converting;
+  const followFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (followFrame.current !== null)
+        cancelAnimationFrame(followFrame.current);
+    },
+    [],
+  );
+  function followCaret() {
+    // Layout, text and selection events arrive in no fixed order: decide once they have all landed.
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
+    followFrame.current = requestAnimationFrame(() => {
+      followFrame.current = null;
+      if (
+        !bodyFocused.current ||
+        convertingNow.current ||
+        measuredCaret.current !== latestCaret.current
+      )
+        return;
+      const y = noteCaretScrollTarget(
+        bodyTop.current + caretBottom.current,
+        viewport.current,
+      );
+      if (y !== null) scroll.current?.scrollTo({ y, animated: false });
+    });
+  }
   function close() {
     if (busy) return;
     if (dirty)
@@ -396,6 +444,8 @@ function NoteEditor({
       setTitle(note.title);
       setBody(note.body);
       pending.current = null;
+      // Republish the widgets even if reloading the list below fails.
+      refreshWidgets();
       await onSaved();
       onClose();
     } catch (cause) {
@@ -403,6 +453,12 @@ function NoteEditor({
     } finally {
       setBusy(false);
     }
+  }
+  // The memo widget only changes when the app republishes it, which a full
+  // refresh does. Without this a saved memo waited for the next minute's
+  // refresh, and never reached the widget when the app was closed first.
+  function refreshWidgets() {
+    void onRefresh().catch(() => undefined);
   }
   async function reload() {
     if (!base || !editable || busy) return;
@@ -428,6 +484,8 @@ function NoteEditor({
       pending.current = operationFor(pending.current, input, Crypto.randomUUID);
       await api.notes.delete({ ...input, operationId: pending.current.id });
       pending.current = null;
+      // Republish the widgets even if reloading the list below fails.
+      refreshWidgets();
       await onSaved();
       onClose();
     } catch (cause) {
@@ -524,8 +582,18 @@ function NoteEditor({
       onBackdrop={converting ? undefined : closeFromBackdrop}
     >
       <ScrollView
+        ref={scroll}
         contentContainerStyle={styles.editor}
         keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={(event) => {
+          viewport.current.offset = event.nativeEvent.contentOffset.y;
+        }}
+        onLayout={(event: LayoutChangeEvent) => {
+          // The keyboard shrinks the sheet: keep the caret above it.
+          viewport.current.height = event.nativeEvent.layout.height;
+          followCaret();
+        }}
       >
         {converting ? (
           <>
@@ -589,18 +657,59 @@ function NoteEditor({
               editable={editable && !busy}
             />
             <Text style={styles.label}>メモの本文</Text>
-            <TextInput
-              accessibilityLabel="メモの本文"
-              style={[styles.input, styles.body]}
-              placeholder="メモを書いてください…"
-              placeholderTextColor={colors.mutedForeground}
-              value={body}
-              onChangeText={setBody}
-              multiline
-              textAlignVertical="top"
-              maxLength={10000}
-              editable={editable && !busy}
-            />
+            <View
+              onLayout={(event: LayoutChangeEvent) => {
+                bodyTop.current = event.nativeEvent.layout.y;
+                followCaret();
+              }}
+            >
+              <TextInput
+                accessibilityLabel="メモの本文"
+                style={[styles.input, styles.body]}
+                placeholder="メモを書いてください…"
+                placeholderTextColor={colors.mutedForeground}
+                value={body}
+                onChangeText={setBody}
+                onSelectionChange={(event) => {
+                  latestCaret.current = event.nativeEvent.selection.end;
+                  setCaret(latestCaret.current);
+                  // Waits for the copy to be laid out for this caret, unless it
+                  // already is (the caret did not move, as when coming from the
+                  // title with the keyboard already up).
+                  followCaret();
+                }}
+                onFocus={() => {
+                  bodyFocused.current = true;
+                }}
+                onBlur={() => {
+                  bodyFocused.current = false;
+                }}
+                multiline
+                scrollEnabled={false}
+                textAlignVertical="top"
+                maxLength={10000}
+                editable={editable && !busy}
+              />
+              <Text
+                testID="note-caret-mirror"
+                pointerEvents="none"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.input, styles.body, styles.caretMirror]}
+                // Fires for every new text, even when its height stays the same,
+                // so the measurement is always tied to the caret it was made for.
+                onTextLayout={(event) => {
+                  const lines = event.nativeEvent.lines;
+                  const last = lines[lines.length - 1];
+                  caretBottom.current =
+                    NOTE_MIRROR_INSET + (last ? last.y + last.height : 0);
+                  measuredCaret.current = caret;
+                  followCaret();
+                }}
+              >
+                {caretMirrorText(body, caret)}
+              </Text>
+            </View>
             <Text style={styles.hint}>
               {dirty
                 ? "未保存の変更があります"
@@ -658,6 +767,8 @@ function NoteEditor({
                 }
                 onPress={() => {
                   setTaskTitle(base?.title ?? "");
+                  // The body leaves the screen; nothing follows its caret now.
+                  bodyFocused.current = false;
                   setConverting(true);
                 }}
               >
@@ -780,7 +891,16 @@ const createStyles = (colors: AppColors) =>
       backgroundColor: colors.muted,
       fontSize: 15,
     },
-    body: { minHeight: 220, maxHeight: 360, lineHeight: 24 },
+    body: { minHeight: 220, lineHeight: 24 },
+    // Same box as the body, measured only to its own text (no minimum height).
+    caretMirror: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      minHeight: 0,
+      opacity: 0,
+    },
     label: { color: colors.mutedForeground, fontSize: 12, fontWeight: "700" },
     editor: { padding: 20, gap: 14 },
     editorFooter: {

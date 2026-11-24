@@ -18,7 +18,23 @@ import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { TaskCalendarDragProvider } from "./TaskCalendarDrag";
 
-type Target = { id: string; side: "before" | "after" };
+type Side = "before" | "after";
+// "row" when the panels sit side by side, so before/after means left/right.
+type Axis = "column" | "row";
+type Target = { id: string; side: Side; axis: Axis };
+// The hint on the dragged panel: what letting go will do.
+export function viewDropLabel(target: Target | null, title?: string) {
+  if (!target || !title) return "移動先のビューに重ねてください";
+  const side =
+    target.axis === "row"
+      ? target.side === "before"
+        ? "左"
+        : "右"
+      : target.side === "before"
+        ? "上"
+        : "下";
+  return `「${title}」の${side}へ移動`;
+}
 export default function ViewGrid({
   views,
   disabled,
@@ -34,9 +50,11 @@ export default function ViewGrid({
     target: string,
     side?: "before" | "after",
   ) => Promise<void>;
-  children: (view: ViewConfig, side?: "before" | "after") => ReactNode;
+  children: (view: ViewConfig, side?: Side, axis?: Axis) => ReactNode;
 }) {
   const [active, setActive] = useState<ViewConfig | null>(null);
+  // Keyboard moves pick a panel with the arrow keys, not the pointer.
+  const [keyboard, setKeyboard] = useState(false);
   const [target, setTarget] = useState<Target | null>(null);
   const targetRef = useRef<Target | null>(null);
   const initialGrid = useRef<{ left: number; top: number } | null>(null);
@@ -156,6 +174,7 @@ export default function ViewGrid({
       selected = {
         id: String(container.id),
         side: before ? "before" : "after",
+        axis: vertical ? "column" : "row",
       };
     }
     targetRef.current = selected;
@@ -172,7 +191,8 @@ export default function ViewGrid({
     <DndContext
       sensors={sensors}
       collisionDetection={collision}
-      onDragStart={({ active }) => {
+      onDragStart={({ active, activatorEvent }) => {
+        setKeyboard(activatorEvent instanceof KeyboardEvent);
         originalRects.current.clear();
         initialGrid.current = null;
         setActive(views.find((view) => view.id === active.id) ?? null);
@@ -180,7 +200,9 @@ export default function ViewGrid({
       onDragMove={() => {
         const next = targetRef.current;
         setTarget((current) =>
-          current?.id === next?.id && current?.side === next?.side
+          current?.id === next?.id &&
+          current?.side === next?.side &&
+          current?.axis === next?.axis
             ? current
             : next,
         );
@@ -210,7 +232,9 @@ export default function ViewGrid({
             aria-busy={saving}
           >
             {views.map((view) =>
-              children(view, target?.id === view.id ? target.side : undefined),
+              target?.id === view.id
+                ? children(view, target.side, target.axis)
+                : children(view),
             )}
           </section>
         </TaskCalendarDragProvider>
@@ -221,7 +245,14 @@ export default function ViewGrid({
             <div className="view-drag-preview">
               <GripVertical size={16} />
               <strong>{active.title}</strong>
-              <span>移動</span>
+              <span className={target ? "view-drag-target-hint" : undefined}>
+                {keyboard
+                  ? "矢印キーで移動先を選び、Enter で確定"
+                  : viewDropLabel(
+                      target,
+                      views.find((view) => view.id === target?.id)?.title,
+                    )}
+              </span>
             </div>
           )}
         </DragOverlay>,

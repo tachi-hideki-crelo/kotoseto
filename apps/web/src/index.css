@@ -1153,6 +1153,13 @@ h1 {
 }
 .panel-dragging {
   z-index: 30;
+  /* The spot the panel is leaving: a dashed outline, its contents faded. The
+     outline takes no space, so nothing moves while dragging. */
+  outline: 2px dashed var(--muted-foreground);
+  outline-offset: -2px;
+  background: var(--muted);
+}
+.panel-dragging > * {
   opacity: 0.25;
 }
 .panel-header-draggable {
@@ -1181,23 +1188,115 @@ h1 {
   margin-left: auto;
   color: var(--muted-foreground);
   font-size: 12px;
+  font-weight: 700;
 }
-.view-drop-before::after,
-.view-drop-after::after {
+.view-drag-target-hint {
+  color: var(--primary);
+}
+/* Where the dragged panel will be put: a bar on that edge with round ends and
+   a "ここに移動" tag, so the result is clear before letting go. The panel clips
+   its overflow, so both stay inside its edge. */
+.view-drop-top,
+.view-drop-bottom,
+.view-drop-left,
+.view-drop-right {
+  box-shadow: inset 0 0 0 2px
+    color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.view-drop-top::after,
+.view-drop-bottom::after,
+.view-drop-left::after,
+.view-drop-right::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--primary);
   z-index: 6;
   pointer-events: none;
 }
-.view-drop-before::after {
-  top: 0;
+.view-drop-top::before,
+.view-drop-bottom::before,
+.view-drop-left::before,
+.view-drop-right::before {
+  content: "ここに移動";
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px #0003;
 }
-.view-drop-after::after {
+.view-drop-top::after {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background:
+    linear-gradient(var(--primary), var(--primary)) center / 100% 5px no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) left center
+    / 12px 12px no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) right
+    center / 12px 12px no-repeat;
+}
+.view-drop-bottom::after {
   bottom: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background:
+    linear-gradient(var(--primary), var(--primary)) center / 100% 5px no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) left center
+    / 12px 12px no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) right
+    center / 12px 12px no-repeat;
+}
+.view-drop-left::after {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  background:
+    linear-gradient(var(--primary), var(--primary)) center / 5px 100% no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center top
+    / 12px 12px no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center
+    bottom / 12px 12px no-repeat;
+}
+.view-drop-right::after {
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  background:
+    linear-gradient(var(--primary), var(--primary)) center / 5px 100% no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center top
+    / 12px 12px no-repeat,
+    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center
+    bottom / 12px 12px no-repeat;
+}
+.view-drop-top::before {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.view-drop-bottom::before {
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.view-drop-left::before {
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.view-drop-right::before {
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 .view-resize-handle {
   position: absolute;
@@ -4184,6 +4283,60 @@ dialog::backdrop {
 }
 .calendar-day-button:focus-visible {
   outline: 2px solid var(--primary);
+}
+.calendar-holiday {
+  background: color-mix(in srgb, var(--destructive) 7%, transparent);
+}
+.fc .calendar-holiday .fc-daygrid-day-number,
+.fc .calendar-holiday .fc-col-header-cell-cushion,
+.calendar-holiday-legend {
+  color: var(--destructive);
+  font-weight: 700;
+}
+.calendar-holiday-header {
+  display: block;
+  margin: 2px auto 0;
+  line-height: 1.3;
+}
+/* The name sits under the date and is cut to the cell's width, so it never
+   reaches into the next day. */
+.fc .calendar-holiday .fc-daygrid-day-top {
+  min-width: 0;
+}
+.fc .calendar-holiday .fc-daygrid-day-number {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+/* Today's circle moves from the cell's number box to the date itself, so a
+   holiday's name stays readable under it. */
+.fc .fc-day-today.calendar-holiday .fc-daygrid-day-number {
+  width: auto;
+  height: auto;
+  margin: 4px 0 0;
+  border-radius: 0;
+  background: transparent;
+}
+.fc .fc-day-today.calendar-holiday .calendar-day-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.calendar-holiday-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--destructive);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 .task-complete-button {
   width: 100%;

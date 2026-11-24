@@ -1136,7 +1136,9 @@ export async function createTask(
       ],
     );
     notify(ctx, input.projectId);
-    if (input.draftId) notify(ctx, `user:${ctx.user.id}`);
+    // Converting a memo changes the memo (it moves to the top of the memo
+    // widget); finishing a draft removes it. Both are this person's own lists.
+    if (input.sourceNoteId || input.draftId) notify(ctx, `user:${ctx.user.id}`);
     queueCalendarProject(ctx, input.projectId);
     return result;
   } catch (error) {

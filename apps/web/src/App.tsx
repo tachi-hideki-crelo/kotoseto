@@ -1204,7 +1204,7 @@ export default function App() {
                     })
                   }
                 >
-                  {(view, dropSide) => {
+                  {(view, dropSide, dropAxis) => {
                     const effective = {
                       ...viewForScope(view, {
                         projectId: selectedProject,
@@ -1243,6 +1243,7 @@ export default function App() {
                         snapshot={snapshot}
                         disabled={disabled}
                         dropSide={dropSide}
+                        dropAxis={dropAxis}
                         onResize={(width) =>
                           saveLayout((layout) => ({
                             ...layout,
