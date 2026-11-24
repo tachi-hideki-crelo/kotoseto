@@ -315,6 +315,10 @@ function TaskEditor({
   const [priority, setPriority] = useState<Priority>(
     task?.priority ?? initialPriority,
   );
+  // What the form started with, kept as it was: a workspace update while
+  // typing (a project or member removed) never counts as a change.
+  const [startingAssigneeId] = useState(initialAssigneeId);
+  const [startingProjectId] = useState(draftProject ?? params.projectId);
   const [assigneeId, setAssigneeId] = useState(
     task?.assigneeId ?? initialAssigneeId,
   );
@@ -366,6 +370,8 @@ function TaskEditor({
   // saving the input as a new draft.
   const staleRecord = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Which save is running, so only that button says it is saving.
+  const [savingDraft, setSavingDraft] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
@@ -390,7 +396,7 @@ function TaskEditor({
       description !== initialDescription ||
       status !== initialStatus ||
       priority !== initialPriority ||
-      assigneeId !== initialAssigneeId ||
+      assigneeId !== startingAssigneeId ||
       dueDate !== initialDueDate ||
       dueTime !== initialDueTime ||
       startDate !== initialStartDate ||
@@ -400,7 +406,7 @@ function TaskEditor({
         (kept?.completionNotificationsEnabled ?? undefined) ||
       addedFiles.length > 0 ||
       removedIds.length > 0 ||
-      chosenProjectId !== (draftProject ?? params.projectId));
+      chosenProjectId !== startingProjectId);
   usePreventRemove(unsavedNewTask, ({ data }) => {
     if (leaving.current) {
       navigation.dispatch(data.action);
@@ -453,6 +459,7 @@ function TaskEditor({
   async function saveAsDraft(): Promise<false | "saved" | "separate"> {
     if (!workspace.editable || busy) return false;
     setBusy(true);
+    setSavingDraft(true);
     setError(null);
     try {
       const input = {
@@ -562,6 +569,7 @@ function TaskEditor({
       return false;
     } finally {
       setBusy(false);
+      setSavingDraft(false);
     }
   }
 
@@ -1303,7 +1311,9 @@ function TaskEditor({
                 styles.disabled,
             ]}
           >
-            <Text style={styles.saveText}>{busy ? "保存中…" : "保存する"}</Text>
+            <Text style={styles.saveText}>
+              {busy && !savingDraft ? "保存中…" : "保存する"}
+            </Text>
           </Pressable>
           {!editing && (
             <Pressable
@@ -1324,9 +1334,11 @@ function TaskEditor({
               ]}
             >
               <Text style={styles.link}>
-                {draftRecord
-                  ? "下書きを更新して閉じる"
-                  : "下書きに保存して閉じる"}
+                {savingDraft
+                  ? "下書きを保存中…"
+                  : draftRecord
+                    ? "下書きを更新して閉じる"
+                    : "下書きに保存して閉じる"}
               </Text>
             </Pressable>
           )}

@@ -111,7 +111,11 @@ export function TaskDraftList({
           <ActivityIndicator color={colors.primary} />
         )}
         {drafts !== null && !shown.length && (
-          <Text style={styles.empty}>下書きはありません。</Text>
+          <Text style={styles.empty}>
+            {drafts.length
+              ? "ほかの下書きはありません（いま開いている下書きは一覧に出しません）。"
+              : "下書きはありません。"}
+          </Text>
         )}
         {shown.map((draft) => {
           const project = projects.find((item) => item.id === draft.projectId);

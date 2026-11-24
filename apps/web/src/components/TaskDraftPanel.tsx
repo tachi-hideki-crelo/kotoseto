@@ -107,7 +107,8 @@ export function TaskDraftPanel({
         }}
       >
         <FileClock size={14} />
-        下書き{drafts ? `（${shown.length}件）` : ""}
+        {/* Every saved draft counts, the one open here included. */}
+        下書き{drafts ? `（${drafts.length}件）` : ""}
       </Button>
       {open && (
         <section className="task-drafts-list" aria-label="下書き">
@@ -118,7 +119,11 @@ export function TaskDraftPanel({
             <LoaderCircle size={15} className="spin" />
           )}
           {drafts !== null && !shown.length && (
-            <p className="form-hint">下書きはありません。</p>
+            <p className="form-hint">
+              {drafts.length
+                ? "ほかの下書きはありません（いま開いている下書きは一覧に出しません）。"
+                : "下書きはありません。"}
+            </p>
           )}
           {shown.map((draft) => {
             const project = projects.find(

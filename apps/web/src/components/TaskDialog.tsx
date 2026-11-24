@@ -141,6 +141,8 @@ export default function TaskDialog({
   // The saved draft this new task continues. Notes convert directly instead.
   const [draftRecord, setDraftRecord] = useState<TaskDraft | null>(null);
   const draftable = !task && !note;
+  // The close question mentions drafts only when its draft button works.
+  const canDraft = draftable && !disabled && !busy && !uploading;
   const deleteButton = useRef<HTMLButtonElement>(null);
   // What a new task starts with, to tell whether closing would lose input.
   // The form's values in a comparable form, to tell whether closing loses input.
@@ -1004,11 +1006,11 @@ export default function TaskDialog({
           <div className="modal-body stack-form">
             <p>
               入力した内容を保存せずにタスクの作成をやめますか？
-              {draftable ? "下書きに保存すると、あとで続きを書けます。" : ""}
-              {draftable && files.length
+              {canDraft ? "下書きに保存すると、あとで続きを書けます。" : ""}
+              {canDraft && files.length
                 ? "添付ファイルは下書きに保存されません。"
                 : ""}
-              {draftable && source
+              {canDraft && source
                 ? "チャットの投稿とのリンクは下書きに保存されません。"
                 : ""}
             </p>
