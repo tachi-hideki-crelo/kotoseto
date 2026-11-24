@@ -44,7 +44,7 @@ test("a new task saved as a draft can be finished later and leaves no draft", as
   await page.getByLabel("タスク名", { exact: true }).fill(title);
   await dialog.getByLabel("説明", { exact: true }).fill("続きはあとで");
   await dialog
-    .getByRole("button", { name: "下書きに保存", exact: true })
+    .getByRole("button", { name: "下書きに保存して閉じる", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
   const saved = (await client().drafts.list()).drafts.find(
@@ -151,7 +151,7 @@ test("a draft changed on another device keeps this device's input as a new draft
   });
   await dialog.getByLabel("説明", { exact: true }).fill("この端末の続き");
   await dialog
-    .getByRole("button", { name: "下書きを更新", exact: true })
+    .getByRole("button", { name: "下書きを更新して閉じる", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
   await expect(

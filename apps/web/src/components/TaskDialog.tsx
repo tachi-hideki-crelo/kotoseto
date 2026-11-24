@@ -915,7 +915,9 @@ export default function TaskDialog({
               disabled={disabled || busy || uploading}
               onClick={() => void saveAsDraft()}
             >
-              {draftRecord ? "下書きを更新" : "下書きに保存"}
+              {draftRecord
+                ? "下書きを更新して閉じる"
+                : "下書きに保存して閉じる"}
             </Button>
           )}
           <Button
