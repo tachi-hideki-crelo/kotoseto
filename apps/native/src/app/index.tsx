@@ -509,6 +509,19 @@ function HomeScreen() {
     if (next) void saveLayout(next, move);
   }
 
+  // A drag shows the new order before it is let go, so a move that cannot be
+  // saved now says so instead of quietly going back.
+  function dropReorder(move: LayoutMove) {
+    if (layoutWriting.current) {
+      Alert.alert(
+        "並び替えを保存できませんでした",
+        "前の並び替えを保存しています。保存が終わってから、もう一度動かしてください。",
+      );
+      return;
+    }
+    reorderLayout(move);
+  }
+
   function retryMove() {
     if (!snapshot || !pendingMove) return;
     if (!applyLayoutMove(snapshot.layout, pendingMove)) {
@@ -582,13 +595,13 @@ function HomeScreen() {
     "view",
     "page",
     snapshot?.layout.views.map((view) => view.id) ?? [],
-    (move) => reorderLayout({ kind: "view", ...move }),
+    (move) => dropReorder({ kind: "view", ...move }),
   );
   const cardOrder = useDragOrder(
     "summary",
     "overview",
     snapshot?.layout.summaryCards ?? [],
-    (move) => reorderLayout({ kind: "summary", ...move }),
+    (move) => dropReorder({ kind: "summary", ...move }),
   );
 
   if (workspace.sessionPending || (workspace.loading && !snapshot))

@@ -77,6 +77,9 @@ describe("live reorder while dragging", () => {
       targetId: "a",
       placement: "after",
     });
+    // An id that is not in the list, or a list of one, has no neighbour.
+    expect(reorderMove(["a", "b"], ["b", "a"], "x")).toBeNull();
+    expect(reorderMove(["a"], ["b"], "b")).toBeNull();
     expect(reorderMove(["a", "b", "c"], ["c", "a", "b"], "c")).toEqual({
       id: "c",
       targetId: "a",
