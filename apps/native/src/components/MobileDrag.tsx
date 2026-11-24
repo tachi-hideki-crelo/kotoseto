@@ -165,6 +165,15 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     const current = session.current;
     if (current?.live) {
       const live = current.live;
+      const showHint = () => {
+        const idle = sameOrder(live.ids, live.base);
+        setHover((previous) =>
+          previous?.live && previous.idle === idle
+            ? previous
+            : { key: "", label: "", idle, live: true },
+        );
+      };
+      if (current.ready) showHint();
       // A point under the header over the list keeps the order it has.
       if (
         !current.ready ||
@@ -199,6 +208,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         // finger again from there.
         setTimeout(() => {
           if (session.current !== current) return;
+          // A scroll while measuring moves the items once more.
+          const scrolledFrom = scrollControl.current?.offset ?? 0;
           void Promise.all(
             current.targets.map(async (target) => {
               const registration = targets.current.get(target.key);
@@ -208,18 +219,15 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             }),
           ).then((measured) => {
             if (session.current !== current) return;
+            const drift = (scrollControl.current?.offset ?? 0) - scrolledFrom;
+            for (const target of measured) target.rect.y -= drift;
             current.targets = measured;
             live.measuring = false;
             updateLater.current();
           });
         }, LIVE_MOVE_MS + 40);
       }
-      const idle = sameOrder(live.ids, live.base);
-      setHover((previous) =>
-        previous?.live && previous.idle === idle
-          ? previous
-          : { key: "", label: "", idle, live: true },
-      );
+      showHint();
       return;
     }
     const target = current?.ready ? targetAt(current) : null;
