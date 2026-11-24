@@ -152,7 +152,7 @@ export function TaskDraftList({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`下書き「${taskDraftLabel(draft.fields)}」を削除`}
-                disabled={!editable || busy}
+                disabled={!editable || busy || uploading || saving}
                 onPress={() =>
                   Alert.alert(
                     "下書きを削除",
@@ -169,7 +169,12 @@ export function TaskDraftList({
                 }
                 style={styles.remove}
               >
-                <Text style={[styles.removeText, !editable && styles.disabled]}>
+                <Text
+                  style={[
+                    styles.removeText,
+                    (!editable || uploading || saving) && styles.disabled,
+                  ]}
+                >
                   削除
                 </Text>
               </Pressable>
