@@ -119,6 +119,10 @@ export async function saveDraft(
     notifyDrafts(ctx);
     return readDraft(ctx, id);
   }
+  // An early, readable answer at the limit. The atomic guard below is what
+  // enforces it. A resend of a create that already ran is skipped here (its
+  // operation exists) so it replays its result instead of failing at a limit
+  // its own draft now fills.
   const count = await sql(
     ctx,
     "SELECT COUNT(*) AS count FROM task_drafts WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM operations WHERE id=? AND user_id=?)",
