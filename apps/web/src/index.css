@@ -1153,8 +1153,10 @@ h1 {
 }
 .panel-dragging {
   z-index: 30;
-  /* The spot the panel is leaving: a dashed outline, its contents faded. */
-  border: 2px dashed var(--muted-foreground);
+  /* The spot the panel is leaving: a dashed outline, its contents faded. The
+     outline takes no space, so nothing moves while dragging. */
+  outline: 2px dashed var(--muted-foreground);
+  outline-offset: -2px;
   background: var(--muted);
 }
 .panel-dragging > * {

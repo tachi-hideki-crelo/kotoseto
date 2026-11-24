@@ -579,11 +579,15 @@ function DropMarker({
           { backgroundColor: color },
         ]}
       />
-      <View style={[styles.markerTag, { backgroundColor: color }]}>
-        <Text style={[styles.markerTagText, { color: textColor }]}>
-          ここに移動
-        </Text>
-      </View>
+      {/* A side-by-side layout leaves no room for the tag beside a card;
+          the dragged card names the place instead. */}
+      {!grid && (
+        <View style={[styles.markerTag, { backgroundColor: color }]}>
+          <Text style={[styles.markerTagText, { color: textColor }]}>
+            ここに移動
+          </Text>
+        </View>
+      )}
       <View
         style={[
           grid ? styles.markerLineVertical : styles.markerLineHorizontal,

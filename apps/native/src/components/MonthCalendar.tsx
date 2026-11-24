@@ -110,9 +110,9 @@ export function MonthCalendar({
                       <Text
                         style={[
                           styles.number,
-                          holiday && styles.holidayNumber,
                           !day.inMonth && styles.faded,
                           day.date === today && styles.today,
+                          holiday && day.inMonth && styles.holidayNumber,
                         ]}
                       >
                         {Number(day.date.slice(-2))}

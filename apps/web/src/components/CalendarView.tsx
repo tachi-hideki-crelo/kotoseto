@@ -174,7 +174,10 @@ export default function CalendarView({
   }, []);
   const dayCellContent = useCallback((info: DayCellContentArg) => {
     const date = tokyoDate(info.date);
-    const holiday = holidayName(date);
+    // The week view names holidays in its column headers instead.
+    const holiday = info.view.type.startsWith("dayGrid")
+      ? holidayName(date)
+      : null;
     return (
       <>
         <button

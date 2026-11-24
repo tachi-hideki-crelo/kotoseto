@@ -53,6 +53,8 @@ export default function ViewGrid({
   children: (view: ViewConfig, side?: Side, axis?: Axis) => ReactNode;
 }) {
   const [active, setActive] = useState<ViewConfig | null>(null);
+  // Keyboard moves pick a panel with the arrow keys, not the pointer.
+  const [keyboard, setKeyboard] = useState(false);
   const [target, setTarget] = useState<Target | null>(null);
   const targetRef = useRef<Target | null>(null);
   const initialGrid = useRef<{ left: number; top: number } | null>(null);
@@ -189,7 +191,8 @@ export default function ViewGrid({
     <DndContext
       sensors={sensors}
       collisionDetection={collision}
-      onDragStart={({ active }) => {
+      onDragStart={({ active, activatorEvent }) => {
+        setKeyboard(activatorEvent instanceof KeyboardEvent);
         originalRects.current.clear();
         initialGrid.current = null;
         setActive(views.find((view) => view.id === active.id) ?? null);
@@ -243,10 +246,12 @@ export default function ViewGrid({
               <GripVertical size={16} />
               <strong>{active.title}</strong>
               <span className={target ? "view-drag-target-hint" : undefined}>
-                {viewDropLabel(
-                  target,
-                  views.find((view) => view.id === target?.id)?.title,
-                )}
+                {keyboard
+                  ? "矢印キーで移動先を選び、Enter で確定"
+                  : viewDropLabel(
+                      target,
+                      views.find((view) => view.id === target?.id)?.title,
+                    )}
               </span>
             </div>
           )}
