@@ -58,7 +58,11 @@ export function TaskDraftPanel({
         variant="outline"
         size="sm"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          // Reload on opening: another device may have changed the drafts.
+          if (!open) void load();
+          setOpen(!open);
+        }}
       >
         <FileClock size={14} />
         下書き{drafts ? `（${shown.length}件）` : ""}
