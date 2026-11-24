@@ -71,7 +71,8 @@ type RouteParams = {
 
 export default function TaskEditorRoute() {
   const params = useLocalSearchParams<RouteParams>();
-  const { userId } = useWorkspace();
+  const workspace = useWorkspace();
+  const { userId } = workspace;
   const { colors, styles } = useThemedStyles(createStyles);
   const draftId = params.id === "new" ? params.draftId : undefined;
   const [loaded, setLoaded] = useState<{
@@ -99,7 +100,9 @@ export default function TaskEditorRoute() {
       current = false;
     };
   }, [draftId]);
-  if (draftId && loaded?.id !== draftId)
+  // The draft's project and assignee are checked against the workspace, so
+  // wait for it as well before the form takes its starting values.
+  if (draftId && (loaded?.id !== draftId || !workspace.data))
     return (
       <SafeAreaView style={styles.center}>
         <ActivityIndicator color={colors.foreground} />

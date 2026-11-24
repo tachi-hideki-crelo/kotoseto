@@ -4828,7 +4828,7 @@
       "table": "task_completion_preferences"
     },
     {
-      "value": "json_valid(\"data\") AND length(\"data\")<=20000",
+      "value": "json_valid(\"data\") AND length(\"data\")<=100000",
       "name": "task_draft_data",
       "entityType": "checks",
       "table": "task_drafts"

@@ -9,7 +9,7 @@ CREATE TABLE `task_drafts` (
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
 	CONSTRAINT `fk_task_drafts_user_id_user_id_fk` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "task_draft_data" CHECK(json_valid("data") AND length("data")<=20000),
+	CONSTRAINT "task_draft_data" CHECK(json_valid("data") AND length("data")<=100000),
 	CONSTRAINT "task_draft_version" CHECK("version">0)
 );
 --> statement-breakpoint

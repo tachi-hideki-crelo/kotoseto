@@ -5132,6 +5132,18 @@ describe("task drafts", () => {
       version: 1,
       operationId: op(),
     });
+    // The longest description still fits once escaped as JSON.
+    const escaped = await owner.drafts.save({
+      projectId: null,
+      fields: { ...fields, description: '"\n'.repeat(5000) },
+      operationId: op(),
+    });
+    expect(escaped.fields.description).toHaveLength(10000);
+    await owner.drafts.delete({
+      id: escaped.id,
+      version: 1,
+      operationId: op(),
+    });
   });
 
   it("removes the draft when the task made from it is created", async () => {

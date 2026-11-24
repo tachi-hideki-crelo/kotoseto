@@ -18,6 +18,10 @@ interface DraftRow {
   createdAt: string;
   updatedAt: string;
 }
+// The stored JSON may be much longer than the text typed: newlines, quotes
+// and control characters are escaped. The table allows 100000 characters,
+// enough for the longest fields even when fully escaped.
+export const TASK_DRAFT_DATA_LIMIT = 100000;
 const draftColumns =
   "id,project_id AS projectId,data,version,created_at AS createdAt,updated_at AS updatedAt";
 
@@ -72,6 +76,10 @@ export async function saveDraft(
 ): Promise<TaskDraft> {
   const now = new Date().toISOString();
   const data = JSON.stringify(input.fields);
+  if (data.length > TASK_DRAFT_DATA_LIMIT)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "下書きが長すぎるため保存できません。説明を短くしてください",
+    });
   if (input.id && input.version) {
     const { id, version } = input;
     await atomic(

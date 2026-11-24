@@ -247,7 +247,7 @@ export const taskDrafts = sqliteTable(
     index("task_draft_user_idx").on(t.userId, t.updatedAt, t.id),
     check(
       "task_draft_data",
-      sql`json_valid(${t.data}) AND length(${t.data})<=20000`,
+      sql`json_valid(${t.data}) AND length(${t.data})<=100000`,
     ),
     check("task_draft_version", sql`${t.version}>0`),
   ],
