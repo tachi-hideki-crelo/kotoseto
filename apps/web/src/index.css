@@ -1694,6 +1694,57 @@ h1 {
   border-top: 1px solid var(--border);
   background: var(--card);
 }
+.task-drafts {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.task-drafts-list {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--muted);
+}
+.task-draft-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.task-draft-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.task-draft-open strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-draft-open span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.task-draft-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+}
 .note-sharing-hint {
   background: var(--muted);
   color: var(--muted-foreground);

@@ -10,6 +10,7 @@ import {
   type CompletedTaskVisibility,
   DEFAULT_LAYOUT,
   DEFAULT_SUMMARY_CARDS,
+  draftSaveFailure,
   MAX_FILE_SIZE,
   type SummaryCard,
   tokyoDate,
@@ -210,7 +211,9 @@ beforeAll(async () => {
       "utf8",
     )) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0026_report_block.sql", "utf8"))
+    (await readFile("packages/db/migrations/0026_report_block.sql", "utf8")) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile("packages/db/migrations/0027_task_drafts.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -5428,6 +5431,354 @@ describe("moving a task to another project", () => {
     );
     await expect(member.tasks.get({ id: created.id })).rejects.toMatchObject({
       code: "FORBIDDEN",
+    });
+  });
+});
+
+describe("task drafts", () => {
+  const fields = {
+    title: "あとで仕上げるタスク",
+    description: "メモ",
+    status: "todo" as const,
+    priority: "high" as const,
+    assigneeId: "demo-member",
+    startDate: "",
+    startTime: "",
+    dueDate: "2026-12-01",
+    dueTime: "18:00",
+    recurrence: null,
+    completionNotificationsEnabled: null,
+  };
+
+  it("keeps a draft per person across devices and lets only its owner change it", async () => {
+    const saved = await owner.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    expect(saved.version).toBe(1);
+    expect((await owner.drafts.list()).drafts[0]).toMatchObject({
+      id: saved.id,
+      projectId: "project-web",
+      fields,
+    });
+    expect(
+      (await member.drafts.list()).drafts.some((d) => d.id === saved.id),
+    ).toBe(false);
+    await expect(
+      member.drafts.save({
+        id: saved.id,
+        version: 1,
+        projectId: null,
+        fields,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const updated = await owner.drafts.save({
+      id: saved.id,
+      version: 1,
+      projectId: "project-brand",
+      fields: { ...fields, title: "書き直したタイトル" },
+      operationId: op(),
+    });
+    expect(updated).toMatchObject({
+      version: 2,
+      projectId: "project-brand",
+      fields: { title: "書き直したタイトル" },
+    });
+    // A save based on the older version loses to the newer one.
+    await expect(
+      owner.drafts.save({
+        id: saved.id,
+        version: 1,
+        projectId: null,
+        fields,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    // Deleting with an older version loses to the newer one too.
+    await expect(
+      owner.drafts.delete({ id: saved.id, version: 1, operationId: op() }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const removal = { id: saved.id, version: 2, operationId: op() };
+    await owner.drafts.delete(removal);
+    // A lost response retried with the same operation replays the deletion.
+    expect(await owner.drafts.delete(removal)).toEqual({ deleted: true });
+    expect(
+      (await owner.drafts.list()).drafts.some((d) => d.id === saved.id),
+    ).toBe(false);
+  });
+
+  it("refuses a draft id without its version, and a version without an id", async () => {
+    const saved = await owner.drafts.save({
+      projectId: null,
+      fields,
+      operationId: op(),
+    });
+    for (const input of [{ id: saved.id }, { version: saved.version }])
+      await expect(
+        owner.drafts.save({
+          ...input,
+          projectId: null,
+          fields,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      (await owner.drafts.list()).drafts.filter((d) => d.id === saved.id),
+    ).toHaveLength(1);
+    await owner.drafts.delete({
+      id: saved.id,
+      version: saved.version,
+      operationId: op(),
+    });
+  });
+
+  it("keeps incomplete input but rejects malformed fields", async () => {
+    const partial = await owner.drafts.save({
+      projectId: null,
+      fields: { ...fields, title: "", dueDate: "2026-12-01", dueTime: "" },
+      operationId: op(),
+    });
+    expect(partial.fields.title).toBe("");
+    await expect(
+      owner.drafts.save({
+        projectId: null,
+        fields: { ...fields, dueTime: "6pm" },
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await owner.drafts.delete({
+      id: partial.id,
+      version: 1,
+      operationId: op(),
+    });
+    // The longest description still fits once escaped as JSON.
+    const escaped = await owner.drafts.save({
+      projectId: null,
+      fields: { ...fields, description: '"\n'.repeat(5000) },
+      operationId: op(),
+    });
+    expect(escaped.fields.description).toHaveLength(10000);
+    await owner.drafts.delete({
+      id: escaped.id,
+      version: 1,
+      operationId: op(),
+    });
+  });
+
+  it("holds at most the draft limit and replays a creation already counted", async () => {
+    const { drafts: existing } = await outsider.drafts.list();
+    const created: { id: string; version: number }[] = [];
+    let last: {
+      projectId: null;
+      fields: typeof fields;
+      operationId: string;
+    } | null = null;
+    try {
+      for (let index = existing.length; index < 50; index++) {
+        last = { projectId: null, fields, operationId: op() };
+        created.push(await outsider.drafts.save(last));
+      }
+      await expect(
+        outsider.drafts.save({ projectId: null, fields, operationId: op() }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      // The last creation, retried with its operation, still returns its draft.
+      if (last)
+        expect((await outsider.drafts.save(last)).id).toBe(created.at(-1)?.id);
+    } finally {
+      for (const draft of created)
+        await outsider.drafts.delete({
+          id: draft.id,
+          version: draft.version,
+          operationId: op(),
+        });
+    }
+  });
+
+  it("answers NOT_FOUND to a replayed creation whose draft is gone, and a new operation saves it", async () => {
+    const input = { projectId: null, fields, operationId: op() };
+    const draft = await outsider.drafts.save(input);
+    await outsider.drafts.delete({
+      id: draft.id,
+      version: draft.version,
+      operationId: op(),
+    });
+    const error = await outsider.drafts.save(input).catch((cause) => cause);
+    expect(error).toMatchObject({ code: "NOT_FOUND" });
+    expect(draftSaveFailure(error, false)).toBe("retry");
+    const again = await outsider.drafts.save({ ...input, operationId: op() });
+    expect(again.id).not.toBe(draft.id);
+    await outsider.drafts.delete({
+      id: again.id,
+      version: again.version,
+      operationId: op(),
+    });
+  });
+
+  it("keeps a draft's project only while its owner is in it, and lets only the owner fetch it", async () => {
+    // A project the person is not in is stored as none.
+    const elsewhere = await outsider.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    expect(elsewhere.projectId).toBeNull();
+    const project = `draft-project-${crypto.randomUUID()}`;
+    await db
+      .prepare(
+        "INSERT INTO projects(id,workspace_id,name,color,created_at) VALUES(?,'workspace-main','下書きの検証','#123456',?)",
+      )
+      .bind(project, new Date().toISOString())
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-owner','member')",
+      )
+      .bind(project)
+      .run();
+    const draft = await owner.drafts.save({
+      projectId: project,
+      fields,
+      operationId: op(),
+    });
+    expect(draft.projectId).toBe(project);
+    expect(await owner.drafts.get({ id: draft.id })).toMatchObject({
+      id: draft.id,
+      projectId: project,
+    });
+    // Someone else's draft is not found, as if it did not exist.
+    await expect(member.drafts.get({ id: draft.id })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    // Leaving the project hides it from the draft.
+    await db
+      .prepare("DELETE FROM project_members WHERE project_id=?")
+      .bind(project)
+      .run();
+    expect((await owner.drafts.get({ id: draft.id })).projectId).toBeNull();
+    // Deleting the project keeps the draft and clears its project.
+    await db.prepare("DELETE FROM projects WHERE id=?").bind(project).run();
+    expect(
+      await db
+        .prepare("SELECT project_id AS projectId FROM task_drafts WHERE id=?")
+        .bind(draft.id)
+        .first(),
+    ).toEqual({ projectId: null });
+    for (const [client, saved] of [
+      [outsider, elsewhere],
+      [owner, draft],
+    ] as const)
+      await client.drafts.delete({
+        id: saved.id,
+        version: saved.version,
+        operationId: op(),
+      });
+  });
+
+  it("answers the draft limit, not a conflict, when saves race for the last place", async () => {
+    const { drafts: existing } = await outsider.drafts.list();
+    const created: { id: string; version: number }[] = [];
+    try {
+      for (let index = existing.length; index < 49; index++)
+        created.push(
+          await outsider.drafts.save({
+            projectId: null,
+            fields,
+            operationId: op(),
+          }),
+        );
+      const results = await Promise.allSettled(
+        [op(), op(), op()].map((operationId) =>
+          outsider.drafts.save({ projectId: null, fields, operationId }),
+        ),
+      );
+      for (const result of results)
+        if (result.status === "fulfilled") created.push(result.value);
+        else expect(result.reason).toMatchObject({ code: "BAD_REQUEST" });
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    } finally {
+      for (const draft of created)
+        await outsider.drafts.delete({
+          id: draft.id,
+          version: draft.version,
+          operationId: op(),
+        });
+    }
+  });
+
+  it("removes the draft when the task made from it is created", async () => {
+    const draft = await owner.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    const input = {
+      ...defaults,
+      title: fields.title,
+      projectId: "project-web",
+      draftId: draft.id,
+      operationId: op(),
+    };
+    const created = await owner.tasks.create(input);
+    expect(
+      (await owner.drafts.list()).drafts.some((d) => d.id === draft.id),
+    ).toBe(false);
+    // A retried creation replays without needing the draft again.
+    expect((await owner.tasks.create(input)).id).toBe(created.id);
+  });
+
+  it("uses up the draft even when the chat post already became a task", async () => {
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "先に別の端末でタスクにした投稿",
+      mentions: [],
+      attachmentIds: [],
+      operationId: op(),
+    });
+    const first = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      operationId: op(),
+    });
+    const draft = await owner.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    const reused = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      draftId: draft.id,
+      operationId: op(),
+    });
+    expect(reused).toMatchObject({ id: first.id, reused: true });
+    expect(
+      (await owner.drafts.list()).drafts.some((d) => d.id === draft.id),
+    ).toBe(false);
+  });
+
+  it("never removes someone else's draft named on a creation", async () => {
+    const draft = await member.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      draftId: draft.id,
+      operationId: op(),
+    });
+    expect(
+      (await member.drafts.list()).drafts.some((d) => d.id === draft.id),
+    ).toBe(true);
+    await member.drafts.delete({
+      id: draft.id,
+      version: 1,
+      operationId: op(),
     });
   });
 });

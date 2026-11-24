@@ -224,6 +224,264 @@ export const taskCreationSchema = taskFieldsSchema
     "定期タスクには有効な期限と次回の期限を指定してください",
   );
 export type TaskCreationFields = z.infer<typeof taskCreationSchema>;
+// A new task saved before it is finished. It keeps what the form holds, even
+// when it would not pass as a task yet (no title, half a deadline). Dates are
+// "YYYY-MM-DD" and times "HH:mm" in Japan time, or "" when not set.
+// Attachments are not kept: unlinked uploads are removed after a day.
+export const TASK_DRAFT_LIMIT = 50;
+// "" or a date that exists on the calendar, like a task's dates.
+const draftDateSchema = z
+  .string()
+  .refine(
+    (v) => v === "" || dateOnlySchema.safeParse(v).success,
+    "有効な日付を指定してください",
+  );
+const draftTimeSchema = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/);
+export const taskDraftFieldsSchema = z
+  .object({
+    title: z.string().max(200).default(""),
+    description: z.string().max(10000).default(""),
+    status: statusSchema.default("todo"),
+    priority: prioritySchema.default("none"),
+    assigneeId: idSchema.nullable().default(null),
+    startDate: draftDateSchema.default(""),
+    startTime: draftTimeSchema.default(""),
+    dueDate: draftDateSchema.default(""),
+    dueTime: draftTimeSchema.default(""),
+    recurrence: recurrenceRuleSchema.nullable().default(null),
+    completionNotificationsEnabled: z.boolean().nullable().default(null),
+  })
+  .strict()
+  .refine(
+    (fields) =>
+      (!fields.startTime || fields.startDate) &&
+      (!fields.dueTime || fields.dueDate),
+    "時刻は日付と一緒に指定してください",
+  );
+export type TaskDraftFields = z.infer<typeof taskDraftFieldsSchema>;
+export interface TaskDraft {
+  id: string;
+  projectId: string | null;
+  fields: TaskDraftFields;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+// The form's current values as draft fields. A half-typed date or time is
+// dropped rather than failing the save: the draft keeps everything else.
+// Cuts to at most `limit` UTF-16 units without splitting a character in two:
+// half of a surrogate pair would not be valid JSON text in the database.
+function cutText(text: string, limit: number) {
+  const cut = text.slice(0, limit);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+export function taskDraftFields(form: {
+  title: string;
+  description: string;
+  status: Status;
+  priority: Priority;
+  assigneeId: string | null;
+  startDate: string;
+  startTime: string;
+  dueDate: string;
+  dueTime: string;
+  recurrence: RecurrenceRule | null;
+  completionNotificationsEnabled?: boolean | null;
+}): TaskDraftFields {
+  const date = (value: string) =>
+    draftDateSchema.safeParse(value).success ? value : "";
+  const time = (value: string) =>
+    draftTimeSchema.safeParse(value).success ? value : "";
+  return {
+    title: cutText(form.title, 200),
+    description: cutText(form.description, 10000),
+    status: form.status,
+    priority: form.priority,
+    assigneeId: form.assigneeId,
+    startDate: date(form.startDate),
+    startTime: date(form.startDate) ? time(form.startTime) : "",
+    dueDate: date(form.dueDate),
+    dueTime: date(form.dueDate) ? time(form.dueTime) : "",
+    recurrence: recurrenceRuleSchema.safeParse(form.recurrence).success
+      ? form.recurrence
+      : null,
+    completionNotificationsEnabled: form.completionNotificationsEnabled ?? null,
+  };
+}
+// The answer to an operation ID already used for another request.
+export const OPERATION_REUSED_MESSAGE = "操作IDが別の更新に使用されています";
+// What a client does when saving a draft fails, so nothing typed is lost:
+// - "fallback": the draft it updates was changed or deleted elsewhere; keep
+//   the input as a new draft instead.
+// - "retry": a resent creation replayed a draft deleted since; the same
+//   operation would replay it again, so save once more under a new one.
+// - "fail": anything else; show the error.
+export type DraftSaveFailure = "fallback" | "retry" | "fail";
+export function draftSaveFailure(
+  cause: unknown,
+  updating: boolean,
+): DraftSaveFailure {
+  if (typeof cause !== "object" || cause === null || !("code" in cause))
+    return "fail";
+  if ("message" in cause && cause.message === OPERATION_REUSED_MESSAGE)
+    return "fail";
+  if (updating)
+    return cause.code === "CONFLICT" || cause.code === "NOT_FOUND"
+      ? "fallback"
+      : "fail";
+  return cause.code === "NOT_FOUND" ? "retry" : "fail";
+}
+// Whether two repeat settings are the same, whatever order their keys are in.
+export function sameRecurrence(
+  a: RecurrenceRule | null,
+  b: RecurrenceRule | null,
+) {
+  if (!a || !b) return a === b;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every(
+    (key) =>
+      JSON.stringify(a[key as keyof RecurrenceRule]) ===
+      JSON.stringify(b[key as keyof RecurrenceRule]),
+  );
+}
+// The server's answer for a draft that is not (or no longer) there.
+export function isNotFoundError(cause: unknown) {
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    cause.code === "NOT_FOUND"
+  );
+}
+// One version of one draft, to remember which version was found stale.
+export function taskDraftVersionKey(draft: { id: string; version: number }) {
+  return `${draft.id}:${draft.version}`;
+}
+// --- Saving a draft without losing input (used by the web and the phone) ---
+// An operation kept for one input, so a resent save replays instead of
+// running twice; a different input gets a new one.
+export interface DraftPendingOperation {
+  value: string;
+  id: string;
+}
+function draftOperationFor(
+  previous: DraftPendingOperation | null,
+  value: unknown,
+  createId: () => string,
+): DraftPendingOperation {
+  const serialized = JSON.stringify(value);
+  return previous?.value === serialized
+    ? previous
+    : { value: serialized, id: createId() };
+}
+
+// Saving a draft so that nothing typed is lost, whatever happened elsewhere:
+// - The draft it updates was changed or deleted on another device: the input
+//   is kept as a new draft ("separate").
+// - A resent save replayed a draft deleted since: it is saved once more under
+//   a new operation.
+// - A failed save resent unchanged reuses its operation, so it never makes a
+//   second draft; the version found stale is remembered, so a retry goes
+//   straight to keeping the input as a new draft.
+
+export interface DraftSaveInput<F> {
+  id?: string;
+  version?: number;
+  projectId: string | null;
+  fields: F;
+}
+
+// What survives between tries, held by the screen (React refs fit).
+export interface DraftSaveMemory {
+  pending: { current: DraftPendingOperation | null };
+  fallback: { current: DraftPendingOperation | null };
+  stale: { current: string | null };
+}
+
+export async function saveDraftKeepingInput<
+  F,
+  T extends { id: string; version: number },
+>({
+  input,
+  record,
+  memory,
+  save,
+  newId,
+}: {
+  input: DraftSaveInput<F>;
+  // The draft this form continues, if any.
+  record: { id: string; version: number } | null;
+  memory: DraftSaveMemory;
+  save: (request: DraftSaveInput<F> & { operationId: string }) => Promise<T>;
+  newId: () => string;
+}): Promise<{ saved: T; separate: boolean }> {
+  const { id: _id, version: _version, ...fresh } = input;
+  // Keeps the input as a new draft, under its own operation.
+  const saveFresh = async () => {
+    memory.fallback.current = draftOperationFor(
+      memory.fallback.current,
+      fresh,
+      newId,
+    );
+    let saved: T;
+    try {
+      saved = await save({
+        ...fresh,
+        operationId: memory.fallback.current.id,
+      });
+    } catch (cause) {
+      if (draftSaveFailure(cause, false) !== "retry") throw cause;
+      memory.fallback.current = draftOperationFor(null, fresh, newId);
+      saved = await save({
+        ...fresh,
+        operationId: memory.fallback.current.id,
+      });
+    }
+    memory.fallback.current = null;
+    memory.stale.current = null;
+    memory.pending.current = null;
+    return { saved, separate: true };
+  };
+  if (record && memory.stale.current === taskDraftVersionKey(record))
+    // Already known to be changed elsewhere: no need to ask again.
+    return saveFresh();
+  memory.pending.current = draftOperationFor(
+    memory.pending.current,
+    input,
+    newId,
+  );
+  try {
+    const saved = await save({
+      ...input,
+      operationId: memory.pending.current.id,
+    });
+    memory.pending.current = null;
+    return { saved, separate: false };
+  } catch (cause) {
+    const failure = draftSaveFailure(cause, Boolean(record));
+    if (failure === "fail") throw cause;
+    if (failure === "retry") {
+      memory.pending.current = draftOperationFor(null, input, newId);
+      const saved = await save({
+        ...input,
+        operationId: memory.pending.current.id,
+      });
+      memory.pending.current = null;
+      return { saved, separate: false };
+    }
+    if (record) memory.stale.current = taskDraftVersionKey(record);
+    return saveFresh();
+  }
+}
+export function taskDraftLabel(
+  fields: Pick<TaskDraftFields, "title" | "description">,
+) {
+  const title = fields.title.trim();
+  if (title) return title;
+  const first = fields.description.trim().split("\n")[0];
+  const line = first ? cutText(first, 40) : "";
+  return line ? `（無題）${line}` : "（無題の下書き）";
+}
 // What can be changed on a saved recurring task: the content of the tasks it
 // adds and how many days ahead it adds them. The deadline and the interval
 // stay, because each added task is numbered by its place in that schedule.

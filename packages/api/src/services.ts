@@ -11,6 +11,7 @@ import {
   legacySummaryCards,
   type Message,
   type Notification,
+  OPERATION_REUSED_MESSAGE,
   type Person,
   type Project,
   type RecurrenceRule,
@@ -139,6 +140,27 @@ export async function projectHost(ctx: Context, projectId: string) {
       message: "この操作はプロジェクトのホストだけが実行できます",
     });
 }
+// Run with a task's creation: the draft it was made from is used up, whatever
+// its version (a finished draft is always removed, even one added to on another
+// device), and a draft already gone is no error. Only the person's own draft
+// can be named.
+function consumeDraftStatement(ctx: Context, draftId: string) {
+  return sql(
+    ctx,
+    "DELETE FROM task_drafts WHERE id=? AND user_id=? RETURNING id AS consumedDraftId",
+    draftId,
+    ctx.user.id,
+  );
+}
+// Whether a creation's batch really used up a draft, so it is worth telling
+// the person's other apps about.
+function usedUpDraft(results: D1Result[]) {
+  return results.some((result) =>
+    (result.results as Array<Record<string, unknown>> | undefined)?.some(
+      (row) => row && "consumedDraftId" in row,
+    ),
+  );
+}
 export function writeGuard(
   ctx: Context,
   projectId: string,
@@ -174,7 +196,7 @@ export function notify(ctx: Context, scope: string) {
       }),
   );
 }
-export const OPERATION_REUSED = "操作IDが別の更新に使用されています";
+export const OPERATION_REUSED = OPERATION_REUSED_MESSAGE;
 export async function replayOperation<T>(
   ctx: Context,
   kind: string,
@@ -209,6 +231,9 @@ export async function atomic<T>(
   result: T,
   statements: D1PreparedStatement[],
   checkAffectedAfterFirst = false,
+  // Runs only when this call made the change, not when it replays one, with
+  // the results of the statements it ran.
+  committed?: (results: D1Result[]) => void,
 ): Promise<T> {
   const fingerprint = await digest(JSON.stringify(input));
   const replay = () => replayOperation<T>(ctx, kind, input, fingerprint);
@@ -225,8 +250,9 @@ export async function atomic<T>(
         input.operationId,
       ),
     );
+  let results: D1Result[];
   try {
-    await ctx.env.DB.batch([
+    results = await ctx.env.DB.batch([
       sql(
         ctx,
         `INSERT INTO operations (id,user_id,kind,fingerprint,result,guard,created_at) VALUES (?,?,?,?,?,(${guard.query}),?)`,
@@ -268,6 +294,7 @@ export async function atomic<T>(
       });
     throw error;
   }
+  committed?.(results);
   return result;
 }
 export async function bootstrapWorkspace(ctx: Context) {
@@ -886,6 +913,7 @@ export async function createTask(
     sourceNoteVersion?: number;
     recurrence?: RecurrenceRule | null;
     completionNotificationsEnabled?: boolean;
+    draftId?: string;
   },
 ) {
   if (input.recurrence && !taskCreationSchema.safeParse(input).success)
@@ -917,7 +945,13 @@ export async function createTask(
         input,
         guard,
         { id: existing.id, reused: true },
-        [],
+        // Not reached with a draft today (memos are converted without one),
+        // but a draft named here is used up like on any creation.
+        input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
+        false,
+        (results) => {
+          if (usedUpDraft(results)) notify(ctx, `user:${ctx.user.id}`);
+        },
       );
     }
   }
@@ -929,14 +963,19 @@ export async function createTask(
       " AND EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=? AND source_message_id=?)";
     guard.values.push(taskId, input.projectId, input.sourceMessageId);
     // A reused conversion is also a successful operation. Keep its receipt so
-    // a lost response can be replayed after the source is deleted.
+    // a lost response can be replayed after the source is deleted. The draft
+    // it was finished from is used up all the same.
     return atomic(
       ctx,
       "task.create",
       input,
       guard,
       { id: taskId, reused: true },
-      [],
+      input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
+      false,
+      (results) => {
+        if (usedUpDraft(results)) notify(ctx, `user:${ctx.user.id}`);
+      },
     );
   }
   let attachmentIds = input.attachmentIds;
@@ -1114,6 +1153,7 @@ export async function createTask(
           : []),
         ...attachmentStatements(ctx, "task", task.id, attachmentIds),
         ...assignment(ctx, task, input.operationId),
+        ...(input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : []),
         ...(input.sourceNoteId
           ? [
               sql(
@@ -1128,10 +1168,18 @@ export async function createTask(
             ]
           : []),
       ],
+      false,
+      // Converting a memo changes the memo (it moves to the top of the memo
+      // widget); finishing a draft removes it. Both are this person's own
+      // lists, told only when this call changed them.
+      (results) => {
+        const changesOwnData = Boolean(
+          input.sourceNoteId || usedUpDraft(results),
+        );
+        if (changesOwnData) notify(ctx, `user:${ctx.user.id}`);
+      },
     );
     notify(ctx, input.projectId);
-    // Converting changes the memo too (it moves to the top of the memo widget).
-    if (input.sourceNoteId) notify(ctx, `user:${ctx.user.id}`);
     queueCalendarProject(ctx, input.projectId);
     return result;
   } catch (error) {
@@ -1155,7 +1203,11 @@ export async function createTask(
           input,
           guard,
           { id: existing.id, reused: true },
-          [],
+          input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
+          false,
+          (results) => {
+            if (usedUpDraft(results)) notify(ctx, `user:${ctx.user.id}`);
+          },
         );
       }
     }

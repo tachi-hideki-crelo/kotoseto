@@ -7,8 +7,11 @@ import {
   type RecurrenceRule,
   STATUS_LABELS,
   type Status,
+  sameRecurrence,
   type Task,
+  type TaskDraft,
   taskCreationSchema,
+  taskDraftFields,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
@@ -29,6 +32,7 @@ import { AttachmentField } from "../../components/AttachmentField";
 import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { DateField } from "../../components/DateField";
 import { RecurrenceFields } from "../../components/RecurrenceFields";
+import { TaskDraftList } from "../../components/TaskDraftList";
 import { TimeField } from "../../components/TimeField";
 import { api, errorMessage } from "../../lib/api";
 import type { UploadedFile } from "../../lib/attachments";
@@ -38,12 +42,20 @@ import {
   deadlineInput,
   deadlineTimeInput,
 } from "../../lib/deadline-input";
+import { saveDraftKeepingInput } from "../../lib/draft-save";
 import { ipadContentWidth } from "../../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
   useRevealFocusedInput,
 } from "../../lib/keyboard-safe-area";
 import { operationFor, type PendingOperation } from "../../lib/operation";
+import {
+  draftLoadKey,
+  draftRouteState,
+  isNotFound,
+  isRetryableFetchError,
+  type LoadedDraft,
+} from "../../lib/task-draft-route";
 import { editorProjectId, projectChoices } from "../../lib/task-project";
 import {
   type FetchedMessage,
@@ -51,6 +63,7 @@ import {
   taskSource,
 } from "../../lib/task-source";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
+import { normalizeTimeInput } from "../../lib/time-input";
 import { useWorkspace } from "../../lib/workspace";
 
 type RouteParams = {
@@ -61,26 +74,157 @@ type RouteParams = {
   dueDate?: string;
   assigneeId?: string;
   priority?: string;
+  // A saved draft to continue (new tasks only).
+  draftId?: string;
 };
 
 export default function TaskEditorRoute() {
   const params = useLocalSearchParams<RouteParams>();
-  const { userId } = useWorkspace();
+  const workspace = useWorkspace();
+  const { userId } = workspace;
+  const { colors, styles } = useThemedStyles(createStyles);
+  const draftId = params.id === "new" ? params.draftId : undefined;
+  const [loaded, setLoaded] = useState<LoadedDraft<TaskDraft> | null>(null);
+  // Bumped by "try again" to fetch the draft once more.
+  const [attempt, setAttempt] = useState(0);
+  const { sessionPending } = workspace;
+  const loadKey = draftLoadKey(draftId, userId);
+  // Each try fetches anew, so "try again" runs the fetch once more.
+  const fetchKey = loadKey && `${loadKey}:${attempt}`;
+  // The fetch a result was applied for. The draft is fetched once per person
+  // and try: a session checked again later never moves the form's starting
+  // values to a version changed elsewhere.
+  const fetchedFor = useRef<string | null>(null);
+  useEffect(() => {
+    // Before the session is known (a cold start from a link), the request
+    // would be refused; it runs once the session is settled, and again for
+    // another signed-in person or another try.
+    if (!draftId || !loadKey || !fetchKey || sessionPending) return;
+    if (fetchedFor.current === fetchKey) return;
+    let current = true;
+    void api.drafts
+      .get({ id: draftId })
+      .then((draft) => {
+        if (!current) return;
+        fetchedFor.current = fetchKey;
+        setLoaded({ key: loadKey, draft });
+      })
+      .catch((cause) => {
+        if (!current) return;
+        fetchedFor.current = fetchKey;
+        if (isNotFound(cause)) setLoaded({ key: loadKey, draft: null });
+        else
+          setLoaded({
+            key: loadKey,
+            draft: null,
+            error: errorMessage(cause),
+            retryable: isRetryableFetchError(cause),
+          });
+      });
+    return () => {
+      current = false;
+    };
+  }, [draftId, loadKey, fetchKey, sessionPending]);
+  const state = draftRouteState({
+    draftId,
+    userId,
+    sessionPending,
+    loaded,
+    workspace: {
+      hasData: Boolean(workspace.data),
+      loading: workspace.loading,
+      error: workspace.error,
+    },
+  });
+  if (state.kind === "loading")
+    return (
+      <SafeAreaView style={styles.center}>
+        <ActivityIndicator color={colors.foreground} />
+        <Text style={styles.note}>下書きを読み込んでいます</Text>
+      </SafeAreaView>
+    );
+  if (state.kind === "error")
+    return (
+      <SafeAreaView style={styles.center}>
+        <Text style={styles.error}>{state.message}</Text>
+        {state.retry && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setLoaded(null);
+              setAttempt((value) => value + 1);
+            }}
+          >
+            <Text style={styles.link}>もう一度試す</Text>
+          </Pressable>
+        )}
+        {state.gone && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.replace({
+                pathname: "/task/[id]",
+                // The view's context stays, as when a draft is opened.
+                params: {
+                  id: "new",
+                  ...(params.projectId ? { projectId: params.projectId } : {}),
+                  ...(params.projectIds
+                    ? { projectIds: params.projectIds }
+                    : {}),
+                  ...(params.dueDate ? { dueDate: params.dueDate } : {}),
+                  ...(params.priority ? { priority: params.priority } : {}),
+                  ...(params.assigneeId
+                    ? { assigneeId: params.assigneeId }
+                    : {}),
+                },
+              })
+            }
+          >
+            <Text style={styles.link}>新しいタスクを作成</Text>
+          </Pressable>
+        )}
+        <Pressable onPress={() => router.back()}>
+          <Text style={styles.link}>戻る</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
   return (
     <TaskEditor
-      key={`${userId ?? "anonymous"}:${params.id}:${params.sourceMessageId ?? ""}:${params.projectId ?? ""}:${params.projectIds ?? ""}:${params.dueDate ?? ""}`}
+      key={`${userId ?? "anonymous"}:${params.id}:${params.sourceMessageId ?? ""}:${params.projectId ?? ""}:${params.projectIds ?? ""}:${params.dueDate ?? ""}:${draftId ?? ""}`}
       params={params}
+      // Only the draft this route names; an earlier one is never carried over.
+      savedDraft={
+        state.kind === "ready" && loaded && loaded.key === loadKey
+          ? (loaded.draft ?? undefined)
+          : undefined
+      }
     />
   );
 }
 
-function TaskEditor({ params }: { params: RouteParams }) {
+// Said once the screen has closed: why a second draft now exists.
+function noticeSeparateDraft() {
+  Alert.alert(
+    "新しい下書きとして保存しました",
+    "元の下書きがほかの端末で変更または削除されていたため、新しい下書きとして保存しました。",
+  );
+}
+
+function TaskEditor({
+  params,
+  savedDraft,
+}: {
+  params: RouteParams;
+  savedDraft?: TaskDraft;
+}) {
   const { colors, styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
   const snapshot = workspace.data;
   const editing = params.id !== "new";
   const [completionNotificationOverride, setCompletionNotificationOverride] =
-    useState<boolean | undefined>();
+    useState<boolean | undefined>(
+      savedDraft?.fields.completionNotificationsEnabled ?? undefined,
+    );
   const cachedTask = snapshot?.tasks.find((item) => item.id === params.id);
   const [fetchedTask, setFetchedTask] = useState<{
     task: Task;
@@ -100,8 +244,26 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const source = resolvedSource?.message;
   // Without a project in the route (the "all" view), start on the first project
   // but let the user pick one while creating a task directly.
-  const [chosenProjectId, setChosenProjectId] = useState(params.projectId);
-  const choices = projectChoices(snapshot?.projects ?? [], params.projectIds);
+  const draftProject =
+    savedDraft?.projectId &&
+    snapshot?.projects.some((item) => item.id === savedDraft.projectId)
+      ? savedDraft.projectId
+      : undefined;
+  const [chosenProjectId, setChosenProjectId] = useState(
+    draftProject ?? params.projectId,
+  );
+  const viewChoices = projectChoices(
+    snapshot?.projects ?? [],
+    params.projectIds,
+  );
+  // A draft's own project stays choosable even outside the view's list.
+  const draftChoice = snapshot?.projects.find(
+    (item) => item.id === draftProject,
+  );
+  const choices =
+    draftChoice && !viewChoices.some((item) => item.id === draftChoice.id)
+      ? [...viewChoices, draftChoice]
+      : viewChoices;
   const projectId = editorProjectId({
     taskProjectId: task?.projectId,
     sourceProjectId: source?.projectId,
@@ -147,47 +309,94 @@ function TaskEditor({ params }: { params: RouteParams }) {
       (file) => !baseFiles.some((base) => base.id === file.id),
     ),
   ];
-  const draft = taskDraftFromSource(source);
-  const [title, setTitle] = useState(task?.title ?? draft.title);
+  const fromSource = taskDraftFromSource(source);
+  const kept = savedDraft?.fields;
+  // What a new task starts with: the saved draft, else the chat post and route.
+  const initialTitle = kept?.title ?? fromSource.title;
+  const initialDescription = kept?.description ?? fromSource.description;
+  const initialStatus: Status = kept?.status ?? "todo";
+  const [title, setTitle] = useState(task?.title ?? initialTitle);
   const [description, setDescription] = useState(
-    task?.description ?? draft.description,
+    task?.description ?? initialDescription,
   );
-  const [status, setStatus] = useState<Status>(task?.status ?? "todo");
+  const [status, setStatus] = useState<Status>(task?.status ?? initialStatus);
   const requestedPriority = prioritySchema.safeParse(params.priority);
   const initialPriority: Priority =
-    !editing && requestedPriority.success ? requestedPriority.data : "none";
+    kept?.priority ??
+    (!editing && requestedPriority.success ? requestedPriority.data : "none");
   const initialAssigneeId =
-    !editing && idSchema.safeParse(params.assigneeId).success
-      ? (params.assigneeId ?? null)
-      : null;
+    kept?.assigneeId !== undefined
+      ? // Only someone in the project the draft opens in stays assigned.
+        kept.assigneeId &&
+        snapshot?.people.some(
+          (person) =>
+            person.projectId === projectId && person.id === kept.assigneeId,
+        )
+        ? kept.assigneeId
+        : null
+      : !editing && idSchema.safeParse(params.assigneeId).success
+        ? (params.assigneeId ?? null)
+        : null;
   const [priority, setPriority] = useState<Priority>(
     task?.priority ?? initialPriority,
   );
+  // What the form started with, kept as it was: a workspace update while
+  // typing (a project or member removed) never counts as a change.
+  const [startingAssigneeId] = useState(initialAssigneeId);
+  const [startingProjectId] = useState(draftProject ?? params.projectId);
   const [assigneeId, setAssigneeId] = useState(
     task?.assigneeId ?? initialAssigneeId,
   );
+  // A draft's own deadline, even none, wins over the route's, like its
+  // other fields.
   const initialDueDate =
     deadlineInput(task) ||
-    (!editing && validCalendarDate(params.dueDate ?? "")
-      ? (params.dueDate ?? "")
-      : "");
+    (kept
+      ? kept.dueDate
+      : !editing && validCalendarDate(params.dueDate ?? "")
+        ? (params.dueDate ?? "")
+        : "");
+  const initialDueTime = kept?.dueTime ?? "";
+  const initialStartDate = kept?.startDate ?? "";
+  const initialStartTime = kept?.startTime ?? "";
   const [dueDate, setDueDate] = useState(initialDueDate);
-  const [dueTime, setDueTime] = useState(deadlineTimeInput(task));
+  const [dueTime, setDueTime] = useState(
+    task ? deadlineTimeInput(task) : initialDueTime,
+  );
   const [startDate, setStartDate] = useState(
-    deadlineInput({
-      dueDate: task?.startDate ?? null,
-      dueAt: task?.startAt ?? null,
-    }),
+    task
+      ? deadlineInput({
+          dueDate: task.startDate ?? null,
+          dueAt: task.startAt ?? null,
+        })
+      : initialStartDate,
   );
   const [startTime, setStartTime] = useState(
-    deadlineTimeInput({
-      dueDate: task?.startDate ?? null,
-      dueAt: task?.startAt ?? null,
-    }),
+    task
+      ? deadlineTimeInput({
+          dueDate: task.startDate ?? null,
+          dueAt: task.startAt ?? null,
+        })
+      : initialStartTime,
   );
   const [baseVersion, setBaseVersion] = useState(task?.version ?? 0);
-  const [recurrence, setRecurrence] = useState<RecurrenceRule | null>(null);
+  const [recurrence, setRecurrence] = useState<RecurrenceRule | null>(
+    kept?.recurrence ?? null,
+  );
+  // The draft this new task continues, once saved or opened.
+  const [draftRecord, setDraftRecord] = useState<TaskDraft | null>(
+    savedDraft ?? null,
+  );
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const pendingDraft = useRef<PendingOperation | null>(null);
+  // Its own operation, so a retried fallback save never makes a third draft.
+  const pendingFallback = useRef<PendingOperation | null>(null);
+  // The draft version found changed elsewhere, so a retry goes straight to
+  // saving the input as a new draft.
+  const staleRecord = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Which save is running, so only that button says it is saving.
+  const [savingDraft, setSavingDraft] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
@@ -208,30 +417,65 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const unsavedNewTask =
     !editing &&
     (uploading ||
-      title !== draft.title ||
-      description !== draft.description ||
-      status !== "todo" ||
+      title !== initialTitle ||
+      description !== initialDescription ||
+      status !== initialStatus ||
       priority !== initialPriority ||
-      assigneeId !== initialAssigneeId ||
+      assigneeId !== startingAssigneeId ||
       dueDate !== initialDueDate ||
-      dueTime !== "" ||
-      startDate !== "" ||
-      startTime !== "" ||
-      recurrence !== null ||
-      completionNotificationOverride !== undefined ||
+      dueTime !== initialDueTime ||
+      startDate !== initialStartDate ||
+      startTime !== initialStartTime ||
+      !sameRecurrence(recurrence, kept?.recurrence ?? null) ||
+      completionNotificationOverride !==
+        (kept?.completionNotificationsEnabled ?? undefined) ||
       addedFiles.length > 0 ||
       removedIds.length > 0 ||
-      chosenProjectId !== params.projectId);
-  usePreventRemove(unsavedNewTask, ({ data }) => {
+      chosenProjectId !== startingProjectId);
+  // Leaving is held while a save runs too, even with nothing unsaved: the
+  // save closes this screen when it finishes and must not close another.
+  usePreventRemove(unsavedNewTask || busy, ({ data }) => {
     if (leaving.current) {
       navigation.dispatch(data.action);
       return;
     }
+    // A save still running would finish after leaving "without saving".
+    if (busy) {
+      Alert.alert("保存中です", "保存が終わるまでお待ちください。");
+      return;
+    }
+    // A file still uploading cannot go into a draft; finish or cancel it first.
+    // Not while the task itself is being saved either.
+    const canDraft = workspace.editable && !uploading && !busy;
     Alert.alert(
       "未保存の変更",
-      "入力した内容を保存せずにタスクの作成をやめますか？",
+      `入力した内容を保存せずにタスクの作成をやめますか？${
+        canDraft
+          ? `下書きに保存すると、あとで続きを書けます。${
+              files.length ? "添付ファイルは下書きに保存されません。" : ""
+            }${
+              params.sourceMessageId
+                ? "チャットの投稿とのリンクは下書きに保存されません。"
+                : ""
+            }`
+          : ""
+      }`,
       [
         { text: "編集を続ける", style: "cancel" },
+        ...(canDraft
+          ? [
+              {
+                text: "下書きに保存",
+                onPress: () =>
+                  void saveAsDraft().then((saved) => {
+                    if (!saved) return;
+                    leaving.current = true;
+                    navigation.dispatch(data.action);
+                    if (saved === "separate") noticeSeparateDraft();
+                  }),
+              },
+            ]
+          : []),
         {
           text: "保存せずに閉じる",
           style: "destructive",
@@ -240,6 +484,67 @@ function TaskEditor({ params }: { params: RouteParams }) {
       ],
     );
   });
+
+  // Keeps what the form holds on the account, to finish later on any device.
+  // "separate" when the input went into a new draft because the one it
+  // updates was changed elsewhere.
+  async function saveAsDraft(): Promise<false | "saved" | "separate"> {
+    // The same as where it is offered: a file still uploading cannot go in.
+    if (!workspace.editable || busy || uploading) return false;
+    setBusy(true);
+    setSavingDraft(true);
+    setError(null);
+    try {
+      const input = {
+        ...(draftRecord
+          ? { id: draftRecord.id, version: draftRecord.version }
+          : {}),
+        projectId: project?.id ?? null,
+        fields: taskDraftFields({
+          title,
+          description,
+          status,
+          priority,
+          // Only someone in the project the draft is saved with.
+          assigneeId:
+            assigneeId &&
+            snapshot?.people.some(
+              (person) =>
+                person.projectId === project?.id && person.id === assigneeId,
+            )
+              ? assigneeId
+              : null,
+          // A time typed but not yet tidied (the field tidies it on blur)
+          // is kept the way the task save would read it.
+          startDate,
+          startTime: normalizeTimeInput(startTime),
+          dueDate,
+          dueTime: normalizeTimeInput(dueTime),
+          recurrence,
+          completionNotificationsEnabled: completionNotificationOverride,
+        }),
+      };
+      const { saved, separate } = await saveDraftKeepingInput({
+        input,
+        record: draftRecord,
+        memory: {
+          pending: pendingDraft,
+          fallback: pendingFallback,
+          stale: staleRecord,
+        },
+        save: (request) => api.drafts.save(request),
+        newId: Crypto.randomUUID,
+      });
+      setDraftRecord(saved);
+      return separate ? "separate" : "saved";
+    } catch (cause) {
+      setError(errorMessage(cause));
+      return false;
+    } finally {
+      setBusy(false);
+      setSavingDraft(false);
+    }
+  }
 
   useEffect(() => {
     if (
@@ -362,10 +667,11 @@ function TaskEditor({ params }: { params: RouteParams }) {
       initialized.current = true;
     } else if (!editing && snapshot && (!params.sourceMessageId || source)) {
       // The whole post becomes the description; the title is written by the user.
-      if (source) setDescription(taskDraftFromSource(source).description);
+      if (source && !savedDraft)
+        setDescription(taskDraftFromSource(source).description);
       initialized.current = true;
     }
-  }, [editing, params.sourceMessageId, snapshot, source, task]);
+  }, [editing, params.sourceMessageId, savedDraft, snapshot, source, task]);
 
   async function toggleCompleted() {
     if (!task || !workspace.editable || busy || uploading || conflict) return;
@@ -455,6 +761,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
             ...fields.data,
             projectId: project.id,
             sourceMessageId: source?.id,
+            draftId: draftRecord?.id,
           };
       pendingSave.current = operationFor(
         pendingSave.current,
@@ -474,6 +781,8 @@ function TaskEditor({ params }: { params: RouteParams }) {
           ...fields.data,
           projectId: project.id,
           sourceMessageId: source?.id,
+          // Finishing a draft removes it.
+          draftId: draftRecord?.id,
           operationId: pendingSave.current.id,
         });
       }
@@ -543,6 +852,11 @@ function TaskEditor({ params }: { params: RouteParams }) {
   const members = snapshot.people.filter(
     (person) => person.projectId === (destination ?? project).id,
   );
+  // Opening a draft replaces this form, so a form made from a chat post would
+  // lose its link to the post; the list is only offered without one.
+  // Drafts are read from the server, so not while offline or read-only.
+  const draftsOffered =
+    !editing && !params.sourceMessageId && workspace.editable;
   return (
     <SafeAreaView style={styles.page} edges={safeEdges}>
       <View style={styles.header}>
@@ -552,8 +866,46 @@ function TaskEditor({ params }: { params: RouteParams }) {
         <Text style={styles.heading}>
           {editing ? "タスクを編集" : "タスクを作成"}
         </Text>
-        <View style={{ width: 35 }} />
+        {!draftsOffered ? (
+          <View style={{ width: 35 }} />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="タスクの下書きを開く"
+            onPress={() => setDraftsOpen(true)}
+          >
+            <Text style={styles.link}>下書き</Text>
+          </Pressable>
+        )}
       </View>
+      {draftsOffered && (
+        <TaskDraftList
+          visible={draftsOpen}
+          projects={snapshot.projects}
+          editable={workspace.editable}
+          uploading={uploading}
+          saving={busy}
+          currentDraftId={draftRecord?.id}
+          onClose={() => setDraftsOpen(false)}
+          onOpen={(next) => {
+            setDraftsOpen(false);
+            // Leaving this form asks first when it holds unsaved input.
+            router.replace({
+              pathname: "/task/[id]",
+              // The view's context stays; the draft's own values win over it.
+              params: {
+                id: "new",
+                draftId: next.id,
+                ...(params.projectId ? { projectId: params.projectId } : {}),
+                ...(params.projectIds ? { projectIds: params.projectIds } : {}),
+                ...(params.dueDate ? { dueDate: params.dueDate } : {}),
+                ...(params.priority ? { priority: params.priority } : {}),
+                ...(params.assigneeId ? { assigneeId: params.assigneeId } : {}),
+              },
+            });
+          }}
+        />
+      )}
       <ScrollView
         ref={form}
         innerViewRef={formContent}
@@ -944,8 +1296,48 @@ function TaskEditor({ params }: { params: RouteParams }) {
                 styles.disabled,
             ]}
           >
-            <Text style={styles.saveText}>{busy ? "保存中…" : "保存する"}</Text>
+            <Text style={styles.saveText}>
+              {busy && !savingDraft ? "保存中…" : "保存する"}
+            </Text>
           </Pressable>
+          {!editing && (
+            <Pressable
+              accessibilityRole="button"
+              testID="task-save-draft"
+              disabled={!workspace.editable || busy || uploading}
+              onPress={() =>
+                void saveAsDraft().then((saved) => {
+                  if (!saved) return;
+                  leaving.current = true;
+                  router.back();
+                  if (saved === "separate") noticeSeparateDraft();
+                })
+              }
+              style={[
+                styles.draftButton,
+                (!workspace.editable || busy || uploading) && styles.disabled,
+              ]}
+            >
+              <Text style={styles.link}>
+                {savingDraft
+                  ? "下書きを保存中…"
+                  : draftRecord
+                    ? "下書きを更新して閉じる"
+                    : "下書きに保存して閉じる"}
+              </Text>
+            </Pressable>
+          )}
+          {!editing && (files.length > 0 || !!params.sourceMessageId) && (
+            <Text style={styles.note}>
+              {[
+                files.length > 0 && "添付ファイル",
+                params.sourceMessageId && "チャットの投稿とのリンク",
+              ]
+                .filter(Boolean)
+                .join("と")}
+              は下書きに保存されません。
+            </Text>
+          )}
           {!workspace.editable && (
             <Text style={styles.note}>
               オフラインや接続エラーの間は閲覧のみです。
@@ -1052,4 +1444,12 @@ const createStyles = (colors: AppColors) =>
       fontWeight: "700",
     },
     disabled: { opacity: 0.45 },
+    draftButton: {
+      alignItems: "center",
+      padding: 12,
+      marginTop: 8,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
   });

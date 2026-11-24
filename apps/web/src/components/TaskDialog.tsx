@@ -1,5 +1,6 @@
 import {
   type Attachment,
+  type DraftPendingOperation,
   type Message,
   type Note,
   PRIORITY_LABELS,
@@ -7,8 +8,11 @@ import {
   type Snapshot,
   STATUS_LABELS,
   type Status,
+  saveDraftKeepingInput,
   type Task,
+  type TaskDraft,
   taskCreationSchema,
+  taskDraftFields,
   validDateOnly,
 } from "@taskroom/shared";
 import {
@@ -34,6 +38,7 @@ import {
 } from "./common";
 import { DateField } from "./DateField";
 import { RecurrenceFields } from "./RecurrenceFields";
+import { TaskDraftPanel } from "./TaskDraftPanel";
 
 function dateTimeInput(value: string | null | undefined) {
   return value
@@ -133,9 +138,44 @@ export default function TaskDialog({
     [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // The saved draft this new task continues. Notes convert directly instead.
+  const [draftRecord, setDraftRecord] = useState<TaskDraft | null>(null);
+  const draftable = !task && !note;
+  // The close question offers a draft only when one can be saved; while a
+  // save runs, its buttons wait instead of disappearing.
+  const canDraft = draftable && !disabled && !uploading;
   const deleteButton = useRef<HTMLButtonElement>(null);
   // What a new task starts with, to tell whether closing would lose input.
-  const draft = JSON.stringify({
+  // The form's values in a comparable form, to tell whether closing loses input.
+  const formState = (values: {
+    project: string;
+    title: string;
+    description: string;
+    status: Status;
+    priority: string;
+    assignee: string;
+    dueMode: string;
+    date: string;
+    time: string;
+    startMode: string;
+    startDate: string;
+    startTime: string;
+    recurrence: RecurrenceRule | null;
+    completionNotificationOverride: boolean | undefined;
+    files: string[];
+  }) =>
+    JSON.stringify({
+      ...values,
+      // The same repeat setting compares equal whatever its key order.
+      recurrence: values.recurrence
+        ? Object.fromEntries(
+            Object.entries(values.recurrence).sort(([a], [b]) =>
+              a < b ? -1 : 1,
+            ),
+          )
+        : null,
+    });
+  const draft = formState({
     project,
     title,
     description,
@@ -152,13 +192,21 @@ export default function TaskDialog({
     completionNotificationOverride,
     files: files.map((file) => file.id),
   });
-  const initialDraft = useRef(draft);
+  // What the form started with; a loaded draft becomes the new start.
+  const [initialDraft, setInitialDraft] = useState(draft);
   // A file still uploading counts as input: it is not in `files` until done.
-  const unsaved = !task && (draft !== initialDraft.current || uploading);
+  const unsaved = !task && (draft !== initialDraft || uploading);
   function close() {
-    if (unsaved) {
-      if (!busy) setConfirmDiscard(true);
-    } else onClose();
+    // A running save closes the dialog when it finishes; closing now would
+    // let it close another one later. Say why the dialog stays.
+    if (busy) {
+      toast.info("保存中です。保存が終わるまでお待ちください。", {
+        id: "task-dialog-saving",
+      });
+      return;
+    }
+    if (unsaved) setConfirmDiscard(true);
+    else onClose();
   }
   const saveButton = useSingleTapSubmit();
   useEffect(() => {
@@ -166,6 +214,156 @@ export default function TaskDialog({
     return () => deleteButton.current?.focus();
   }, [confirmDelete]);
   const operation = useOperation();
+  // The draft save keeps its own operations (the save, and the fallback that
+  // keeps the input as a new draft), so a task save in between never makes
+  // their retries new ones.
+  const pendingDraft = useRef<DraftPendingOperation | null>(null);
+  const pendingFallback = useRef<DraftPendingOperation | null>(null);
+  // The draft version found changed elsewhere, so a retry goes straight to
+  // saving the input as a new draft.
+  const staleRecord = useRef<string | null>(null);
+  function draftFieldsNow() {
+    const split = (mode: string, day: string, dateTime: string) =>
+      mode === "time"
+        ? { date: dateTime.slice(0, 10), time: dateTime.slice(11, 16) }
+        : mode === "date"
+          ? { date: day, time: "" }
+          : { date: "", time: "" };
+    const due = split(dueMode, date, time);
+    const start = split(startMode, startDate, startTime);
+    return taskDraftFields({
+      title,
+      description,
+      status,
+      priority,
+      // Only someone in the project the draft is saved with.
+      assigneeId:
+        assignee &&
+        snapshot.people.some(
+          (person) => person.projectId === project && person.id === assignee,
+        )
+          ? assignee
+          : null,
+      startDate: start.date,
+      startTime: start.time,
+      dueDate: due.date,
+      dueTime: due.time,
+      recurrence,
+      completionNotificationsEnabled: completionNotificationOverride,
+    });
+  }
+  function savedMessage(separate: boolean) {
+    return `${
+      separate
+        ? "元の下書きがほかの端末で変更または削除されていたため、新しい下書きとして保存しました"
+        : "下書きに保存しました"
+    }${
+      files.length && source
+        ? "（添付ファイルとチャットの投稿とのリンクは保存されません）"
+        : files.length
+          ? "（添付ファイルは保存されません）"
+          : source
+            ? "（チャットの投稿とのリンクは保存されません）"
+            : ""
+    }`;
+  }
+  // Keeps what the form holds on the account, to finish later on any device.
+  // "stay" keeps the dialog open, for opening another draft right after.
+  async function saveAsDraft(then: "close" | "stay" = "close") {
+    // The same as where it is offered: a file still uploading cannot go in.
+    if (disabled || busy || uploading || !draftable) return false;
+    setBusy(true);
+    setError("");
+    try {
+      const input = {
+        ...(draftRecord
+          ? { id: draftRecord.id, version: draftRecord.version }
+          : {}),
+        projectId: project || null,
+        fields: draftFieldsNow(),
+      };
+      // The same steps as on the phone: a draft changed elsewhere keeps the
+      // input as a new one, and a resent save never makes a second draft.
+      const { saved, separate } = await saveDraftKeepingInput({
+        input,
+        record: draftRecord,
+        memory: {
+          pending: pendingDraft,
+          fallback: pendingFallback,
+          stale: staleRecord,
+        },
+        save: (request) => api.drafts.save(request),
+        newId: () => crypto.randomUUID(),
+      });
+      setDraftRecord(saved);
+      // What was saved is now the starting point: closing without further
+      // changes does not ask again.
+      setInitialDraft(draft);
+      toast.success(savedMessage(separate));
+      if (then === "close") onClose();
+      return true;
+    } catch (cause) {
+      // The close question stays open, with the reason, to try again.
+      setError(errorMessage(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  function openDraft(next: TaskDraft) {
+    const fields = next.fields;
+    const target =
+      next.projectId && snapshot.projects.some((p) => p.id === next.projectId)
+        ? next.projectId
+        : project;
+    const values = {
+      project: target,
+      title: fields.title,
+      description: fields.description,
+      status: fields.status,
+      priority: fields.priority,
+      // Only someone in the project the draft opens in stays assigned.
+      assignee:
+        fields.assigneeId &&
+        snapshot.people.some(
+          (p) => p.projectId === target && p.id === fields.assigneeId,
+        )
+          ? fields.assigneeId
+          : "",
+      dueMode: fields.dueTime ? "time" : fields.dueDate ? "date" : "none",
+      // The date stays under a time too, so switching to "date only" keeps it.
+      date: fields.dueDate,
+      time: fields.dueTime ? `${fields.dueDate}T${fields.dueTime}` : "",
+      startMode: fields.startTime ? "time" : fields.startDate ? "date" : "none",
+      startDate: fields.startDate,
+      startTime: fields.startTime
+        ? `${fields.startDate}T${fields.startTime}`
+        : "",
+      recurrence: fields.recurrence,
+      completionNotificationOverride:
+        fields.completionNotificationsEnabled ?? undefined,
+      files: [] as string[],
+    };
+    setProject(values.project);
+    setTitle(values.title);
+    setDescription(values.description);
+    setStatus(values.status);
+    setPriority(values.priority);
+    setAssignee(values.assignee);
+    setDueMode(values.dueMode);
+    setDate(values.date);
+    setTime(values.time);
+    setStartMode(values.startMode);
+    setStartDate(values.startDate);
+    setStartTime(values.startTime);
+    setRecurrence(values.recurrence);
+    setCompletionNotificationOverride(values.completionNotificationOverride);
+    setFiles([]);
+    setError("");
+    setDraftRecord(next);
+    // In the same update as the values: closing right away asks nothing.
+    setInitialDraft(formState(values));
+  }
   const people = snapshot.people.filter((p) => p.projectId === project);
   // An existing task can be moved to another project by picking one.
   const moving = Boolean(task && project !== task.projectId);
@@ -238,6 +436,8 @@ export default function TaskDialog({
           ...parsed.data,
           projectId: project,
           ...(source ? { sourceMessageId: source.id } : {}),
+          // Finishing a draft removes it.
+          ...(draftRecord && !note ? { draftId: draftRecord.id } : {}),
         };
         const result = note
           ? await api.notes.convert({
@@ -372,6 +572,20 @@ export default function TaskDialog({
       onClose={close}
     >
       <form onSubmit={save} className="task-form">
+        {/* A task made from a chat post keeps that post: other drafts are
+            not offered there, so none of them gets linked to it. */}
+        {draftable && !source && (
+          <TaskDraftPanel
+            projects={snapshot.projects}
+            disabled={disabled}
+            uploading={uploading}
+            saving={busy}
+            unsaved={unsaved}
+            currentDraftId={draftRecord?.id}
+            onOpen={openDraft}
+            onSaveCurrent={() => saveAsDraft("stay")}
+          />
+        )}
         {note && (
           <p className="note-sharing-hint">
             作成したタスクは、選択したプロジェクトのメンバーに共有されます。元のメモは自分だけのメモとして残ります。
@@ -750,6 +964,18 @@ export default function TaskDialog({
             <CalendarDays size={13} />
             日本時間
           </span>
+          {draftable && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled || busy || uploading}
+              onClick={() => void saveAsDraft()}
+            >
+              {draftRecord
+                ? "下書きを更新して閉じる"
+                : "下書きに保存して閉じる"}
+            </Button>
+          )}
           <Button
             type="submit"
             className="primary-button"
@@ -769,7 +995,21 @@ export default function TaskDialog({
       {confirmDiscard && (
         <Modal title="未保存の変更" onClose={() => setConfirmDiscard(false)}>
           <div className="modal-body stack-form">
-            <p>入力した内容を保存せずにタスクの作成をやめますか？</p>
+            {error && (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            )}
+            <p>
+              入力した内容を保存せずにタスクの作成をやめますか？
+              {canDraft ? "下書きに保存すると、あとで続きを書けます。" : ""}
+              {canDraft && files.length
+                ? "添付ファイルは下書きに保存されません。"
+                : ""}
+              {canDraft && source
+                ? "チャットの投稿とのリンクは下書きに保存されません。"
+                : ""}
+            </p>
             <div className="form-actions">
               <Button
                 variant="outline"
@@ -777,7 +1017,19 @@ export default function TaskDialog({
               >
                 編集を続ける
               </Button>
-              <Button onClick={onClose}>保存せずに閉じる</Button>
+              {/* Offered only when it works, like the hint above it. */}
+              {canDraft && (
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void saveAsDraft()}
+                >
+                  下書きに保存
+                </Button>
+              )}
+              <Button disabled={busy} onClick={onClose}>
+                保存せずに閉じる
+              </Button>
             </div>
           </div>
         </Modal>
