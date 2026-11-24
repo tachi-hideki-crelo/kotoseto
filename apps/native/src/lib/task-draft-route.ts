@@ -103,5 +103,7 @@ const RETRYABLE_CODES = new Set([
 export function isRetryableFetchError(cause: unknown) {
   if (typeof cause !== "object" || cause === null || !("code" in cause))
     return true;
-  return typeof cause.code === "string" && RETRYABLE_CODES.has(cause.code);
+  // A browser or network error may carry a number code (an abort or timeout):
+  // that is no answer from the server either.
+  return typeof cause.code !== "string" || RETRYABLE_CODES.has(cause.code);
 }

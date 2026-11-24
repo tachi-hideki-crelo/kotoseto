@@ -357,6 +357,122 @@ export function isNotFoundError(cause: unknown) {
 export function taskDraftVersionKey(draft: { id: string; version: number }) {
   return `${draft.id}:${draft.version}`;
 }
+// --- Saving a draft without losing input (used by the web and the phone) ---
+// An operation kept for one input, so a resent save replays instead of
+// running twice; a different input gets a new one.
+export interface DraftPendingOperation {
+  value: string;
+  id: string;
+}
+function draftOperationFor(
+  previous: DraftPendingOperation | null,
+  value: unknown,
+  createId: () => string,
+): DraftPendingOperation {
+  const serialized = JSON.stringify(value);
+  return previous?.value === serialized
+    ? previous
+    : { value: serialized, id: createId() };
+}
+
+// Saving a draft so that nothing typed is lost, whatever happened elsewhere:
+// - The draft it updates was changed or deleted on another device: the input
+//   is kept as a new draft ("separate").
+// - A resent save replayed a draft deleted since: it is saved once more under
+//   a new operation.
+// - A failed save resent unchanged reuses its operation, so it never makes a
+//   second draft; the version found stale is remembered, so a retry goes
+//   straight to keeping the input as a new draft.
+
+export interface DraftSaveInput<F> {
+  id?: string;
+  version?: number;
+  projectId: string | null;
+  fields: F;
+}
+
+// What survives between tries, held by the screen (React refs fit).
+export interface DraftSaveMemory {
+  pending: { current: DraftPendingOperation | null };
+  fallback: { current: DraftPendingOperation | null };
+  stale: { current: string | null };
+}
+
+export async function saveDraftKeepingInput<
+  F,
+  T extends { id: string; version: number },
+>({
+  input,
+  record,
+  memory,
+  save,
+  newId,
+}: {
+  input: DraftSaveInput<F>;
+  // The draft this form continues, if any.
+  record: { id: string; version: number } | null;
+  memory: DraftSaveMemory;
+  save: (request: DraftSaveInput<F> & { operationId: string }) => Promise<T>;
+  newId: () => string;
+}): Promise<{ saved: T; separate: boolean }> {
+  const { id: _id, version: _version, ...fresh } = input;
+  // Keeps the input as a new draft, under its own operation.
+  const saveFresh = async () => {
+    memory.fallback.current = draftOperationFor(
+      memory.fallback.current,
+      fresh,
+      newId,
+    );
+    let saved: T;
+    try {
+      saved = await save({
+        ...fresh,
+        operationId: memory.fallback.current.id,
+      });
+    } catch (cause) {
+      if (draftSaveFailure(cause, false) !== "retry") throw cause;
+      memory.fallback.current = draftOperationFor(null, fresh, newId);
+      saved = await save({
+        ...fresh,
+        operationId: memory.fallback.current.id,
+      });
+    }
+    memory.fallback.current = null;
+    memory.stale.current = null;
+    memory.pending.current = null;
+    return { saved, separate: true };
+  };
+  if (record && memory.stale.current === taskDraftVersionKey(record))
+    // Already known to be changed elsewhere: no need to ask again.
+    return saveFresh();
+  memory.pending.current = draftOperationFor(
+    memory.pending.current,
+    input,
+    newId,
+  );
+  try {
+    const saved = await save({
+      ...input,
+      operationId: memory.pending.current.id,
+    });
+    memory.pending.current = null;
+    return { saved, separate: false };
+  } catch (cause) {
+    const failure = draftSaveFailure(cause, Boolean(record));
+    if (failure === "fail") throw cause;
+    if (failure === "retry") {
+      memory.pending.current = draftOperationFor(null, input, newId);
+      const saved = await save({
+        ...input,
+        operationId: memory.pending.current.id,
+      });
+      memory.pending.current = null;
+      return { saved, separate: false };
+    }
+    if (record) memory.stale.current = taskDraftVersionKey(record);
+    return saveFresh();
+  }
+}
 export function taskDraftLabel(
   fields: Pick<TaskDraftFields, "title" | "description">,
 ) {

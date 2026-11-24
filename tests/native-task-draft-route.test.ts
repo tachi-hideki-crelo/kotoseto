@@ -87,6 +87,8 @@ describe("opening a saved draft in the task editor", () => {
     expect(isRetryableFetchError({ code: "SERVICE_UNAVAILABLE" })).toBe(true);
     expect(isRetryableFetchError({ code: "BAD_REQUEST" })).toBe(false);
     expect(isRetryableFetchError({ code: "FORBIDDEN" })).toBe(false);
+    // An abort or timeout carries a number code: no answer, so try again.
+    expect(isRetryableFetchError({ code: 20, name: "AbortError" })).toBe(true);
   });
 
   it("waits for the workspace, and stops waiting once it fails", () => {

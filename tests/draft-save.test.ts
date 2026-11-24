@@ -3,7 +3,7 @@ import {
   type DraftSaveInput,
   type DraftSaveMemory,
   saveDraftKeepingInput,
-} from "../apps/native/src/lib/draft-save";
+} from "../packages/shared/src/index";
 
 type Request = DraftSaveInput<{ title: string }> & { operationId: string };
 
@@ -33,7 +33,7 @@ let ids = 0;
 const newId = () => `op-${++ids}`;
 const fields = { title: "下書き" };
 
-describe("saving a draft on the phone", () => {
+describe("saving a draft without losing input (web and phone)", () => {
   it("saves once and forgets the operation", async () => {
     const mem = memory();
     const { save, requests } = server(["ok"]);
