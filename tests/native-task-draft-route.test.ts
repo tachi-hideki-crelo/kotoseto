@@ -3,6 +3,7 @@ import {
   draftLoadKey,
   draftRouteState,
   isNotFound,
+  isRetryableFetchError,
 } from "../apps/native/src/lib/task-draft-route";
 
 const ready = { hasData: true, loading: false, error: null };
@@ -48,7 +49,7 @@ describe("opening a saved draft in the task editor", () => {
     expect(
       draftRouteState({
         ...base,
-        loaded: { key, draft: null, error: "通信できません" },
+        loaded: { key, draft: null, error: "通信できません", retryable: true },
       }),
     ).toEqual({
       kind: "error",
@@ -62,6 +63,19 @@ describe("opening a saved draft in the task editor", () => {
     expect(isNotFound({ code: "NOT_FOUND" })).toBe(true);
     expect(isNotFound({ code: "CONFLICT" })).toBe(false);
     expect(isNotFound(null)).toBe(false);
+    // Trying again is offered only where it may help.
+    expect(
+      draftRouteState({
+        ...base,
+        loaded: { key, draft: null, error: "入力が正しくありません" },
+      }),
+    ).toMatchObject({ kind: "error", retry: false });
+    expect(isRetryableFetchError(new TypeError("Network request failed"))).toBe(
+      true,
+    );
+    expect(isRetryableFetchError({ code: "SERVICE_UNAVAILABLE" })).toBe(true);
+    expect(isRetryableFetchError({ code: "BAD_REQUEST" })).toBe(false);
+    expect(isRetryableFetchError({ code: "FORBIDDEN" })).toBe(false);
   });
 
   it("waits for the workspace, and stops waiting once it fails", () => {

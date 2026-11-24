@@ -194,6 +194,9 @@ export default function TaskDialog({
   }, [confirmDelete]);
   const operation = useOperation();
   // Its own operation, so a retried fallback save never makes a third draft.
+  // The draft save keeps its own operation, so a task save in between never
+  // makes its retry a new one.
+  const draftOperation = useOperation();
   const fallbackOperation = useOperation();
   // The draft version found changed elsewhere, so a retry goes straight to
   // saving the input as a new draft.
@@ -271,14 +274,20 @@ export default function TaskDialog({
         separate = true;
       } else
         try {
-          await api.drafts.save({ ...input, operationId: operation(input) });
+          await api.drafts.save({
+            ...input,
+            operationId: draftOperation(input),
+          });
         } catch (cause) {
           const failure = draftSaveFailure(cause, Boolean(draftRecord));
           if (failure === "fail") throw cause;
           if (failure === "retry") {
             // The replayed draft is gone: save under a new operation.
-            operation.reset();
-            await api.drafts.save({ ...input, operationId: operation(input) });
+            draftOperation.reset();
+            await api.drafts.save({
+              ...input,
+              operationId: draftOperation(input),
+            });
           } else {
             if (draftRecord)
               staleRecord.current = taskDraftVersionKey(draftRecord);

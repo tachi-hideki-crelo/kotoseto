@@ -5728,6 +5728,38 @@ describe("task drafts", () => {
     expect((await owner.tasks.create(input)).id).toBe(created.id);
   });
 
+  it("uses up the draft even when the chat post already became a task", async () => {
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "先に別の端末でタスクにした投稿",
+      mentions: [],
+      attachmentIds: [],
+      operationId: op(),
+    });
+    const first = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      operationId: op(),
+    });
+    const draft = await owner.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    const reused = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      draftId: draft.id,
+      operationId: op(),
+    });
+    expect(reused).toMatchObject({ id: first.id, reused: true });
+    expect(
+      (await owner.drafts.list()).drafts.some((d) => d.id === draft.id),
+    ).toBe(false);
+  });
+
   it("never removes someone else's draft named on a creation", async () => {
     const draft = await member.drafts.save({
       projectId: "project-web",

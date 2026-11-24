@@ -946,14 +946,17 @@ export async function createTask(
       " AND EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=? AND source_message_id=?)";
     guard.values.push(taskId, input.projectId, input.sourceMessageId);
     // A reused conversion is also a successful operation. Keep its receipt so
-    // a lost response can be replayed after the source is deleted.
+    // a lost response can be replayed after the source is deleted. The draft
+    // it was finished from is used up all the same.
     return atomic(
       ctx,
       "task.create",
       input,
       guard,
       { id: taskId, reused: true },
-      [],
+      input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
+      false,
+      input.draftId ? () => notify(ctx, `user:${ctx.user.id}`) : undefined,
     );
   }
   let attachmentIds = input.attachmentIds;

@@ -10,6 +10,8 @@ export interface LoadedDraft<T> {
   key: string;
   draft: T | null;
   error?: string;
+  // Whether fetching again may work (a network or server trouble).
+  retryable?: boolean;
 }
 
 export type DraftRouteState =
@@ -53,7 +55,12 @@ export function draftRouteState<T>({
   const key = draftLoadKey(draftId, userId);
   if (!loaded || loaded.key !== key) return { kind: "loading" };
   if (loaded.error)
-    return { kind: "error", message: loaded.error, gone: false, retry: true };
+    return {
+      kind: "error",
+      message: loaded.error,
+      gone: false,
+      retry: Boolean(loaded.retryable),
+    };
   if (!loaded.draft)
     return {
       kind: "error",
@@ -82,4 +89,20 @@ export function isNotFound(cause: unknown) {
     "code" in cause &&
     cause.code === "NOT_FOUND"
   );
+}
+
+// Network trouble (no answer, so no code) or a server that could not answer
+// now may pass on another try; a refused or malformed request will not.
+const RETRYABLE_CODES = new Set([
+  "INTERNAL_SERVER_ERROR",
+  "BAD_GATEWAY",
+  "SERVICE_UNAVAILABLE",
+  "GATEWAY_TIMEOUT",
+  "TIMEOUT",
+  "TOO_MANY_REQUESTS",
+]);
+export function isRetryableFetchError(cause: unknown) {
+  if (typeof cause !== "object" || cause === null || !("code" in cause))
+    return true;
+  return typeof cause.code === "string" && RETRYABLE_CODES.has(cause.code);
 }

@@ -53,6 +53,7 @@ import {
   draftLoadKey,
   draftRouteState,
   isNotFound,
+  isRetryableFetchError,
   type LoadedDraft,
 } from "../../lib/task-draft-route";
 import { editorProjectId, projectChoices } from "../../lib/task-project";
@@ -105,7 +106,12 @@ export default function TaskEditorRoute() {
         if (!current) return;
         if (isNotFound(cause)) setLoaded({ key: loadKey, draft: null });
         else
-          setLoaded({ key: loadKey, draft: null, error: errorMessage(cause) });
+          setLoaded({
+            key: loadKey,
+            draft: null,
+            error: errorMessage(cause),
+            retryable: isRetryableFetchError(cause),
+          });
       });
     return () => {
       current = false;
@@ -392,7 +398,8 @@ function TaskEditor({
       return;
     }
     // A file still uploading cannot go into a draft; finish or cancel it first.
-    const canDraft = workspace.editable && !uploading;
+    // Not while the task itself is being saved either.
+    const canDraft = workspace.editable && !uploading && !busy;
     Alert.alert(
       "未保存の変更",
       `入力した内容を保存せずにタスクの作成をやめますか？${
