@@ -5043,3 +5043,391 @@ describe("mobile authorization and delivery", () => {
     }
   });
 });
+
+describe("moving a task to another project", () => {
+  async function fileProject(id: string) {
+    return (
+      await db
+        .prepare("SELECT project_id AS projectId FROM attachments WHERE id=?")
+        .bind(id)
+        .first<{ projectId: string }>()
+    )?.projectId;
+  }
+  async function download(id: string) {
+    return mf.dispatchFetch(`http://localhost/api/files/${id}`, {
+      headers: { Cookie: "taskroom_dev=demo-owner" },
+    });
+  }
+
+  it("moves the task with its own attachments and keeps the operation replayable", async () => {
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const created = await owner.tasks.create({
+      ...defaults,
+      title: "移動するタスク",
+      projectId: "project-web",
+      assigneeId: "demo-member",
+      attachmentIds: [fileId],
+      completionNotificationsEnabled: true,
+      operationId: op(),
+    });
+    const input = {
+      ...defaults,
+      title: "移動するタスク",
+      assigneeId: "demo-member",
+      attachmentIds: [fileId],
+      id: created.id,
+      version: 1,
+      projectId: "project-brand",
+      operationId: op(),
+    };
+    const moved = await owner.tasks.update(input);
+    expect(moved.version).toBe(2);
+    // A lost response is retried with the same operation: same result, no new copies.
+    expect(await owner.tasks.update(input)).toEqual(moved);
+    const { task, attachments } = await owner.tasks.get({ id: created.id });
+    expect(task.projectId).toBe("project-brand");
+    expect(attachments.map((file) => file.id)).toEqual([fileId]);
+    expect(await fileProject(fileId)).toBe("project-brand");
+    expect((await download(fileId)).status).toBe(200);
+    const preference = await db
+      .prepare(
+        "SELECT project_id AS projectId,enabled FROM task_completion_preferences WHERE task_id=?",
+      )
+      .bind(created.id)
+      .first<{ projectId: string; enabled: number }>();
+    expect(preference).toEqual({ projectId: "project-brand", enabled: 1 });
+  });
+
+  it("copies an attachment the chat post still uses and leaves the post as it was", async () => {
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "移動するタスクの元の投稿",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      operationId: op(),
+    });
+    const input = {
+      ...defaults,
+      attachmentIds: [fileId],
+      id: created.id,
+      version: 1,
+      projectId: "project-team",
+      operationId: op(),
+    };
+    const moved = await owner.tasks.update(input);
+    // A retry after a lost response replays even though the shared file stayed behind.
+    expect(await owner.tasks.update(input)).toEqual(moved);
+    const { task, attachments } = await owner.tasks.get({ id: created.id });
+    expect(task.projectId).toBe("project-team");
+    // The post's project keeps the post: the task no longer points at it.
+    expect(task.sourceMessageId).toBeNull();
+    expect(attachments).toHaveLength(1);
+    const copy = attachments[0]?.id ?? "";
+    expect(copy).not.toBe(fileId);
+    expect(await fileProject(copy)).toBe("project-team");
+    expect(await fileProject(fileId)).toBe("project-web");
+    expect(await (await download(copy)).text()).toBe(
+      await (await download(fileId)).text(),
+    );
+    const post = (await owner.snapshot()).attachments.filter(
+      (file) => file.id === fileId,
+    );
+    expect(post.map((file) => file.targetType)).toEqual(["message"]);
+  });
+
+  it("removes the copies of a move that loses to another edit", async () => {
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "競合する移動の元の投稿",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      operationId: op(),
+    });
+    await member.tasks.update({
+      ...defaults,
+      title: "先に保存された変更",
+      attachmentIds: [fileId],
+      id: created.id,
+      version: 1,
+      operationId: op(),
+    });
+    const count = async () =>
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM attachments WHERE project_id='project-brand' AND hash=(SELECT hash FROM attachments WHERE id=?)",
+          )
+          .bind(fileId)
+          .first<{ count: number }>()
+      )?.count;
+    const before = await count();
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        attachmentIds: [fileId],
+        id: created.id,
+        version: 1,
+        projectId: "project-brand",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await count()).toBe(before);
+    // The removed copy's object was deleted at once, so nothing stays queued.
+    expect(
+      await db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM file_deletions WHERE object_key LIKE 'projects/project-brand/%'",
+        )
+        .first<{ count: number }>(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("leaves the recurring series behind and drops completion settings of people outside the new project", async () => {
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      dueDate: "2026-12-01",
+      recurrence: { unit: "week", interval: 1, advanceDays: 0 },
+      operationId: op(),
+    });
+    const before = await owner.tasks.get({ id: created.id });
+    expect(before.task.recurringTaskId).not.toBeNull();
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO task_completion_preferences(user_id,task_id,project_id,enabled,version,updated_at) VALUES('demo-member',?,'project-web',1,1,?)",
+      )
+      .bind(created.id, new Date().toISOString())
+      .run();
+    const solo = await owner.projects.create({
+      workspaceId: "workspace-main",
+      name: "定期タスクの移動先",
+      description: "",
+      color: "#62866b",
+      operationId: op(),
+    });
+    await owner.tasks.update({
+      ...defaults,
+      dueDate: "2026-12-01",
+      id: created.id,
+      version: before.task.version,
+      projectId: solo.id,
+      operationId: op(),
+    });
+    const after = await owner.tasks.get({ id: created.id });
+    expect(after.task.recurringTaskId).toBeNull();
+    expect(after.task.recurringOccurrence).toBeNull();
+    // The series itself stays in the old project.
+    expect(
+      await db
+        .prepare(
+          "SELECT project_id AS projectId FROM recurring_tasks WHERE id=?",
+        )
+        .bind(before.task.recurringTaskId)
+        .first<{ projectId: string }>(),
+    ).toEqual({ projectId: "project-web" });
+    const preferences = await db
+      .prepare(
+        "SELECT user_id AS userId,project_id AS projectId FROM task_completion_preferences WHERE task_id=?",
+      )
+      .bind(created.id)
+      .all<{ userId: string; projectId: string }>();
+    expect(preferences.results.every((row) => row.projectId === solo.id)).toBe(
+      true,
+    );
+    expect(
+      preferences.results.some((row) => row.userId === "demo-member"),
+    ).toBe(false);
+  });
+
+  it("refuses a move when the new project's host has no room for the files", async () => {
+    const hosted = await member.projects.create({
+      workspaceId: "workspace-main",
+      name: "容量の少ないホスト",
+      description: "",
+      color: "#62866b",
+      operationId: op(),
+    });
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-owner','member')",
+      )
+      .bind(hosted.id)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO storage_limits(user_id,bytes,updated_at) VALUES('demo-member',1,?) ON CONFLICT(user_id) DO UPDATE SET bytes=1",
+      )
+      .bind(new Date().toISOString())
+      .run();
+    try {
+      const fileId = op();
+      expect((await upload(fileId)).status).toBe(200);
+      const created = await owner.tasks.create({
+        ...defaults,
+        projectId: "project-web",
+        attachmentIds: [fileId],
+        operationId: op(),
+      });
+      await expect(
+        owner.tasks.update({
+          ...defaults,
+          attachmentIds: [fileId],
+          id: created.id,
+          version: 1,
+          projectId: hosted.id,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message:
+          "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません",
+      });
+      expect((await owner.tasks.get({ id: created.id })).task.projectId).toBe(
+        "project-web",
+      );
+      expect(await fileProject(fileId)).toBe("project-web");
+      // A post's file is copied only after the moved ones are known to fit.
+      const shared = op();
+      expect((await upload(shared)).status).toBe(200);
+      const message = await owner.messages.create({
+        projectId: "project-web",
+        body: "容量テストの元の投稿",
+        attachmentIds: [shared],
+        operationId: op(),
+      });
+      const fromPost = await owner.tasks.create({
+        ...defaults,
+        projectId: "project-web",
+        sourceMessageId: message.id,
+        operationId: op(),
+      });
+      const own = op();
+      expect((await upload(own)).status).toBe(200);
+      await expect(
+        owner.tasks.update({
+          ...defaults,
+          attachmentIds: [shared, own],
+          id: fromPost.id,
+          version: 1,
+          projectId: hosted.id,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM attachments WHERE project_id=?",
+          )
+          .bind(hosted.id)
+          .first<{ count: number }>(),
+      ).toEqual({ count: 0 });
+    } finally {
+      await db
+        .prepare("DELETE FROM storage_limits WHERE user_id='demo-member'")
+        .run();
+    }
+  });
+
+  it("says when the new project has no host to hold the files", async () => {
+    const hostless = `project-hostless-${op().slice(0, 8)}`;
+    await db
+      .prepare(
+        "INSERT INTO projects(id,workspace_id,name,description,color,created_at) VALUES(?,'workspace-main','ホスト未定',''," +
+          "'#62866b',?)",
+      )
+      .bind(hostless, new Date().toISOString())
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-owner','member')",
+      )
+      .bind(hostless)
+      .run();
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        attachmentIds: [fileId],
+        id: created.id,
+        version: 1,
+        projectId: hostless,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message:
+        "移動先のプロジェクトはホストが決まっていないため、添付ファイルを移せません",
+    });
+  });
+
+  it("refuses a project the user is not in and an assignee who is not in it", async () => {
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      assigneeId: "demo-member",
+      operationId: op(),
+    });
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        id: created.id,
+        version: 1,
+        projectId: "project-private",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const solo = await owner.projects.create({
+      workspaceId: "workspace-main",
+      name: "移動先テスト",
+      description: "",
+      color: "#62866b",
+      operationId: op(),
+    });
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        assigneeId: "demo-member",
+        id: created.id,
+        version: 1,
+        projectId: solo.id,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // Without the assignee the same move works.
+    await owner.tasks.update({
+      ...defaults,
+      id: created.id,
+      version: 1,
+      projectId: solo.id,
+      operationId: op(),
+    });
+    expect((await owner.tasks.get({ id: created.id })).task.projectId).toBe(
+      solo.id,
+    );
+    await expect(member.tasks.get({ id: created.id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+});

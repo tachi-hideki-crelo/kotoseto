@@ -167,6 +167,8 @@ export default function TaskDialog({
   }, [confirmDelete]);
   const operation = useOperation();
   const people = snapshot.people.filter((p) => p.projectId === project);
+  // An existing task can be moved to another project by picking one.
+  const moving = Boolean(task && project !== task.projectId);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (disabled || busy || uploading) return;
@@ -222,7 +224,12 @@ export default function TaskDialog({
     setError("");
     try {
       if (task) {
-        const input = { ...parsed.data, id: task.id, version };
+        const input = {
+          ...parsed.data,
+          ...(moving ? { projectId: project } : {}),
+          id: task.id,
+          version,
+        };
         await api.tasks.update({ ...input, operationId: operation(input) });
         toast.success("タスクを更新しました");
         await onSaved();
@@ -263,6 +270,8 @@ export default function TaskDialog({
   }
   function reload() {
     if (!task || busy || disabled || retryingRead) return;
+    // The latest content includes the task's project: a chosen move is undone.
+    setProject(task.projectId);
     setTitle(task.title);
     setDescription(task.description);
     setStatus(task.status);
@@ -426,12 +435,29 @@ export default function TaskDialog({
             <select
               value={project}
               onChange={(e) => {
-                setProject(e.target.value);
+                const next = e.target.value;
+                setProject(next);
+                if (task) {
+                  // Moving keeps the attachments (they move with the task) and
+                  // the assignee when they are in the new project too.
+                  if (
+                    !snapshot.people.some(
+                      (p) => p.projectId === next && p.id === assignee,
+                    )
+                  )
+                    setAssignee("");
+                  return;
+                }
                 setAssignee("");
                 setFiles([]);
                 setCompletionNotificationOverride(undefined);
               }}
-              disabled={!!task || !!source || files.length > 0 || disabled}
+              disabled={
+                (!task && (!!source || files.length > 0)) ||
+                disabled ||
+                busy ||
+                uploading
+              }
             >
               {snapshot.projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -440,6 +466,19 @@ export default function TaskDialog({
               ))}
             </select>
           </Field>
+          {moving && (
+            <p className="note-sharing-hint task-move-note" role="status">
+              保存すると「
+              {snapshot.projects.find((p) => p.id === project)?.name}
+              」に移動し、そのメンバーに共有されます。添付ファイルも一緒に移ります。
+              {task?.sourceMessageId
+                ? "元のチャットの投稿とのリンクは外れます。"
+                : ""}
+              {task?.recurringTaskId
+                ? "定期タスクとのつながりは外れ、このタスクだけが移ります。"
+                : ""}
+            </p>
+          )}
           <Field label="ステータス">
             <select
               value={status}
@@ -633,7 +672,8 @@ export default function TaskDialog({
           </p>
         )}
         <UploadField
-          projectId={project}
+          // New files go to the task's current project; a move takes them along.
+          projectId={task?.projectId ?? project}
           files={files}
           setFiles={setFiles}
           disabled={disabled || busy}
