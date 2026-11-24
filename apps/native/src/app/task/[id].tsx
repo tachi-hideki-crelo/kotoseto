@@ -91,19 +91,27 @@ export default function TaskEditorRoute() {
   const loadKey = draftLoadKey(draftId, userId);
   // Each try fetches anew, so "try again" runs the fetch once more.
   const fetchKey = loadKey && `${loadKey}:${attempt}`;
+  // The fetch a result was applied for. The draft is fetched once per person
+  // and try: a session checked again later never moves the form's starting
+  // values to a version changed elsewhere.
+  const fetchedFor = useRef<string | null>(null);
   useEffect(() => {
     // Before the session is known (a cold start from a link), the request
     // would be refused; it runs once the session is settled, and again for
-    // another signed-in person.
+    // another signed-in person or another try.
     if (!draftId || !loadKey || !fetchKey || sessionPending) return;
+    if (fetchedFor.current === fetchKey) return;
     let current = true;
     void api.drafts
       .get({ id: draftId })
       .then((draft) => {
-        if (current) setLoaded({ key: loadKey, draft });
+        if (!current) return;
+        fetchedFor.current = fetchKey;
+        setLoaded({ key: loadKey, draft });
       })
       .catch((cause) => {
         if (!current) return;
+        fetchedFor.current = fetchKey;
         if (isNotFound(cause)) setLoaded({ key: loadKey, draft: null });
         else
           setLoaded({
@@ -484,10 +492,26 @@ function TaskEditor({
           fresh,
           Crypto.randomUUID,
         );
-        const result = await api.drafts.save({
-          ...fresh,
-          operationId: pendingFallback.current.id,
-        });
+        let result: TaskDraft;
+        try {
+          result = await api.drafts.save({
+            ...fresh,
+            operationId: pendingFallback.current.id,
+          });
+        } catch (cause) {
+          // A resent fallback replayed a draft deleted since: save it once
+          // more under a new operation, as for the main save.
+          if (draftSaveFailure(cause, false) !== "retry") throw cause;
+          pendingFallback.current = operationFor(
+            null,
+            fresh,
+            Crypto.randomUUID,
+          );
+          result = await api.drafts.save({
+            ...fresh,
+            operationId: pendingFallback.current.id,
+          });
+        }
         pendingFallback.current = null;
         staleRecord.current = null;
         separate = true;

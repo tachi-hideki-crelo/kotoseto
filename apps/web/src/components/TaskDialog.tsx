@@ -262,8 +262,23 @@ export default function TaskDialog({
       const { id: _id, version: _version, ...fresh } = input;
       // Keeps this input as a new draft, under its own operation so a retry
       // never makes a third one.
-      const saveFresh = () =>
-        api.drafts.save({ ...fresh, operationId: fallbackOperation(fresh) });
+      const saveFresh = async () => {
+        try {
+          return await api.drafts.save({
+            ...fresh,
+            operationId: fallbackOperation(fresh),
+          });
+        } catch (cause) {
+          // A resent fallback replayed a draft deleted since: save it once
+          // more under a new operation, as for the main save.
+          if (draftSaveFailure(cause, false) !== "retry") throw cause;
+          fallbackOperation.reset();
+          return api.drafts.save({
+            ...fresh,
+            operationId: fallbackOperation(fresh),
+          });
+        }
+      };
       let separate = false;
       if (
         draftRecord &&

@@ -48,6 +48,10 @@ export function TaskDraftPanel({
       const { drafts: listed } = await api.drafts.list();
       if (request !== latestLoad.current) return null;
       setDrafts(listed);
+      // A deletion is kept for retry only while its version is still listed.
+      const current = new Set(listed.map(taskDraftVersionKey));
+      for (const key of deletions.current.keys())
+        if (!current.has(key)) deletions.current.delete(key);
       return listed;
     } catch (cause) {
       if (request === latestLoad.current) setError(errorMessage(cause));
