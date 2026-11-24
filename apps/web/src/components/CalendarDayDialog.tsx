@@ -80,6 +80,7 @@ export default function CalendarDayDialog({
       ]),
     ).values(),
   ];
+  const holiday = holidayName(date);
   const label = new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo",
     year: "numeric",
@@ -89,7 +90,7 @@ export default function CalendarDayDialog({
   }).format(new Date(`${date}T12:00:00+09:00`));
   return (
     <Modal
-      title={`${label}${holidayName(date) ? `（${holidayName(date)}）` : ""}のタスク`}
+      title={`${label}${holiday ? `（${holiday}）` : ""}のタスク`}
       wide
       onClose={onClose}
     >

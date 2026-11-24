@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
     {
       name: "taskroom_dev",
       value: "demo-owner",
-      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8830",
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8788",
       httpOnly: true,
       sameSite: "Lax",
     },
@@ -110,4 +110,19 @@ test("dragging a view shows where it will land before letting go", async ({
         .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId)),
     )
     .toEqual(["view-calendar", "view-list", "view-board"]);
+});
+
+test("today's circle leaves a holiday's name readable", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-11-23T03:00:00Z") });
+  await page.goto("/");
+  const calendar = page.locator('[data-view-id="view-calendar"]');
+  await calendar.scrollIntoViewIfNeeded();
+  const today = calendar.locator(".fc-day-today.calendar-holiday");
+  await expect(today).toHaveCount(1);
+  const name = today.locator(".calendar-holiday-name");
+  await expect(name).toHaveText("勤労感謝の日");
+  const box = await name.boundingBox();
+  // Wider than the 28px circle: the name is not squeezed inside it.
+  expect(box?.width ?? 0).toBeGreaterThan(28);
+  await shot(page, "web-holiday-today");
 });

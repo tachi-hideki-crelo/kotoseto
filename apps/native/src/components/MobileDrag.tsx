@@ -70,7 +70,6 @@ interface DragSession {
 }
 interface DragContextValue {
   sourceKey: string | null;
-  targetKey: string | null;
   hover: DragHover | null;
   isActive: (key: string) => boolean;
   start: (item: DragItem, point: DragPoint, node: View) => void;
@@ -96,7 +95,6 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const offset = useRef(new Animated.ValueXY()).current;
   const [sourceKey, setSourceKey] = useState<string | null>(null);
   const [hover, setHover] = useState<DragHover | null>(null);
-  const targetKey = hover?.key ?? null;
   // Several controls may hold the page at once; it scrolls again when all let go.
   const [pageScrollHolds, setPageScrollHolds] = useState(0);
   const holdPageScroll = useCallback(
@@ -302,7 +300,6 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const context = useMemo(
     () => ({
       sourceKey,
-      targetKey,
       hover,
       isActive,
       start,
@@ -311,17 +308,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       scroll,
       scrollOffset,
     }),
-    [
-      sourceKey,
-      targetKey,
-      hover,
-      isActive,
-      start,
-      cancel,
-      register,
-      scroll,
-      scrollOffset,
-    ],
+    [sourceKey, hover, isActive, start, cancel, register, scroll, scrollOffset],
   );
   return (
     <DragContext.Provider value={context}>

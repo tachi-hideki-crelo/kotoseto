@@ -103,7 +103,7 @@ export function MonthCalendar({
                       onPress={() => onDay(day.date)}
                       style={[
                         styles.day,
-                        holiday && styles.holiday,
+                        holiday && day.inMonth && styles.holiday,
                         day.date === selectedDay && styles.selected,
                       ]}
                     >

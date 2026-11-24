@@ -41,6 +41,7 @@ function CalendarDay({ date, slot }: { date: string; slot: number }) {
   const generation = useRef(0);
   const valid =
     validCalendarDate(date) && Number.isInteger(slot) && slot >= 1 && slot <= 4;
+  const holiday = valid ? holidayName(date) : null;
   const load = useCallback(async () => {
     if (
       !valid ||
@@ -121,7 +122,7 @@ function CalendarDay({ date, slot }: { date: string; slot: number }) {
         </Pressable>
         <Text style={styles.title}>
           {valid ? date.replaceAll("-", "/") : "カレンダー"}
-          {valid && holidayName(date) ? `（${holidayName(date)}）` : ""}
+          {holiday ? `（${holiday}）` : ""}
         </Text>
         <Pressable
           accessibilityRole="button"

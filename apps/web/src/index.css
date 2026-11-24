@@ -4260,6 +4260,22 @@ dialog::backdrop {
   max-width: 100%;
   overflow: hidden;
 }
+/* Today's circle moves from the cell's number box to the date itself, so a
+   holiday's name stays readable under it. */
+.fc .fc-day-today.calendar-holiday .fc-daygrid-day-number {
+  width: auto;
+  height: auto;
+  margin: 4px 0 0;
+  border-radius: 0;
+  background: transparent;
+}
+.fc .fc-day-today.calendar-holiday .calendar-day-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
 .calendar-holiday-name {
   display: block;
   max-width: 100%;
