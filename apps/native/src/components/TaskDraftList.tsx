@@ -172,7 +172,8 @@ export function TaskDraftList({
                 <Text
                   style={[
                     styles.removeText,
-                    (!editable || uploading || saving) && styles.disabled,
+                    (!editable || busy || uploading || saving) &&
+                      styles.disabled,
                   ]}
                 >
                   削除

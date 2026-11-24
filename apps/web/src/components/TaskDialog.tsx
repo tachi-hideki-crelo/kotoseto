@@ -296,6 +296,9 @@ export default function TaskDialog({
         newId: () => crypto.randomUUID(),
       });
       setDraftRecord(saved);
+      // What was saved is now the starting point: closing without further
+      // changes does not ask again.
+      setInitialDraft(draft);
       toast.success(savedMessage(separate));
       if (then === "close") onClose();
       return true;
