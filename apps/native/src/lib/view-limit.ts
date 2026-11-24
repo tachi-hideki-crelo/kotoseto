@@ -22,7 +22,7 @@ export function canPeekScroll(total: number, limit: number): boolean {
 }
 
 // ツマミの最小の高さ。指で押さえやすく、見失わない大きさにする。
-export const MIN_THUMB_HEIGHT = 36;
+export const MIN_THUMB_HEIGHT = 44;
 
 export function maxScrollOffset(windowHeight: number, contentHeight: number) {
   return Math.max(0, contentHeight - windowHeight);

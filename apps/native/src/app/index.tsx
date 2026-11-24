@@ -836,6 +836,8 @@ function HomeScreen() {
                         scope: "overview",
                         id: card,
                       }}
+                      label={SUMMARY_LABELS[card]}
+                      reorder={{ grid: true }}
                       enabled={workspace.editable && !layoutBusy}
                       onDrop={(item, point, target) =>
                         reorderLayout({

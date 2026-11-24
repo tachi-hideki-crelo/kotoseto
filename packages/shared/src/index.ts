@@ -38,6 +38,7 @@ export {
   type GoogleCalendarStatus,
   googleTaskEvent,
 } from "./google-calendar";
+export * from "./holidays";
 export * from "./mentions";
 export * from "./notes";
 export * from "./recurrence";
