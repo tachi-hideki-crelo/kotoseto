@@ -160,15 +160,16 @@ export default function TaskDialog({
     completionNotificationOverride,
     files: files.map((file) => file.id),
   });
-  const initialDraft = useRef(draft);
-  // After a saved draft is loaded, its values are the new starting point.
+  // What the form started with; a loaded draft becomes the new start. State,
+  // not a ref, so the form re-renders as unchanged right after loading one.
+  const [initialDraft, setInitialDraft] = useState(draft);
   useEffect(() => {
     if (!rebaseline.current) return;
     rebaseline.current = false;
-    initialDraft.current = draft;
+    setInitialDraft(draft);
   });
   // A file still uploading counts as input: it is not in `files` until done.
-  const unsaved = !task && (draft !== initialDraft.current || uploading);
+  const unsaved = !task && (draft !== initialDraft || uploading);
   function close() {
     if (unsaved) {
       if (!busy) setConfirmDiscard(true);

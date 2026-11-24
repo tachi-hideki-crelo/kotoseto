@@ -62,6 +62,19 @@ test("a new task saved as a draft can be finished later and leaves no draft", as
   await expect(dialog.getByLabel("説明", { exact: true })).toHaveValue(
     "続きはあとで",
   );
+  // Opened unchanged: closing asks nothing.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "未保存の変更" })).toHaveCount(
+    0,
+  );
+  await expect(dialog).toHaveCount(0);
+  dialog = await openNewTask(page);
+  await dialog
+    .getByRole("button", { name: /^下書き/ })
+    .first()
+    .click();
+  await dialog.locator(".task-draft-open", { hasText: title }).click();
+  await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
   await dialog
     .getByRole("button", { name: "タスクを作成", exact: true })
     .click();

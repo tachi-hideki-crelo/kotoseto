@@ -5146,6 +5146,35 @@ describe("task drafts", () => {
     });
   });
 
+  it("holds at most the draft limit and replays a creation already counted", async () => {
+    const { drafts: existing } = await outsider.drafts.list();
+    const created: { id: string; version: number }[] = [];
+    let last: {
+      projectId: null;
+      fields: typeof fields;
+      operationId: string;
+    } | null = null;
+    try {
+      for (let index = existing.length; index < 50; index++) {
+        last = { projectId: null, fields, operationId: op() };
+        created.push(await outsider.drafts.save(last));
+      }
+      await expect(
+        outsider.drafts.save({ projectId: null, fields, operationId: op() }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      // The last creation, retried with its operation, still returns its draft.
+      if (last)
+        expect((await outsider.drafts.save(last)).id).toBe(created.at(-1)?.id);
+    } finally {
+      for (const draft of created)
+        await outsider.drafts.delete({
+          id: draft.id,
+          version: draft.version,
+          operationId: op(),
+        });
+    }
+  });
+
   it("removes the draft when the task made from it is created", async () => {
     const draft = await owner.drafts.save({
       projectId: "project-web",
