@@ -192,6 +192,8 @@ export default function TaskDialog({
     return () => deleteButton.current?.focus();
   }, [confirmDelete]);
   const operation = useOperation();
+  // Its own operation, so a retried fallback save never makes a third draft.
+  const fallbackOperation = useOperation();
   function draftFieldsNow() {
     const split = (mode: string, day: string, dateTime: string) =>
       mode === "time"
@@ -235,7 +237,10 @@ export default function TaskDialog({
         if (!draftRecord || !isStaleDraftError(cause)) throw cause;
         // Changed or deleted on another device: keep this input as a new draft.
         const { id: _id, version: _version, ...fresh } = input;
-        await api.drafts.save({ ...fresh, operationId: operation(fresh) });
+        await api.drafts.save({
+          ...fresh,
+          operationId: fallbackOperation(fresh),
+        });
         separate = true;
       }
       toast.success(
@@ -505,7 +510,9 @@ export default function TaskDialog({
       onClose={close}
     >
       <form onSubmit={save} className="task-form">
-        {draftable && (
+        {/* A task made from a chat post keeps that post: other drafts are
+            not offered there, so none of them gets linked to it. */}
+        {draftable && !source && (
           <TaskDraftPanel
             projects={snapshot.projects}
             disabled={disabled}

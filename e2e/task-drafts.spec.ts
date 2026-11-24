@@ -173,3 +173,46 @@ test("a draft changed on another device keeps this device's input as a new draft
       operationId: crypto.randomUUID(),
     });
 });
+
+test("deleting a draft asks first", async ({ page }) => {
+  const title = `削除する下書き ${crypto.randomUUID().slice(0, 6)}`;
+  const draft = await client().drafts.save({
+    projectId: "project-web",
+    fields: {
+      title,
+      description: "",
+      status: "todo",
+      priority: "none",
+      assigneeId: null,
+      startDate: "",
+      startTime: "",
+      dueDate: "",
+      dueTime: "",
+      recurrence: null,
+      completionNotificationsEnabled: null,
+    },
+    operationId: crypto.randomUUID(),
+  });
+  const dialog = await openNewTask(page);
+  await dialog
+    .getByRole("button", { name: /^下書き/ })
+    .first()
+    .click();
+  await dialog
+    .getByRole("button", { name: `下書き「${title}」を削除`, exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "やめる", exact: true }).click();
+  expect(
+    (await client().drafts.list()).drafts.some((d) => d.id === draft.id),
+  ).toBe(true);
+  await dialog
+    .getByRole("button", { name: `下書き「${title}」を削除`, exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "削除する", exact: true }).click();
+  await expect(
+    dialog.locator(".task-draft-open", { hasText: title }),
+  ).toHaveCount(0);
+  expect(
+    (await client().drafts.list()).drafts.some((d) => d.id === draft.id),
+  ).toBe(false);
+});

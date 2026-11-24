@@ -230,7 +230,7 @@ export type TaskCreationFields = z.infer<typeof taskCreationSchema>;
 // Attachments are not kept: unlinked uploads are removed after a day.
 export const TASK_DRAFT_LIMIT = 50;
 const draftDateSchema = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/);
-const draftTimeSchema = z.string().regex(/^(\d{2}:\d{2})?$/);
+const draftTimeSchema = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/);
 export const taskDraftFieldsSchema = z
   .object({
     title: z.string().max(200).default(""),
@@ -245,7 +245,13 @@ export const taskDraftFieldsSchema = z
     recurrence: recurrenceRuleSchema.nullable().default(null),
     completionNotificationsEnabled: z.boolean().nullable().default(null),
   })
-  .strict();
+  .strict()
+  .refine(
+    (fields) =>
+      (!fields.startTime || fields.startDate) &&
+      (!fields.dueTime || fields.dueDate),
+    "時刻は日付と一緒に指定してください",
+  );
 export type TaskDraftFields = z.infer<typeof taskDraftFieldsSchema>;
 export interface TaskDraft {
   id: string;
@@ -272,7 +278,8 @@ export function taskDraftFields(form: {
 }): TaskDraftFields {
   const date = (value: string) =>
     draftDateSchema.safeParse(value).success ? value : "";
-  const time = (value: string) => (/^\d{2}:\d{2}$/.test(value) ? value : "");
+  const time = (value: string) =>
+    draftTimeSchema.safeParse(value).success ? value : "";
   return {
     title: form.title.slice(0, 200),
     description: form.description.slice(0, 10000),

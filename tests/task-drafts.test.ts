@@ -35,6 +35,21 @@ describe("task draft fields", () => {
     expect(taskDraftFieldsSchema.safeParse(taskDraftFields(form)).success).toBe(
       true,
     );
+    // Out-of-range times are dropped, and a time is kept only with its date.
+    expect(taskDraftFields({ ...form, dueTime: "99:99" }).dueTime).toBe("");
+    expect(taskDraftFields({ ...form, dueTime: "23:59" }).dueTime).toBe(
+      "23:59",
+    );
+    expect(
+      taskDraftFieldsSchema.safeParse({ ...taskDraftFields(form), dueDate: "" })
+        .success,
+    ).toBe(false);
+    expect(
+      taskDraftFieldsSchema.safeParse({
+        ...taskDraftFields(form),
+        dueTime: "24:00",
+      }).success,
+    ).toBe(false);
   });
 
   it("names a draft by its title, else by its first line", () => {

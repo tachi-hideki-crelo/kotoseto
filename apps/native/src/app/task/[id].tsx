@@ -102,7 +102,8 @@ export default function TaskEditorRoute() {
   }, [draftId]);
   // The draft's project and assignee are checked against the workspace, so
   // wait for it as well before the form takes its starting values.
-  if (draftId && (loaded?.id !== draftId || !workspace.data))
+  // An error is shown even before the workspace arrives.
+  if (draftId && (loaded?.id !== draftId || (!workspace.data && loaded.draft)))
     return (
       <SafeAreaView style={styles.center}>
         <ActivityIndicator color={colors.foreground} />
@@ -281,6 +282,8 @@ function TaskEditor({
   );
   const [draftsOpen, setDraftsOpen] = useState(false);
   const pendingDraft = useRef<PendingOperation | null>(null);
+  // Its own operation, so a retried fallback save never makes a third draft.
+  const pendingFallback = useRef<PendingOperation | null>(null);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -327,7 +330,8 @@ function TaskEditor({
       "入力した内容を保存せずにタスクの作成をやめますか？下書きに保存すると、あとで続きを書けます。",
       [
         { text: "編集を続ける", style: "cancel" },
-        ...(workspace.editable
+        // A file still uploading cannot go into a draft; finish or cancel it first.
+        ...(workspace.editable && !uploading
           ? [
               {
                 text: "下書きに保存",
@@ -389,10 +393,16 @@ function TaskEditor({
         if (!draftRecord || !isStaleDraftError(cause)) throw cause;
         // Changed or deleted on another device: keep this input as a new draft.
         const { id: _id, version: _version, ...fresh } = input;
+        pendingFallback.current = operationFor(
+          pendingFallback.current,
+          fresh,
+          Crypto.randomUUID,
+        );
         saved = await api.drafts.save({
           ...fresh,
-          operationId: Crypto.randomUUID(),
+          operationId: pendingFallback.current.id,
         });
+        pendingFallback.current = null;
         // The screen closes next; say why a second draft now exists.
         Alert.alert(
           "新しい下書きとして保存しました",

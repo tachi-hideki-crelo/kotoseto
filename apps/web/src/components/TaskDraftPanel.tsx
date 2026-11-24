@@ -25,6 +25,8 @@ export function TaskDraftPanel({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<TaskDraft | null>(null);
+  // A deletion cannot be undone, so it is confirmed first.
+  const [removing, setRemoving] = useState<TaskDraft | null>(null);
   const operation = useOperation();
   const load = useCallback(async () => {
     setError("");
@@ -88,7 +90,11 @@ export function TaskDraftPanel({
                   type="button"
                   className="task-draft-open"
                   disabled={busy}
-                  onClick={() => (unsaved ? setPending(draft) : onOpen(draft))}
+                  onClick={() => {
+                    setRemoving(null);
+                    if (unsaved) setPending(draft);
+                    else onOpen(draft);
+                  }}
                 >
                   <strong>{taskDraftLabel(draft.fields)}</strong>
                   <span>
@@ -108,13 +114,46 @@ export function TaskDraftPanel({
                   size="sm"
                   aria-label={`下書き「${taskDraftLabel(draft.fields)}」を削除`}
                   disabled={disabled || busy}
-                  onClick={() => void remove(draft)}
+                  onClick={() => {
+                    setPending(null);
+                    setRemoving(draft);
+                  }}
                 >
                   <Trash2 size={14} />
                 </Button>
               </div>
             );
           })}
+          {removing && (
+            <div className="task-draft-confirm" role="alertdialog">
+              <p>
+                下書き「{taskDraftLabel(removing.fields)}
+                」を削除しますか？元に戻せません。
+              </p>
+              <div className="form-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRemoving(null)}
+                >
+                  やめる
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={disabled || busy}
+                  onClick={() => {
+                    void remove(removing);
+                    setRemoving(null);
+                  }}
+                >
+                  削除する
+                </Button>
+              </div>
+            </div>
+          )}
           {pending && (
             <div className="task-draft-confirm" role="alertdialog">
               <p>
