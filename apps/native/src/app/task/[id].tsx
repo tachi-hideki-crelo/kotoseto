@@ -422,7 +422,15 @@ function TaskEditor({
           description,
           status,
           priority,
-          assigneeId,
+          // Only someone in the project the draft is saved with.
+          assigneeId:
+            assigneeId &&
+            snapshot?.people.some(
+              (person) =>
+                person.projectId === project?.id && person.id === assigneeId,
+            )
+              ? assigneeId
+              : null,
           startDate,
           startTime,
           dueDate,

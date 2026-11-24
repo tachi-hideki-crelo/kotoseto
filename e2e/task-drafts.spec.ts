@@ -208,7 +208,16 @@ test("deleting a draft asks first", async ({ page }) => {
   await dialog
     .getByRole("button", { name: `下書き「${title}」を削除`, exact: true })
     .click();
-  // A failed deletion keeps the question open, so deleting again is one press.
+  // Another device changes the draft while this one is asked about it.
+  await client().drafts.save({
+    id: draft.id,
+    version: draft.version,
+    projectId: "project-web",
+    fields: { ...draft.fields, description: "ほかの端末で書き足し" },
+    operationId: crypto.randomUUID(),
+  });
+  // A failed deletion keeps the question open, now about the version listed,
+  // so deleting again is one press and succeeds.
   await page.route("**/api/rpc/drafts/delete", (route) => route.abort());
   await dialog.getByRole("button", { name: "削除する", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();

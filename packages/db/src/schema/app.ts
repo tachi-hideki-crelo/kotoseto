@@ -229,7 +229,8 @@ export const personalNotes = sqliteTable(
 );
 // Unfinished new tasks a person saved to come back to, on any of their
 // devices. Only the form's text and choices are kept, never attachments.
-// project_id has no foreign key: a draft outlives a project it was aimed at.
+// A deleted project's drafts keep their input and lose the project
+// (project_id ON DELETE SET NULL).
 export const taskDrafts = sqliteTable(
   "task_drafts",
   {
@@ -237,7 +238,6 @@ export const taskDrafts = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    // A deleted project's drafts keep their input and lose the project.
     projectId: text("project_id").references(() => projects.id, {
       onDelete: "set null",
     }),

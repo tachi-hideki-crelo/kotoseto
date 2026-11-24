@@ -71,8 +71,12 @@ export function TaskDraftPanel({
       // Reload first: loading clears the message. The question stays open
       // while the draft is still there, so deleting again is one press away.
       const listed = await load();
-      if (listed && !listed.some((item) => item.id === draft.id))
-        setRemoving(null);
+      if (listed) {
+        // Changed elsewhere meanwhile: ask about the version now listed, so
+        // deleting again does not fail on the old one.
+        const current = listed.find((item) => item.id === draft.id);
+        setRemoving(current ?? null);
+      }
       setError(errorMessage(cause));
     } finally {
       setBusy(false);

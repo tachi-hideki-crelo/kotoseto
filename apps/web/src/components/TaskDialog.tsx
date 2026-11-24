@@ -212,7 +212,14 @@ export default function TaskDialog({
       description,
       status,
       priority,
-      assigneeId: assignee || null,
+      // Only someone in the project the draft is saved with.
+      assigneeId:
+        assignee &&
+        snapshot.people.some(
+          (person) => person.projectId === project && person.id === assignee,
+        )
+          ? assignee
+          : null,
       startDate: start.date,
       startTime: start.time,
       dueDate: due.date,
