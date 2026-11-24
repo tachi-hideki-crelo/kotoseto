@@ -33,7 +33,8 @@ describe("opening a saved draft in the task editor", () => {
     ).toBe("loading");
     expect(draftRouteState({ ...base, userId: null, loaded: null })).toEqual({
       kind: "error",
-      message: "下書きを開くには、ログインしてください。",
+      message:
+        "下書きを開くには、ログインしてください。ログインすると、この画面で自動的に開きます。",
       gone: false,
       retry: false,
     });

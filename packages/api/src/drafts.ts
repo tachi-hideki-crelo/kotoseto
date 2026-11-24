@@ -222,10 +222,13 @@ export async function saveDraft(
   return asWritten(await readDraft(ctx, result.id), 1, input.fields, now);
 }
 
-// The draft as this save left it. Another device may have changed it again
-// since; the version written stays the client's base, so its next save meets
-// that change as a conflict (and keeps its input as a new draft) instead of
-// overwriting it unseen.
+// The draft as a replayed save left it. Another device may have changed it
+// again since; the version written stays the client's base, so its next save
+// meets that change as a conflict (and keeps its input as a new draft) instead
+// of overwriting it unseen. Only the client's own input and version are put
+// back: the project and creation time are the stored ones, since the project
+// this save kept (after its membership check) is no longer known here, and the
+// client uses the answer only for its id and version.
 export function asWritten(
   draft: TaskDraft,
   version: number,

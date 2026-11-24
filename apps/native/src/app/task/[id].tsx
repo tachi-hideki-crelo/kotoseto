@@ -854,7 +854,9 @@ function TaskEditor({
   );
   // Opening a draft replaces this form, so a form made from a chat post would
   // lose its link to the post; the list is only offered without one.
-  const draftsOffered = !editing && !params.sourceMessageId;
+  // Drafts are read from the server, so not while offline or read-only.
+  const draftsOffered =
+    !editing && !params.sourceMessageId && workspace.editable;
   return (
     <SafeAreaView style={styles.page} edges={safeEdges}>
       <View style={styles.header}>

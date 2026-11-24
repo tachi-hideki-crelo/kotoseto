@@ -157,7 +157,7 @@ function consumeDraftStatement(ctx: Context, draftId: string) {
 function usedUpDraft(results: D1Result[]) {
   return results.some((result) =>
     (result.results as Array<Record<string, unknown>> | undefined)?.some(
-      (row) => "consumedDraftId" in row,
+      (row) => row && "consumedDraftId" in row,
     ),
   );
 }
@@ -945,7 +945,13 @@ export async function createTask(
         input,
         guard,
         { id: existing.id, reused: true },
-        [],
+        // Not reached with a draft today (memos are converted without one),
+        // but a draft named here is used up like on any creation.
+        input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
+        false,
+        (results) => {
+          if (usedUpDraft(results)) notify(ctx, `user:${ctx.user.id}`);
+        },
       );
     }
   }
@@ -1197,7 +1203,11 @@ export async function createTask(
           input,
           guard,
           { id: existing.id, reused: true },
-          [],
+          input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
+          false,
+          (results) => {
+            if (usedUpDraft(results)) notify(ctx, `user:${ctx.user.id}`);
+          },
         );
       }
     }

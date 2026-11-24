@@ -52,7 +52,8 @@ export function draftRouteState<T>({
   if (!userId)
     return {
       kind: "error",
-      message: "下書きを開くには、ログインしてください。",
+      message:
+        "下書きを開くには、ログインしてください。ログインすると、この画面で自動的に開きます。",
       gone: false,
       retry: false,
     };
