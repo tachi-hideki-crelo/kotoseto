@@ -101,7 +101,10 @@ async function fillPlan(
 }
 
 // Removes copies of a move that did not commit (they are still ready=0), so
-// they do not count against the new host until the daily cleanup.
+// they do not count against the new host until the daily cleanup. A copy of
+// a move that did commit is ready=1 and is never touched here. An object
+// whose R2 delete fails, or that a failed put left behind, has no row
+// pointing at it any more and is left for the daily cleanup of unlinked files.
 export async function discardCopies(ctx: Context, plan: AttachmentMovePlan) {
   for (const { to: id } of plan.copies) {
     try {
