@@ -102,20 +102,29 @@ export default function TaskEditorRoute() {
   }, [draftId]);
   // The draft's project and assignee are checked against the workspace, so
   // wait for it as well before the form takes its starting values.
-  // An error is shown even before the workspace arrives.
-  if (draftId && (loaded?.id !== draftId || (!workspace.data && loaded.draft)))
+  // An error is shown even before the workspace arrives, and so is a
+  // workspace that failed to load, instead of waiting without end.
+  const workspaceFailed =
+    !workspace.data && !workspace.loading && Boolean(workspace.error);
+  if (
+    draftId &&
+    (loaded?.id !== draftId ||
+      (!workspace.data && loaded.draft && !workspaceFailed))
+  )
     return (
       <SafeAreaView style={styles.center}>
         <ActivityIndicator color={colors.foreground} />
         <Text style={styles.note}>下書きを読み込んでいます</Text>
       </SafeAreaView>
     );
-  if (draftId && !loaded?.draft)
+  if (draftId && (!loaded?.draft || workspaceFailed))
     return (
       <SafeAreaView style={styles.center}>
         <Text style={styles.error}>
           {loaded?.error ??
-            "下書きが見つかりません。削除された可能性があります。"}
+            (loaded?.draft
+              ? (workspace.error ?? "")
+              : "下書きが見つかりません。削除された可能性があります。")}
         </Text>
         <Pressable onPress={() => router.back()}>
           <Text style={styles.link}>戻る</Text>
@@ -241,11 +250,11 @@ function TaskEditor({
     (!editing && requestedPriority.success ? requestedPriority.data : "none");
   const initialAssigneeId =
     kept?.assigneeId !== undefined
-      ? // Only someone in the draft's project stays assigned.
+      ? // Only someone in the project the draft opens in stays assigned.
         kept.assigneeId &&
         snapshot?.people.some(
           (person) =>
-            person.projectId === draftProject && person.id === kept.assigneeId,
+            person.projectId === projectId && person.id === kept.assigneeId,
         )
         ? kept.assigneeId
         : null
@@ -340,15 +349,20 @@ function TaskEditor({
       navigation.dispatch(data.action);
       return;
     }
+    // A file still uploading cannot go into a draft; finish or cancel it first.
+    const canDraft = workspace.editable && !uploading;
     Alert.alert(
       "未保存の変更",
-      `入力した内容を保存せずにタスクの作成をやめますか？下書きに保存すると、あとで続きを書けます。${
-        files.length ? "添付ファイルは下書きに保存されません。" : ""
+      `入力した内容を保存せずにタスクの作成をやめますか？${
+        canDraft
+          ? `下書きに保存すると、あとで続きを書けます。${
+              files.length ? "添付ファイルは下書きに保存されません。" : ""
+            }`
+          : ""
       }`,
       [
         { text: "編集を続ける", style: "cancel" },
-        // A file still uploading cannot go into a draft; finish or cancel it first.
-        ...(workspace.editable && !uploading
+        ...(canDraft
           ? [
               {
                 text: "下書きに保存",
@@ -743,6 +757,9 @@ function TaskEditor({
   const members = snapshot.people.filter(
     (person) => person.projectId === (destination ?? project).id,
   );
+  // Opening a draft replaces this form, so a form made from a chat post would
+  // lose its link to the post; the list is only offered without one.
+  const draftsOffered = !editing && !params.sourceMessageId;
   return (
     <SafeAreaView style={styles.page} edges={safeEdges}>
       <View style={styles.header}>
@@ -752,7 +769,7 @@ function TaskEditor({
         <Text style={styles.heading}>
           {editing ? "タスクを編集" : "タスクを作成"}
         </Text>
-        {editing ? (
+        {!draftsOffered ? (
           <View style={{ width: 35 }} />
         ) : (
           <Pressable
@@ -764,7 +781,7 @@ function TaskEditor({
           </Pressable>
         )}
       </View>
-      {!editing && (
+      {draftsOffered && (
         <TaskDraftList
           visible={draftsOpen}
           projects={snapshot.projects}

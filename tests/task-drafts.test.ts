@@ -28,6 +28,17 @@ describe("task draft fields", () => {
     expect(
       taskDraftFields({ ...form, dueTime: "1", startDate: "2026-1" }),
     ).toMatchObject({ dueTime: "", startDate: "", startTime: "" });
+    // A date that is not on the calendar is dropped, with its time.
+    expect(taskDraftFields({ ...form, dueDate: "2026-02-30" })).toMatchObject({
+      dueDate: "",
+      dueTime: "",
+    });
+    expect(
+      taskDraftFieldsSchema.safeParse({
+        ...taskDraftFields(form),
+        startDate: "2026-13-45",
+      }).success,
+    ).toBe(false);
     // A time without its date is dropped with it.
     expect(
       taskDraftFields({ ...form, dueDate: "", dueTime: "18:00" }).dueTime,

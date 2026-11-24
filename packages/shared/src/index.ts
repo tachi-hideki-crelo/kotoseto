@@ -229,7 +229,13 @@ export type TaskCreationFields = z.infer<typeof taskCreationSchema>;
 // "YYYY-MM-DD" and times "HH:mm" in Japan time, or "" when not set.
 // Attachments are not kept: unlinked uploads are removed after a day.
 export const TASK_DRAFT_LIMIT = 50;
-const draftDateSchema = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/);
+// "" or a date that exists on the calendar, like a task's dates.
+const draftDateSchema = z
+  .string()
+  .refine(
+    (v) => v === "" || dateOnlySchema.safeParse(v).success,
+    "有効な日付を指定してください",
+  );
 const draftTimeSchema = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d)?$/);
 export const taskDraftFieldsSchema = z
   .object({
