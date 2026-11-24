@@ -5114,14 +5114,17 @@ describe("moving a task to another project", () => {
       sourceMessageId: message.id,
       operationId: op(),
     });
-    await owner.tasks.update({
+    const input = {
       ...defaults,
       attachmentIds: [fileId],
       id: created.id,
       version: 1,
       projectId: "project-team",
       operationId: op(),
-    });
+    };
+    const moved = await owner.tasks.update(input);
+    // A retry after a lost response replays even though the shared file stayed behind.
+    expect(await owner.tasks.update(input)).toEqual(moved);
     const { task, attachments } = await owner.tasks.get({ id: created.id });
     expect(task.projectId).toBe("project-team");
     // The post's project keeps the post: the task no longer points at it.
@@ -5138,6 +5141,52 @@ describe("moving a task to another project", () => {
       (file) => file.id === fileId,
     );
     expect(post.map((file) => file.targetType)).toEqual(["message"]);
+  });
+
+  it("removes the copies of a move that loses to another edit", async () => {
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "競合する移動の元の投稿",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      operationId: op(),
+    });
+    await member.tasks.update({
+      ...defaults,
+      title: "先に保存された変更",
+      attachmentIds: [fileId],
+      id: created.id,
+      version: 1,
+      operationId: op(),
+    });
+    const count = async () =>
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM attachments WHERE project_id='project-brand' AND hash=(SELECT hash FROM attachments WHERE id=?)",
+          )
+          .bind(fileId)
+          .first<{ count: number }>()
+      )?.count;
+    const before = await count();
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        attachmentIds: [fileId],
+        id: created.id,
+        version: 1,
+        projectId: "project-brand",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await count()).toBe(before);
   });
 
   it("refuses a project the user is not in and an assignee who is not in it", async () => {

@@ -42,7 +42,12 @@ import {
   profilePersonJoins,
   readProfile,
 } from "./profile";
-import { moveGuard, moveStatements, planAttachmentMove } from "./task-move";
+import {
+  discardCopies,
+  moveGuard,
+  moveStatements,
+  planAttachmentMove,
+} from "./task-move";
 
 export const taskColumns =
   "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt, recurring_task_id AS recurringTaskId, recurring_occurrence AS recurringOccurrence";
@@ -1175,17 +1180,19 @@ export async function updateTask(
   },
 ) {
   const previous = await taskForUser(ctx, input.id);
-  const projectId = input.projectId ?? previous.projectId;
-  const moving = projectId !== previous.projectId;
-  if (moving) {
+  // A move that already committed (its response lost) is replayed before any
+  // check: the task and its copied attachments are in the new project now.
+  if (input.projectId) {
     const prior = await replayOperation<{ id: string; version: number }>(
       ctx,
       "task.update",
       input,
     );
     if (prior) return prior;
-    await member(ctx, projectId);
   }
+  const projectId = input.projectId ?? previous.projectId;
+  const moving = projectId !== previous.projectId;
+  if (moving) await member(ctx, projectId);
   const startDate =
     input.startDate === undefined
       ? (previous.startDate ?? null)
@@ -1321,7 +1328,10 @@ export async function updateTask(
         : []),
     ],
     true,
-  );
+  ).catch(async (error: unknown) => {
+    if (plan) await discardCopies(ctx, plan);
+    throw error;
+  });
   if (moving) {
     notify(ctx, projectId);
     queueCalendarProject(ctx, projectId);

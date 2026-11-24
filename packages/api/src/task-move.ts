@@ -48,6 +48,23 @@ export async function planAttachmentMove(
     movedBytes: 0,
     copies: [],
   };
+  try {
+    await fillPlan(ctx, plan, taskId, from, to, attachmentIds);
+  } catch (error) {
+    await discardCopies(ctx, plan);
+    throw error;
+  }
+  return plan;
+}
+
+async function fillPlan(
+  ctx: Context,
+  plan: AttachmentMovePlan,
+  taskId: string,
+  from: string,
+  to: string,
+  attachmentIds: string[],
+) {
   for (const id of attachmentIds) {
     const file = await sql(
       ctx,
@@ -71,16 +88,34 @@ export async function planAttachmentMove(
       plan.movedBytes += file.size;
       continue;
     }
-    const copy = await copyAttachment(ctx, file, to);
-    plan.ids.push(copy);
-    plan.copies.push({ from: id, to: copy });
+    await copyAttachment(ctx, file, to, (copy) => {
+      plan.ids.push(copy);
+      plan.copies.push({ from: id, to: copy });
+    });
   }
   if (plan.movedBytes > 0 && !(await fitsDestination(ctx, from, to, plan)))
     throw new ORPCError("FORBIDDEN", {
       message:
         "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません",
     });
-  return plan;
+}
+
+// Removes copies of a move that did not commit (they are still ready=0), so
+// they do not count against the new host until the daily cleanup.
+export async function discardCopies(ctx: Context, plan: AttachmentMovePlan) {
+  for (const { to: id } of plan.copies) {
+    try {
+      const row = await sql(
+        ctx,
+        "DELETE FROM attachments WHERE id=? AND ready=0 RETURNING object_key AS objectKey",
+        id,
+      ).first<{ objectKey: string }>();
+      if (row) await ctx.env.FILES.delete(row.objectKey);
+    } catch {
+      // Left for the daily cleanup of unlinked attachments.
+      console.warn(JSON.stringify({ event: "task_move_copy_cleanup_failed" }));
+    }
+  }
 }
 
 // Bytes changing project only count against the new host when the host differs.
@@ -103,10 +138,16 @@ async function fitsDestination(
   );
 }
 
-async function copyAttachment(ctx: Context, file: Stored, to: string) {
+async function copyAttachment(
+  ctx: Context,
+  file: Stored,
+  to: string,
+  // Called as soon as the copy is reserved, so a later failure can remove it.
+  reserved: (id: string) => void,
+) {
   const id = crypto.randomUUID();
   const key = `projects/${to}/${id}`;
-  const reserved = await sql(
+  const reservation = await sql(
     ctx,
     `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE ${hostOf} IS NOT NULL AND ${hostUsageSql(hostOf)}+?<=${hostLimitSql(hostOf)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)`,
     id,
@@ -128,13 +169,12 @@ async function copyAttachment(ctx: Context, file: Stored, to: string) {
     to,
     ctx.user.id,
   ).run();
-  if (!reserved.meta.changes)
+  if (!reservation.meta.changes)
     throw new ORPCError("FORBIDDEN", {
       message:
         "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません",
     });
-  // A failure from here on leaves an unlinked reservation, which the daily
-  // cleanup removes together with any object written for it.
+  reserved(id);
   const source = await ctx.env.FILES.get(file.objectKey);
   if (!source)
     throw new ORPCError("NOT_FOUND", {
@@ -143,7 +183,6 @@ async function copyAttachment(ctx: Context, file: Stored, to: string) {
   await ctx.env.FILES.put(key, source.body, {
     httpMetadata: { contentType: file.mime },
   });
-  return id;
 }
 
 // Statements run with the task update when it changes project.
