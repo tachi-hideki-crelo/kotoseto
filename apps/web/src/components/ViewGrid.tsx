@@ -21,7 +21,13 @@ import {
   type ViewConfig,
 } from "@taskroom/shared";
 import { GripVertical } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { TaskCalendarDragProvider } from "./TaskCalendarDrag";
 
@@ -155,6 +161,8 @@ export default function ViewGrid({
     live.current.rendering = false;
     followRef.current();
   }, [order]);
+  // Leaving the page mid-drag still takes the pointer listeners away.
+  useEffect(() => () => stopTracking.current?.(), []);
   const clear = () => {
     stopTracking.current?.();
     stopTracking.current = null;
