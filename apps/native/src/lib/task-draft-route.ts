@@ -44,7 +44,11 @@ export function draftRouteState<T>({
   workspace: { hasData: boolean; loading: boolean; error: string | null };
 }): DraftRouteState {
   if (!draftId) return { kind: "none" };
-  if (sessionPending) return { kind: "loading" };
+  const key = draftLoadKey(draftId, userId);
+  // A session checked again while the draft is open keeps the form (and
+  // what was typed); only a draft not loaded yet waits for the session.
+  const loadedHere = Boolean(loaded && key && loaded.key === key);
+  if (sessionPending && !loadedHere) return { kind: "loading" };
   if (!userId)
     return {
       kind: "error",
@@ -52,7 +56,6 @@ export function draftRouteState<T>({
       gone: false,
       retry: false,
     };
-  const key = draftLoadKey(draftId, userId);
   if (!loaded || loaded.key !== key) return { kind: "loading" };
   if (loaded.error)
     return {

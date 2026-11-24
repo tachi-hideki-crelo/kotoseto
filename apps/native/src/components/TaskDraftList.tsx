@@ -26,6 +26,7 @@ export function TaskDraftList({
   projects,
   editable,
   uploading,
+  saving,
   currentDraftId,
   onClose,
   onOpen,
@@ -36,6 +37,9 @@ export function TaskDraftList({
   // A file still uploading would be lost on leaving, so no draft opens
   // until it finishes.
   uploading: boolean;
+  // The editor is saving: opening another draft now would replace the form
+  // under that save.
+  saving: boolean;
   // The draft already open in the editor, which is not offered again.
   currentDraftId?: string;
   onClose: () => void;
@@ -125,7 +129,7 @@ export function TaskDraftList({
                 accessibilityRole="button"
                 accessibilityLabel={`下書き「${taskDraftLabel(draft.fields)}」の続きを書く`}
                 // Opening fetches the draft, which needs the connection.
-                disabled={!editable || busy || uploading}
+                disabled={!editable || busy || uploading || saving}
                 onPress={() => onOpen(draft)}
                 style={styles.open}
               >

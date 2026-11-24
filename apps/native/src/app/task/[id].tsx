@@ -1,6 +1,5 @@
 import {
   type Attachment,
-  draftSaveFailure,
   idSchema,
   PRIORITY_LABELS,
   type Priority,
@@ -13,7 +12,6 @@ import {
   type TaskDraft,
   taskCreationSchema,
   taskDraftFields,
-  taskDraftVersionKey,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
@@ -44,6 +42,7 @@ import {
   deadlineInput,
   deadlineTimeInput,
 } from "../../lib/deadline-input";
+import { saveDraftKeepingInput } from "../../lib/draft-save";
 import { ipadContentWidth } from "../../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
@@ -238,7 +237,18 @@ function TaskEditor({
   const [chosenProjectId, setChosenProjectId] = useState(
     draftProject ?? params.projectId,
   );
-  const choices = projectChoices(snapshot?.projects ?? [], params.projectIds);
+  const viewChoices = projectChoices(
+    snapshot?.projects ?? [],
+    params.projectIds,
+  );
+  // A draft's own project stays choosable even outside the view's list.
+  const draftChoice = snapshot?.projects.find(
+    (item) => item.id === draftProject,
+  );
+  const choices =
+    draftChoice && !viewChoices.some((item) => item.id === draftChoice.id)
+      ? [...viewChoices, draftChoice]
+      : viewChoices;
   const projectId = editorProjectId({
     taskProjectId: task?.projectId,
     sourceProjectId: source?.projectId,
@@ -491,77 +501,17 @@ function TaskEditor({
           completionNotificationsEnabled: completionNotificationOverride,
         }),
       };
-      const { id: _id, version: _version, ...fresh } = input;
-      let separate = false;
-      // Keeps this input as a new draft, under its own operation so a retry
-      // never makes a third one.
-      const saveFresh = async () => {
-        pendingFallback.current = operationFor(
-          pendingFallback.current,
-          fresh,
-          Crypto.randomUUID,
-        );
-        let result: TaskDraft;
-        try {
-          result = await api.drafts.save({
-            ...fresh,
-            operationId: pendingFallback.current.id,
-          });
-        } catch (cause) {
-          // A resent fallback replayed a draft deleted since: save it once
-          // more under a new operation, as for the main save.
-          if (draftSaveFailure(cause, false) !== "retry") throw cause;
-          pendingFallback.current = operationFor(
-            null,
-            fresh,
-            Crypto.randomUUID,
-          );
-          result = await api.drafts.save({
-            ...fresh,
-            operationId: pendingFallback.current.id,
-          });
-        }
-        pendingFallback.current = null;
-        staleRecord.current = null;
-        separate = true;
-        return result;
-      };
-      let saved: TaskDraft;
-      if (
-        draftRecord &&
-        staleRecord.current === taskDraftVersionKey(draftRecord)
-      )
-        // Already known to be changed elsewhere: no need to ask again.
-        saved = await saveFresh();
-      else {
-        pendingDraft.current = operationFor(
-          pendingDraft.current,
-          input,
-          Crypto.randomUUID,
-        );
-        try {
-          saved = await api.drafts.save({
-            ...input,
-            operationId: pendingDraft.current.id,
-          });
-        } catch (cause) {
-          const failure = draftSaveFailure(cause, Boolean(draftRecord));
-          if (failure === "fail") throw cause;
-          if (failure === "retry") {
-            // The replayed draft is gone: save under a new operation.
-            pendingDraft.current = operationFor(null, input, Crypto.randomUUID);
-            saved = await api.drafts.save({
-              ...input,
-              operationId: pendingDraft.current.id,
-            });
-          } else {
-            if (draftRecord)
-              staleRecord.current = taskDraftVersionKey(draftRecord);
-            saved = await saveFresh();
-          }
-        }
-      }
-      pendingDraft.current = null;
+      const { saved, separate } = await saveDraftKeepingInput({
+        input,
+        record: draftRecord,
+        memory: {
+          pending: pendingDraft,
+          fallback: pendingFallback,
+          stale: staleRecord,
+        },
+        save: (request) => api.drafts.save(request),
+        newId: Crypto.randomUUID,
+      });
       setDraftRecord(saved);
       return separate ? "separate" : "saved";
     } catch (cause) {
@@ -909,6 +859,7 @@ function TaskEditor({
           projects={snapshot.projects}
           editable={workspace.editable}
           uploading={uploading}
+          saving={busy}
           currentDraftId={draftRecord?.id}
           onClose={() => setDraftsOpen(false)}
           onOpen={(next) => {

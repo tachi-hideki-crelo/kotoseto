@@ -601,6 +601,7 @@ export default function TaskDialog({
             projects={snapshot.projects}
             disabled={disabled}
             uploading={uploading}
+            saving={busy}
             unsaved={unsaved}
             currentDraftId={draftRecord?.id}
             onOpen={openDraft}

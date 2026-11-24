@@ -39,6 +39,16 @@ describe("opening a saved draft in the task editor", () => {
     });
   });
 
+  it("keeps an open draft while the session is checked again", () => {
+    expect(
+      draftRouteState({
+        ...base,
+        sessionPending: true,
+        loaded: { key, draft: {} },
+      }).kind,
+    ).toBe("ready");
+  });
+
   it("never uses a draft loaded for someone else", () => {
     const other = { key: draftLoadKey("draft-1", "user-2") ?? "", draft: {} };
     expect(draftRouteState({ ...base, loaded: other }).kind).toBe("loading");

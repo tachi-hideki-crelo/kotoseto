@@ -144,6 +144,19 @@ export async function projectHost(ctx: Context, projectId: string) {
 // its version (a finished draft is always removed, even one added to on another
 // device), and a draft already gone is no error. Only the person's own draft
 // can be named.
+// Whether the person still has this draft, so that using it up is worth
+// telling their other apps about.
+async function ownDraftExists(ctx: Context, draftId: string | undefined) {
+  if (!draftId) return false;
+  return Boolean(
+    await sql(
+      ctx,
+      "SELECT 1 FROM task_drafts WHERE id=? AND user_id=?",
+      draftId,
+      ctx.user.id,
+    ).first(),
+  );
+}
 function consumeDraftStatement(ctx: Context, draftId: string) {
   return sql(
     ctx,
@@ -940,7 +953,7 @@ export async function createTask(
   }
   await member(ctx, input.projectId);
   await validateAssignee(ctx, input.projectId, input.assigneeId);
-  function reuseMessageTask(taskId: string) {
+  async function reuseMessageTask(taskId: string) {
     const guard = projectGuard(ctx, input.projectId);
     guard.query +=
       " AND EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=? AND source_message_id=?)";
@@ -956,7 +969,9 @@ export async function createTask(
       { id: taskId, reused: true },
       input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
       false,
-      input.draftId ? () => notify(ctx, `user:${ctx.user.id}`) : undefined,
+      (await ownDraftExists(ctx, input.draftId))
+        ? () => notify(ctx, `user:${ctx.user.id}`)
+        : undefined,
     );
   }
   let attachmentIds = input.attachmentIds;
@@ -1059,7 +1074,9 @@ export async function createTask(
     // Converting a memo changes the memo (it moves to the top of the memo
     // widget); finishing a draft removes it. Both are this person's own lists,
     // told only when this call made the change, not when it replays one.
-    const changesOwnData = Boolean(input.sourceNoteId || input.draftId);
+    const changesOwnData = Boolean(
+      input.sourceNoteId || (await ownDraftExists(ctx, input.draftId)),
+    );
     const result = await atomic(
       ctx,
       input.sourceNoteId ? "note.convert" : "task.create",

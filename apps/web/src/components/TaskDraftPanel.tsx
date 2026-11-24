@@ -15,6 +15,7 @@ export function TaskDraftPanel({
   projects,
   disabled,
   uploading,
+  saving,
   unsaved,
   currentDraftId,
   onOpen,
@@ -24,6 +25,9 @@ export function TaskDraftPanel({
   // A file still uploading would land in the form after the draft replaced
   // it, so no draft opens until it finishes.
   uploading: boolean;
+  // The dialog is saving: opening a draft now would replace the form under
+  // that save.
+  saving: boolean;
   unsaved: boolean;
   currentDraftId?: string;
   onOpen: (draft: TaskDraft) => void;
@@ -134,7 +138,7 @@ export function TaskDraftPanel({
                 <button
                   type="button"
                   className="task-draft-open"
-                  disabled={disabled || busy || uploading}
+                  disabled={disabled || busy || uploading || saving}
                   onClick={() => {
                     setRemoving(null);
                     if (unsaved) setPending(draft);
@@ -215,7 +219,7 @@ export function TaskDraftPanel({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={disabled || uploading}
+                  disabled={disabled || uploading || saving}
                   onClick={() => {
                     onOpen(pending);
                     setPending(null);
