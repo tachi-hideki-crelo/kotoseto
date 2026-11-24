@@ -173,15 +173,16 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             : { key: "", label: "", idle, live: true },
         );
       };
-      if (current.ready) showHint();
+      if (!current.ready) return;
       // A point under the header over the list keeps the order it has.
       if (
-        !current.ready ||
         live.measuring ||
         current.point.y <
           (scrollControl.current?.rect.y ?? Number.NEGATIVE_INFINITY)
-      )
+      ) {
+        showHint();
         return;
+      }
       const others = current.targets
         .filter((target) => target.key !== current.item.key)
         .map((target) => ({
