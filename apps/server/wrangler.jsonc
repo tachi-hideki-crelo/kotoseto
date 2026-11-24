@@ -22,7 +22,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.54\",\"versionCode\":55,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.54/e47bfbb51bfc98ec6032e40ff94d7c5cff1edd5b8efebab0516cac4934795e64.apk\",\"sha256\":\"e47bfbb51bfc98ec6032e40ff94d7c5cff1edd5b8efebab0516cac4934795e64\",\"notes\":\"ビューのタスクは3件までしまって表示し、右側のツマミを押さえて動かすと、しまったまま続きをスクロールして見られるようにしました。広い画面では、ボードの「未着手」「進行中」「完了」を横に並べて表示します。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.55\",\"versionCode\":56,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.55/7c53f7c7c04c241f20b2f52f7571a6fc64a74b788882b90c97f95d2d3cc869a8.apk\",\"sha256\":\"7c53f7c7c04c241f20b2f52f7571a6fc64a74b788882b90c97f95d2d3cc869a8\",\"notes\":\"タスクを下書きに保存して、あとで続きを書けるようにしました（Webと共通です）。作成したタスクのプロジェクトを変更できます。ビューのつまみを大きくし、ドラッグ中はどこへ移動するかを表示します。カレンダーに祝日を表示します。長いメモの入力中に末尾が隠れる問題と、メモの変更がウィジェットにすぐ反映されない問題を直しました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },
