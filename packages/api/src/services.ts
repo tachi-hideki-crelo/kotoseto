@@ -11,6 +11,7 @@ import {
   legacySummaryCards,
   type Message,
   type Notification,
+  OPERATION_REUSED_MESSAGE,
   type Person,
   type Project,
   type RecurrenceRule,
@@ -184,7 +185,7 @@ export function notify(ctx: Context, scope: string) {
       }),
   );
 }
-export const OPERATION_REUSED = "操作IDが別の更新に使用されています";
+export const OPERATION_REUSED = OPERATION_REUSED_MESSAGE;
 export async function replayOperation<T>(
   ctx: Context,
   kind: string,
@@ -1144,7 +1145,8 @@ export async function createTask(
     notify(ctx, input.projectId);
     // Converting a memo changes the memo (it moves to the top of the memo
     // widget); finishing a draft removes it. Both are this person's own lists.
-    if (input.sourceNoteId || input.draftId) notify(ctx, `user:${ctx.user.id}`);
+    const changesOwnData = Boolean(input.sourceNoteId || input.draftId);
+    if (changesOwnData) notify(ctx, `user:${ctx.user.id}`);
     queueCalendarProject(ctx, input.projectId);
     return result;
   } catch (error) {

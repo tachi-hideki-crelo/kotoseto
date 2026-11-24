@@ -208,9 +208,17 @@ test("deleting a draft asks first", async ({ page }) => {
   await dialog
     .getByRole("button", { name: `下書き「${title}」を削除`, exact: true })
     .click();
+  // A failed deletion keeps the question open, so deleting again is one press.
+  await page.route("**/api/rpc/drafts/delete", (route) => route.abort());
+  await dialog.getByRole("button", { name: "削除する", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await page.unroute("**/api/rpc/drafts/delete");
   await dialog.getByRole("button", { name: "削除する", exact: true }).click();
   await expect(
     dialog.locator(".task-draft-open", { hasText: title }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "削除する", exact: true }),
   ).toHaveCount(0);
   expect(
     (await client().drafts.list()).drafts.some((d) => d.id === draft.id),

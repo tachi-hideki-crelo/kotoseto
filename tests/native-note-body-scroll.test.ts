@@ -52,8 +52,11 @@ describe("memo widget freshness", () => {
     expect(service.match(/notifyNotes\(ctx\);/g)).toHaveLength(3);
     // Converting a memo into a task changes the memo too.
     const tasks = readFileSync("packages/api/src/services.ts", "utf8");
-    expect(tasks).toMatch(
-      /if \(input\.sourceNoteId[^)]*\)\s*notify\(ctx, `user:\$\{ctx\.user\.id\}`\);/,
+    expect(tasks).toContain(
+      "const changesOwnData = Boolean(input.sourceNoteId || input.draftId);",
+    );
+    expect(tasks).toContain(
+      "if (changesOwnData) notify(ctx, `user:$" + "{ctx.user.id}`);",
     );
   });
 });

@@ -1,8 +1,12 @@
-import { type Project, type TaskDraft, taskDraftLabel } from "@taskroom/shared";
+import {
+  type Project,
+  type TaskDraft,
+  taskDraftLabel,
+  taskDraftVersionKey,
+} from "@taskroom/shared";
 import { FileClock, LoaderCircle, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { useOperation } from "../lib/workspace";
 import { Button } from "./common";
 
 // The person's saved task drafts, shown inside the new-task dialog. Picking
@@ -31,13 +35,18 @@ export function TaskDraftPanel({
   const [pending, setPending] = useState<TaskDraft | null>(null);
   // A deletion cannot be undone, so it is confirmed first.
   const [removing, setRemoving] = useState<TaskDraft | null>(null);
-  const operation = useOperation();
+  // Each draft's deletion keeps its operation until it succeeds, so a retry
+  // replays it even after other drafts were deleted meanwhile.
+  const deletions = useRef(new Map<string, string>());
   const load = useCallback(async () => {
     setError("");
     try {
-      setDrafts((await api.drafts.list()).drafts);
+      const { drafts: listed } = await api.drafts.list();
+      setDrafts(listed);
+      return listed;
     } catch (cause) {
       setError(errorMessage(cause));
+      return null;
     }
   }, []);
   useEffect(() => {
@@ -46,14 +55,27 @@ export function TaskDraftPanel({
   async function remove(draft: TaskDraft) {
     setBusy(true);
     setError("");
+    const key = taskDraftVersionKey(draft);
+    const operationId = deletions.current.get(key) ?? crypto.randomUUID();
+    deletions.current.set(key, operationId);
     try {
-      const input = { id: draft.id, version: draft.version };
-      await api.drafts.delete({ ...input, operationId: operation(input) });
+      await api.drafts.delete({
+        id: draft.id,
+        version: draft.version,
+        operationId,
+      });
+      deletions.current.delete(key);
+      setRemoving(null);
+      await load();
     } catch (cause) {
+      // Reload first: loading clears the message. The question stays open
+      // while the draft is still there, so deleting again is one press away.
+      const listed = await load();
+      if (listed && !listed.some((item) => item.id === draft.id))
+        setRemoving(null);
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
-      await load();
     }
   }
   const shown = drafts?.filter((draft) => draft.id !== currentDraftId) ?? [];
@@ -97,7 +119,7 @@ export function TaskDraftPanel({
                 <button
                   type="button"
                   className="task-draft-open"
-                  disabled={busy || uploading}
+                  disabled={disabled || busy || uploading}
                   onClick={() => {
                     setRemoving(null);
                     if (unsaved) setPending(draft);
@@ -152,10 +174,7 @@ export function TaskDraftPanel({
                   variant="destructive"
                   size="sm"
                   disabled={disabled || busy}
-                  onClick={() => {
-                    void remove(removing);
-                    setRemoving(null);
-                  }}
+                  onClick={() => void remove(removing)}
                 >
                   削除する
                 </Button>
@@ -181,7 +200,7 @@ export function TaskDraftPanel({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={uploading}
+                  disabled={disabled || uploading}
                   onClick={() => {
                     onOpen(pending);
                     setPending(null);

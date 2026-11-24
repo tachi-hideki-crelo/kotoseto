@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "ace3bd6f-9f70-44e5-b10b-7b2f71750f8f",
+  "id": "99c2eae7-7790-489f-b7f7-3da140d71ab6",
   "prevIds": ["41a9574b-196b-48bb-8ce1-e13d03ac7866"],
   "ddl": [
     {
@@ -3429,6 +3429,17 @@
       "onDelete": "CASCADE",
       "nameExplicit": false,
       "name": "fk_task_drafts_user_id_user_id_fk",
+      "entityType": "fks",
+      "table": "task_drafts"
+    },
+    {
+      "columns": ["project_id"],
+      "tableTo": "projects",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "nameExplicit": false,
+      "name": "fk_task_drafts_project_id_projects_id_fk",
       "entityType": "fks",
       "table": "task_drafts"
     },

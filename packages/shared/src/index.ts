@@ -269,6 +269,12 @@ export interface TaskDraft {
 }
 // The form's current values as draft fields. A half-typed date or time is
 // dropped rather than failing the save: the draft keeps everything else.
+// Cuts to at most `limit` UTF-16 units without splitting a character in two:
+// half of a surrogate pair would not be valid JSON text in the database.
+function cutText(text: string, limit: number) {
+  const cut = text.slice(0, limit);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
 export function taskDraftFields(form: {
   title: string;
   description: string;
@@ -287,8 +293,8 @@ export function taskDraftFields(form: {
   const time = (value: string) =>
     draftTimeSchema.safeParse(value).success ? value : "";
   return {
-    title: form.title.slice(0, 200),
-    description: form.description.slice(0, 10000),
+    title: cutText(form.title, 200),
+    description: cutText(form.description, 10000),
     status: form.status,
     priority: form.priority,
     assigneeId: form.assigneeId,
@@ -302,25 +308,32 @@ export function taskDraftFields(form: {
     completionNotificationsEnabled: form.completionNotificationsEnabled ?? null,
   };
 }
-// A draft changed or deleted elsewhere cannot be updated; its input is then
-// kept as a new draft instead, so nothing typed is lost.
-export function isStaleDraftError(cause: unknown) {
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "code" in cause &&
-    (cause.code === "CONFLICT" || cause.code === "NOT_FOUND")
-  );
+// The answer to an operation ID already used for another request.
+export const OPERATION_REUSED_MESSAGE = "操作IDが別の更新に使用されています";
+// What a client does when saving a draft fails, so nothing typed is lost:
+// - "fallback": the draft it updates was changed or deleted elsewhere; keep
+//   the input as a new draft instead.
+// - "retry": a resent creation replayed a draft deleted since; the same
+//   operation would replay it again, so save once more under a new one.
+// - "fail": anything else; show the error.
+export type DraftSaveFailure = "fallback" | "retry" | "fail";
+export function draftSaveFailure(
+  cause: unknown,
+  updating: boolean,
+): DraftSaveFailure {
+  if (typeof cause !== "object" || cause === null || !("code" in cause))
+    return "fail";
+  if ("message" in cause && cause.message === OPERATION_REUSED_MESSAGE)
+    return "fail";
+  if (updating)
+    return cause.code === "CONFLICT" || cause.code === "NOT_FOUND"
+      ? "fallback"
+      : "fail";
+  return cause.code === "NOT_FOUND" ? "retry" : "fail";
 }
-// A new draft's save that replayed an earlier creation whose draft has been
-// deleted since: only a new operation can save it again.
-export function isReplayedDraftGone(cause: unknown) {
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "code" in cause &&
-    cause.code === "NOT_FOUND"
-  );
+// One version of one draft, to remember which version was found stale.
+export function taskDraftVersionKey(draft: { id: string; version: number }) {
+  return `${draft.id}:${draft.version}`;
 }
 export function taskDraftLabel(
   fields: Pick<TaskDraftFields, "title" | "description">,

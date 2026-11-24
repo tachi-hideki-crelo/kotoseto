@@ -6,10 +6,12 @@ import {
   taskDraftFieldsSchema,
 } from "@taskroom/shared";
 import type { Context } from "./context";
-import { atomic, notify, rows, sql } from "./services";
+import { atomic, notify, OPERATION_REUSED, rows, sql } from "./services";
 
-// Drafts are personal, like memos: only their owner reads or changes them,
-// whatever projects they name.
+// Drafts are personal, like memos: only their owner reads or changes them.
+// The project a draft names is kept only while its owner is in it: a project
+// the person cannot use is stored and returned as none, and a deleted
+// project's drafts lose it (ON DELETE SET NULL).
 interface DraftRow {
   id: string;
   projectId: string | null;
@@ -22,8 +24,12 @@ interface DraftRow {
 // and control characters are escaped. The table allows 100000 characters,
 // enough for the longest fields even when fully escaped.
 export const TASK_DRAFT_DATA_LIMIT = 100000;
+// The project only while its owner is still in it.
 const draftColumns =
-  "id,project_id AS projectId,data,version,created_at AS createdAt,updated_at AS updatedAt";
+  "id,CASE WHEN EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=task_drafts.project_id AND m.user_id=task_drafts.user_id) THEN project_id END AS projectId,data,version,created_at AS createdAt,updated_at AS updatedAt";
+// The project to store: the one asked for when the person is in it, else none.
+const memberProject =
+  "(SELECT p.id FROM projects p WHERE p.id=? AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.user_id=?))";
 
 function parseData(data: string): unknown {
   try {
@@ -35,6 +41,11 @@ function parseData(data: string): unknown {
 function toDraft(row: DraftRow): TaskDraft {
   // One unreadable row never fails the whole list.
   const parsed = taskDraftFieldsSchema.safeParse(parseData(row.data));
+  if (!parsed.success)
+    // Writes go through the schema, so this means stored data went wrong.
+    console.warn(
+      JSON.stringify({ event: "task_draft_unreadable", id: row.id }),
+    );
   return {
     id: row.id,
     projectId: row.projectId,
@@ -55,7 +66,7 @@ export async function listDrafts(ctx: Context) {
   return { drafts: drafts.map(toDraft) };
 }
 
-async function readDraft(ctx: Context, id: string) {
+export async function readDraft(ctx: Context, id: string) {
   const row = await sql(
     ctx,
     `SELECT ${draftColumns} FROM task_drafts WHERE id=? AND user_id=?`,
@@ -72,8 +83,6 @@ function notifyDrafts(ctx: Context) {
   notify(ctx, `user:${ctx.user.id}`);
 }
 
-// projectId is not checked against membership: the draft is only its owner's,
-// and the editor drops a project the person is no longer in when it opens.
 export async function saveDraft(
   ctx: Context,
   input: {
@@ -105,8 +114,9 @@ export async function saveDraft(
       [
         sql(
           ctx,
-          "UPDATE task_drafts SET project_id=?,data=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=?",
+          `UPDATE task_drafts SET project_id=${memberProject},data=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=?`,
           input.projectId,
+          ctx.user.id,
           data,
           now,
           id,
@@ -130,10 +140,7 @@ export async function saveDraft(
     input.operationId,
     ctx.user.id,
   ).first<{ count: number }>();
-  if ((count?.count ?? 0) >= TASK_DRAFT_LIMIT)
-    throw new ORPCError("BAD_REQUEST", {
-      message: `下書きは${TASK_DRAFT_LIMIT}件までです。使わない下書きを削除してください`,
-    });
+  if ((count?.count ?? 0) >= TASK_DRAFT_LIMIT) throw draftLimitError();
   const id = crypto.randomUUID();
   const result = await atomic(
     ctx,
@@ -147,18 +154,43 @@ export async function saveDraft(
     [
       sql(
         ctx,
-        "INSERT INTO task_drafts(id,user_id,project_id,data,version,created_at,updated_at) VALUES(?,?,?,?,1,?,?)",
+        `INSERT INTO task_drafts(id,user_id,project_id,data,version,created_at,updated_at) VALUES(?,?,${memberProject},?,1,?,?)`,
         id,
         ctx.user.id,
         input.projectId,
+        ctx.user.id,
         data,
         now,
         now,
       ),
     ],
-  );
+  ).catch(async (error) => {
+    // Another save reached the limit first: say so, not a generic conflict.
+    if (
+      error instanceof ORPCError &&
+      error.code === "CONFLICT" &&
+      error.message !== OPERATION_REUSED &&
+      (await draftCount(ctx)) >= TASK_DRAFT_LIMIT
+    )
+      throw draftLimitError();
+    throw error;
+  });
   notifyDrafts(ctx);
   return readDraft(ctx, result.id);
+}
+
+function draftLimitError() {
+  return new ORPCError("BAD_REQUEST", {
+    message: `下書きは${TASK_DRAFT_LIMIT}件までです。使わない下書きを削除してください`,
+  });
+}
+async function draftCount(ctx: Context) {
+  const row = await sql(
+    ctx,
+    "SELECT COUNT(*) AS count FROM task_drafts WHERE user_id=?",
+    ctx.user.id,
+  ).first<{ count: number }>();
+  return row?.count ?? 0;
 }
 
 export async function deleteDraft(

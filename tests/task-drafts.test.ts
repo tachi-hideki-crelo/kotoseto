@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  draftSaveFailure,
+  OPERATION_REUSED_MESSAGE,
   taskDraftFields,
   taskDraftFieldsSchema,
   taskDraftLabel,
+  taskDraftVersionKey,
 } from "../packages/shared/src/index";
 
 const form = {
@@ -72,6 +75,50 @@ describe("task draft fields", () => {
     );
     expect(taskDraftLabel({ title: "", description: " " })).toBe(
       "（無題の下書き）",
+    );
+  });
+});
+
+describe("saving a draft that failed", () => {
+  it("keeps the input as a new draft when the one it updates changed", () => {
+    expect(draftSaveFailure({ code: "CONFLICT" }, true)).toBe("fallback");
+    expect(draftSaveFailure({ code: "NOT_FOUND" }, true)).toBe("fallback");
+  });
+
+  it("saves again under a new operation when a replayed creation is gone", () => {
+    expect(draftSaveFailure({ code: "NOT_FOUND" }, false)).toBe("retry");
+    // The limit or a conflict on a creation is shown as it is.
+    expect(draftSaveFailure({ code: "CONFLICT" }, false)).toBe("fail");
+    expect(draftSaveFailure({ code: "BAD_REQUEST" }, false)).toBe("fail");
+  });
+
+  it("never treats a reused operation as a change elsewhere", () => {
+    expect(
+      draftSaveFailure(
+        { code: "CONFLICT", message: OPERATION_REUSED_MESSAGE },
+        true,
+      ),
+    ).toBe("fail");
+    expect(draftSaveFailure(new Error("network"), true)).toBe("fail");
+    expect(draftSaveFailure(null, true)).toBe("fail");
+  });
+
+  it("names one version of one draft", () => {
+    expect(taskDraftVersionKey({ id: "a", version: 2 })).toBe("a:2");
+  });
+});
+
+describe("cutting long text", () => {
+  it("never splits a character made of two UTF-16 units", () => {
+    const title = `${"あ".repeat(199)}😀`;
+    expect(taskDraftFields({ ...form, title }).title).toBe("あ".repeat(199));
+    expect(
+      taskDraftFieldsSchema.safeParse(taskDraftFields({ ...form, title }))
+        .success,
+    ).toBe(true);
+    const description = `${"a".repeat(9999)}😀`;
+    expect(taskDraftFields({ ...form, description }).description).toBe(
+      "a".repeat(9999),
     );
   });
 });

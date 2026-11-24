@@ -237,7 +237,10 @@ export const taskDrafts = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    projectId: text("project_id"),
+    // A deleted project's drafts keep their input and lose the project.
+    projectId: text("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
     data: text().notNull(),
     version: integer().notNull().default(1),
     createdAt: text("created_at").notNull(),

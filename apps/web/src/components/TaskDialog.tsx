@@ -1,7 +1,6 @@
 import {
   type Attachment,
-  isReplayedDraftGone,
-  isStaleDraftError,
+  draftSaveFailure,
   type Message,
   type Note,
   PRIORITY_LABELS,
@@ -13,6 +12,7 @@ import {
   type TaskDraft,
   taskCreationSchema,
   taskDraftFields,
+  taskDraftVersionKey,
   validDateOnly,
 } from "@taskroom/shared";
 import {
@@ -195,6 +195,9 @@ export default function TaskDialog({
   const operation = useOperation();
   // Its own operation, so a retried fallback save never makes a third draft.
   const fallbackOperation = useOperation();
+  // The draft version found changed elsewhere, so a retry goes straight to
+  // saving the input as a new draft.
+  const staleRecord = useRef<string | null>(null);
   function draftFieldsNow() {
     const split = (mode: string, day: string, dateTime: string) =>
       mode === "time"
@@ -246,28 +249,36 @@ export default function TaskDialog({
         projectId: project || null,
         fields: draftFieldsNow(),
       };
+      const { id: _id, version: _version, ...fresh } = input;
+      // Keeps this input as a new draft, under its own operation so a retry
+      // never makes a third one.
+      const saveFresh = () =>
+        api.drafts.save({ ...fresh, operationId: fallbackOperation(fresh) });
       let separate = false;
-      try {
-        await api.drafts.save({ ...input, operationId: operation(input) });
-      } catch (cause) {
-        if (!draftRecord && isReplayedDraftGone(cause)) {
-          // A resent creation replayed a draft deleted since: the same
-          // operation would replay it again, so save once more as a new one.
-          operation.reset();
-          await api.drafts.save({ ...input, operationId: operation(input) });
-          toast.success(savedMessage(false));
-          onClose();
-          return;
-        }
-        if (!draftRecord || !isStaleDraftError(cause)) throw cause;
-        // Changed or deleted on another device: keep this input as a new draft.
-        const { id: _id, version: _version, ...fresh } = input;
-        await api.drafts.save({
-          ...fresh,
-          operationId: fallbackOperation(fresh),
-        });
+      if (
+        draftRecord &&
+        staleRecord.current === taskDraftVersionKey(draftRecord)
+      ) {
+        // Already known to be changed elsewhere: no need to ask again.
+        await saveFresh();
         separate = true;
-      }
+      } else
+        try {
+          await api.drafts.save({ ...input, operationId: operation(input) });
+        } catch (cause) {
+          const failure = draftSaveFailure(cause, Boolean(draftRecord));
+          if (failure === "fail") throw cause;
+          if (failure === "retry") {
+            // The replayed draft is gone: save under a new operation.
+            operation.reset();
+            await api.drafts.save({ ...input, operationId: operation(input) });
+          } else {
+            if (draftRecord)
+              staleRecord.current = taskDraftVersionKey(draftRecord);
+            await saveFresh();
+            separate = true;
+          }
+        }
       toast.success(savedMessage(separate));
       onClose();
     } catch (cause) {

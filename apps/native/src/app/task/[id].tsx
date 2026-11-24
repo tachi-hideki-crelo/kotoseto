@@ -1,8 +1,7 @@
 import {
   type Attachment,
+  draftSaveFailure,
   idSchema,
-  isReplayedDraftGone,
-  isStaleDraftError,
   PRIORITY_LABELS,
   type Priority,
   prioritySchema,
@@ -13,6 +12,7 @@ import {
   type TaskDraft,
   taskCreationSchema,
   taskDraftFields,
+  taskDraftVersionKey,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
@@ -49,6 +49,12 @@ import {
   useRevealFocusedInput,
 } from "../../lib/keyboard-safe-area";
 import { operationFor, type PendingOperation } from "../../lib/operation";
+import {
+  draftLoadKey,
+  draftRouteState,
+  isNotFound,
+  type LoadedDraft,
+} from "../../lib/task-draft-route";
 import { editorProjectId, projectChoices } from "../../lib/task-project";
 import {
   type FetchedMessage,
@@ -76,15 +82,9 @@ export default function TaskEditorRoute() {
   const { userId } = workspace;
   const { colors, styles } = useThemedStyles(createStyles);
   const draftId = params.id === "new" ? params.draftId : undefined;
-  const [loaded, setLoaded] = useState<{
-    id: string;
-    draft: TaskDraft | null;
-    error?: string;
-  } | null>(null);
+  const [loaded, setLoaded] = useState<LoadedDraft<TaskDraft> | null>(null);
   const { sessionPending } = workspace;
-  // A loaded draft belongs to one person: after an account switch the old one
-  // is never shown while the new person's is fetched.
-  const loadKey = draftId && userId ? `${userId}:${draftId}` : undefined;
+  const loadKey = draftLoadKey(draftId, userId);
   useEffect(() => {
     // Before the session is known (a cold start from a link), the request
     // would be refused; it runs once the session is settled, and again for
@@ -92,57 +92,52 @@ export default function TaskEditorRoute() {
     if (!draftId || !loadKey || sessionPending) return;
     let current = true;
     void api.drafts
-      .list()
-      .then(({ drafts }) => {
-        if (current)
-          setLoaded({
-            id: loadKey,
-            draft: drafts.find((draft) => draft.id === draftId) ?? null,
-          });
+      .get({ id: draftId })
+      .then((draft) => {
+        if (current) setLoaded({ key: loadKey, draft });
       })
       .catch((cause) => {
-        if (current)
-          setLoaded({ id: loadKey, draft: null, error: errorMessage(cause) });
+        if (!current) return;
+        if (isNotFound(cause)) setLoaded({ key: loadKey, draft: null });
+        else
+          setLoaded({ key: loadKey, draft: null, error: errorMessage(cause) });
       });
     return () => {
       current = false;
     };
   }, [draftId, loadKey, sessionPending]);
-  // The draft's project and assignee are checked against the workspace, so
-  // wait for it as well before the form takes its starting values.
-  // An error is shown even before the workspace arrives, and so is a
-  // workspace that is no longer loading without data (it failed, or the
-  // device is offline with nothing kept), instead of waiting without end.
-  const workspaceFailed =
-    !workspace.data && !workspace.loading && !sessionPending;
-  // Signed out, the draft is never fetched.
-  const signedOut = !sessionPending && !userId;
-  if (
-    draftId &&
-    !signedOut &&
-    // Without a key the session is still pending.
-    (!loadKey ||
-      loaded?.id !== loadKey ||
-      (!workspace.data && loaded.draft && !workspaceFailed))
-  )
+  const state = draftRouteState({
+    draftId,
+    userId,
+    sessionPending,
+    loaded,
+    workspace: {
+      hasData: Boolean(workspace.data),
+      loading: workspace.loading,
+      error: workspace.error,
+    },
+  });
+  if (state.kind === "loading")
     return (
       <SafeAreaView style={styles.center}>
         <ActivityIndicator color={colors.foreground} />
         <Text style={styles.note}>下書きを読み込んでいます</Text>
       </SafeAreaView>
     );
-  if (draftId && (signedOut || !loaded?.draft || workspaceFailed))
+  if (state.kind === "error")
     return (
       <SafeAreaView style={styles.center}>
-        <Text style={styles.error}>
-          {signedOut
-            ? "下書きを開くには、ログインしてください。"
-            : (loaded?.error ??
-              (loaded?.draft
-                ? (workspace.error ??
-                  "タスクの一覧を読み込めないため、下書きを開けません。通信できる状態でもう一度お試しください。")
-                : "下書きが見つかりません。削除された可能性があります。"))}
-        </Text>
+        <Text style={styles.error}>{state.message}</Text>
+        {state.gone && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.replace({ pathname: "/task/[id]", params: { id: "new" } })
+            }
+          >
+            <Text style={styles.link}>新しいタスクを作成</Text>
+          </Pressable>
+        )}
         <Pressable onPress={() => router.back()}>
           <Text style={styles.link}>戻る</Text>
         </Pressable>
@@ -154,7 +149,7 @@ export default function TaskEditorRoute() {
       params={params}
       // Only the draft this route names; an earlier one is never carried over.
       savedDraft={
-        loadKey && loaded?.id === loadKey
+        state.kind === "ready" && loaded && loaded.key === loadKey
           ? (loaded.draft ?? undefined)
           : undefined
       }
@@ -284,12 +279,15 @@ function TaskEditor({
   const [assigneeId, setAssigneeId] = useState(
     task?.assigneeId ?? initialAssigneeId,
   );
+  // A draft's own deadline, even none, wins over the route's, like its
+  // other fields.
   const initialDueDate =
     deadlineInput(task) ||
-    kept?.dueDate ||
-    (!editing && validCalendarDate(params.dueDate ?? "")
-      ? (params.dueDate ?? "")
-      : "");
+    (kept
+      ? kept.dueDate
+      : !editing && validCalendarDate(params.dueDate ?? "")
+        ? (params.dueDate ?? "")
+        : "");
   const initialDueTime = kept?.dueTime ?? "";
   const initialStartDate = kept?.startDate ?? "";
   const initialStartTime = kept?.startTime ?? "";
@@ -325,6 +323,9 @@ function TaskEditor({
   const pendingDraft = useRef<PendingOperation | null>(null);
   // Its own operation, so a retried fallback save never makes a third draft.
   const pendingFallback = useRef<PendingOperation | null>(null);
+  // The draft version found changed elsewhere, so a retry goes straight to
+  // saving the input as a new draft.
+  const staleRecord = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -430,48 +431,62 @@ function TaskEditor({
           completionNotificationsEnabled: completionNotificationOverride,
         }),
       };
-      pendingDraft.current = operationFor(
-        pendingDraft.current,
-        input,
-        Crypto.randomUUID,
-      );
-      let saved: TaskDraft;
-      try {
-        saved = await api.drafts.save({
-          ...input,
-          operationId: pendingDraft.current.id,
-        });
-      } catch (cause) {
-        if (!draftRecord && isReplayedDraftGone(cause)) {
-          // A resent creation replayed a draft deleted since: the same
-          // operation would replay it again, so save once more as a new one.
-          pendingDraft.current = operationFor(null, input, Crypto.randomUUID);
-          saved = await api.drafts.save({
-            ...input,
-            operationId: pendingDraft.current.id,
-          });
-          pendingDraft.current = null;
-          setDraftRecord(saved);
-          return true;
-        }
-        if (!draftRecord || !isStaleDraftError(cause)) throw cause;
-        // Changed or deleted on another device: keep this input as a new draft.
-        const { id: _id, version: _version, ...fresh } = input;
+      const { id: _id, version: _version, ...fresh } = input;
+      // Keeps this input as a new draft, under its own operation so a retry
+      // never makes a third one.
+      const saveFresh = async () => {
         pendingFallback.current = operationFor(
           pendingFallback.current,
           fresh,
           Crypto.randomUUID,
         );
-        saved = await api.drafts.save({
+        const result = await api.drafts.save({
           ...fresh,
           operationId: pendingFallback.current.id,
         });
         pendingFallback.current = null;
+        staleRecord.current = null;
         // The screen closes next; say why a second draft now exists.
         Alert.alert(
           "新しい下書きとして保存しました",
           "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました。",
         );
+        return result;
+      };
+      let saved: TaskDraft;
+      if (
+        draftRecord &&
+        staleRecord.current === taskDraftVersionKey(draftRecord)
+      )
+        // Already known to be changed elsewhere: no need to ask again.
+        saved = await saveFresh();
+      else {
+        pendingDraft.current = operationFor(
+          pendingDraft.current,
+          input,
+          Crypto.randomUUID,
+        );
+        try {
+          saved = await api.drafts.save({
+            ...input,
+            operationId: pendingDraft.current.id,
+          });
+        } catch (cause) {
+          const failure = draftSaveFailure(cause, Boolean(draftRecord));
+          if (failure === "fail") throw cause;
+          if (failure === "retry") {
+            // The replayed draft is gone: save under a new operation.
+            pendingDraft.current = operationFor(null, input, Crypto.randomUUID);
+            saved = await api.drafts.save({
+              ...input,
+              operationId: pendingDraft.current.id,
+            });
+          } else {
+            if (draftRecord)
+              staleRecord.current = taskDraftVersionKey(draftRecord);
+            saved = await saveFresh();
+          }
+        }
       }
       pendingDraft.current = null;
       setDraftRecord(saved);

@@ -33,7 +33,7 @@ import {
   readCompletionPreference,
   saveCompletionPreference,
 } from "../completion-notifications";
-import { deleteDraft, listDrafts, saveDraft } from "../drafts";
+import { deleteDraft, listDrafts, readDraft, saveDraft } from "../drafts";
 import {
   addFriend,
   getFriend,
@@ -249,6 +249,12 @@ export const appRouter = {
     list: p.handler(({ context }) =>
       runService("draft.list", context, () => listDrafts(context)),
     ),
+    // One draft, to continue it without fetching the whole list.
+    get: p
+      .input(z.object({ id: idSchema }))
+      .handler(({ context, input }) =>
+        runService("draft.get", context, () => readDraft(context, input.id)),
+      ),
     save: p
       .input(
         z

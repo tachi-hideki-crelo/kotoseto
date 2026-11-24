@@ -10,7 +10,7 @@ import {
   type CompletedTaskVisibility,
   DEFAULT_LAYOUT,
   DEFAULT_SUMMARY_CARDS,
-  isReplayedDraftGone,
+  draftSaveFailure,
   MAX_FILE_SIZE,
   type SummaryCard,
   tokyoDate,
@@ -5581,7 +5581,7 @@ describe("task drafts", () => {
     });
     const error = await outsider.drafts.save(input).catch((cause) => cause);
     expect(error).toMatchObject({ code: "NOT_FOUND" });
-    expect(isReplayedDraftGone(error)).toBe(true);
+    expect(draftSaveFailure(error, false)).toBe("retry");
     const again = await outsider.drafts.save({ ...input, operationId: op() });
     expect(again.id).not.toBe(draft.id);
     await outsider.drafts.delete({
@@ -5589,6 +5589,97 @@ describe("task drafts", () => {
       version: again.version,
       operationId: op(),
     });
+  });
+
+  it("keeps a draft's project only while its owner is in it, and lets only the owner fetch it", async () => {
+    // A project the person is not in is stored as none.
+    const elsewhere = await outsider.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    expect(elsewhere.projectId).toBeNull();
+    const project = `draft-project-${crypto.randomUUID()}`;
+    await db
+      .prepare(
+        "INSERT INTO projects(id,workspace_id,name,color,created_at) VALUES(?,'workspace-main','下書きの検証','#123456',?)",
+      )
+      .bind(project, new Date().toISOString())
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-owner','member')",
+      )
+      .bind(project)
+      .run();
+    const draft = await owner.drafts.save({
+      projectId: project,
+      fields,
+      operationId: op(),
+    });
+    expect(draft.projectId).toBe(project);
+    expect(await owner.drafts.get({ id: draft.id })).toMatchObject({
+      id: draft.id,
+      projectId: project,
+    });
+    // Someone else's draft is not found, as if it did not exist.
+    await expect(member.drafts.get({ id: draft.id })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    // Leaving the project hides it from the draft.
+    await db
+      .prepare("DELETE FROM project_members WHERE project_id=?")
+      .bind(project)
+      .run();
+    expect((await owner.drafts.get({ id: draft.id })).projectId).toBeNull();
+    // Deleting the project keeps the draft and clears its project.
+    await db.prepare("DELETE FROM projects WHERE id=?").bind(project).run();
+    expect(
+      await db
+        .prepare("SELECT project_id AS projectId FROM task_drafts WHERE id=?")
+        .bind(draft.id)
+        .first(),
+    ).toEqual({ projectId: null });
+    for (const [client, saved] of [
+      [outsider, elsewhere],
+      [owner, draft],
+    ] as const)
+      await client.drafts.delete({
+        id: saved.id,
+        version: saved.version,
+        operationId: op(),
+      });
+  });
+
+  it("answers the draft limit, not a conflict, when saves race for the last place", async () => {
+    const { drafts: existing } = await outsider.drafts.list();
+    const created: { id: string; version: number }[] = [];
+    try {
+      for (let index = existing.length; index < 49; index++)
+        created.push(
+          await outsider.drafts.save({
+            projectId: null,
+            fields,
+            operationId: op(),
+          }),
+        );
+      const results = await Promise.allSettled(
+        [op(), op(), op()].map((operationId) =>
+          outsider.drafts.save({ projectId: null, fields, operationId }),
+        ),
+      );
+      for (const result of results)
+        if (result.status === "fulfilled") created.push(result.value);
+        else expect(result.reason).toMatchObject({ code: "BAD_REQUEST" });
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    } finally {
+      for (const draft of created)
+        await outsider.drafts.delete({
+          id: draft.id,
+          version: draft.version,
+          operationId: op(),
+        });
+    }
   });
 
   it("removes the draft when the task made from it is created", async () => {
