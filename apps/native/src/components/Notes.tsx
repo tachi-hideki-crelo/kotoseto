@@ -33,6 +33,7 @@ import { isWideScreen } from "../lib/columns";
 import { NEW_NOTE_LINK } from "../lib/home-link";
 import {
   caretMirrorText,
+  NOTE_MIRROR_INSET,
   noteCaretScrollTarget,
 } from "../lib/note-body-scroll";
 import { operationFor, type PendingOperation } from "../lib/operation";
@@ -362,7 +363,13 @@ function NoteEditor({
   const bodyTop = useRef(0);
   const caretBottom = useRef(0);
   const [caret, setCaret] = useState(body.length);
+  // The caret the person last placed, and the caret the copy was last laid
+  // out for. Until they match, the measurement belongs to an older caret.
+  const latestCaret = useRef(body.length);
+  const measuredCaret = useRef<number | null>(null);
   const bodyFocused = useRef(false);
+  const convertingNow = useRef(converting);
+  convertingNow.current = converting;
   const followFrame = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -376,7 +383,12 @@ function NoteEditor({
     if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
     followFrame.current = requestAnimationFrame(() => {
       followFrame.current = null;
-      if (!bodyFocused.current) return;
+      if (
+        !bodyFocused.current ||
+        convertingNow.current ||
+        measuredCaret.current !== latestCaret.current
+      )
+        return;
       const y = noteCaretScrollTarget(
         bodyTop.current + caretBottom.current,
         viewport.current,
@@ -659,13 +671,15 @@ function NoteEditor({
                 value={body}
                 onChangeText={setBody}
                 onSelectionChange={(event) => {
-                  setCaret(event.nativeEvent.selection.end);
+                  latestCaret.current = event.nativeEvent.selection.end;
+                  setCaret(latestCaret.current);
+                  // Waits for the copy to be laid out for this caret, unless it
+                  // already is (the caret did not move, as when coming from the
+                  // title with the keyboard already up).
+                  followCaret();
                 }}
                 onFocus={() => {
                   bodyFocused.current = true;
-                  // Coming from the title with the keyboard already up,
-                  // nothing else changes size: check the caret here.
-                  followCaret();
                 }}
                 onBlur={() => {
                   bodyFocused.current = false;
@@ -682,8 +696,14 @@ function NoteEditor({
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
                 style={[styles.input, styles.body, styles.caretMirror]}
-                onLayout={(event: LayoutChangeEvent) => {
-                  caretBottom.current = event.nativeEvent.layout.height;
+                // Fires for every new text, even when its height stays the same,
+                // so the measurement is always tied to the caret it was made for.
+                onTextLayout={(event) => {
+                  const lines = event.nativeEvent.lines;
+                  const last = lines[lines.length - 1];
+                  caretBottom.current =
+                    NOTE_MIRROR_INSET + (last ? last.y + last.height : 0);
+                  measuredCaret.current = caret;
                   followCaret();
                 }}
               >
@@ -747,6 +767,8 @@ function NoteEditor({
                 }
                 onPress={() => {
                   setTaskTitle(base?.title ?? "");
+                  // The body leaves the screen; nothing follows its caret now.
+                  bodyFocused.current = false;
                   setConverting(true);
                 }}
               >

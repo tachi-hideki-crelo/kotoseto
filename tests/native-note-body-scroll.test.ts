@@ -31,6 +31,9 @@ describe("memo body scrolling", () => {
     expect(notes).toContain("scrollEnabled={false}");
     expect(notes).not.toContain("maxHeight: 360");
     expect(notes).toContain("{caretMirrorText(body, caret)}");
+    // A measurement made for an older caret never drives the scroll.
+    expect(notes).toContain("measuredCaret.current !== latestCaret.current");
+    expect(notes).toContain("measuredCaret.current = caret;");
   });
 });
 
@@ -47,5 +50,10 @@ describe("memo widget freshness", () => {
     const service = readFileSync("packages/api/src/notes.ts", "utf8");
     expect(service).toContain("notify(ctx, `user:$" + "{ctx.user.id}`);");
     expect(service.match(/notifyNotes\(ctx\);/g)).toHaveLength(3);
+    // Converting a memo into a task changes the memo too.
+    const tasks = readFileSync("packages/api/src/services.ts", "utf8");
+    expect(tasks).toContain(
+      "if (input.sourceNoteId) notify(ctx, `user:$" + "{ctx.user.id}`);",
+    );
   });
 });

@@ -1,6 +1,8 @@
 // Room kept between the caret line and the edge of the visible sheet (above
 // the save button and the keyboard).
 export const NOTE_CARET_MARGIN = 24;
+// Border and top padding of the body box, above the first line of text.
+export const NOTE_MIRROR_INSET = 13;
 
 // The text an invisible copy of the memo body lays out to find the caret:
 // everything before it. A trailing zero-width space keeps a new, empty last
