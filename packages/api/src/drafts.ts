@@ -25,8 +25,16 @@ export const TASK_DRAFT_DATA_LIMIT = 100000;
 const draftColumns =
   "id,project_id AS projectId,data,version,created_at AS createdAt,updated_at AS updatedAt";
 
+function parseData(data: string): unknown {
+  try {
+    return JSON.parse(data);
+  } catch {
+    return null;
+  }
+}
 function toDraft(row: DraftRow): TaskDraft {
-  const parsed = taskDraftFieldsSchema.safeParse(JSON.parse(row.data));
+  // One unreadable row never fails the whole list.
+  const parsed = taskDraftFieldsSchema.safeParse(parseData(row.data));
   return {
     id: row.id,
     projectId: row.projectId,
@@ -64,6 +72,8 @@ function notifyDrafts(ctx: Context) {
   notify(ctx, `user:${ctx.user.id}`);
 }
 
+// projectId is not checked against membership: the draft is only its owner's,
+// and the editor drops a project the person is no longer in when it opens.
 export async function saveDraft(
   ctx: Context,
   input: {
