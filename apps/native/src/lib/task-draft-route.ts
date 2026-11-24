@@ -86,14 +86,7 @@ export function draftRouteState<T>({
 
 // The draft fetch answers NOT_FOUND for a draft deleted since (or never this
 // person's): that is "gone", not a failure to show as an error.
-export function isNotFound(cause: unknown) {
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "code" in cause &&
-    cause.code === "NOT_FOUND"
-  );
-}
+export { isNotFoundError as isNotFound } from "@taskroom/shared";
 
 // Network trouble (no answer, so no code) or a server that could not answer
 // now may pass on another try; a refused or malformed request will not.

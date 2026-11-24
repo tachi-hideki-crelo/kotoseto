@@ -206,7 +206,7 @@ export default function TaskEditorRoute() {
 function noticeSeparateDraft() {
   Alert.alert(
     "新しい下書きとして保存しました",
-    "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました。",
+    "元の下書きがほかの端末で変更または削除されていたため、新しい下書きとして保存しました。",
   );
 }
 

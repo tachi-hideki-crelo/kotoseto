@@ -1,4 +1,5 @@
 import {
+  isNotFoundError,
   type Project,
   type TaskDraft,
   taskDraftLabel,
@@ -11,14 +12,6 @@ import { Button } from "./common";
 
 // The person's saved task drafts, shown inside the new-task dialog. Picking
 // one continues it; a form with unsaved input asks before it is replaced.
-function isDraftGone(cause: unknown) {
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "code" in cause &&
-    cause.code === "NOT_FOUND"
-  );
-}
 
 export function TaskDraftPanel({
   projects,
@@ -28,6 +21,7 @@ export function TaskDraftPanel({
   unsaved,
   currentDraftId,
   onOpen,
+  onSaveCurrent,
 }: {
   projects: Pick<Project, "id" | "name">[];
   disabled: boolean;
@@ -40,6 +34,8 @@ export function TaskDraftPanel({
   unsaved: boolean;
   currentDraftId?: string;
   onOpen: (draft: TaskDraft) => void;
+  // Keeps what the form holds as a draft first; false when it could not.
+  onSaveCurrent: () => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const [drafts, setDrafts] = useState<TaskDraft[] | null>(null);
@@ -89,7 +85,7 @@ export function TaskDraftPanel({
     } catch (cause) {
       await load();
       setError(
-        isDraftGone(cause)
+        isNotFoundError(cause)
           ? "この下書きはほかの端末で削除されました。"
           : errorMessage(cause),
       );
@@ -192,7 +188,7 @@ export function TaskDraftPanel({
                   variant="ghost"
                   size="sm"
                   aria-label={`下書き「${taskDraftLabel(draft.fields)}」を削除`}
-                  disabled={disabled || busy}
+                  disabled={disabled || busy || uploading || saving}
                   onClick={() => {
                     setPending(null);
                     setRemoving(draft);
@@ -222,7 +218,7 @@ export function TaskDraftPanel({
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={disabled || busy}
+                  disabled={disabled || busy || uploading || saving}
                   onClick={() => void remove(removing)}
                 >
                   削除する
@@ -233,9 +229,9 @@ export function TaskDraftPanel({
           {pending && (
             <div className="task-draft-confirm" role="alertdialog">
               <p>
-                入力中の内容は失われます。下書き「
+                入力中の内容があります。下書き「
                 {taskDraftLabel(pending.fields)}
-                」を開きますか？
+                」を開く前に、いまの入力を下書きに保存しますか？
               </p>
               <div className="form-actions">
                 <Button
@@ -246,13 +242,27 @@ export function TaskDraftPanel({
                 >
                   やめる
                 </Button>
+                {/* Keep what was typed as a draft, then open this one. */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled || busy || uploading || saving}
+                  onClick={() =>
+                    void onSaveCurrent().then((saved) => {
+                      if (saved) void openLatest(pending);
+                    })
+                  }
+                >
+                  下書きに保存して開く
+                </Button>
                 <Button
                   type="button"
                   size="sm"
                   disabled={disabled || busy || uploading || saving}
                   onClick={() => void openLatest(pending)}
                 >
-                  開く
+                  保存せずに開く
                 </Button>
               </div>
             </div>

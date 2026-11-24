@@ -149,7 +149,7 @@ test("a draft changed on another device keeps this device's input as a new draft
   await expect(dialog).toHaveCount(0);
   await expect(
     page.getByText(
-      "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました",
+      "元の下書きがほかの端末で変更または削除されていたため、新しい下書きとして保存しました",
     ),
   ).toBeVisible();
   const drafts = (await client().drafts.list()).drafts.filter((draft) =>
@@ -222,4 +222,48 @@ test("deleting a draft asks first", async ({ page }) => {
   expect(
     (await client().drafts.list()).drafts.some((d) => d.id === draft.id),
   ).toBe(false);
+});
+
+test("opening a draft over typed input can keep that input as a draft first", async ({
+  page,
+}) => {
+  const title = `開く下書き ${crypto.randomUUID().slice(0, 6)}`;
+  const typed = `入力中のタスク ${crypto.randomUUID().slice(0, 6)}`;
+  await client().drafts.save({
+    projectId: "project-web",
+    fields: {
+      title,
+      description: "",
+      status: "todo",
+      priority: "none",
+      assigneeId: null,
+      startDate: "",
+      startTime: "",
+      dueDate: "",
+      dueTime: "",
+      recurrence: null,
+      completionNotificationsEnabled: null,
+    },
+    operationId: crypto.randomUUID(),
+  });
+  const dialog = await openNewTask(page);
+  await page.getByLabel("タスク名", { exact: true }).fill(typed);
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
+  await dialog.locator(".task-draft-open", { hasText: title }).click();
+  await dialog
+    .getByRole("button", { name: "下書きに保存して開く", exact: true })
+    .click();
+  await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
+  const drafts = (await client().drafts.list()).drafts.filter(
+    (draft) => draft.fields.title === typed || draft.fields.title === title,
+  );
+  expect(drafts.map((draft) => draft.fields.title).sort()).toEqual(
+    [title, typed].sort(),
+  );
+  for (const draft of drafts)
+    await client().drafts.delete({
+      id: draft.id,
+      version: draft.version,
+      operationId: crypto.randomUUID(),
+    });
 });

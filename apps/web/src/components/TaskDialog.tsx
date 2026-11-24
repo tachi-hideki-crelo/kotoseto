@@ -255,7 +255,7 @@ export default function TaskDialog({
   function savedMessage(separate: boolean) {
     return `${
       separate
-        ? "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました"
+        ? "元の下書きがほかの端末で変更または削除されていたため、新しい下書きとして保存しました"
         : "下書きに保存しました"
     }${
       files.length && source
@@ -268,9 +268,10 @@ export default function TaskDialog({
     }`;
   }
   // Keeps what the form holds on the account, to finish later on any device.
-  async function saveAsDraft() {
+  // "stay" keeps the dialog open, for opening another draft right after.
+  async function saveAsDraft(then: "close" | "stay" = "close") {
     // The same as where it is offered: a file still uploading cannot go in.
-    if (disabled || busy || uploading || !draftable) return;
+    if (disabled || busy || uploading || !draftable) return false;
     setBusy(true);
     setError("");
     try {
@@ -333,10 +334,12 @@ export default function TaskDialog({
           }
         }
       toast.success(savedMessage(separate));
-      onClose();
+      if (then === "close") onClose();
+      return true;
     } catch (cause) {
       // The close question stays open, with the reason, to try again.
       setError(errorMessage(cause));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -614,6 +617,7 @@ export default function TaskDialog({
             unsaved={unsaved}
             currentDraftId={draftRecord?.id}
             onOpen={openDraft}
+            onSaveCurrent={() => saveAsDraft("stay")}
           />
         )}
         {note && (

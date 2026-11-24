@@ -344,6 +344,15 @@ export function sameRecurrence(
       JSON.stringify(b[key as keyof RecurrenceRule]),
   );
 }
+// The server's answer for a draft that is not (or no longer) there.
+export function isNotFoundError(cause: unknown) {
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    cause.code === "NOT_FOUND"
+  );
+}
 // One version of one draft, to remember which version was found stale.
 export function taskDraftVersionKey(draft: { id: string; version: number }) {
   return `${draft.id}:${draft.version}`;
