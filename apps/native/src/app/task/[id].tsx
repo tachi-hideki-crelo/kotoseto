@@ -1,6 +1,7 @@
 import {
   type Attachment,
   idSchema,
+  isReplayedDraftGone,
   isStaleDraftError,
   PRIORITY_LABELS,
   type Priority,
@@ -441,6 +442,18 @@ function TaskEditor({
           operationId: pendingDraft.current.id,
         });
       } catch (cause) {
+        if (!draftRecord && isReplayedDraftGone(cause)) {
+          // A resent creation replayed a draft deleted since: the same
+          // operation would replay it again, so save once more as a new one.
+          pendingDraft.current = operationFor(null, input, Crypto.randomUUID);
+          saved = await api.drafts.save({
+            ...input,
+            operationId: pendingDraft.current.id,
+          });
+          pendingDraft.current = null;
+          setDraftRecord(saved);
+          return true;
+        }
         if (!draftRecord || !isStaleDraftError(cause)) throw cause;
         // Changed or deleted on another device: keep this input as a new draft.
         const { id: _id, version: _version, ...fresh } = input;

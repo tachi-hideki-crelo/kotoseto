@@ -312,6 +312,16 @@ export function isStaleDraftError(cause: unknown) {
     (cause.code === "CONFLICT" || cause.code === "NOT_FOUND")
   );
 }
+// A new draft's save that replayed an earlier creation whose draft has been
+// deleted since: only a new operation can save it again.
+export function isReplayedDraftGone(cause: unknown) {
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    cause.code === "NOT_FOUND"
+  );
+}
 export function taskDraftLabel(
   fields: Pick<TaskDraftFields, "title" | "description">,
 ) {

@@ -10,6 +10,7 @@ import {
   type CompletedTaskVisibility,
   DEFAULT_LAYOUT,
   DEFAULT_SUMMARY_CARDS,
+  isReplayedDraftGone,
   MAX_FILE_SIZE,
   type SummaryCard,
   tokyoDate,
@@ -5568,6 +5569,26 @@ describe("task drafts", () => {
           operationId: op(),
         });
     }
+  });
+
+  it("answers NOT_FOUND to a replayed creation whose draft is gone, and a new operation saves it", async () => {
+    const input = { projectId: null, fields, operationId: op() };
+    const draft = await outsider.drafts.save(input);
+    await outsider.drafts.delete({
+      id: draft.id,
+      version: draft.version,
+      operationId: op(),
+    });
+    const error = await outsider.drafts.save(input).catch((cause) => cause);
+    expect(error).toMatchObject({ code: "NOT_FOUND" });
+    expect(isReplayedDraftGone(error)).toBe(true);
+    const again = await outsider.drafts.save({ ...input, operationId: op() });
+    expect(again.id).not.toBe(draft.id);
+    await outsider.drafts.delete({
+      id: again.id,
+      version: again.version,
+      operationId: op(),
+    });
   });
 
   it("removes the draft when the task made from it is created", async () => {

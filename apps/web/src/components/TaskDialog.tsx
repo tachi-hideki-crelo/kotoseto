@@ -1,5 +1,6 @@
 import {
   type Attachment,
+  isReplayedDraftGone,
   isStaleDraftError,
   type Message,
   type Note,
@@ -217,6 +218,21 @@ export default function TaskDialog({
       completionNotificationsEnabled: completionNotificationOverride,
     });
   }
+  function savedMessage(separate: boolean) {
+    return `${
+      separate
+        ? "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました"
+        : "下書きに保存しました"
+    }${
+      files.length && source
+        ? "（添付ファイルとチャットの投稿とのリンクは保存されません）"
+        : files.length
+          ? "（添付ファイルは保存されません）"
+          : source
+            ? "（チャットの投稿とのリンクは保存されません）"
+            : ""
+    }`;
+  }
   // Keeps what the form holds on the account, to finish later on any device.
   async function saveAsDraft() {
     if (disabled || busy || !draftable) return;
@@ -234,6 +250,15 @@ export default function TaskDialog({
       try {
         await api.drafts.save({ ...input, operationId: operation(input) });
       } catch (cause) {
+        if (!draftRecord && isReplayedDraftGone(cause)) {
+          // A resent creation replayed a draft deleted since: the same
+          // operation would replay it again, so save once more as a new one.
+          operation.reset();
+          await api.drafts.save({ ...input, operationId: operation(input) });
+          toast.success(savedMessage(false));
+          onClose();
+          return;
+        }
         if (!draftRecord || !isStaleDraftError(cause)) throw cause;
         // Changed or deleted on another device: keep this input as a new draft.
         const { id: _id, version: _version, ...fresh } = input;
@@ -243,21 +268,7 @@ export default function TaskDialog({
         });
         separate = true;
       }
-      toast.success(
-        `${
-          separate
-            ? "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました"
-            : "下書きに保存しました"
-        }${
-          files.length && source
-            ? "（添付ファイルとチャットの投稿とのリンクは保存されません）"
-            : files.length
-              ? "（添付ファイルは保存されません）"
-              : source
-                ? "（チャットの投稿とのリンクは保存されません）"
-                : ""
-        }`,
-      );
+      toast.success(savedMessage(separate));
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -951,6 +962,9 @@ export default function TaskDialog({
             <p>
               入力した内容を保存せずにタスクの作成をやめますか？
               {draftable ? "下書きに保存すると、あとで続きを書けます。" : ""}
+              {draftable && files.length
+                ? "添付ファイルは下書きに保存されません。"
+                : ""}
               {draftable && source
                 ? "チャットの投稿とのリンクは下書きに保存されません。"
                 : ""}
