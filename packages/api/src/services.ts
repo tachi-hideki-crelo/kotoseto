@@ -1124,6 +1124,8 @@ export async function createTask(
       ],
     );
     notify(ctx, input.projectId);
+    // Converting changes the memo too (it moves to the top of the memo widget).
+    if (input.sourceNoteId) notify(ctx, `user:${ctx.user.id}`);
     queueCalendarProject(ctx, input.projectId);
     return result;
   } catch (error) {
