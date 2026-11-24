@@ -602,6 +602,8 @@ export const appRouter = {
           id: idSchema,
           version: z.number().int().positive(),
           operationId: z.uuid(),
+          // Moves the task when it differs from the task's project.
+          projectId: idSchema.optional(),
         }),
       )
       .handler(({ context, input }) =>
