@@ -8,6 +8,7 @@ import {
   type RecurrenceRule,
   STATUS_LABELS,
   type Status,
+  sameRecurrence,
   type Task,
   type TaskDraft,
   taskCreationSchema,
@@ -394,7 +395,7 @@ function TaskEditor({
       dueTime !== initialDueTime ||
       startDate !== initialStartDate ||
       startTime !== initialStartTime ||
-      JSON.stringify(recurrence) !== JSON.stringify(kept?.recurrence ?? null) ||
+      !sameRecurrence(recurrence, kept?.recurrence ?? null) ||
       completionNotificationOverride !==
         (kept?.completionNotificationsEnabled ?? undefined) ||
       addedFiles.length > 0 ||
@@ -484,6 +485,7 @@ function TaskEditor({
         }),
       };
       const { id: _id, version: _version, ...fresh } = input;
+      let separate = false;
       // Keeps this input as a new draft, under its own operation so a retry
       // never makes a third one.
       const saveFresh = async () => {
@@ -517,7 +519,6 @@ function TaskEditor({
         separate = true;
         return result;
       };
-      let separate = false;
       let saved: TaskDraft;
       if (
         draftRecord &&

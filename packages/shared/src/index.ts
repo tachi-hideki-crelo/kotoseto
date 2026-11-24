@@ -331,6 +331,19 @@ export function draftSaveFailure(
       : "fail";
   return cause.code === "NOT_FOUND" ? "retry" : "fail";
 }
+// Whether two repeat settings are the same, whatever order their keys are in.
+export function sameRecurrence(
+  a: RecurrenceRule | null,
+  b: RecurrenceRule | null,
+) {
+  if (!a || !b) return a === b;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every(
+    (key) =>
+      JSON.stringify(a[key as keyof RecurrenceRule]) ===
+      JSON.stringify(b[key as keyof RecurrenceRule]),
+  );
+}
 // One version of one draft, to remember which version was found stale.
 export function taskDraftVersionKey(draft: { id: string; version: number }) {
   return `${draft.id}:${draft.version}`;

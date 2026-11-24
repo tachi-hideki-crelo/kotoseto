@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   draftSaveFailure,
   OPERATION_REUSED_MESSAGE,
+  sameRecurrence,
   taskDraftFields,
   taskDraftFieldsSchema,
   taskDraftLabel,
@@ -124,5 +125,18 @@ describe("cutting long text", () => {
     expect(taskDraftFields({ ...form, description }).description).toBe(
       "a".repeat(9999),
     );
+  });
+});
+
+describe("comparing repeat settings", () => {
+  it("ignores the order of keys", () => {
+    const rule = { frequency: "weekly", interval: 1 } as never;
+    const reordered = { interval: 1, frequency: "weekly" } as never;
+    expect(sameRecurrence(rule, reordered)).toBe(true);
+    expect(
+      sameRecurrence(rule, { ...(rule as object), interval: 2 } as never),
+    ).toBe(false);
+    expect(sameRecurrence(null, null)).toBe(true);
+    expect(sameRecurrence(rule, null)).toBe(false);
   });
 });
