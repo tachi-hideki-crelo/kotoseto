@@ -221,7 +221,8 @@ export default function ViewGrid({
           // Saved in the same update that ends the drag, so the panels stay
           // where they are on screen.
           const move = reorderMove(current.base, current.ids, current.id);
-          if (move)
+          // A neighbour removed on another device meanwhile: nothing to send.
+          if (move && views.some((view) => view.id === move.targetId))
             void onMove(move.id, move.targetId, move.placement).catch(
               () => undefined,
             );
