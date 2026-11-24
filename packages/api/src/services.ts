@@ -144,25 +144,21 @@ export async function projectHost(ctx: Context, projectId: string) {
 // its version (a finished draft is always removed, even one added to on another
 // device), and a draft already gone is no error. Only the person's own draft
 // can be named.
-// Whether the person still has this draft, so that using it up is worth
-// telling their other apps about.
-async function ownDraftExists(ctx: Context, draftId: string | undefined) {
-  if (!draftId) return false;
-  return Boolean(
-    await sql(
-      ctx,
-      "SELECT 1 FROM task_drafts WHERE id=? AND user_id=?",
-      draftId,
-      ctx.user.id,
-    ).first(),
-  );
-}
 function consumeDraftStatement(ctx: Context, draftId: string) {
   return sql(
     ctx,
-    "DELETE FROM task_drafts WHERE id=? AND user_id=?",
+    "DELETE FROM task_drafts WHERE id=? AND user_id=? RETURNING id AS consumedDraftId",
     draftId,
     ctx.user.id,
+  );
+}
+// Whether a creation's batch really used up a draft, so it is worth telling
+// the person's other apps about.
+function usedUpDraft(results: D1Result[]) {
+  return results.some((result) =>
+    (result.results as Array<Record<string, unknown>> | undefined)?.some(
+      (row) => "consumedDraftId" in row,
+    ),
   );
 }
 export function writeGuard(
@@ -235,8 +231,9 @@ export async function atomic<T>(
   result: T,
   statements: D1PreparedStatement[],
   checkAffectedAfterFirst = false,
-  // Runs only when this call made the change, not when it replays one.
-  committed?: () => void,
+  // Runs only when this call made the change, not when it replays one, with
+  // the results of the statements it ran.
+  committed?: (results: D1Result[]) => void,
 ): Promise<T> {
   const fingerprint = await digest(JSON.stringify(input));
   const replay = () => replayOperation<T>(ctx, kind, input, fingerprint);
@@ -253,8 +250,9 @@ export async function atomic<T>(
         input.operationId,
       ),
     );
+  let results: D1Result[];
   try {
-    await ctx.env.DB.batch([
+    results = await ctx.env.DB.batch([
       sql(
         ctx,
         `INSERT INTO operations (id,user_id,kind,fingerprint,result,guard,created_at) VALUES (?,?,?,?,?,(${guard.query}),?)`,
@@ -296,7 +294,7 @@ export async function atomic<T>(
       });
     throw error;
   }
-  committed?.();
+  committed?.(results);
   return result;
 }
 export async function bootstrapWorkspace(ctx: Context) {
@@ -953,7 +951,7 @@ export async function createTask(
   }
   await member(ctx, input.projectId);
   await validateAssignee(ctx, input.projectId, input.assigneeId);
-  async function reuseMessageTask(taskId: string) {
+  function reuseMessageTask(taskId: string) {
     const guard = projectGuard(ctx, input.projectId);
     guard.query +=
       " AND EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=? AND source_message_id=?)";
@@ -969,9 +967,9 @@ export async function createTask(
       { id: taskId, reused: true },
       input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : [],
       false,
-      (await ownDraftExists(ctx, input.draftId))
-        ? () => notify(ctx, `user:${ctx.user.id}`)
-        : undefined,
+      (results) => {
+        if (usedUpDraft(results)) notify(ctx, `user:${ctx.user.id}`);
+      },
     );
   }
   let attachmentIds = input.attachmentIds;
@@ -1071,12 +1069,6 @@ export async function createTask(
       });
   }
   try {
-    // Converting a memo changes the memo (it moves to the top of the memo
-    // widget); finishing a draft removes it. Both are this person's own lists,
-    // told only when this call made the change, not when it replays one.
-    const changesOwnData = Boolean(
-      input.sourceNoteId || (await ownDraftExists(ctx, input.draftId)),
-    );
     const result = await atomic(
       ctx,
       input.sourceNoteId ? "note.convert" : "task.create",
@@ -1171,7 +1163,13 @@ export async function createTask(
           : []),
       ],
       false,
-      () => {
+      // Converting a memo changes the memo (it moves to the top of the memo
+      // widget); finishing a draft removes it. Both are this person's own
+      // lists, told only when this call changed them.
+      (results) => {
+        const changesOwnData = Boolean(
+          input.sourceNoteId || usedUpDraft(results),
+        );
         if (changesOwnData) notify(ctx, `user:${ctx.user.id}`);
       },
     );

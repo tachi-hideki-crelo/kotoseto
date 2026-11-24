@@ -158,3 +158,25 @@ describe("the stored draft length", () => {
     ).toThrow("下書きが長すぎる");
   });
 });
+
+describe("the draft a save answers with", () => {
+  it("keeps the version it wrote as the base, even when changed since", async () => {
+    const { asWritten } = await import("../packages/api/src/drafts");
+    const fields = taskDraftFields(form);
+    const read = {
+      id: "draft-1",
+      projectId: null,
+      fields: { ...fields, title: "ほかの端末" },
+      version: 3,
+      createdAt: "2026-11-24T00:00:00.000Z",
+      updatedAt: "2026-11-24T00:00:02.000Z",
+    };
+    expect(asWritten(read, 3, fields, "x")).toBe(read);
+    expect(asWritten(read, 2, fields, "2026-11-24T00:00:01.000Z")).toEqual({
+      ...read,
+      version: 2,
+      fields,
+      updatedAt: "2026-11-24T00:00:01.000Z",
+    });
+  });
+});

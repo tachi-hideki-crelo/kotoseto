@@ -142,7 +142,7 @@ export async function saveDraft(
       true,
       () => notifyDrafts(ctx),
     );
-    return readDraft(ctx, id);
+    return asWritten(await readDraft(ctx, id), version + 1, input.fields, now);
   }
   // An early, readable answer at the limit. The atomic guard below is what
   // enforces it. A resend of a create that already ran is skipped here (its
@@ -192,7 +192,22 @@ export async function saveDraft(
       throw draftLimitError();
     throw error;
   });
-  return readDraft(ctx, result.id);
+  return asWritten(await readDraft(ctx, result.id), 1, input.fields, now);
+}
+
+// The draft as this save left it. Another device may have changed it again
+// since; the version written stays the client's base, so its next save meets
+// that change as a conflict (and keeps its input as a new draft) instead of
+// overwriting it unseen.
+export function asWritten(
+  draft: TaskDraft,
+  version: number,
+  fields: TaskDraftFields,
+  now: string,
+): TaskDraft {
+  return draft.version === version
+    ? draft
+    : { ...draft, version, fields, updatedAt: now };
 }
 
 function draftLimitError() {

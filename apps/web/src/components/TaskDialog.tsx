@@ -141,8 +141,9 @@ export default function TaskDialog({
   // The saved draft this new task continues. Notes convert directly instead.
   const [draftRecord, setDraftRecord] = useState<TaskDraft | null>(null);
   const draftable = !task && !note;
-  // The close question mentions drafts only when its draft button works.
-  const canDraft = draftable && !disabled && !busy && !uploading;
+  // The close question offers a draft only when one can be saved; while a
+  // save runs, its buttons wait instead of disappearing.
+  const canDraft = draftable && !disabled && !uploading;
   const deleteButton = useRef<HTMLButtonElement>(null);
   // What a new task starts with, to tell whether closing would lose input.
   // The form's values in a comparable form, to tell whether closing loses input.
@@ -261,7 +262,8 @@ export default function TaskDialog({
   }
   // Keeps what the form holds on the account, to finish later on any device.
   async function saveAsDraft() {
-    if (disabled || busy || !draftable) return;
+    // The same as where it is offered: a file still uploading cannot go in.
+    if (disabled || busy || uploading || !draftable) return;
     setBusy(true);
     setError("");
     try {
@@ -1035,11 +1037,17 @@ export default function TaskDialog({
               </Button>
               {/* Offered only when it works, like the hint above it. */}
               {canDraft && (
-                <Button variant="outline" onClick={() => void saveAsDraft()}>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void saveAsDraft()}
+                >
                   下書きに保存
                 </Button>
               )}
-              <Button onClick={onClose}>保存せずに閉じる</Button>
+              <Button disabled={busy} onClick={onClose}>
+                保存せずに閉じる
+              </Button>
             </div>
           </div>
         </Modal>

@@ -467,7 +467,8 @@ function TaskEditor({
   // "separate" when the input went into a new draft because the one it
   // updates was changed elsewhere.
   async function saveAsDraft(): Promise<false | "saved" | "separate"> {
-    if (!workspace.editable || busy) return false;
+    // The same as where it is offered: a file still uploading cannot go in.
+    if (!workspace.editable || busy || uploading) return false;
     setBusy(true);
     setSavingDraft(true);
     setError(null);
