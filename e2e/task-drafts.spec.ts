@@ -154,6 +154,11 @@ test("a draft changed on another device keeps this device's input as a new draft
     .getByRole("button", { name: "下書きを更新", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました",
+    ),
+  ).toBeVisible();
   const drafts = (await client().drafts.list()).drafts.filter((draft) =>
     draft.fields.title.startsWith(title),
   );

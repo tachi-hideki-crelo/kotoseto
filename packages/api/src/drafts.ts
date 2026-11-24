@@ -185,13 +185,3 @@ export async function deleteDraft(
   notifyDrafts(ctx);
   return result;
 }
-
-// Run with a task's creation: the draft it was made from is used up.
-export function consumeDraftStatement(ctx: Context, draftId: string) {
-  return sql(
-    ctx,
-    "DELETE FROM task_drafts WHERE id=? AND user_id=?",
-    draftId,
-    ctx.user.id,
-  );
-}

@@ -5195,4 +5195,26 @@ describe("task drafts", () => {
     // A retried creation replays without needing the draft again.
     expect((await owner.tasks.create(input)).id).toBe(created.id);
   });
+
+  it("never removes someone else's draft named on a creation", async () => {
+    const draft = await member.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      draftId: draft.id,
+      operationId: op(),
+    });
+    expect(
+      (await member.drafts.list()).drafts.some((d) => d.id === draft.id),
+    ).toBe(true);
+    await member.drafts.delete({
+      id: draft.id,
+      version: 1,
+      operationId: op(),
+    });
+  });
 });

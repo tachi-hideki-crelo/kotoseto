@@ -32,7 +32,6 @@ import {
 import { and, desc, sql as drizzleSql, inArray, ne } from "drizzle-orm";
 import { completionNotice } from "./completion-notifications";
 import type { Context } from "./context";
-import { consumeDraftStatement } from "./drafts";
 import { queueCalendarProject } from "./google-calendar";
 import {
   MESSAGE_DELETION_SQL,
@@ -133,6 +132,16 @@ export async function projectHost(ctx: Context, projectId: string) {
     throw new ORPCError("FORBIDDEN", {
       message: "この操作はプロジェクトのホストだけが実行できます",
     });
+}
+// Run with a task's creation: the draft it was made from is used up. Only the
+// person's own draft can be named.
+function consumeDraftStatement(ctx: Context, draftId: string) {
+  return sql(
+    ctx,
+    "DELETE FROM task_drafts WHERE id=? AND user_id=?",
+    draftId,
+    ctx.user.id,
+  );
 }
 export function writeGuard(
   ctx: Context,

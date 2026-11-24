@@ -140,10 +140,27 @@ export default function TaskDialog({
   // The saved draft this new task continues. Notes convert directly instead.
   const [draftRecord, setDraftRecord] = useState<TaskDraft | null>(null);
   const draftable = !task && !note;
-  const rebaseline = useRef(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
   // What a new task starts with, to tell whether closing would lose input.
-  const draft = JSON.stringify({
+  // The form's values in a comparable form, to tell whether closing loses input.
+  const formState = (values: {
+    project: string;
+    title: string;
+    description: string;
+    status: Status;
+    priority: string;
+    assignee: string;
+    dueMode: string;
+    date: string;
+    time: string;
+    startMode: string;
+    startDate: string;
+    startTime: string;
+    recurrence: RecurrenceRule | null;
+    completionNotificationOverride: boolean | undefined;
+    files: string[];
+  }) => JSON.stringify(values);
+  const draft = formState({
     project,
     title,
     description,
@@ -160,14 +177,8 @@ export default function TaskDialog({
     completionNotificationOverride,
     files: files.map((file) => file.id),
   });
-  // What the form started with; a loaded draft becomes the new start. State,
-  // not a ref, so the form re-renders as unchanged right after loading one.
+  // What the form started with; a loaded draft becomes the new start.
   const [initialDraft, setInitialDraft] = useState(draft);
-  useEffect(() => {
-    if (!rebaseline.current) return;
-    rebaseline.current = false;
-    setInitialDraft(draft);
-  });
   // A file still uploading counts as input: it is not in `files` until done.
   const unsaved = !task && (draft !== initialDraft || uploading);
   function close() {
@@ -217,6 +228,7 @@ export default function TaskDialog({
         projectId: project || null,
         fields: draftFieldsNow(),
       };
+      let separate = false;
       try {
         await api.drafts.save({ ...input, operationId: operation(input) });
       } catch (cause) {
@@ -224,11 +236,14 @@ export default function TaskDialog({
         // Changed or deleted on another device: keep this input as a new draft.
         const { id: _id, version: _version, ...fresh } = input;
         await api.drafts.save({ ...fresh, operationId: operation(fresh) });
+        separate = true;
       }
       toast.success(
-        files.length
-          ? "下書きに保存しました（添付ファイルは保存されません）"
-          : "下書きに保存しました",
+        `${
+          separate
+            ? "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました"
+            : "下書きに保存しました"
+        }${files.length ? "（添付ファイルは保存されません）" : ""}`,
       );
       onClose();
     } catch (cause) {
@@ -244,38 +259,52 @@ export default function TaskDialog({
       next.projectId && snapshot.projects.some((p) => p.id === next.projectId)
         ? next.projectId
         : project;
-    setProject(target);
-    setTitle(fields.title);
-    setDescription(fields.description);
-    setStatus(fields.status);
-    setPriority(fields.priority);
-    // Only someone in the project the draft opens in stays assigned.
-    setAssignee(
-      fields.assigneeId &&
+    const values = {
+      project: target,
+      title: fields.title,
+      description: fields.description,
+      status: fields.status,
+      priority: fields.priority,
+      // Only someone in the project the draft opens in stays assigned.
+      assignee:
+        fields.assigneeId &&
         snapshot.people.some(
           (p) => p.projectId === target && p.id === fields.assigneeId,
         )
-        ? fields.assigneeId
+          ? fields.assigneeId
+          : "",
+      dueMode: fields.dueTime ? "time" : fields.dueDate ? "date" : "none",
+      date: fields.dueTime ? "" : fields.dueDate,
+      time: fields.dueTime ? `${fields.dueDate}T${fields.dueTime}` : "",
+      startMode: fields.startTime ? "time" : fields.startDate ? "date" : "none",
+      startDate: fields.startTime ? "" : fields.startDate,
+      startTime: fields.startTime
+        ? `${fields.startDate}T${fields.startTime}`
         : "",
-    );
-    setDueMode(fields.dueTime ? "time" : fields.dueDate ? "date" : "none");
-    setDate(fields.dueTime ? "" : fields.dueDate);
-    setTime(fields.dueTime ? `${fields.dueDate}T${fields.dueTime}` : "");
-    setStartMode(
-      fields.startTime ? "time" : fields.startDate ? "date" : "none",
-    );
-    setStartDate(fields.startTime ? "" : fields.startDate);
-    setStartTime(
-      fields.startTime ? `${fields.startDate}T${fields.startTime}` : "",
-    );
-    setRecurrence(fields.recurrence);
-    setCompletionNotificationOverride(
-      fields.completionNotificationsEnabled ?? undefined,
-    );
+      recurrence: fields.recurrence,
+      completionNotificationOverride:
+        fields.completionNotificationsEnabled ?? undefined,
+      files: [] as string[],
+    };
+    setProject(values.project);
+    setTitle(values.title);
+    setDescription(values.description);
+    setStatus(values.status);
+    setPriority(values.priority);
+    setAssignee(values.assignee);
+    setDueMode(values.dueMode);
+    setDate(values.date);
+    setTime(values.time);
+    setStartMode(values.startMode);
+    setStartDate(values.startDate);
+    setStartTime(values.startTime);
+    setRecurrence(values.recurrence);
+    setCompletionNotificationOverride(values.completionNotificationOverride);
     setFiles([]);
     setError("");
     setDraftRecord(next);
-    rebaseline.current = true;
+    // In the same update as the values: closing right away asks nothing.
+    setInitialDraft(formState(values));
   }
   const people = snapshot.people.filter((p) => p.projectId === project);
   async function save(e: React.FormEvent) {
