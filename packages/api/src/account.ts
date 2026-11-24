@@ -331,6 +331,7 @@ export const PERSONAL_TABLES = [
   "user_profiles",
   "profile_avatars",
   "personal_notes",
+  "task_drafts",
   "page_layouts",
   "mobile_page_layouts",
   "widget_slots",

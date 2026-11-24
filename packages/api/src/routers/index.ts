@@ -17,6 +17,7 @@ import {
   SUMMARY_CARD_COMPAT_IDS,
   statusSchema,
   taskCreationSchema,
+  taskDraftFieldsSchema,
   taskFieldsSchema,
   viewSchema,
 } from "@taskroom/shared";
@@ -32,6 +33,7 @@ import {
   readCompletionPreference,
   saveCompletionPreference,
 } from "../completion-notifications";
+import { deleteDraft, listDrafts, saveDraft } from "../drafts";
 import {
   addFriend,
   getFriend,
@@ -241,6 +243,38 @@ export const appRouter = {
         runService("friend.remove", context, () =>
           removeFriend(context, input),
         ),
+      ),
+  },
+  drafts: {
+    list: p.handler(({ context }) =>
+      runService("draft.list", context, () => listDrafts(context)),
+    ),
+    save: p
+      .input(
+        z
+          .object({
+            id: idSchema.optional(),
+            version: z.number().int().positive().optional(),
+            projectId: idSchema.nullable(),
+            fields: taskDraftFieldsSchema,
+            operationId: z.uuid(),
+          })
+          .refine((input) => !input.id === !input.version, {
+            message: "下書きの版を指定してください",
+          }),
+      )
+      .handler(({ context, input }) =>
+        runService("draft.save", context, () => saveDraft(context, input)),
+      ),
+    delete: p
+      .input(
+        operationSchema.extend({
+          id: idSchema,
+          version: z.number().int().positive(),
+        }),
+      )
+      .handler(({ context, input }) =>
+        runService("draft.delete", context, () => deleteDraft(context, input)),
       ),
   },
   notes: {
@@ -555,6 +589,8 @@ export const appRouter = {
           projectId: idSchema,
           operationId: z.uuid(),
           sourceMessageId: idSchema.optional(),
+          // The draft this task was finished from; it is removed with the creation.
+          draftId: idSchema.optional(),
         }),
       )
       .handler(({ context, input }) =>

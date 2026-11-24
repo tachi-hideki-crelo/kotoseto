@@ -1,0 +1,179 @@
+import { ORPCError } from "@orpc/server";
+import {
+  TASK_DRAFT_LIMIT,
+  type TaskDraft,
+  type TaskDraftFields,
+  taskDraftFieldsSchema,
+} from "@taskroom/shared";
+import type { Context } from "./context";
+import { atomic, notify, rows, sql } from "./services";
+
+// Drafts are personal, like memos: only their owner reads or changes them,
+// whatever projects they name.
+interface DraftRow {
+  id: string;
+  projectId: string | null;
+  data: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+const draftColumns =
+  "id,project_id AS projectId,data,version,created_at AS createdAt,updated_at AS updatedAt";
+
+function toDraft(row: DraftRow): TaskDraft {
+  const parsed = taskDraftFieldsSchema.safeParse(JSON.parse(row.data));
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    // Rows are written through the schema; an unreadable one shows empty.
+    fields: parsed.success ? parsed.data : taskDraftFieldsSchema.parse({}),
+    version: row.version,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export async function listDrafts(ctx: Context) {
+  const drafts = await rows<DraftRow>(
+    ctx,
+    `SELECT ${draftColumns} FROM task_drafts WHERE user_id=? ORDER BY updated_at DESC,id DESC LIMIT ${TASK_DRAFT_LIMIT}`,
+    ctx.user.id,
+  );
+  return { drafts: drafts.map(toDraft) };
+}
+
+async function readDraft(ctx: Context, id: string) {
+  const row = await sql(
+    ctx,
+    `SELECT ${draftColumns} FROM task_drafts WHERE id=? AND user_id=?`,
+    id,
+    ctx.user.id,
+  ).first<DraftRow>();
+  if (!row)
+    throw new ORPCError("NOT_FOUND", { message: "下書きが見つかりません" });
+  return toDraft(row);
+}
+
+// Tell this person's other open apps, so their draft lists stay current.
+function notifyDrafts(ctx: Context) {
+  notify(ctx, `user:${ctx.user.id}`);
+}
+
+export async function saveDraft(
+  ctx: Context,
+  input: {
+    id?: string;
+    version?: number;
+    projectId: string | null;
+    fields: TaskDraftFields;
+    operationId: string;
+  },
+): Promise<TaskDraft> {
+  const now = new Date().toISOString();
+  const data = JSON.stringify(input.fields);
+  if (input.id && input.version) {
+    const { id, version } = input;
+    await atomic(
+      ctx,
+      "draft.update",
+      input,
+      {
+        query:
+          "EXISTS(SELECT 1 FROM task_drafts WHERE id=? AND user_id=? AND version=?)",
+        values: [id, ctx.user.id, version],
+      },
+      { id },
+      [
+        sql(
+          ctx,
+          "UPDATE task_drafts SET project_id=?,data=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=?",
+          input.projectId,
+          data,
+          now,
+          id,
+          ctx.user.id,
+          version,
+        ),
+      ],
+      true,
+    );
+    notifyDrafts(ctx);
+    return readDraft(ctx, id);
+  }
+  const count = await sql(
+    ctx,
+    "SELECT COUNT(*) AS count FROM task_drafts WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM operations WHERE id=? AND user_id=?)",
+    ctx.user.id,
+    input.operationId,
+    ctx.user.id,
+  ).first<{ count: number }>();
+  if ((count?.count ?? 0) >= TASK_DRAFT_LIMIT)
+    throw new ORPCError("BAD_REQUEST", {
+      message: `下書きは${TASK_DRAFT_LIMIT}件までです。使わない下書きを削除してください`,
+    });
+  const id = crypto.randomUUID();
+  const result = await atomic(
+    ctx,
+    "draft.create",
+    input,
+    {
+      query: "(SELECT COUNT(*) FROM task_drafts WHERE user_id=?)<?",
+      values: [ctx.user.id, TASK_DRAFT_LIMIT],
+    },
+    { id },
+    [
+      sql(
+        ctx,
+        "INSERT INTO task_drafts(id,user_id,project_id,data,version,created_at,updated_at) VALUES(?,?,?,?,1,?,?)",
+        id,
+        ctx.user.id,
+        input.projectId,
+        data,
+        now,
+        now,
+      ),
+    ],
+  );
+  notifyDrafts(ctx);
+  return readDraft(ctx, result.id);
+}
+
+export async function deleteDraft(
+  ctx: Context,
+  input: { id: string; version: number; operationId: string },
+) {
+  const result = await atomic(
+    ctx,
+    "draft.delete",
+    input,
+    {
+      query:
+        "EXISTS(SELECT 1 FROM task_drafts WHERE id=? AND user_id=? AND version=?)",
+      values: [input.id, ctx.user.id, input.version],
+    },
+    { deleted: true },
+    [
+      sql(
+        ctx,
+        "DELETE FROM task_drafts WHERE id=? AND user_id=? AND version=?",
+        input.id,
+        ctx.user.id,
+        input.version,
+      ),
+    ],
+    true,
+  );
+  notifyDrafts(ctx);
+  return result;
+}
+
+// Run with a task's creation: the draft it was made from is used up.
+export function consumeDraftStatement(ctx: Context, draftId: string) {
+  return sql(
+    ctx,
+    "DELETE FROM task_drafts WHERE id=? AND user_id=?",
+    draftId,
+    ctx.user.id,
+  );
+}

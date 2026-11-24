@@ -1,0 +1,152 @@
+import { type Project, type TaskDraft, taskDraftLabel } from "@taskroom/shared";
+import { FileClock, LoaderCircle, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { api, errorMessage } from "../lib/api";
+import { useOperation } from "../lib/workspace";
+import { Button } from "./common";
+
+// The person's saved task drafts, shown inside the new-task dialog. Picking
+// one continues it; a form with unsaved input asks before it is replaced.
+export function TaskDraftPanel({
+  projects,
+  disabled,
+  unsaved,
+  currentDraftId,
+  onOpen,
+}: {
+  projects: Pick<Project, "id" | "name">[];
+  disabled: boolean;
+  unsaved: boolean;
+  currentDraftId?: string;
+  onOpen: (draft: TaskDraft) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [drafts, setDrafts] = useState<TaskDraft[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<TaskDraft | null>(null);
+  const operation = useOperation();
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      setDrafts((await api.drafts.list()).drafts);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  async function remove(draft: TaskDraft) {
+    setBusy(true);
+    setError("");
+    try {
+      const input = { id: draft.id, version: draft.version };
+      await api.drafts.delete({ ...input, operationId: operation(input) });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+      await load();
+    }
+  }
+  const shown = drafts?.filter((draft) => draft.id !== currentDraftId) ?? [];
+  return (
+    <div className="task-drafts">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <FileClock size={14} />
+        下書き{drafts ? `（${shown.length}件）` : ""}
+      </Button>
+      {open && (
+        <section className="task-drafts-list" aria-label="下書き">
+          <p className="form-hint">
+            下書きはアカウントに保存され、ほかの端末でも続きを書けます。添付ファイルは保存されません。
+          </p>
+          {drafts === null && !error && (
+            <LoaderCircle size={15} className="spin" />
+          )}
+          {drafts !== null && !shown.length && (
+            <p className="form-hint">下書きはありません。</p>
+          )}
+          {shown.map((draft) => {
+            const project = projects.find(
+              (item) => item.id === draft.projectId,
+            );
+            return (
+              <div key={draft.id} className="task-draft-row">
+                <button
+                  type="button"
+                  className="task-draft-open"
+                  disabled={busy}
+                  onClick={() => (unsaved ? setPending(draft) : onOpen(draft))}
+                >
+                  <strong>{taskDraftLabel(draft.fields)}</strong>
+                  <span>
+                    {project ? `${project.name} · ` : ""}
+                    {new Date(draft.updatedAt).toLocaleString("ja-JP", {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                    に保存
+                  </span>
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`下書き「${taskDraftLabel(draft.fields)}」を削除`}
+                  disabled={disabled || busy}
+                  onClick={() => void remove(draft)}
+                >
+                  <Trash2 size={14} />
+                </Button>
+              </div>
+            );
+          })}
+          {pending && (
+            <div className="task-draft-confirm" role="alertdialog">
+              <p>
+                入力中の内容は失われます。下書き「
+                {taskDraftLabel(pending.fields)}
+                」を開きますか？
+              </p>
+              <div className="form-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPending(null)}
+                >
+                  やめる
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    onOpen(pending);
+                    setPending(null);
+                  }}
+                >
+                  開く
+                </Button>
+              </div>
+            </div>
+          )}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

@@ -223,6 +223,79 @@ export const taskCreationSchema = taskFieldsSchema
     "定期タスクには有効な期限と次回の期限を指定してください",
   );
 export type TaskCreationFields = z.infer<typeof taskCreationSchema>;
+// A new task saved before it is finished. It keeps what the form holds, even
+// when it would not pass as a task yet (no title, half a deadline). Dates are
+// "YYYY-MM-DD" and times "HH:mm" in Japan time, or "" when not set.
+// Attachments are not kept: unlinked uploads are removed after a day.
+export const TASK_DRAFT_LIMIT = 50;
+const draftDateSchema = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/);
+const draftTimeSchema = z.string().regex(/^(\d{2}:\d{2})?$/);
+export const taskDraftFieldsSchema = z
+  .object({
+    title: z.string().max(200).default(""),
+    description: z.string().max(10000).default(""),
+    status: statusSchema.default("todo"),
+    priority: prioritySchema.default("none"),
+    assigneeId: idSchema.nullable().default(null),
+    startDate: draftDateSchema.default(""),
+    startTime: draftTimeSchema.default(""),
+    dueDate: draftDateSchema.default(""),
+    dueTime: draftTimeSchema.default(""),
+    recurrence: recurrenceRuleSchema.nullable().default(null),
+    completionNotificationsEnabled: z.boolean().nullable().default(null),
+  })
+  .strict();
+export type TaskDraftFields = z.infer<typeof taskDraftFieldsSchema>;
+export interface TaskDraft {
+  id: string;
+  projectId: string | null;
+  fields: TaskDraftFields;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+// The form's current values as draft fields. A half-typed date or time is
+// dropped rather than failing the save: the draft keeps everything else.
+export function taskDraftFields(form: {
+  title: string;
+  description: string;
+  status: Status;
+  priority: Priority;
+  assigneeId: string | null;
+  startDate: string;
+  startTime: string;
+  dueDate: string;
+  dueTime: string;
+  recurrence: RecurrenceRule | null;
+  completionNotificationsEnabled?: boolean | null;
+}): TaskDraftFields {
+  const date = (value: string) =>
+    draftDateSchema.safeParse(value).success ? value : "";
+  const time = (value: string) => (/^\d{2}:\d{2}$/.test(value) ? value : "");
+  return {
+    title: form.title.slice(0, 200),
+    description: form.description.slice(0, 10000),
+    status: form.status,
+    priority: form.priority,
+    assigneeId: form.assigneeId,
+    startDate: date(form.startDate),
+    startTime: date(form.startDate) ? time(form.startTime) : "",
+    dueDate: date(form.dueDate),
+    dueTime: date(form.dueDate) ? time(form.dueTime) : "",
+    recurrence: recurrenceRuleSchema.safeParse(form.recurrence).success
+      ? form.recurrence
+      : null,
+    completionNotificationsEnabled: form.completionNotificationsEnabled ?? null,
+  };
+}
+export function taskDraftLabel(
+  fields: Pick<TaskDraftFields, "title" | "description">,
+) {
+  const title = fields.title.trim();
+  if (title) return title;
+  const line = fields.description.trim().split("\n")[0]?.slice(0, 40);
+  return line ? `（無題）${line}` : "（無題の下書き）";
+}
 // What can be changed on a saved recurring task: the content of the tasks it
 // adds and how many days ahead it adds them. The deadline and the interval
 // stay, because each added task is numbered by its place in that schedule.

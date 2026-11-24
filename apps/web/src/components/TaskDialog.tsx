@@ -8,7 +8,9 @@ import {
   STATUS_LABELS,
   type Status,
   type Task,
+  type TaskDraft,
   taskCreationSchema,
+  taskDraftFields,
   validDateOnly,
 } from "@taskroom/shared";
 import {
@@ -34,6 +36,7 @@ import {
 } from "./common";
 import { DateField } from "./DateField";
 import { RecurrenceFields } from "./RecurrenceFields";
+import { TaskDraftPanel } from "./TaskDraftPanel";
 
 function dateTimeInput(value: string | null | undefined) {
   return value
@@ -133,6 +136,10 @@ export default function TaskDialog({
     [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // The saved draft this new task continues. Notes convert directly instead.
+  const [draftRecord, setDraftRecord] = useState<TaskDraft | null>(null);
+  const draftable = !task && !note;
+  const rebaseline = useRef(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
   // What a new task starts with, to tell whether closing would lose input.
   const draft = JSON.stringify({
@@ -153,6 +160,12 @@ export default function TaskDialog({
     files: files.map((file) => file.id),
   });
   const initialDraft = useRef(draft);
+  // After a saved draft is loaded, its values are the new starting point.
+  useEffect(() => {
+    if (!rebaseline.current) return;
+    rebaseline.current = false;
+    initialDraft.current = draft;
+  });
   // A file still uploading counts as input: it is not in `files` until done.
   const unsaved = !task && (draft !== initialDraft.current || uploading);
   function close() {
@@ -166,6 +179,87 @@ export default function TaskDialog({
     return () => deleteButton.current?.focus();
   }, [confirmDelete]);
   const operation = useOperation();
+  function draftFieldsNow() {
+    const split = (mode: string, day: string, dateTime: string) =>
+      mode === "time"
+        ? { date: dateTime.slice(0, 10), time: dateTime.slice(11, 16) }
+        : mode === "date"
+          ? { date: day, time: "" }
+          : { date: "", time: "" };
+    const due = split(dueMode, date, time);
+    const start = split(startMode, startDate, startTime);
+    return taskDraftFields({
+      title,
+      description,
+      status,
+      priority,
+      assigneeId: assignee || null,
+      startDate: start.date,
+      startTime: start.time,
+      dueDate: due.date,
+      dueTime: due.time,
+      recurrence,
+      completionNotificationsEnabled: completionNotificationOverride,
+    });
+  }
+  // Keeps what the form holds on the account, to finish later on any device.
+  async function saveAsDraft() {
+    if (disabled || busy || !draftable) return;
+    setBusy(true);
+    setError("");
+    try {
+      const input = {
+        ...(draftRecord
+          ? { id: draftRecord.id, version: draftRecord.version }
+          : {}),
+        projectId: project || null,
+        fields: draftFieldsNow(),
+      };
+      await api.drafts.save({ ...input, operationId: operation(input) });
+      toast.success(
+        files.length
+          ? "下書きに保存しました（添付ファイルは保存されません）"
+          : "下書きに保存しました",
+      );
+      onClose();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setConfirmDiscard(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function openDraft(next: TaskDraft) {
+    const fields = next.fields;
+    if (
+      next.projectId &&
+      snapshot.projects.some((p) => p.id === next.projectId)
+    )
+      setProject(next.projectId);
+    setTitle(fields.title);
+    setDescription(fields.description);
+    setStatus(fields.status);
+    setPriority(fields.priority);
+    setAssignee(fields.assigneeId ?? "");
+    setDueMode(fields.dueTime ? "time" : fields.dueDate ? "date" : "none");
+    setDate(fields.dueTime ? "" : fields.dueDate);
+    setTime(fields.dueTime ? `${fields.dueDate}T${fields.dueTime}` : "");
+    setStartMode(
+      fields.startTime ? "time" : fields.startDate ? "date" : "none",
+    );
+    setStartDate(fields.startTime ? "" : fields.startDate);
+    setStartTime(
+      fields.startTime ? `${fields.startDate}T${fields.startTime}` : "",
+    );
+    setRecurrence(fields.recurrence);
+    setCompletionNotificationOverride(
+      fields.completionNotificationsEnabled ?? undefined,
+    );
+    setFiles([]);
+    setError("");
+    setDraftRecord(next);
+    rebaseline.current = true;
+  }
   const people = snapshot.people.filter((p) => p.projectId === project);
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -231,6 +325,8 @@ export default function TaskDialog({
           ...parsed.data,
           projectId: project,
           ...(source ? { sourceMessageId: source.id } : {}),
+          // Finishing a draft removes it.
+          ...(draftRecord && !note ? { draftId: draftRecord.id } : {}),
         };
         const result = note
           ? await api.notes.convert({
@@ -363,6 +459,15 @@ export default function TaskDialog({
       onClose={close}
     >
       <form onSubmit={save} className="task-form">
+        {draftable && (
+          <TaskDraftPanel
+            projects={snapshot.projects}
+            disabled={disabled}
+            unsaved={unsaved}
+            currentDraftId={draftRecord?.id}
+            onOpen={openDraft}
+          />
+        )}
         {note && (
           <p className="note-sharing-hint">
             作成したタスクは、選択したプロジェクトのメンバーに共有されます。元のメモは自分だけのメモとして残ります。
@@ -710,6 +815,16 @@ export default function TaskDialog({
             <CalendarDays size={13} />
             日本時間
           </span>
+          {draftable && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled || busy || uploading}
+              onClick={() => void saveAsDraft()}
+            >
+              {draftRecord ? "下書きを更新" : "下書きに保存"}
+            </Button>
+          )}
           <Button
             type="submit"
             className="primary-button"
@@ -729,7 +844,10 @@ export default function TaskDialog({
       {confirmDiscard && (
         <Modal title="未保存の変更" onClose={() => setConfirmDiscard(false)}>
           <div className="modal-body stack-form">
-            <p>入力した内容を保存せずにタスクの作成をやめますか？</p>
+            <p>
+              入力した内容を保存せずにタスクの作成をやめますか？
+              {draftable ? "下書きに保存すると、あとで続きを書けます。" : ""}
+            </p>
             <div className="form-actions">
               <Button
                 variant="outline"
@@ -737,6 +855,15 @@ export default function TaskDialog({
               >
                 編集を続ける
               </Button>
+              {draftable && (
+                <Button
+                  variant="outline"
+                  disabled={disabled || busy || uploading}
+                  onClick={() => void saveAsDraft()}
+                >
+                  下書きに保存
+                </Button>
+              )}
               <Button onClick={onClose}>保存せずに閉じる</Button>
             </div>
           </div>

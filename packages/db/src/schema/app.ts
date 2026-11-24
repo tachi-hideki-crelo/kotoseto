@@ -227,6 +227,31 @@ export const personalNotes = sqliteTable(
     check("note_version", sql`${t.version}>0`),
   ],
 );
+// Unfinished new tasks a person saved to come back to, on any of their
+// devices. Only the form's text and choices are kept, never attachments.
+// project_id has no foreign key: a draft outlives a project it was aimed at.
+export const taskDrafts = sqliteTable(
+  "task_drafts",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    projectId: text("project_id"),
+    data: text().notNull(),
+    version: integer().notNull().default(1),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("task_draft_user_idx").on(t.userId, t.updatedAt, t.id),
+    check(
+      "task_draft_data",
+      sql`json_valid(${t.data}) AND length(${t.data})<=20000`,
+    ),
+    check("task_draft_version", sql`${t.version}>0`),
+  ],
+);
 export const projectCompletionPreferences = sqliteTable(
   "project_completion_preferences",
   {

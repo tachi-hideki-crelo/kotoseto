@@ -210,7 +210,9 @@ beforeAll(async () => {
       "utf8",
     )) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0026_report_block.sql", "utf8"))
+    (await readFile("packages/db/migrations/0026_report_block.sql", "utf8")) +
+    "\n--> statement-breakpoint\n" +
+    (await readFile("packages/db/migrations/0027_task_drafts.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -5041,5 +5043,115 @@ describe("mobile authorization and delivery", () => {
         .run();
       await owner.push.unregister({ installationId });
     }
+  });
+});
+
+describe("task drafts", () => {
+  const fields = {
+    title: "あとで仕上げるタスク",
+    description: "メモ",
+    status: "todo" as const,
+    priority: "high" as const,
+    assigneeId: "demo-member",
+    startDate: "",
+    startTime: "",
+    dueDate: "2026-12-01",
+    dueTime: "18:00",
+    recurrence: null,
+    completionNotificationsEnabled: null,
+  };
+
+  it("keeps a draft per person across devices and lets only its owner change it", async () => {
+    const saved = await owner.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    expect(saved.version).toBe(1);
+    expect((await owner.drafts.list()).drafts[0]).toMatchObject({
+      id: saved.id,
+      projectId: "project-web",
+      fields,
+    });
+    expect(
+      (await member.drafts.list()).drafts.some((d) => d.id === saved.id),
+    ).toBe(false);
+    await expect(
+      member.drafts.save({
+        id: saved.id,
+        version: 1,
+        projectId: null,
+        fields,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const updated = await owner.drafts.save({
+      id: saved.id,
+      version: 1,
+      projectId: "project-brand",
+      fields: { ...fields, title: "書き直したタイトル" },
+      operationId: op(),
+    });
+    expect(updated).toMatchObject({
+      version: 2,
+      projectId: "project-brand",
+      fields: { title: "書き直したタイトル" },
+    });
+    // A save based on the older version loses to the newer one.
+    await expect(
+      owner.drafts.save({
+        id: saved.id,
+        version: 1,
+        projectId: null,
+        fields,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await owner.drafts.delete({ id: saved.id, version: 2, operationId: op() });
+    expect(
+      (await owner.drafts.list()).drafts.some((d) => d.id === saved.id),
+    ).toBe(false);
+  });
+
+  it("keeps incomplete input but rejects malformed fields", async () => {
+    const partial = await owner.drafts.save({
+      projectId: null,
+      fields: { ...fields, title: "", dueDate: "2026-12-01", dueTime: "" },
+      operationId: op(),
+    });
+    expect(partial.fields.title).toBe("");
+    await expect(
+      owner.drafts.save({
+        projectId: null,
+        fields: { ...fields, dueTime: "6pm" },
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await owner.drafts.delete({
+      id: partial.id,
+      version: 1,
+      operationId: op(),
+    });
+  });
+
+  it("removes the draft when the task made from it is created", async () => {
+    const draft = await owner.drafts.save({
+      projectId: "project-web",
+      fields,
+      operationId: op(),
+    });
+    const input = {
+      ...defaults,
+      title: fields.title,
+      projectId: "project-web",
+      draftId: draft.id,
+      operationId: op(),
+    };
+    const created = await owner.tasks.create(input);
+    expect(
+      (await owner.drafts.list()).drafts.some((d) => d.id === draft.id),
+    ).toBe(false);
+    // A retried creation replays without needing the draft again.
+    expect((await owner.tasks.create(input)).id).toBe(created.id);
   });
 });

@@ -1,0 +1,102 @@
+import { createORPCClient } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import { expect, type Page, test } from "@playwright/test";
+import type { AppRouterClient } from "../packages/api/src/routers/index";
+
+function client(): AppRouterClient {
+  return createORPCClient(
+    new RPCLink({
+      url: `${test.info().project.use.baseURL}/api/rpc`,
+      fetch: (request, init) => {
+        const input = new Request(request, init);
+        input.headers.set("Cookie", "taskroom_dev=demo-owner");
+        return fetch(input);
+      },
+    }),
+  );
+}
+async function openNewTask(page: Page) {
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .click();
+  return page.getByRole("dialog", { name: "新しいタスク" });
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.context().addCookies([
+    {
+      name: "taskroom_dev",
+      value: "demo-owner",
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8788",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.goto("/?project=project-web");
+});
+
+test("a new task saved as a draft can be finished later and leaves no draft", async ({
+  page,
+}) => {
+  const title = `下書きのタスク ${crypto.randomUUID().slice(0, 6)}`;
+  let dialog = await openNewTask(page);
+  await page.getByLabel("タスク名", { exact: true }).fill(title);
+  await dialog.getByLabel("説明", { exact: true }).fill("続きはあとで");
+  await dialog
+    .getByRole("button", { name: "下書きに保存", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const saved = (await client().drafts.list()).drafts.find(
+    (draft) => draft.fields.title === title,
+  );
+  expect(saved?.projectId).toBe("project-web");
+
+  dialog = await openNewTask(page);
+  await dialog
+    .getByRole("button", { name: /^下書き/ })
+    .first()
+    .click();
+  await dialog.locator(".task-draft-open", { hasText: title }).click();
+  await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
+  await expect(dialog.getByLabel("説明", { exact: true })).toHaveValue(
+    "続きはあとで",
+  );
+  await dialog
+    .getByRole("button", { name: "タスクを作成", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  expect(
+    (await client().drafts.list()).drafts.some(
+      (draft) => draft.id === saved?.id,
+    ),
+  ).toBe(false);
+});
+
+test("closing with input offers to keep it as a draft", async ({ page }) => {
+  const title = `閉じるときの下書き ${crypto.randomUUID().slice(0, 6)}`;
+  const dialog = await openNewTask(page);
+  await page.getByLabel("タスク名", { exact: true }).fill(title);
+  await page.keyboard.press("Escape");
+  const confirm = page.getByRole("dialog", { name: "未保存の変更" });
+  await expect(
+    confirm.getByRole("button", { name: "編集を続ける", exact: true }),
+  ).toBeVisible();
+  await expect(
+    confirm.getByRole("button", { name: "保存せずに閉じる", exact: true }),
+  ).toBeVisible();
+  await confirm
+    .getByRole("button", { name: "下書きに保存", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const saved = (await client().drafts.list()).drafts.find(
+    (draft) => draft.fields.title === title,
+  );
+  expect(saved).toBeTruthy();
+  if (saved)
+    await client().drafts.delete({
+      id: saved.id,
+      version: saved.version,
+      operationId: crypto.randomUUID(),
+    });
+});

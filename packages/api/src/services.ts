@@ -32,6 +32,7 @@ import {
 import { and, desc, sql as drizzleSql, inArray, ne } from "drizzle-orm";
 import { completionNotice } from "./completion-notifications";
 import type { Context } from "./context";
+import { consumeDraftStatement } from "./drafts";
 import { queueCalendarProject } from "./google-calendar";
 import {
   MESSAGE_DELETION_SQL,
@@ -880,6 +881,7 @@ export async function createTask(
     sourceNoteVersion?: number;
     recurrence?: RecurrenceRule | null;
     completionNotificationsEnabled?: boolean;
+    draftId?: string;
   },
 ) {
   if (input.recurrence && !taskCreationSchema.safeParse(input).success)
@@ -1108,6 +1110,7 @@ export async function createTask(
           : []),
         ...attachmentStatements(ctx, "task", task.id, attachmentIds),
         ...assignment(ctx, task, input.operationId),
+        ...(input.draftId ? [consumeDraftStatement(ctx, input.draftId)] : []),
         ...(input.sourceNoteId
           ? [
               sql(
@@ -1124,6 +1127,7 @@ export async function createTask(
       ],
     );
     notify(ctx, input.projectId);
+    if (input.draftId) notify(ctx, `user:${ctx.user.id}`);
     queueCalendarProject(ctx, input.projectId);
     return result;
   } catch (error) {
