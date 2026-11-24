@@ -158,6 +158,14 @@ export default function TaskEditorRoute() {
   );
 }
 
+// Said once the screen has closed: why a second draft now exists.
+function noticeSeparateDraft() {
+  Alert.alert(
+    "新しい下書きとして保存しました",
+    "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました。",
+  );
+}
+
 function TaskEditor({
   params,
   savedDraft,
@@ -394,6 +402,7 @@ function TaskEditor({
                     if (!saved) return;
                     leaving.current = true;
                     navigation.dispatch(data.action);
+                    if (saved === "separate") noticeSeparateDraft();
                   }),
               },
             ]
@@ -408,7 +417,9 @@ function TaskEditor({
   });
 
   // Keeps what the form holds on the account, to finish later on any device.
-  async function saveAsDraft(): Promise<boolean> {
+  // "separate" when the input went into a new draft because the one it
+  // updates was changed elsewhere.
+  async function saveAsDraft(): Promise<false | "saved" | "separate"> {
     if (!workspace.editable || busy) return false;
     setBusy(true);
     setError(null);
@@ -457,13 +468,10 @@ function TaskEditor({
         });
         pendingFallback.current = null;
         staleRecord.current = null;
-        // The screen closes next; say why a second draft now exists.
-        Alert.alert(
-          "新しい下書きとして保存しました",
-          "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました。",
-        );
+        separate = true;
         return result;
       };
+      let separate = false;
       let saved: TaskDraft;
       if (
         draftRecord &&
@@ -501,7 +509,7 @@ function TaskEditor({
       }
       pendingDraft.current = null;
       setDraftRecord(saved);
-      return true;
+      return separate ? "separate" : "saved";
     } catch (cause) {
       setError(errorMessage(cause));
       return false;
@@ -1259,6 +1267,7 @@ function TaskEditor({
                   if (!saved) return;
                   leaving.current = true;
                   router.back();
+                  if (saved === "separate") noticeSeparateDraft();
                 })
               }
               style={[

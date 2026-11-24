@@ -5509,6 +5509,31 @@ describe("task drafts", () => {
     ).toBe(false);
   });
 
+  it("refuses a draft id without its version, and a version without an id", async () => {
+    const saved = await owner.drafts.save({
+      projectId: null,
+      fields,
+      operationId: op(),
+    });
+    for (const input of [{ id: saved.id }, { version: saved.version }])
+      await expect(
+        owner.drafts.save({
+          ...input,
+          projectId: null,
+          fields,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      (await owner.drafts.list()).drafts.filter((d) => d.id === saved.id),
+    ).toHaveLength(1);
+    await owner.drafts.delete({
+      id: saved.id,
+      version: saved.version,
+      operationId: op(),
+    });
+  });
+
   it("keeps incomplete input but rejects malformed fields", async () => {
     const partial = await owner.drafts.save({
       projectId: null,
