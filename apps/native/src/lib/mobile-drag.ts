@@ -32,6 +32,8 @@ export interface LayoutMove {
 
 export const LONG_PRESS_MS = 400;
 export const MIN_DRAG_DISTANCE = 6;
+// How long the other items take to make room for a dragged view or card.
+export const LIVE_MOVE_MS = 160;
 
 // PressEvent and PanResponder report positions relative to the React root.
 // measure()'s page coordinates use the same space, including embedded roots.
@@ -83,43 +85,17 @@ export function dragTargetAt(
   );
 }
 
-export type DragPlacement = "before" | "after";
-
-export function dropPlacement(
-  kind: DragKind,
-  rect: DragRect,
-  point: DragPoint,
-  grid = kind === "summary",
-): DragPlacement {
-  // Summary cards always form a grid; view panels form a vertical list unless
-  // a wide screen lays them out in two columns.
-  const after = grid
-    ? point.x >= rect.x + rect.width / 2
-    : point.y >= rect.y + rect.height / 2;
-  return after ? "after" : "before";
-}
-
 // The hint on the dragged card: what letting go here will do.
 export function dragHoverLabel(
-  hover: {
-    placement: DragPlacement | null;
-    grid: boolean;
-    label: string;
-    idle?: boolean;
-  } | null,
+  hover: { label: string; idle?: boolean; live?: boolean } | null,
 ) {
+  if (hover?.live)
+    return hover.idle
+      ? "置きたい位置まで動かして、指を離してください"
+      : "指を離すと、この位置に決まります";
   if (!hover) return "移動先の上で指を離してください";
   if (hover.idle) return "元の場所です（離しても移動しません）";
-  const name = hover.label ? `「${hover.label}」` : "ここ";
-  if (!hover.placement) return `${name}へ移動`;
-  const side = hover.grid
-    ? hover.placement === "before"
-      ? "左"
-      : "右"
-    : hover.placement === "before"
-      ? "上"
-      : "下";
-  return `${name}の${side}へ移動`;
+  return `${hover.label ? `「${hover.label}」` : "ここ"}へ移動`;
 }
 
 export function reorderByTarget<T>(

@@ -159,7 +159,7 @@ for (const selector of [".panel-header h2", ".panel-grip"]) {
   });
 }
 
-test("long-pressing the title inserts before and after the indicated view and persists", async ({
+test("long-pressing the title moves the view among the others while held, and letting go persists it", async ({
   page,
 }) => {
   const source = page.locator('[data-view-id="touch-a"]');
@@ -171,7 +171,12 @@ test("long-pressing the title inserts before and after the indicated view and pe
     x: box.x + box.width / 2,
     y: box.y + 20,
   });
-  await expect(target).toHaveClass(/view-drop-before/);
+  await expect
+    .poll(() => order(page))
+    .toEqual([ids[1], ids[0], ids[2], ids[3]]);
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "離すと、この位置に決まります",
+  );
   await touch(gesture.session, "touchEnd");
   await gesture.session.detach();
   await expect
@@ -196,7 +201,9 @@ test("long-pressing the title inserts before and after the indicated view and pe
     x: box.x + box.width / 2,
     y: box.y + box.height - 20,
   });
-  await expect(target).toHaveClass(/view-drop-after/);
+  await expect
+    .poll(() => order(page))
+    .toEqual([ids[1], ids[2], ids[0], ids[3]]);
   await page.screenshot({
     path: "output/web-view-touch/2026-10-16/long-press.png",
   });

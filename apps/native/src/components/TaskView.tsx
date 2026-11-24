@@ -19,11 +19,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useColumns } from "../lib/columns-context";
-import {
-  type DragItem,
-  dropPlacement,
-  type LayoutMove,
-} from "../lib/mobile-drag";
+import type { DragItem } from "../lib/mobile-drag";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { COLLAPSED_LIMIT, nextLimit } from "../lib/view-limit";
 import { DragHandle, DragTargetView } from "./MobileDrag";
@@ -40,7 +36,6 @@ export function TaskView({
   editable,
   onConfigure,
   onMove,
-  onReorder,
   onStatusMove,
   renderTask,
   onDay,
@@ -53,7 +48,6 @@ export function TaskView({
   editable: boolean;
   onConfigure: () => void;
   onMove: (offset: -1 | 1) => void;
-  onReorder: (move: LayoutMove) => void;
   onStatusMove: (task: Task, status: Status) => void;
   renderTask: (task: Task, card: boolean, dragItem?: DragItem) => ReactNode;
   onDay: (date: string, view: ViewConfig) => void;
@@ -106,19 +100,6 @@ export function TaskView({
       label={view.title}
       reorder={{ grid: columnsForView(view.id) === 2 }}
       enabled={editable}
-      onDrop={(item, point, target) =>
-        onReorder({
-          kind: "view",
-          id: item.id,
-          targetId: view.id,
-          placement: dropPlacement(
-            "view",
-            target.rect,
-            point,
-            columnsForView(view.id) === 2,
-          ),
-        })
-      }
     >
       <View style={styles.header}>
         <DragHandle

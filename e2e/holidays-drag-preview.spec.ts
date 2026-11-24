@@ -81,7 +81,7 @@ test("the calendar marks holidays apart from tasks", async ({ page }) => {
   await shot(page, "web-holidays");
 });
 
-test("dragging a view shows where it will land before letting go", async ({
+test("dragging a view moves the others out of the way before letting go", async ({
   page,
 }) => {
   await page.goto("/");
@@ -96,12 +96,21 @@ test("dragging a view shows where it will land before letting go", async ({
   await page.mouse.down();
   await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
   await expect(page.locator(".view-drag-preview")).toBeVisible();
-  // Over the left half of the list, which sits in a row with the others.
+  // Over the left half of the list, which sits in a row with the others: the
+  // panels swap places while the button is still held.
   await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
-  await expect(list).toHaveClass(/view-drop-before/);
-  await expect(list).toHaveClass(/view-drop-left/);
+  await expect
+    .poll(() =>
+      page
+        .locator(".views-grid > .view-panel")
+        .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId)),
+    )
+    .toEqual(["view-calendar", "view-list", "view-board"]);
   await expect(page.locator(".view-drag-preview")).toContainText(
-    `「${DEFAULT_LAYOUT.views[0].title}」の左へ移動`,
+    "離すと、この位置に決まります",
+  );
+  await expect(page.locator(".view-drag-preview")).not.toContainText(
+    "ここに移動",
   );
   await expect(calendar).toHaveClass(/panel-dragging/);
   await shot(page, "web-drag-preview");

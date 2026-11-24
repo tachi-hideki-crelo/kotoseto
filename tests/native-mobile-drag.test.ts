@@ -9,7 +9,6 @@ import {
   dragHoverLabel,
   dragScrollStep,
   dragTargetAt,
-  dropPlacement,
   measureDragRect,
   movedEnough,
   nextPageScrollHolds,
@@ -87,16 +86,6 @@ describe("mobile long-press drag targets", () => {
     expect(movedEnough({ x: 0, y: 0 }, { x: 0, y: 0 })).toBe(false);
     expect(movedEnough({ x: 0, y: 0 }, { x: 3, y: 4 })).toBe(false);
     expect(movedEnough({ x: 0, y: 0 }, { x: 6, y: 0 })).toBe(true);
-  });
-  it("uses horizontal insertion for summary cards and vertical insertion for view panels", () => {
-    expect(dropPlacement("summary", rect, { x: 20, y: 90 })).toBe("before");
-    expect(dropPlacement("summary", rect, { x: 100, y: 30 })).toBe("after");
-    expect(dropPlacement("view", rect, { x: 100, y: 30 })).toBe("before");
-    expect(dropPlacement("view", rect, { x: 20, y: 90 })).toBe("after");
-  });
-  it("uses horizontal insertion for view panels laid out in two columns", () => {
-    expect(dropPlacement("view", rect, { x: 100, y: 30 }, true)).toBe("after");
-    expect(dropPlacement("view", rect, { x: 20, y: 90 }, true)).toBe("before");
   });
 });
 
@@ -198,47 +187,36 @@ describe("page scroll holds", () => {
 });
 
 describe("drop preview while dragging", () => {
-  it("says where the item will land before the finger lets go", () => {
+  it("says what letting go will do", () => {
     expect(dragHoverLabel(null)).toBe("移動先の上で指を離してください");
-    expect(
-      dragHoverLabel({ placement: "before", grid: false, label: "今日" }),
-    ).toBe("「今日」の上へ移動");
-    expect(
-      dragHoverLabel({ placement: "after", grid: false, label: "今日" }),
-    ).toBe("「今日」の下へ移動");
-    expect(
-      dragHoverLabel({ placement: "before", grid: true, label: "期限切れ" }),
-    ).toBe("「期限切れ」の左へ移動");
-    expect(
-      dragHoverLabel({ placement: "after", grid: true, label: "期限切れ" }),
-    ).toBe("「期限切れ」の右へ移動");
-    // A board column takes the task in; there is no before or after.
-    expect(
-      dragHoverLabel({ placement: null, grid: false, label: "進行中" }),
-    ).toBe("「進行中」へ移動");
+    // A board column takes the task in.
+    expect(dragHoverLabel({ label: "進行中" })).toBe("「進行中」へ移動");
     // Over the column the task is already in.
-    expect(
-      dragHoverLabel({
-        placement: null,
-        grid: false,
-        label: "進行中",
-        idle: true,
-      }),
-    ).toBe("元の場所です（離しても移動しません）");
-    expect(dragHoverLabel({ placement: null, grid: false, label: "" })).toBe(
-      "ここへ移動",
+    expect(dragHoverLabel({ label: "進行中", idle: true })).toBe(
+      "元の場所です（離しても移動しません）",
+    );
+    expect(dragHoverLabel({ label: "" })).toBe("ここへ移動");
+    // A view or a card: the list already shows the new order.
+    expect(dragHoverLabel({ label: "", live: true, idle: true })).toBe(
+      "置きたい位置まで動かして、指を離してください",
+    );
+    expect(dragHoverLabel({ label: "", live: true, idle: false })).toBe(
+      "指を離すと、この位置に決まります",
     );
   });
 
-  it("marks the landing side on reordering targets and the empty spot left behind", () => {
+  it("reorders views and cards while they are dragged and keeps the spot it will take", () => {
     const drag = readFileSync(
       "apps/native/src/components/MobileDrag.tsx",
       "utf8",
     );
-    expect(drag).toContain("testID={`mobile-drag-marker:$" + "{placement}`}");
+    expect(drag).not.toContain("ここに移動");
+    expect(drag).not.toContain("mobile-drag-marker");
     expect(drag).toContain('testID="mobile-drag-source"');
     expect(drag).toContain('borderStyle: "dashed"');
     expect(drag).toContain("{dragHoverLabel(hover)}");
+    expect(drag).toContain("liveDropIndex(current.point, others)");
+    expect(drag).toContain("group.onCommit(move)");
     const view = readFileSync(
       "apps/native/src/components/TaskView.tsx",
       "utf8",
@@ -246,5 +224,7 @@ describe("drop preview while dragging", () => {
     expect(view).toContain("reorder={{ grid: columnsForView(view.id) === 2 }}");
     const home = readFileSync("apps/native/src/app/index.tsx", "utf8");
     expect(home).toContain("reorder={{ grid: true }}");
+    expect(home).toContain('useDragOrder(\n    "view",');
+    expect(home).toContain('useDragOrder(\n    "summary",');
   });
 });

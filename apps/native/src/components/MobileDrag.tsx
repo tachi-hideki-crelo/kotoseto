@@ -1,4 +1,10 @@
 import {
+  liveDropIndex,
+  orderWithItemAt,
+  reorderMove,
+  sameOrder,
+} from "@taskroom/shared";
+import {
   createContext,
   type PropsWithChildren,
   useCallback,
@@ -10,6 +16,7 @@ import {
 } from "react";
 import {
   Animated,
+  LayoutAnimation,
   PanResponder,
   Pressable,
   type PressableProps,
@@ -22,14 +29,14 @@ import {
 } from "react-native";
 import {
   type DragItem,
-  type DragPlacement,
+  type DragKind,
   type DragPoint,
   type DragRect,
   type DragTarget,
   dragHoverLabel,
   dragScrollStep,
   dragTargetAt,
-  dropPlacement,
+  LIVE_MOVE_MS,
   LONG_PRESS_MS,
   measureDragRect,
   movedEnough,
@@ -37,10 +44,25 @@ import {
 } from "../lib/mobile-drag";
 import { useAppColors } from "../lib/theme";
 
-// A target that reorders (a view panel or a summary card) shows where the
-// dragged item will land: before or after it, on the axis the layout uses.
+// A target that reorders (a view panel or a summary card) makes room for the
+// dragged item while it moves: the list shows the new order before letting go.
+// `grid` is true when the items sit side by side, so left and right count.
 export interface DragReorder {
   grid: boolean;
+}
+export type ReorderCommit = (move: {
+  id: string;
+  targetId: string;
+  placement: "before" | "after";
+}) => void;
+interface OrderGroup {
+  ids: () => readonly string[];
+  onCommit: ReorderCommit;
+}
+interface LiveOrder {
+  kind: DragKind;
+  scope: string;
+  ids: string[];
 }
 interface TargetRegistration extends Omit<DragTarget, "rect"> {
   node: View;
@@ -49,15 +71,15 @@ interface TargetRegistration extends Omit<DragTarget, "rect"> {
   // False when dropping this item here would change nothing.
   accepts?: (item: DragItem) => boolean;
   enabled: () => boolean;
-  onDrop: (item: DragItem, point: DragPoint, target: DragTarget) => void;
+  onDrop?: (item: DragItem, point: DragPoint, target: DragTarget) => void;
 }
 interface DragHover {
   key: string;
-  placement: DragPlacement | null;
-  grid: boolean;
   label: string;
   // Over the place the item already is: letting go changes nothing.
   idle: boolean;
+  // A live reorder: the list itself shows where the item goes.
+  live?: boolean;
 }
 interface ScrollControl {
   node: ScrollView;
@@ -71,10 +93,23 @@ interface DragSession {
   point: DragPoint;
   targets: DragTarget[];
   ready: boolean;
+  // Set for an item whose list reorders while it is dragged.
+  live?: {
+    base: string[];
+    ids: string[];
+    // The list is moving to the new order; its places are measured after.
+    measuring: boolean;
+  };
 }
 interface DragContextValue {
   sourceKey: string | null;
   hover: DragHover | null;
+  liveOrder: LiveOrder | null;
+  registerOrder: (
+    kind: DragKind,
+    scope: string,
+    group: OrderGroup,
+  ) => () => void;
   isActive: (key: string) => boolean;
   start: (item: DragItem, point: DragPoint, node: View) => void;
   cancel: () => void;
@@ -94,11 +129,14 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const colors = useAppColors();
   const root = useRef<View>(null);
   const targets = useRef(new Map<string, TargetRegistration>());
+  const groups = useRef(new Map<string, OrderGroup>());
   const scrollControl = useRef<ScrollControl | null>(null);
   const session = useRef<DragSession | null>(null);
   const offset = useRef(new Animated.ValueXY()).current;
   const [sourceKey, setSourceKey] = useState<string | null>(null);
   const [hover, setHover] = useState<DragHover | null>(null);
+  const [liveOrder, setLiveOrder] = useState<LiveOrder | null>(null);
+  const updateLater = useRef(() => {});
   // Several controls may hold the page at once; it scrolls again when all let go.
   const [pageScrollHolds, setPageScrollHolds] = useState(0);
   const holdPageScroll = useCallback(
@@ -125,6 +163,65 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   );
   const updateTarget = useCallback(() => {
     const current = session.current;
+    if (current?.live) {
+      const live = current.live;
+      // A point under the header over the list keeps the order it has.
+      if (
+        !current.ready ||
+        live.measuring ||
+        current.point.y <
+          (scrollControl.current?.rect.y ?? Number.NEGATIVE_INFINITY)
+      )
+        return;
+      const others = current.targets
+        .filter((target) => target.key !== current.item.key)
+        .map((target) => ({
+          rect: target.rect,
+          stacked: !targets.current.get(target.key)?.reorder?.grid,
+        }));
+      const next = orderWithItemAt(
+        live.ids,
+        current.item.id,
+        liveDropIndex(current.point, others),
+      );
+      if (!sameOrder(next, live.ids)) {
+        live.ids = next;
+        live.measuring = true;
+        LayoutAnimation.configureNext(
+          LayoutAnimation.create(LIVE_MOVE_MS, "easeInEaseOut", "opacity"),
+        );
+        setLiveOrder({
+          kind: current.item.kind,
+          scope: current.item.scope,
+          ids: next,
+        });
+        // The items have moved: measure where they are now, then follow the
+        // finger again from there.
+        setTimeout(() => {
+          if (session.current !== current) return;
+          void Promise.all(
+            current.targets.map(async (target) => {
+              const registration = targets.current.get(target.key);
+              return registration
+                ? { ...target, rect: await measureDragRect(registration.node) }
+                : target;
+            }),
+          ).then((measured) => {
+            if (session.current !== current) return;
+            current.targets = measured;
+            live.measuring = false;
+            updateLater.current();
+          });
+        }, LIVE_MOVE_MS + 40);
+      }
+      const idle = sameOrder(live.ids, live.base);
+      setHover((previous) =>
+        previous?.live && previous.idle === idle
+          ? previous
+          : { key: "", label: "", idle, live: true },
+      );
+      return;
+    }
     const target = current?.ready ? targetAt(current) : null;
     const registration = target && targets.current.get(target.key);
     if (!current || !target || !registration) {
@@ -133,30 +230,21 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     }
     const next: DragHover = {
       key: target.key,
-      placement: registration.reorder
-        ? dropPlacement(
-            target.kind,
-            target.rect,
-            current.point,
-            registration.reorder.grid,
-          )
-        : null,
-      grid: registration.reorder?.grid ?? false,
       label: registration.label ?? "",
       idle: registration.accepts ? !registration.accepts(current.item) : false,
     };
     // Every finger move lands here: re-render only when the answer changes.
     setHover((previous) =>
       previous &&
+      !previous.live &&
       previous.key === next.key &&
-      previous.placement === next.placement &&
-      previous.grid === next.grid &&
       previous.label === next.label &&
       previous.idle === next.idle
         ? previous
         : next,
     );
   }, [targetAt]);
+  updateLater.current = updateTarget;
   const finish = useCallback(
     (commit: boolean) => {
       const current = session.current;
@@ -164,16 +252,31 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       setSourceKey(null);
       setHover(null);
       setPreview(null);
+      setLiveOrder(null);
       if (
         !commit ||
         !current?.ready ||
         !movedEnough(current.start, current.point)
       )
         return;
+      if (current.live) {
+        // Letting go keeps the order on screen. The move is saved in the same
+        // update that ends the drag, so the list never jumps back.
+        const move = reorderMove(
+          current.live.base,
+          current.live.ids,
+          current.item.id,
+        );
+        const group = groups.current.get(
+          orderKey(current.item.kind, current.item.scope),
+        );
+        if (move && group) group.onCommit(move);
+        return;
+      }
       const target = targetAt(current);
       const registration = target && targets.current.get(target.key);
       if (target && registration?.enabled())
-        registration.onDrop(current.item, current.point, target);
+        registration.onDrop?.(current.item, current.point, target);
     },
     [targetAt],
   );
@@ -201,6 +304,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         targets: [],
         ready: false,
       };
+      const group = groups.current.get(orderKey(item.kind, item.scope));
+      const ids = group ? [...group.ids()] : [];
+      if (targets.current.get(item.key)?.reorder && ids.includes(item.id))
+        current.live = { base: ids, ids: [...ids], measuring: false };
       session.current = current;
       offset.setValue({ x: 0, y: 0 });
       setSourceKey(item.key);
@@ -244,6 +351,16 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         targets.current.delete(target.key);
     };
   }, []);
+  const registerOrder = useCallback(
+    (kind: DragKind, scope: string, group: OrderGroup) => {
+      const key = orderKey(kind, scope);
+      groups.current.set(key, group);
+      return () => {
+        if (groups.current.get(key) === group) groups.current.delete(key);
+      };
+    },
+    [],
+  );
   const isActive = useCallback(
     (key: string) => session.current?.item.key === key,
     [],
@@ -307,6 +424,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     () => ({
       sourceKey,
       hover,
+      liveOrder,
+      registerOrder,
       isActive,
       start,
       cancel,
@@ -314,7 +433,18 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       scroll,
       scrollOffset,
     }),
-    [sourceKey, hover, isActive, start, cancel, register, scroll, scrollOffset],
+    [
+      sourceKey,
+      hover,
+      liveOrder,
+      registerOrder,
+      isActive,
+      start,
+      cancel,
+      register,
+      scroll,
+      scrollOffset,
+    ],
   );
   return (
     <DragContext.Provider value={context}>
@@ -374,6 +504,41 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       </DragActiveContext.Provider>
     </DragContext.Provider>
   );
+}
+
+function orderKey(kind: DragKind, scope: string) {
+  return `${kind}:${scope}`;
+}
+
+// The order to show for a list that reorders while one of its items is
+// dragged: the live order during that drag, the saved one otherwise. Letting
+// go calls onCommit with the move that gives the order on screen.
+export function useDragOrder(
+  kind: DragKind,
+  scope: string,
+  ids: readonly string[],
+  onCommit: ReorderCommit,
+): readonly string[] {
+  const drag = useContext(DragContext);
+  const latest = useRef({ ids, onCommit });
+  latest.current = { ids, onCommit };
+  const registerOrder = drag?.registerOrder;
+  useEffect(
+    () =>
+      registerOrder?.(kind, scope, {
+        ids: () => latest.current.ids,
+        onCommit: (move) => latest.current.onCommit(move),
+      }),
+    [registerOrder, kind, scope],
+  );
+  const live = drag?.liveOrder;
+  // A list changed by another device mid-drag shows as saved.
+  return live &&
+    live.kind === kind &&
+    live.scope === scope &&
+    sameOrder([...live.ids].sort(), [...ids].sort())
+    ? live.ids
+    : ids;
 }
 
 // True while a task is being dragged, so the screen around it can hold still.
@@ -461,12 +626,13 @@ export function DragTargetView({
   ...props
 }: ViewProps & {
   target: Omit<DragTarget, "rect">;
-  // Named in the dragged card's hint: "「今日」の下へ移動".
+  // Named in the dragged card's hint: "「進行中」へ移動".
   label?: string;
   reorder?: DragReorder;
   accepts?: TargetRegistration["accepts"];
   enabled: boolean;
-  onDrop: TargetRegistration["onDrop"];
+  // Not needed by a reordering target: its list takes the move (useDragOrder).
+  onDrop?: TargetRegistration["onDrop"];
 }) {
   const drag = useContext(DragContext);
   const colors = useAppColors();
@@ -488,7 +654,7 @@ export function DragTargetView({
       accepts: (item) => latest.current.accepts?.(item) ?? true,
       node: node.current,
       enabled: () => latest.current.enabled,
-      onDrop: (...args) => latest.current.onDrop(...args),
+      onDrop: (...args) => latest.current.onDrop?.(...args),
     });
   }, [register, key, kind, scope, id, label, grid]);
   const hover =
@@ -512,86 +678,21 @@ export function DragTargetView({
           ]}
         />
       )}
-      {hover &&
-        (hover.placement ? (
-          <DropMarker
-            placement={hover.placement}
-            grid={hover.grid}
-            color={colors.primary}
-            textColor={colors.primaryForeground}
-          />
-        ) : (
-          <View
-            pointerEvents="none"
-            testID="mobile-drag-target"
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                borderColor: colors.primary,
-                borderWidth: 2,
-                borderRadius: 18,
-                backgroundColor: `${colors.primary}14`,
-              },
-            ]}
-          />
-        ))}
-    </View>
-  );
-}
-
-// A bar on the side of the target where the dragged item will be put, with a
-// "ここに移動" tag, so the result can be seen before letting go.
-function DropMarker({
-  placement,
-  grid,
-  color,
-  textColor,
-}: {
-  placement: DragPlacement;
-  grid: boolean;
-  color: string;
-  textColor: string;
-}) {
-  const side = grid
-    ? placement === "before"
-      ? styles.markerLeft
-      : styles.markerRight
-    : placement === "before"
-      ? styles.markerTop
-      : styles.markerBottom;
-  return (
-    <View
-      pointerEvents="none"
-      testID={`mobile-drag-marker:${placement}`}
-      style={[
-        styles.marker,
-        grid ? styles.markerColumn : styles.markerRow,
-        side,
-      ]}
-    >
-      <View style={[styles.markerDot, { backgroundColor: color }]} />
-      <View
-        style={[
-          grid ? styles.markerLineVertical : styles.markerLineHorizontal,
-          { backgroundColor: color },
-        ]}
-      />
-      {/* A side-by-side layout leaves no room for the tag beside a card;
-          the dragged card names the place instead. */}
-      {!grid && (
-        <View style={[styles.markerTag, { backgroundColor: color }]}>
-          <Text style={[styles.markerTagText, { color: textColor }]}>
-            ここに移動
-          </Text>
-        </View>
+      {hover && (
+        <View
+          pointerEvents="none"
+          testID="mobile-drag-target"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              borderColor: colors.primary,
+              borderWidth: 2,
+              borderRadius: 18,
+              backgroundColor: `${colors.primary}14`,
+            },
+          ]}
+        />
       )}
-      <View
-        style={[
-          grid ? styles.markerLineVertical : styles.markerLineHorizontal,
-          { backgroundColor: color },
-        ]}
-      />
-      <View style={[styles.markerDot, { backgroundColor: color }]} />
     </View>
   );
 }
@@ -659,8 +760,6 @@ export function DragScrollView({
   );
 }
 
-// Half the marker's thickness sits in the gap outside the target.
-const MARKER_SIZE = 22;
 const styles = StyleSheet.create({
   root: { flex: 1 },
   dragging: { opacity: 0.35 },
@@ -670,32 +769,6 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     opacity: 0.7,
   },
-  marker: {
-    position: "absolute",
-    zIndex: 10,
-    elevation: 10,
-    alignItems: "center",
-  },
-  markerRow: { flexDirection: "row", left: 0, right: 0, height: MARKER_SIZE },
-  markerColumn: {
-    flexDirection: "column",
-    top: 0,
-    bottom: 0,
-    width: MARKER_SIZE,
-  },
-  markerTop: { top: -MARKER_SIZE / 2 },
-  markerBottom: { bottom: -MARKER_SIZE / 2 },
-  markerLeft: { left: -MARKER_SIZE / 2 },
-  markerRight: { right: -MARKER_SIZE / 2 },
-  markerDot: { width: 10, height: 10, borderRadius: 5 },
-  markerLineHorizontal: { flex: 1, height: 4, borderRadius: 2 },
-  markerLineVertical: { flex: 1, width: 4, borderRadius: 2 },
-  markerTag: {
-    borderRadius: 11,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  markerTagText: { fontSize: 11, fontWeight: "700" },
   preview: {
     position: "absolute",
     zIndex: 1000,
