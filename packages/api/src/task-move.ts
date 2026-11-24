@@ -89,11 +89,17 @@ async function fillPlan(
     ).first();
     files.push({ file, shared: Boolean(shared) });
   }
-  const movedBytes = files
-    .filter((item) => !item.shared)
-    .reduce((sum, item) => sum + item.file.size, 0);
-  if (movedBytes > 0 && !(await fitsDestination(ctx, from, to, movedBytes)))
-    throw await moveBlocked(ctx, to, movedBytes);
+  const bytes = (shared: boolean) =>
+    files
+      .filter((item) => item.shared === shared)
+      .reduce((sum, item) => sum + item.file.size, 0);
+  const movedBytes = bytes(false);
+  const copiedBytes = bytes(true);
+  if (
+    movedBytes + copiedBytes > 0 &&
+    !(await fitsDestination(ctx, from, to, movedBytes, copiedBytes))
+  )
+    throw await moveBlocked(ctx, to, movedBytes + copiedBytes);
   for (const { file, shared } of files) {
     if (!shared) {
       plan.ids.push(file.id);
@@ -119,27 +125,52 @@ async function moveBlocked(ctx: Context, to: string, size: number) {
         : block?.isHost
           ? `添付の容量が上限（${formatStorageBytes(block.limitBytes)}）に達しているため、移動できません。不要な添付を削除してください`
           : "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません";
-  if (block?.reason === "total_limit")
+  if (!block)
+    // Not the room: the person left the project, or it was deleted meanwhile.
+    return new ORPCError("CONFLICT", {
+      message:
+        "移動先のプロジェクトのアクセス権が変更されたか、プロジェクトが削除されました。最新の内容を確認してください",
+    });
+  if (block.reason === "total_limit")
     console.error(JSON.stringify({ event: "storage_total_limit" }));
   return new ORPCError("FORBIDDEN", { message });
 }
 
 // Removes copies of a move that did not commit (they are still ready=0), so
-// they do not count against the new host until the daily cleanup. A copy of
-// a move that did commit is ready=1 and is never touched here. An object
-// whose R2 delete fails, or that a failed put left behind, has no row
-// pointing at it any more and is left for the daily cleanup of unlinked files.
+// they do not count against the new host. A copy of a move that did commit is
+// ready=1 and is never touched here. The object's key is queued in
+// file_deletions in the same write that drops its row, so an R2 delete that
+// fails here is retried by the file deletion job instead of being lost.
 export async function discardCopies(ctx: Context, plan: AttachmentMovePlan) {
   for (const { to: id } of plan.copies) {
+    let objectKey: string | undefined;
     try {
-      const row = await sql(
+      const [, removed] = await ctx.env.DB.batch([
+        sql(
+          ctx,
+          "INSERT INTO file_deletions(object_key,created_at,size) SELECT object_key,?,size FROM attachments WHERE id=? AND ready=0 ON CONFLICT(object_key) DO NOTHING",
+          new Date().toISOString(),
+          id,
+        ),
+        sql(
+          ctx,
+          "DELETE FROM attachments WHERE id=? AND ready=0 RETURNING object_key AS objectKey",
+          id,
+        ),
+      ]);
+      objectKey = (removed?.results[0] as { objectKey?: string } | undefined)
+        ?.objectKey;
+      if (!objectKey) continue;
+      await ctx.env.FILES.delete(objectKey);
+      await sql(
         ctx,
-        "DELETE FROM attachments WHERE id=? AND ready=0 RETURNING object_key AS objectKey",
-        id,
-      ).first<{ objectKey: string }>();
-      if (row) await ctx.env.FILES.delete(row.objectKey);
+        "DELETE FROM file_deletions WHERE object_key=? AND NOT EXISTS(SELECT 1 FROM attachments WHERE object_key=?)",
+        objectKey,
+        objectKey,
+      ).run();
     } catch {
-      // Left for the daily cleanup of unlinked attachments.
+      // A queued key is retried by the file deletion job; an unqueued row is
+      // still an unlinked attachment, which the daily cleanup removes.
       console.warn(JSON.stringify({ event: "task_move_copy_cleanup_failed" }));
     }
   }
@@ -153,15 +184,28 @@ export function movedBytesGuard(from: string, to: string, bytes: number) {
   };
 }
 
+// Room for the whole move before anything is copied: copies always add to
+// the new host; moved files add only when the host differs.
 async function fitsDestination(
   ctx: Context,
   from: string,
   to: string,
-  bytes: number,
+  movedBytes: number,
+  copiedBytes: number,
 ) {
-  const guard = movedBytesGuard(from, to, bytes);
   return Boolean(
-    await sql(ctx, `SELECT 1 WHERE ${guard.query}`, ...guard.values).first(),
+    await sql(
+      ctx,
+      `SELECT 1 WHERE ${hostOf} IS NOT NULL AND ${hostUsageSql(hostOf)}+(CASE WHEN ${hostOf}=${hostOf} THEN 0 ELSE ? END)+?<=${hostLimitSql(hostOf)}`,
+      to,
+      to,
+      hostUsageCutoff(),
+      to,
+      from,
+      movedBytes,
+      copiedBytes,
+      to,
+    ).first(),
   );
 }
 

@@ -5187,6 +5187,14 @@ describe("moving a task to another project", () => {
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(await count()).toBe(before);
+    // The removed copy's object was deleted at once, so nothing stays queued.
+    expect(
+      await db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM file_deletions WHERE object_key LIKE 'projects/project-brand/%'",
+        )
+        .first<{ count: number }>(),
+    ).toEqual({ count: 0 });
   });
 
   it("leaves the recurring series behind and drops completion settings of people outside the new project", async () => {
