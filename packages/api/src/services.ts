@@ -1332,6 +1332,9 @@ export async function updateTask(
     if (plan) await discardCopies(ctx, plan);
     throw error;
   });
+  // The same operation may have committed first from another request; its
+  // own copies are linked and ready, so only this request's spares remain.
+  if (plan?.copies.length) await discardCopies(ctx, plan);
   if (moving) {
     notify(ctx, projectId);
     queueCalendarProject(ctx, projectId);

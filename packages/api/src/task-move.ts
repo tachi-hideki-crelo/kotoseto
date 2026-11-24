@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { formatStorageBytes } from "@taskroom/shared";
 import type { Context } from "./context";
 import { sql } from "./services";
 import {
@@ -7,6 +8,7 @@ import {
   hostUsageSql,
   storageTotalLimit,
   totalUsageSql,
+  uploadBlock,
 } from "./storage";
 
 // Moving a task to another project takes its attachments along. An attachment
@@ -65,6 +67,9 @@ async function fillPlan(
   to: string,
   attachmentIds: string[],
 ) {
+  // First sort the files into moved and copied, and check that the moved
+  // ones fit, before anything is copied.
+  const files: Array<{ file: Stored; shared: boolean }> = [];
   for (const id of attachmentIds) {
     const file = await sql(
       ctx,
@@ -82,22 +87,41 @@ async function fillPlan(
       id,
       taskId,
     ).first();
+    files.push({ file, shared: Boolean(shared) });
+  }
+  const movedBytes = files
+    .filter((item) => !item.shared)
+    .reduce((sum, item) => sum + item.file.size, 0);
+  if (movedBytes > 0 && !(await fitsDestination(ctx, from, to, movedBytes)))
+    throw await moveBlocked(ctx, to, movedBytes);
+  for (const { file, shared } of files) {
     if (!shared) {
-      plan.ids.push(id);
-      plan.moved.push(id);
+      plan.ids.push(file.id);
+      plan.moved.push(file.id);
       plan.movedBytes += file.size;
       continue;
     }
     await copyAttachment(ctx, file, to, (copy) => {
       plan.ids.push(copy);
-      plan.copies.push({ from: id, to: copy });
+      plan.copies.push({ from: file.id, to: copy });
     });
   }
-  if (plan.movedBytes > 0 && !(await fitsDestination(ctx, from, to, plan)))
-    throw new ORPCError("FORBIDDEN", {
-      message:
-        "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません",
-    });
+}
+
+// Why the new project cannot take the files, in the words the upload uses.
+async function moveBlocked(ctx: Context, to: string, size: number) {
+  const block = await uploadBlock(ctx, to, size);
+  const message =
+    block?.reason === "no_host"
+      ? "移動先のプロジェクトはホストが決まっていないため、添付ファイルを移せません"
+      : block?.reason === "total_limit"
+        ? "現在添付ファイルを受け付けられません。時間をおいてお試しください"
+        : block?.isHost
+          ? `添付の容量が上限（${formatStorageBytes(block.limitBytes)}）に達しているため、移動できません。不要な添付を削除してください`
+          : "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません";
+  if (block?.reason === "total_limit")
+    console.error(JSON.stringify({ event: "storage_total_limit" }));
+  return new ORPCError("FORBIDDEN", { message });
 }
 
 // Removes copies of a move that did not commit (they are still ready=0), so
@@ -133,9 +157,9 @@ async function fitsDestination(
   ctx: Context,
   from: string,
   to: string,
-  plan: AttachmentMovePlan,
+  bytes: number,
 ) {
-  const guard = movedBytesGuard(from, to, plan.movedBytes);
+  const guard = movedBytesGuard(from, to, bytes);
   return Boolean(
     await sql(ctx, `SELECT 1 WHERE ${guard.query}`, ...guard.values).first(),
   );
@@ -172,11 +196,7 @@ async function copyAttachment(
     to,
     ctx.user.id,
   ).run();
-  if (!reservation.meta.changes)
-    throw new ORPCError("FORBIDDEN", {
-      message:
-        "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません",
-    });
+  if (!reservation.meta.changes) throw await moveBlocked(ctx, to, file.size);
   reserved(id);
   const source = await ctx.env.FILES.get(file.objectKey);
   if (!source)

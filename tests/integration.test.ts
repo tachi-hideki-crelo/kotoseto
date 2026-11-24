@@ -5284,16 +5284,94 @@ describe("moving a task to another project", () => {
           projectId: hosted.id,
           operationId: op(),
         }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message:
+          "移動先のプロジェクトのホストの添付の容量が上限に達しているため、移動できません",
+      });
       expect((await owner.tasks.get({ id: created.id })).task.projectId).toBe(
         "project-web",
       );
       expect(await fileProject(fileId)).toBe("project-web");
+      // A post's file is copied only after the moved ones are known to fit.
+      const shared = op();
+      expect((await upload(shared)).status).toBe(200);
+      const message = await owner.messages.create({
+        projectId: "project-web",
+        body: "容量テストの元の投稿",
+        attachmentIds: [shared],
+        operationId: op(),
+      });
+      const fromPost = await owner.tasks.create({
+        ...defaults,
+        projectId: "project-web",
+        sourceMessageId: message.id,
+        operationId: op(),
+      });
+      const own = op();
+      expect((await upload(own)).status).toBe(200);
+      await expect(
+        owner.tasks.update({
+          ...defaults,
+          attachmentIds: [shared, own],
+          id: fromPost.id,
+          version: 1,
+          projectId: hosted.id,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM attachments WHERE project_id=?",
+          )
+          .bind(hosted.id)
+          .first<{ count: number }>(),
+      ).toEqual({ count: 0 });
     } finally {
       await db
         .prepare("DELETE FROM storage_limits WHERE user_id='demo-member'")
         .run();
     }
+  });
+
+  it("says when the new project has no host to hold the files", async () => {
+    const hostless = `project-hostless-${op().slice(0, 8)}`;
+    await db
+      .prepare(
+        "INSERT INTO projects(id,workspace_id,name,description,color,created_at) VALUES(?,'workspace-main','ホスト未定',''," +
+          "'#62866b',?)",
+      )
+      .bind(hostless, new Date().toISOString())
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-owner','member')",
+      )
+      .bind(hostless)
+      .run();
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        attachmentIds: [fileId],
+        id: created.id,
+        version: 1,
+        projectId: hostless,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message:
+        "移動先のプロジェクトはホストが決まっていないため、添付ファイルを移せません",
+    });
   });
 
   it("refuses a project the user is not in and an assignee who is not in it", async () => {

@@ -270,6 +270,8 @@ export default function TaskDialog({
   }
   function reload() {
     if (!task || busy || disabled || retryingRead) return;
+    // The latest content includes the task's project: a chosen move is undone.
+    setProject(task.projectId);
     setTitle(task.title);
     setDescription(task.description);
     setStatus(task.status);
