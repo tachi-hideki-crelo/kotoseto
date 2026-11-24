@@ -5189,6 +5189,113 @@ describe("moving a task to another project", () => {
     expect(await count()).toBe(before);
   });
 
+  it("leaves the recurring series behind and drops completion settings of people outside the new project", async () => {
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      dueDate: "2026-12-01",
+      recurrence: { unit: "week", interval: 1, advanceDays: 0 },
+      operationId: op(),
+    });
+    const before = await owner.tasks.get({ id: created.id });
+    expect(before.task.recurringTaskId).not.toBeNull();
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO task_completion_preferences(user_id,task_id,project_id,enabled,version,updated_at) VALUES('demo-member',?,'project-web',1,1,?)",
+      )
+      .bind(created.id, new Date().toISOString())
+      .run();
+    const solo = await owner.projects.create({
+      workspaceId: "workspace-main",
+      name: "定期タスクの移動先",
+      description: "",
+      color: "#62866b",
+      operationId: op(),
+    });
+    await owner.tasks.update({
+      ...defaults,
+      dueDate: "2026-12-01",
+      id: created.id,
+      version: before.task.version,
+      projectId: solo.id,
+      operationId: op(),
+    });
+    const after = await owner.tasks.get({ id: created.id });
+    expect(after.task.recurringTaskId).toBeNull();
+    expect(after.task.recurringOccurrence).toBeNull();
+    // The series itself stays in the old project.
+    expect(
+      await db
+        .prepare(
+          "SELECT project_id AS projectId FROM recurring_tasks WHERE id=?",
+        )
+        .bind(before.task.recurringTaskId)
+        .first<{ projectId: string }>(),
+    ).toEqual({ projectId: "project-web" });
+    const preferences = await db
+      .prepare(
+        "SELECT user_id AS userId,project_id AS projectId FROM task_completion_preferences WHERE task_id=?",
+      )
+      .bind(created.id)
+      .all<{ userId: string; projectId: string }>();
+    expect(preferences.results.every((row) => row.projectId === solo.id)).toBe(
+      true,
+    );
+    expect(
+      preferences.results.some((row) => row.userId === "demo-member"),
+    ).toBe(false);
+  });
+
+  it("refuses a move when the new project's host has no room for the files", async () => {
+    const hosted = await member.projects.create({
+      workspaceId: "workspace-main",
+      name: "容量の少ないホスト",
+      description: "",
+      color: "#62866b",
+      operationId: op(),
+    });
+    await db
+      .prepare(
+        "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-owner','member')",
+      )
+      .bind(hosted.id)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO storage_limits(user_id,bytes,updated_at) VALUES('demo-member',1,?) ON CONFLICT(user_id) DO UPDATE SET bytes=1",
+      )
+      .bind(new Date().toISOString())
+      .run();
+    try {
+      const fileId = op();
+      expect((await upload(fileId)).status).toBe(200);
+      const created = await owner.tasks.create({
+        ...defaults,
+        projectId: "project-web",
+        attachmentIds: [fileId],
+        operationId: op(),
+      });
+      await expect(
+        owner.tasks.update({
+          ...defaults,
+          attachmentIds: [fileId],
+          id: created.id,
+          version: 1,
+          projectId: hosted.id,
+          operationId: op(),
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect((await owner.tasks.get({ id: created.id })).task.projectId).toBe(
+        "project-web",
+      );
+      expect(await fileProject(fileId)).toBe("project-web");
+    } finally {
+      await db
+        .prepare("DELETE FROM storage_limits WHERE user_id='demo-member'")
+        .run();
+    }
+  });
+
   it("refuses a project the user is not in and an assignee who is not in it", async () => {
     const created = await owner.tasks.create({
       ...defaults,
