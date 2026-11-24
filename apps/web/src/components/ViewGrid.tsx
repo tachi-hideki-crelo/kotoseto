@@ -155,7 +155,6 @@ export default function ViewGrid({
   const followRef = useRef(follow);
   followRef.current = follow;
   // The panels have moved to the new order: follow the pointer from there.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs after each new order is drawn.
   useLayoutEffect(() => {
     if (!live.current?.rendering) return;
     live.current.rendering = false;
