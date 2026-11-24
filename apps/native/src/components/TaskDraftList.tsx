@@ -124,7 +124,8 @@ export function TaskDraftList({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`下書き「${taskDraftLabel(draft.fields)}」の続きを書く`}
-                disabled={busy || uploading}
+                // Opening fetches the draft, which needs the connection.
+                disabled={!editable || busy || uploading}
                 onPress={() => onOpen(draft)}
                 style={styles.open}
               >

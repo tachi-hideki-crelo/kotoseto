@@ -1056,6 +1056,10 @@ export async function createTask(
       });
   }
   try {
+    // Converting a memo changes the memo (it moves to the top of the memo
+    // widget); finishing a draft removes it. Both are this person's own lists,
+    // told only when this call made the change, not when it replays one.
+    const changesOwnData = Boolean(input.sourceNoteId || input.draftId);
     const result = await atomic(
       ctx,
       input.sourceNoteId ? "note.convert" : "task.create",
@@ -1149,12 +1153,12 @@ export async function createTask(
             ]
           : []),
       ],
+      false,
+      () => {
+        if (changesOwnData) notify(ctx, `user:${ctx.user.id}`);
+      },
     );
     notify(ctx, input.projectId);
-    // Converting a memo changes the memo (it moves to the top of the memo
-    // widget); finishing a draft removes it. Both are this person's own lists.
-    const changesOwnData = Boolean(input.sourceNoteId || input.draftId);
-    if (changesOwnData) notify(ctx, `user:${ctx.user.id}`);
     queueCalendarProject(ctx, input.projectId);
     return result;
   } catch (error) {

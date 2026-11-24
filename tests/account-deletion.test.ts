@@ -226,6 +226,7 @@ describe("account deletion", () => {
     ["chat_read_states", "user_id"],
     ["project_completion_preferences", "user_id"],
     ["task_completion_preferences", "user_id"],
+    ["task_drafts", "user_id"],
   ];
   // Every row that belongs to the leaver, so a refused deletion can be
   // compared with the state before it.
@@ -424,6 +425,11 @@ describe("account deletion", () => {
       ],
       [
         "INSERT INTO personal_notes(id,user_id,title,created_at,updated_at) VALUES('leaver-note','demo-leaver','メモ',?,?)",
+        now,
+        now,
+      ],
+      [
+        "INSERT INTO task_drafts(id,user_id,project_id,data,created_at,updated_at) VALUES('leaver-draft','demo-leaver',NULL,'{\"title\":\"下書き\"}',?,?)",
         now,
         now,
       ],
