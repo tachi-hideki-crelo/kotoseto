@@ -219,7 +219,7 @@ export function TaskDraftPanel({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={disabled || uploading || saving}
+                  disabled={disabled || busy || uploading || saving}
                   onClick={() => {
                     onOpen(pending);
                     setPending(null);
