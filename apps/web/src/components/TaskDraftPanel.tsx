@@ -216,9 +216,30 @@ export function TaskDraftPanel({
             </div>
           )}
           {error && (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
+            <div className="form-error" role="alert">
+              <p>{error}</p>
+              {/* The list may be out of date after a failure: read it again
+                  so the next try uses each draft's current version. */}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void load().then((listed) => {
+                    if (!listed) return;
+                    setRemoving((current) =>
+                      current
+                        ? (listed.find((item) => item.id === current.id) ??
+                          null)
+                        : null,
+                    );
+                  })
+                }
+              >
+                一覧を読み直す
+              </Button>
+            </div>
           )}
         </section>
       )}

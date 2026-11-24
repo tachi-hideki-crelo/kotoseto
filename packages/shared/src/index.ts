@@ -340,7 +340,8 @@ export function taskDraftLabel(
 ) {
   const title = fields.title.trim();
   if (title) return title;
-  const line = fields.description.trim().split("\n")[0]?.slice(0, 40);
+  const first = fields.description.trim().split("\n")[0];
+  const line = first ? cutText(first, 40) : "";
   return line ? `（無題）${line}` : "（無題の下書き）";
 }
 // What can be changed on a saved recurring task: the content of the tasks it

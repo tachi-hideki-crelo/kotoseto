@@ -116,6 +116,10 @@ describe("cutting long text", () => {
       taskDraftFieldsSchema.safeParse(taskDraftFields({ ...form, title }))
         .success,
     ).toBe(true);
+    // The label made from the first line is cut the same way.
+    expect(
+      taskDraftLabel({ title: "", description: `${"い".repeat(39)}😀続き` }),
+    ).toBe(`（無題）${"い".repeat(39)}`);
     const description = `${"a".repeat(9999)}😀`;
     expect(taskDraftFields({ ...form, description }).description).toBe(
       "a".repeat(9999),

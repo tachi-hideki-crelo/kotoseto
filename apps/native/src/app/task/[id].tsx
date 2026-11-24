@@ -62,6 +62,7 @@ import {
   taskSource,
 } from "../../lib/task-source";
 import { type AppColors, useThemedStyles } from "../../lib/theme";
+import { normalizeTimeInput } from "../../lib/time-input";
 import { useWorkspace } from "../../lib/workspace";
 
 type RouteParams = {
@@ -431,10 +432,12 @@ function TaskEditor({
             )
               ? assigneeId
               : null,
+          // A time typed but not yet tidied (the field tidies it on blur)
+          // is kept the way the task save would read it.
           startDate,
-          startTime,
+          startTime: normalizeTimeInput(startTime),
           dueDate,
-          dueTime,
+          dueTime: normalizeTimeInput(dueTime),
           recurrence,
           completionNotificationsEnabled: completionNotificationOverride,
         }),
