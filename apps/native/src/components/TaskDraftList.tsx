@@ -49,12 +49,17 @@ export function TaskDraftList({
   // replays it instead of failing against a draft already gone, even after
   // other drafts were deleted meanwhile.
   const deletions = useRef(new Map<string, string>());
+  // Only the latest request's answer is shown: an earlier one that arrives
+  // late never puts an old list back.
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
     setError("");
     try {
-      setDrafts((await api.drafts.list()).drafts);
+      const { drafts: listed } = await api.drafts.list();
+      if (request === latestLoad.current) setDrafts(listed);
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (request === latestLoad.current) setError(errorMessage(cause));
     }
   }, []);
   useEffect(() => {

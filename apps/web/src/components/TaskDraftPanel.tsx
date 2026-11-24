@@ -38,14 +38,19 @@ export function TaskDraftPanel({
   // Each draft's deletion keeps its operation until it succeeds, so a retry
   // replays it even after other drafts were deleted meanwhile.
   const deletions = useRef(new Map<string, string>());
+  // Only the latest request's answer is shown: an earlier one that arrives
+  // late never puts an old list back.
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
     setError("");
     try {
       const { drafts: listed } = await api.drafts.list();
+      if (request !== latestLoad.current) return null;
       setDrafts(listed);
       return listed;
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (request === latestLoad.current) setError(errorMessage(cause));
       return null;
     }
   }, []);

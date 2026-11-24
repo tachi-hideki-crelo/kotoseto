@@ -22,7 +22,9 @@ interface DraftRow {
 }
 // The stored JSON may be much longer than the text typed: newlines, quotes
 // and control characters are escaped. The table allows 100000 characters,
-// enough for the longest fields even when fully escaped.
+// enough for the longest fields even when fully escaped. The check here
+// counts UTF-16 units (an emoji is 2) while SQLite's length() counts
+// characters (an emoji is 1), so this check is the stricter of the two.
 export const TASK_DRAFT_DATA_LIMIT = 100000;
 // The project only while its owner is still in it.
 const draftColumns =

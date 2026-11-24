@@ -93,6 +93,8 @@ export function isNotFound(cause: unknown) {
 
 // Network trouble (no answer, so no code) or a server that could not answer
 // now may pass on another try; a refused or malformed request will not.
+// Every answer the server gives (input checks included) carries a code, so
+// only a request that got no answer at all lacks one.
 const RETRYABLE_CODES = new Set([
   "INTERNAL_SERVER_ERROR",
   "BAD_GATEWAY",
