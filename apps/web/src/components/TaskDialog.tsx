@@ -198,7 +198,12 @@ export default function TaskDialog({
   const unsaved = !task && (draft !== initialDraft || uploading);
   function close() {
     if (unsaved) {
-      if (!busy) setConfirmDiscard(true);
+      // Leaving mid-save would stop nothing; say why the dialog stays.
+      if (busy)
+        toast.info("保存中です。保存が終わるまでお待ちください。", {
+          id: "task-dialog-saving",
+        });
+      else setConfirmDiscard(true);
     } else onClose();
   }
   const saveButton = useSingleTapSubmit();
