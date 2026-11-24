@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { signingSecret } from "@taskroom/auth";
 import {
   DEFAULT_LAYOUT,
   type LayoutSave,
@@ -115,10 +116,13 @@ export async function updateProject(
   notify(ctx, input.id);
   return result;
 }
+// Links are looked up by the stored token hash, so links issued before a
+// secret rotation keep working; only resending such an unsent mail is refused
+// (deliverInvitation compares the hash), and the inviter invites again.
 async function invitationToken(ctx: Context, id: string) {
   const key = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(ctx.env.BETTER_AUTH_SECRET),
+    new TextEncoder().encode(signingSecret(ctx.env)),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],

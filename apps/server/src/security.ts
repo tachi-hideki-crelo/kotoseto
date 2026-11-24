@@ -4,7 +4,7 @@ import {
   profilePersonColumns,
   profilePersonJoins,
 } from "@taskroom/api/profile";
-import { createAuth } from "@taskroom/auth";
+import { authSecretReady, createAuth } from "@taskroom/auth";
 import { createDb } from "@taskroom/db";
 import type { Person } from "@taskroom/shared";
 
@@ -70,8 +70,7 @@ export async function getIdentity(
       .first<Person>();
     return user ? { user, sessionId: "local" } : null;
   }
-  if (!env.BETTER_AUTH_SECRET || env.BETTER_AUTH_SECRET.length < 32)
-    return null;
+  if (!authSecretReady(env)) return null;
   const session = await createAuth(env, createDb(env)).api.getSession({
     headers: request.headers,
   });

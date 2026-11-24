@@ -1,9 +1,11 @@
 import { APIError } from "better-auth/api";
 import { z } from "zod";
+import { signingSecret } from "./secrets";
 
 export interface EmailConfig {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
+  BETTER_AUTH_SECRETS?: string;
   RESEND_API_KEY?: string;
   AUTH_MAIL_FROM?: string;
   AUTH_EMAIL_ENABLED?: string;
@@ -79,7 +81,7 @@ export async function reserveMail(
   const perRecipient = options.perRecipient !== false;
   const scope = options.suppressed ? "recipient-suppressed" : "recipient";
   const recipient = perRecipient
-    ? await codeDigest(env.BETTER_AUTH_SECRET, `mail:${email.toLowerCase()}`)
+    ? await codeDigest(signingSecret(env), `mail:${email.toLowerCase()}`)
     : "";
   const cap = POOL_CAPS[pool];
   const limits: (readonly [string, number, number])[] = [

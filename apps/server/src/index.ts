@@ -14,6 +14,7 @@ import {
 import {
   appleClientSecret,
   appleReady,
+  authSecretReady,
   createAuth,
   SUSPENDED_MESSAGE,
 } from "@taskroom/auth";
@@ -189,7 +190,7 @@ app.get("/api/native/widgets/:slot/day", async (c) => {
 });
 app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
   if (c.req.method === "GET") await rateLimit(c.req.raw, c.env);
-  if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
+  if (!authSecretReady(c.env))
     return c.json({ message: "ログインの接続設定が必要です" }, 503);
   const auth = createAuth(c.env, createDb(c.env));
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
@@ -225,7 +226,7 @@ app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
 });
 app.post("/api/auth/apple/native-token", async (c) => {
   if (!appleReady(c.env)) return c.json({ message: "Not found" }, 404);
-  if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
+  if (!authSecretReady(c.env))
     return c.json({ message: "ログインの接続設定が必要です" }, 503);
   const session = await createAuth(c.env, createDb(c.env)).api.getSession({
     headers: c.req.raw.headers,
@@ -263,7 +264,7 @@ app.post("/api/auth/apple/native-token", async (c) => {
   return c.body(null, 204);
 });
 app.on(["GET", "POST"], "/api/auth/*", async (c) => {
-  if (!c.env.BETTER_AUTH_SECRET || c.env.BETTER_AUTH_SECRET.length < 32)
+  if (!authSecretReady(c.env))
     return c.json({ message: "ログインの接続設定が必要です" }, 503);
   let secret: string | undefined;
   if (appleReady(c.env))
