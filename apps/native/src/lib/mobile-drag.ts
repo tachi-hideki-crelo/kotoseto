@@ -83,18 +83,41 @@ export function dragTargetAt(
   );
 }
 
+export type DragPlacement = "before" | "after";
+
 export function dropPlacement(
   kind: DragKind,
   rect: DragRect,
   point: DragPoint,
   grid = kind === "summary",
-): "before" | "after" {
+): DragPlacement {
   // Summary cards always form a grid; view panels form a vertical list unless
   // a wide screen lays them out in two columns.
   const after = grid
     ? point.x >= rect.x + rect.width / 2
     : point.y >= rect.y + rect.height / 2;
   return after ? "after" : "before";
+}
+
+// The hint on the dragged card: what letting go here will do.
+export function dragHoverLabel(
+  hover: {
+    placement: DragPlacement | null;
+    grid: boolean;
+    label: string;
+  } | null,
+) {
+  if (!hover) return "移動先の上で指を離してください";
+  const name = hover.label ? `「${hover.label}」` : "ここ";
+  if (!hover.placement) return `${name}へ移動`;
+  const side = hover.grid
+    ? hover.placement === "before"
+      ? "左"
+      : "右"
+    : hover.placement === "before"
+      ? "上"
+      : "下";
+  return `${name}の${side}へ移動`;
 }
 
 export function reorderByTarget<T>(

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -6,7 +7,11 @@ import {
   ScrollPeek,
 } from "../apps/native/src/components/ScrollPeek";
 import { AppThemeProvider } from "../apps/native/src/lib/theme";
-import { COLLAPSED_LIMIT, nextLimit } from "../apps/native/src/lib/view-limit";
+import {
+  COLLAPSED_LIMIT,
+  MIN_THUMB_HEIGHT,
+  nextLimit,
+} from "../apps/native/src/lib/view-limit";
 
 interface Responder {
   onPanResponderGrant: () => void;
@@ -76,6 +81,17 @@ describe("collapsed view task list", () => {
     const html = render(tasks, nextLimit(COLLAPSED_LIMIT));
     expect(shown(html)).toBe(10);
     expect(html).not.toContain("scroll-peek-knob");
+  });
+  it("draws the knob as a raised grip with ridges to hold", () => {
+    const source = readFileSync(
+      "apps/native/src/components/ScrollPeek.tsx",
+      "utf8",
+    );
+    expect(source).toContain("GRIP_RIDGES.map((ridge)");
+    expect(source).toContain('testID="scroll-peek-thumb"');
+    // Wide enough to see and to put a finger on, not a thin scrollbar.
+    expect(source).toMatch(/thumb: \{[^}]*width: 22,/);
+    expect(MIN_THUMB_HEIGHT).toBeGreaterThanOrEqual(44);
   });
   it("needs no knob when nothing is hidden", () => {
     const html = render(tasks.slice(0, 3), COLLAPSED_LIMIT);

@@ -84,6 +84,8 @@ interface Props {
   onSettings: () => void;
   onDay: (date: string) => void;
   dropSide?: "before" | "after";
+  // "row" when the target sits beside other panels: the marker goes on its left or right.
+  dropAxis?: "column" | "row";
   onResize: (width: ViewConfig["width"]) => Promise<void>;
 }
 function TaskCard({
@@ -442,6 +444,15 @@ function TaskListRow({
   );
 }
 
+// The edge of the target panel the dragged one will be put against.
+export function dropEdge(
+  side: "before" | "after",
+  axis: "column" | "row" = "column",
+) {
+  if (axis === "row") return side === "before" ? "left" : "right";
+  return side === "before" ? "top" : "bottom";
+}
+
 export function ViewPanel(props: Props) {
   const {
     view,
@@ -454,6 +465,7 @@ export function ViewPanel(props: Props) {
     onSettings,
     onDay,
     dropSide,
+    dropAxis,
     onResize,
   } = props;
   const sort = useSortable({
@@ -477,7 +489,7 @@ export function ViewPanel(props: Props) {
   return (
     <section
       ref={sort.setNodeRef}
-      className={`view-panel view-${view.type} ${sort.isDragging ? "panel-dragging" : ""} ${resizeWidth ? "panel-resizing" : ""} ${dropSide ? `view-drop-${dropSide}` : ""}`}
+      className={`view-panel view-${view.type} ${sort.isDragging ? "panel-dragging" : ""} ${resizeWidth ? "panel-resizing" : ""} ${dropSide ? `view-drop-${dropSide} view-drop-${dropEdge(dropSide, dropAxis)}` : ""}`}
       data-width={resizeWidth ?? view.width}
       data-view-id={view.id}
       aria-label={view.title}

@@ -1,5 +1,11 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { Snapshot, Status, Task, ViewConfig } from "@taskroom/shared";
+import {
+  holidayName,
+  type Snapshot,
+  type Status,
+  type Task,
+  type ViewConfig,
+} from "@taskroom/shared";
 import { LoaderCircle, Plus } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { Button, Modal } from "./common";
@@ -82,7 +88,11 @@ export default function CalendarDayDialog({
     weekday: "short",
   }).format(new Date(`${date}T12:00:00+09:00`));
   return (
-    <Modal title={`${label}のタスク`} wide onClose={onClose}>
+    <Modal
+      title={`${label}${holidayName(date) ? `（${holidayName(date)}）` : ""}のタスク`}
+      wide
+      onClose={onClose}
+    >
       <div className="calendar-day-heading">
         <span>
           {view?.title ?? "カレンダー"}

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { DEFAULT_LAYOUT } from "@taskroom/shared";
 import { describe, expect, it } from "vitest";
 import {
@@ -5,6 +6,7 @@ import {
   containsPoint,
   type DragItem,
   type DragTarget,
+  dragHoverLabel,
   dragScrollStep,
   dragTargetAt,
   dropPlacement,
@@ -192,5 +194,48 @@ describe("page scroll holds", () => {
   });
   it("ignores a release without a hold", () => {
     expect(nextPageScrollHolds(0, false)).toBe(0);
+  });
+});
+
+describe("drop preview while dragging", () => {
+  it("says where the item will land before the finger lets go", () => {
+    expect(dragHoverLabel(null)).toBe("移動先の上で指を離してください");
+    expect(
+      dragHoverLabel({ placement: "before", grid: false, label: "今日" }),
+    ).toBe("「今日」の上へ移動");
+    expect(
+      dragHoverLabel({ placement: "after", grid: false, label: "今日" }),
+    ).toBe("「今日」の下へ移動");
+    expect(
+      dragHoverLabel({ placement: "before", grid: true, label: "期限切れ" }),
+    ).toBe("「期限切れ」の左へ移動");
+    expect(
+      dragHoverLabel({ placement: "after", grid: true, label: "期限切れ" }),
+    ).toBe("「期限切れ」の右へ移動");
+    // A board column takes the task in; there is no before or after.
+    expect(
+      dragHoverLabel({ placement: null, grid: false, label: "進行中" }),
+    ).toBe("「進行中」へ移動");
+    expect(dragHoverLabel({ placement: null, grid: false, label: "" })).toBe(
+      "ここへ移動",
+    );
+  });
+
+  it("marks the landing side on reordering targets and the empty spot left behind", () => {
+    const drag = readFileSync(
+      "apps/native/src/components/MobileDrag.tsx",
+      "utf8",
+    );
+    expect(drag).toContain("testID={`mobile-drag-marker:$" + "{placement}`}");
+    expect(drag).toContain('testID="mobile-drag-source"');
+    expect(drag).toContain('borderStyle: "dashed"');
+    expect(drag).toContain("{dragHoverLabel(hover)}");
+    const view = readFileSync(
+      "apps/native/src/components/TaskView.tsx",
+      "utf8",
+    );
+    expect(view).toContain("reorder={{ grid: columnsForView(view.id) === 2 }}");
+    const home = readFileSync("apps/native/src/app/index.tsx", "utf8");
+    expect(home).toContain("reorder={{ grid: true }}");
   });
 });

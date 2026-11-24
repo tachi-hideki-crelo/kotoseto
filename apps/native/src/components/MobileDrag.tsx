@@ -22,11 +22,14 @@ import {
 } from "react-native";
 import {
   type DragItem,
+  type DragPlacement,
   type DragPoint,
   type DragRect,
   type DragTarget,
+  dragHoverLabel,
   dragScrollStep,
   dragTargetAt,
+  dropPlacement,
   LONG_PRESS_MS,
   measureDragRect,
   movedEnough,
@@ -34,10 +37,23 @@ import {
 } from "../lib/mobile-drag";
 import { useAppColors } from "../lib/theme";
 
+// A target that reorders (a view panel or a summary card) shows where the
+// dragged item will land: before or after it, on the axis the layout uses.
+export interface DragReorder {
+  grid: boolean;
+}
 interface TargetRegistration extends Omit<DragTarget, "rect"> {
   node: View;
+  label?: string;
+  reorder?: DragReorder;
   enabled: () => boolean;
   onDrop: (item: DragItem, point: DragPoint, target: DragTarget) => void;
+}
+interface DragHover {
+  key: string;
+  placement: DragPlacement | null;
+  grid: boolean;
+  label: string;
 }
 interface ScrollControl {
   node: ScrollView;
@@ -55,6 +71,7 @@ interface DragSession {
 interface DragContextValue {
   sourceKey: string | null;
   targetKey: string | null;
+  hover: DragHover | null;
   isActive: (key: string) => boolean;
   start: (item: DragItem, point: DragPoint, node: View) => void;
   cancel: () => void;
@@ -78,7 +95,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const session = useRef<DragSession | null>(null);
   const offset = useRef(new Animated.ValueXY()).current;
   const [sourceKey, setSourceKey] = useState<string | null>(null);
-  const [targetKey, setTargetKey] = useState<string | null>(null);
+  const [hover, setHover] = useState<DragHover | null>(null);
+  const targetKey = hover?.key ?? null;
   // Several controls may hold the page at once; it scrolls again when all let go.
   const [pageScrollHolds, setPageScrollHolds] = useState(0);
   const holdPageScroll = useCallback(
@@ -105,14 +123,42 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   );
   const updateTarget = useCallback(() => {
     const current = session.current;
-    setTargetKey(current?.ready ? (targetAt(current)?.key ?? null) : null);
+    const target = current?.ready ? targetAt(current) : null;
+    const registration = target && targets.current.get(target.key);
+    if (!current || !target || !registration) {
+      setHover((previous) => (previous === null ? previous : null));
+      return;
+    }
+    const next: DragHover = {
+      key: target.key,
+      placement: registration.reorder
+        ? dropPlacement(
+            target.kind,
+            target.rect,
+            current.point,
+            registration.reorder.grid,
+          )
+        : null,
+      grid: registration.reorder?.grid ?? false,
+      label: registration.label ?? "",
+    };
+    // Every finger move lands here: re-render only when the answer changes.
+    setHover((previous) =>
+      previous &&
+      previous.key === next.key &&
+      previous.placement === next.placement &&
+      previous.grid === next.grid &&
+      previous.label === next.label
+        ? previous
+        : next,
+    );
   }, [targetAt]);
   const finish = useCallback(
     (commit: boolean) => {
       const current = session.current;
       session.current = null;
       setSourceKey(null);
-      setTargetKey(null);
+      setHover(null);
       setPreview(null);
       if (
         !commit ||
@@ -257,6 +303,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     () => ({
       sourceKey,
       targetKey,
+      hover,
       isActive,
       start,
       cancel,
@@ -267,6 +314,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     [
       sourceKey,
       targetKey,
+      hover,
       isActive,
       start,
       cancel,
@@ -315,8 +363,15 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
                   >
                     {preview.label}
                   </Text>
-                  <Text style={{ color: colors.primary, fontSize: 11 }}>
-                    移動中
+                  <Text
+                    testID="mobile-drag-hint"
+                    style={{
+                      color: hover ? colors.primary : colors.mutedForeground,
+                      fontSize: 12,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {dragHoverLabel(hover)}
                   </Text>
                 </Animated.View>
               )}
@@ -404,12 +459,17 @@ export function DragHandle({
 
 export function DragTargetView({
   target,
+  label,
+  reorder,
   enabled,
   onDrop,
   children,
   ...props
 }: ViewProps & {
   target: Omit<DragTarget, "rect">;
+  // Named in the dragged card's hint: "「今日」の下へ移動".
+  label?: string;
+  reorder?: DragReorder;
   enabled: boolean;
   onDrop: TargetRegistration["onDrop"];
 }) {
@@ -420,6 +480,7 @@ export function DragTargetView({
   latest.current = { enabled, onDrop };
   const register = drag?.register;
   const { key, kind, scope, id } = target;
+  const grid = reorder?.grid;
   useEffect(() => {
     if (!node.current || !register) return;
     return register({
@@ -427,24 +488,109 @@ export function DragTargetView({
       kind,
       scope,
       id,
+      label,
+      reorder: grid === undefined ? undefined : { grid },
       node: node.current,
       enabled: () => latest.current.enabled,
       onDrop: (...args) => latest.current.onDrop(...args),
     });
-  }, [register, key, kind, scope, id]);
+  }, [register, key, kind, scope, id, label, grid]);
+  const hover = drag?.hover?.key === target.key ? drag.hover : null;
+  // The item being moved leaves a dashed outline where it was.
+  const isSource = drag?.sourceKey === target.key;
   return (
     <View {...props} ref={node} collapsable={false}>
       {children}
-      {drag?.targetKey === target.key && (
+      {isSource && (
         <View
           pointerEvents="none"
-          testID="mobile-drag-target"
+          testID="mobile-drag-source"
           style={[
             StyleSheet.absoluteFill,
-            { borderColor: colors.primary, borderWidth: 2, borderRadius: 18 },
+            styles.source,
+            {
+              borderColor: colors.mutedForeground,
+              backgroundColor: colors.background,
+            },
           ]}
         />
       )}
+      {hover &&
+        (hover.placement ? (
+          <DropMarker
+            placement={hover.placement}
+            grid={hover.grid}
+            color={colors.primary}
+            textColor={colors.primaryForeground}
+          />
+        ) : (
+          <View
+            pointerEvents="none"
+            testID="mobile-drag-target"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                borderColor: colors.primary,
+                borderWidth: 2,
+                borderRadius: 18,
+                backgroundColor: `${colors.primary}14`,
+              },
+            ]}
+          />
+        ))}
+    </View>
+  );
+}
+
+// A bar on the side of the target where the dragged item will be put, with a
+// "ここに移動" tag, so the result can be seen before letting go.
+function DropMarker({
+  placement,
+  grid,
+  color,
+  textColor,
+}: {
+  placement: DragPlacement;
+  grid: boolean;
+  color: string;
+  textColor: string;
+}) {
+  const side = grid
+    ? placement === "before"
+      ? styles.markerLeft
+      : styles.markerRight
+    : placement === "before"
+      ? styles.markerTop
+      : styles.markerBottom;
+  return (
+    <View
+      pointerEvents="none"
+      testID={`mobile-drag-marker:${placement}`}
+      style={[
+        styles.marker,
+        grid ? styles.markerColumn : styles.markerRow,
+        side,
+      ]}
+    >
+      <View style={[styles.markerDot, { backgroundColor: color }]} />
+      <View
+        style={[
+          grid ? styles.markerLineVertical : styles.markerLineHorizontal,
+          { backgroundColor: color },
+        ]}
+      />
+      <View style={[styles.markerTag, { backgroundColor: color }]}>
+        <Text style={[styles.markerTagText, { color: textColor }]}>
+          ここに移動
+        </Text>
+      </View>
+      <View
+        style={[
+          grid ? styles.markerLineVertical : styles.markerLineHorizontal,
+          { backgroundColor: color },
+        ]}
+      />
+      <View style={[styles.markerDot, { backgroundColor: color }]} />
     </View>
   );
 }
@@ -512,9 +658,43 @@ export function DragScrollView({
   );
 }
 
+// Half the marker's thickness sits in the gap outside the target.
+const MARKER_SIZE = 22;
 const styles = StyleSheet.create({
   root: { flex: 1 },
   dragging: { opacity: 0.35 },
+  source: {
+    borderWidth: 2,
+    borderStyle: "dashed",
+    borderRadius: 18,
+    opacity: 0.7,
+  },
+  marker: {
+    position: "absolute",
+    zIndex: 10,
+    elevation: 10,
+    alignItems: "center",
+  },
+  markerRow: { flexDirection: "row", left: 0, right: 0, height: MARKER_SIZE },
+  markerColumn: {
+    flexDirection: "column",
+    top: 0,
+    bottom: 0,
+    width: MARKER_SIZE,
+  },
+  markerTop: { top: -MARKER_SIZE / 2 },
+  markerBottom: { bottom: -MARKER_SIZE / 2 },
+  markerLeft: { left: -MARKER_SIZE / 2 },
+  markerRight: { right: -MARKER_SIZE / 2 },
+  markerDot: { width: 10, height: 10, borderRadius: 5 },
+  markerLineHorizontal: { flex: 1, height: 4, borderRadius: 2 },
+  markerLineVertical: { flex: 1, width: 4, borderRadius: 2 },
+  markerTag: {
+    borderRadius: 11,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  markerTagText: { fontSize: 11, fontWeight: "700" },
   preview: {
     position: "absolute",
     zIndex: 1000,

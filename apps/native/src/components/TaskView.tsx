@@ -103,6 +103,8 @@ export function TaskView({
         scope: "page",
         id: view.id,
       }}
+      label={view.title}
+      reorder={{ grid: columnsForView(view.id) === 2 }}
       enabled={editable}
       onDrop={(item, point, target) =>
         onReorder({
@@ -209,6 +211,7 @@ export function TaskView({
                   scope: view.id,
                   id: status,
                 }}
+                label={STATUS_LABELS[status]}
                 enabled={editable}
                 onDrop={(item) => {
                   const task = tasks.find(

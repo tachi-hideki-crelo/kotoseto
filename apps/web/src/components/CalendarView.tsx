@@ -3,6 +3,7 @@ import type {
   DatesSetArg,
   DayCellContentArg,
   DayCellMountArg,
+  DayHeaderContentArg,
   EventClickArg,
   EventDropArg,
   EventInput,
@@ -17,6 +18,7 @@ import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import {
   calendarTaskRange,
+  holidayName,
   type Snapshot,
   shiftTaskPeriod,
   type Task,
@@ -39,6 +41,29 @@ const headerToolbar = {
   right: "prev,next today dayGridMonth,timeGridWeek",
 };
 const buttonText = { today: "今日", month: "月", week: "週" };
+// A holiday tints its day and shows its name in red text: unlike a task, it is
+// never a filled bar, so the two cannot be mistaken for each other.
+const dayCellClassNames = (info: { date: Date }) =>
+  holidayName(tokyoDate(info.date)) ? ["calendar-holiday"] : [];
+// Month headers name weekdays, not dates: only the week view marks them.
+const dayHeaderClassNames = (info: { date: Date; view: { type: string } }) =>
+  info.view.type === "timeGridWeek" ? dayCellClassNames(info) : [];
+const dayHeaderContent = (info: DayHeaderContentArg) => {
+  const holiday =
+    info.view.type === "timeGridWeek"
+      ? holidayName(tokyoDate(info.date))
+      : null;
+  return holiday ? (
+    <>
+      {info.text}
+      <span className="calendar-holiday-name calendar-holiday-header">
+        {holiday}
+      </span>
+    </>
+  ) : (
+    info.text
+  );
+};
 const eventAllow: AllowFunc = (drop, event) =>
   !event?.extendedProps.hasStart || drop.allDay === event.allDay;
 const eventDidMount = (info: EventMountArg) => {
@@ -147,22 +172,30 @@ export default function CalendarView({
   const datesSet = useCallback((info: DatesSetArg) => {
     setWeek(info.view.type === "timeGridWeek");
   }, []);
-  const dayCellContent = useCallback(
-    (info: DayCellContentArg) => (
-      <button
-        type="button"
-        className="calendar-day-button"
-        aria-label={`${tokyoDate(info.date)}のタスクを見る`}
-        onClick={(event) => {
-          event.stopPropagation();
-          interaction.current.onDay(tokyoDate(info.date));
-        }}
-      >
-        {info.dayNumberText}
-      </button>
-    ),
-    [],
-  );
+  const dayCellContent = useCallback((info: DayCellContentArg) => {
+    const date = tokyoDate(info.date);
+    const holiday = holidayName(date);
+    return (
+      <>
+        <button
+          type="button"
+          className="calendar-day-button"
+          aria-label={`${date}${holiday ? `（祝日 ${holiday}）` : ""}のタスクを見る`}
+          onClick={(event) => {
+            event.stopPropagation();
+            interaction.current.onDay(date);
+          }}
+        >
+          {info.dayNumberText}
+        </button>
+        {holiday && (
+          <span className="calendar-holiday-name" data-holiday={date}>
+            {holiday}
+          </span>
+        )}
+      </>
+    );
+  }, []);
   useEffect(() => {
     const node = container.current;
     if (!node) return;
@@ -223,6 +256,9 @@ export default function CalendarView({
         eventDisplay="block"
         dateClick={dateClick}
         dayCellContent={dayCellContent}
+        dayCellClassNames={dayCellClassNames}
+        dayHeaderClassNames={dayHeaderClassNames}
+        dayHeaderContent={dayHeaderContent}
         dayCellDidMount={dayCellDidMount}
         dayCellWillUnmount={dayCellWillUnmount}
         eventClick={eventClick}
@@ -230,7 +266,8 @@ export default function CalendarView({
         eventDrop={eventDrop}
       />
       <p className="calendar-caption">
-        タスクを日付へドラッグして期限を変更 · 日本時間
+        タスクを日付へドラッグして期限を変更 · 日本時間 ·{" "}
+        <span className="calendar-holiday-legend">赤い日付は祝日</span>
       </p>
     </div>
   );

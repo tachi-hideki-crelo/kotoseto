@@ -1,4 +1,5 @@
 import {
+  holidayName,
   type Project,
   shiftCalendarMonth,
   type Task,
@@ -12,6 +13,10 @@ import { type AppColors, useThemedStyles } from "../lib/theme";
 
 const weekdays = ["月", "火", "水", "木", "金", "土", "日"],
   maxLanes = 4;
+// Height of the date row above the task bars; a week with a holiday adds a
+// line for its name.
+const DATE_ROW = 40,
+  HOLIDAY_DATE_ROW = 54;
 export function MonthCalendar({
   tasks,
   projects,
@@ -77,40 +82,60 @@ export function MonthCalendar({
         {weeks.map((week) => {
           const lanes = Math.min(week.lanes, maxLanes),
             hidden = week.bars.filter((bar) => bar.lane >= maxLanes).length;
+          const holidays = week.days.map((day) => holidayName(day.date));
+          const top = holidays.some(Boolean) ? HOLIDAY_DATE_ROW : DATE_ROW;
           return (
             <View
               key={week.days[0].date}
               style={[
                 styles.week,
-                { height: 40 + Math.max(lanes, 1) * 24 + (hidden ? 22 : 0) },
+                { height: top + Math.max(lanes, 1) * 24 + (hidden ? 22 : 0) },
               ]}
             >
               <View style={styles.days}>
-                {week.days.map((day) => (
-                  <Pressable
-                    key={day.date}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${day.date}、タスク${counts?.[day.date] ?? day.tasks.length}件`}
-                    onPress={() => onDay(day.date)}
-                    style={[
-                      styles.day,
-                      day.date === selectedDay && styles.selected,
-                    ]}
-                  >
-                    <Text
+                {week.days.map((day, index) => {
+                  const holiday = holidays[index];
+                  return (
+                    <Pressable
+                      key={day.date}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${day.date}${holiday ? `、祝日 ${holiday}` : ""}、タスク${counts?.[day.date] ?? day.tasks.length}件`}
+                      onPress={() => onDay(day.date)}
                       style={[
-                        styles.number,
-                        !day.inMonth && styles.faded,
-                        day.date === today && styles.today,
+                        styles.day,
+                        holiday && styles.holiday,
+                        day.date === selectedDay && styles.selected,
                       ]}
                     >
-                      {Number(day.date.slice(-2))}
-                    </Text>
-                    {(counts?.[day.date] ?? day.tasks.length) > 0 && (
-                      <View style={styles.dot} />
-                    )}
-                  </Pressable>
-                ))}
+                      <Text
+                        style={[
+                          styles.number,
+                          holiday && styles.holidayNumber,
+                          !day.inMonth && styles.faded,
+                          day.date === today && styles.today,
+                        ]}
+                      >
+                        {Number(day.date.slice(-2))}
+                      </Text>
+                      {/* A holiday is plain red text, never a filled bar like a task. */}
+                      {holiday && (
+                        <Text
+                          testID={`calendar-holiday:${day.date}`}
+                          numberOfLines={1}
+                          style={[
+                            styles.holidayName,
+                            !day.inMonth && styles.faded,
+                          ]}
+                        >
+                          {holiday}
+                        </Text>
+                      )}
+                      {(counts?.[day.date] ?? day.tasks.length) > 0 && (
+                        <View style={styles.dot} />
+                      )}
+                    </Pressable>
+                  );
+                })}
               </View>
               {week.bars
                 .filter((bar) => bar.lane < maxLanes)
@@ -130,7 +155,7 @@ export function MonthCalendar({
                       {
                         left: `${(bar.offset / 7) * 100}%`,
                         width: `${(bar.length / 7) * 100}%`,
-                        top: 40 + bar.lane * 24,
+                        top: top + bar.lane * 24,
                         backgroundColor:
                           projectColors.get(bar.task.projectId) ??
                           colors.primary,
@@ -149,7 +174,7 @@ export function MonthCalendar({
                   </Pressable>
                 ))}
               {hidden > 0 && (
-                <Text style={[styles.more, { top: 40 + lanes * 24 }]}>
+                <Text style={[styles.more, { top: top + lanes * 24 }]}>
                   ほか{hidden}件 · 日付をタップして確認
                 </Text>
               )}
@@ -157,7 +182,10 @@ export function MonthCalendar({
           );
         })}
       </View>
-      <Text style={styles.hint}>開始から期限までの期間 · 日本時間</Text>
+      <Text style={styles.hint}>
+        開始から期限までの期間 · 日本時間 ·{" "}
+        <Text style={styles.holidayHint}>赤い日付は祝日</Text>
+      </Text>
     </View>
   );
 }
@@ -227,6 +255,16 @@ const createStyles = (colors: AppColors) =>
       borderRadius: 14,
     },
     faded: { color: colors.faded },
+    holiday: { backgroundColor: `${colors.destructive}12` },
+    holidayNumber: { color: colors.destructive, fontWeight: "700" },
+    holidayName: {
+      color: colors.destructive,
+      fontSize: 8,
+      lineHeight: 11,
+      paddingHorizontal: 1,
+      maxWidth: "100%",
+    },
+    holidayHint: { color: colors.destructive },
     selected: { backgroundColor: colors.accent },
     today: {
       backgroundColor: colors.today,

@@ -1,4 +1,4 @@
-import { STATUS_LABELS } from "@taskroom/shared";
+import { holidayName, STATUS_LABELS } from "@taskroom/shared";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -121,6 +121,7 @@ function CalendarDay({ date, slot }: { date: string; slot: number }) {
         </Pressable>
         <Text style={styles.title}>
           {valid ? date.replaceAll("-", "/") : "カレンダー"}
+          {valid && holidayName(date) ? `（${holidayName(date)}）` : ""}
         </Text>
         <Pressable
           accessibilityRole="button"
