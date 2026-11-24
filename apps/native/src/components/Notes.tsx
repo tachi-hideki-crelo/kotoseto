@@ -19,6 +19,7 @@ import {
   FlatList,
   type FlatListProps,
   Keyboard,
+  type LayoutChangeEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +31,7 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { isWideScreen } from "../lib/columns";
 import { NEW_NOTE_LINK } from "../lib/home-link";
+import { caretOnLastLine, noteBodyScrollTarget } from "../lib/note-body-scroll";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { ModalSheet } from "./ModalSheet";
@@ -348,6 +350,38 @@ function NoteEditor({
     !editable || busy || (!title.trim() && !body.trim()) || (!dirty && !!base);
   // タスクのタイトルは必須。無題のメモは変換時に入力してもらう。
   const [taskTitle, setTaskTitle] = useState("");
+  // The body grows with its text and the sheet scrolls as a whole, so the end
+  // of a long memo is never trapped inside a box under the keyboard or the
+  // save button. While the caret is on the last line, the sheet follows it.
+  const scroll = useRef<ScrollView>(null);
+  const viewport = useRef({ height: 0, offset: 0 });
+  const bodyBox = useRef({ y: 0, height: 0 });
+  const bodyText = useRef(body);
+  bodyText.current = body;
+  const caret = useRef(body.length);
+  const bodyFocused = useRef(false);
+  const followFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (followFrame.current !== null)
+        cancelAnimationFrame(followFrame.current);
+    },
+    [],
+  );
+  function followCaret() {
+    // Layout, text and selection events arrive in no fixed order: decide once they have all landed.
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
+    followFrame.current = requestAnimationFrame(() => {
+      followFrame.current = null;
+      if (
+        !bodyFocused.current ||
+        !caretOnLastLine(bodyText.current, caret.current)
+      )
+        return;
+      const y = noteBodyScrollTarget(bodyBox.current, viewport.current);
+      if (y !== null) scroll.current?.scrollTo({ y, animated: false });
+    });
+  }
   function close() {
     if (busy) return;
     if (dirty)
@@ -397,12 +431,19 @@ function NoteEditor({
       setBody(note.body);
       pending.current = null;
       await onSaved();
+      refreshWidgets();
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
+  }
+  // The memo widget only changes when the app republishes it, which a full
+  // refresh does. Without this a saved memo waited for the next minute's
+  // refresh, and never reached the widget when the app was closed first.
+  function refreshWidgets() {
+    void onRefresh().catch(() => undefined);
   }
   async function reload() {
     if (!base || !editable || busy) return;
@@ -429,6 +470,7 @@ function NoteEditor({
       await api.notes.delete({ ...input, operationId: pending.current.id });
       pending.current = null;
       await onSaved();
+      refreshWidgets();
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -524,8 +566,18 @@ function NoteEditor({
       onBackdrop={converting ? undefined : closeFromBackdrop}
     >
       <ScrollView
+        ref={scroll}
         contentContainerStyle={styles.editor}
         keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={(event) => {
+          viewport.current.offset = event.nativeEvent.contentOffset.y;
+        }}
+        onLayout={(event: LayoutChangeEvent) => {
+          // The keyboard shrinks the sheet: keep the caret above it.
+          viewport.current.height = event.nativeEvent.layout.height;
+          followCaret();
+        }}
       >
         {converting ? (
           <>
@@ -595,8 +647,27 @@ function NoteEditor({
               placeholder="メモを書いてください…"
               placeholderTextColor={colors.mutedForeground}
               value={body}
-              onChangeText={setBody}
+              onChangeText={(text) => {
+                bodyText.current = text;
+                setBody(text);
+              }}
+              onSelectionChange={(event) => {
+                caret.current = event.nativeEvent.selection.end;
+                followCaret();
+              }}
+              onFocus={() => {
+                bodyFocused.current = true;
+              }}
+              onBlur={() => {
+                bodyFocused.current = false;
+              }}
+              onLayout={(event: LayoutChangeEvent) => {
+                const { y, height } = event.nativeEvent.layout;
+                bodyBox.current = { y, height };
+                followCaret();
+              }}
               multiline
+              scrollEnabled={false}
               textAlignVertical="top"
               maxLength={10000}
               editable={editable && !busy}
@@ -780,7 +851,7 @@ const createStyles = (colors: AppColors) =>
       backgroundColor: colors.muted,
       fontSize: 15,
     },
-    body: { minHeight: 220, maxHeight: 360, lineHeight: 24 },
+    body: { minHeight: 220, lineHeight: 24 },
     label: { color: colors.mutedForeground, fontSize: 12, fontWeight: "700" },
     editor: { padding: 20, gap: 14 },
     editorFooter: {

@@ -6,7 +6,7 @@ import {
   type NoteSummary,
 } from "@taskroom/shared";
 import type { Context } from "./context";
-import { atomic, rows, sql } from "./services";
+import { atomic, notify, rows, sql } from "./services";
 
 const noteColumns =
   "n.id,n.title,n.body,n.version,n.created_at AS createdAt,n.updated_at AS updatedAt";
@@ -84,7 +84,13 @@ export async function createNote(
       ),
     ],
   );
+  notifyNotes(ctx);
   return readNote(ctx, result.id);
+}
+// Memos are personal: tell this person's other open apps, which then refresh
+// their home-screen widgets (the memo widget shows the newest memos).
+function notifyNotes(ctx: Context) {
+  notify(ctx, `user:${ctx.user.id}`);
 }
 export async function updateNote(
   ctx: Context,
@@ -114,13 +120,14 @@ export async function updateNote(
     ],
     true,
   );
+  notifyNotes(ctx);
   return readNote(ctx, input.id);
 }
 export async function deleteNote(
   ctx: Context,
   input: { id: string; version: number; operationId: string },
 ) {
-  return atomic(
+  const result = await atomic(
     ctx,
     "note.delete",
     input,
@@ -141,4 +148,6 @@ export async function deleteNote(
     ],
     true,
   );
+  notifyNotes(ctx);
+  return result;
 }
