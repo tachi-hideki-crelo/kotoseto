@@ -288,6 +288,16 @@ export function taskDraftFields(form: {
     completionNotificationsEnabled: form.completionNotificationsEnabled ?? null,
   };
 }
+// A draft changed or deleted elsewhere cannot be updated; its input is then
+// kept as a new draft instead, so nothing typed is lost.
+export function isStaleDraftError(cause: unknown) {
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    (cause.code === "CONFLICT" || cause.code === "NOT_FOUND")
+  );
+}
 export function taskDraftLabel(
   fields: Pick<TaskDraftFields, "title" | "description">,
 ) {

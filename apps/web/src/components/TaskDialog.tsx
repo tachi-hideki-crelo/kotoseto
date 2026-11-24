@@ -1,5 +1,6 @@
 import {
   type Attachment,
+  isStaleDraftError,
   type Message,
   type Note,
   PRIORITY_LABELS,
@@ -215,7 +216,14 @@ export default function TaskDialog({
         projectId: project || null,
         fields: draftFieldsNow(),
       };
-      await api.drafts.save({ ...input, operationId: operation(input) });
+      try {
+        await api.drafts.save({ ...input, operationId: operation(input) });
+      } catch (cause) {
+        if (!draftRecord || !isStaleDraftError(cause)) throw cause;
+        // Changed or deleted on another device: keep this input as a new draft.
+        const { id: _id, version: _version, ...fresh } = input;
+        await api.drafts.save({ ...fresh, operationId: operation(fresh) });
+      }
       toast.success(
         files.length
           ? "下書きに保存しました（添付ファイルは保存されません）"
@@ -231,16 +239,24 @@ export default function TaskDialog({
   }
   function openDraft(next: TaskDraft) {
     const fields = next.fields;
-    if (
-      next.projectId &&
-      snapshot.projects.some((p) => p.id === next.projectId)
-    )
-      setProject(next.projectId);
+    const target =
+      next.projectId && snapshot.projects.some((p) => p.id === next.projectId)
+        ? next.projectId
+        : project;
+    setProject(target);
     setTitle(fields.title);
     setDescription(fields.description);
     setStatus(fields.status);
     setPriority(fields.priority);
-    setAssignee(fields.assigneeId ?? "");
+    // Only someone in the project the draft opens in stays assigned.
+    setAssignee(
+      fields.assigneeId &&
+        snapshot.people.some(
+          (p) => p.projectId === target && p.id === fields.assigneeId,
+        )
+        ? fields.assigneeId
+        : "",
+    );
     setDueMode(fields.dueTime ? "time" : fields.dueDate ? "date" : "none");
     setDate(fields.dueTime ? "" : fields.dueDate);
     setTime(fields.dueTime ? `${fields.dueDate}T${fields.dueTime}` : "");

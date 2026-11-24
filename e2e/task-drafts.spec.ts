@@ -100,3 +100,58 @@ test("closing with input offers to keep it as a draft", async ({ page }) => {
       operationId: crypto.randomUUID(),
     });
 });
+
+test("a draft changed on another device keeps this device's input as a new draft", async ({
+  page,
+}) => {
+  const title = `競合する下書き ${crypto.randomUUID().slice(0, 6)}`;
+  const original = await client().drafts.save({
+    projectId: "project-web",
+    fields: {
+      title,
+      description: "",
+      status: "todo",
+      priority: "none",
+      assigneeId: null,
+      startDate: "",
+      startTime: "",
+      dueDate: "",
+      dueTime: "",
+      recurrence: null,
+      completionNotificationsEnabled: null,
+    },
+    operationId: crypto.randomUUID(),
+  });
+  const dialog = await openNewTask(page);
+  await dialog
+    .getByRole("button", { name: /^下書き/ })
+    .first()
+    .click();
+  await dialog.locator(".task-draft-open", { hasText: title }).click();
+  // Another device updates the same draft meanwhile.
+  await client().drafts.save({
+    id: original.id,
+    version: original.version,
+    projectId: "project-web",
+    fields: { ...original.fields, title: `${title} 別端末` },
+    operationId: crypto.randomUUID(),
+  });
+  await dialog.getByLabel("説明", { exact: true }).fill("この端末の続き");
+  await dialog
+    .getByRole("button", { name: "下書きを更新", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const drafts = (await client().drafts.list()).drafts.filter((draft) =>
+    draft.fields.title.startsWith(title),
+  );
+  expect(drafts.map((draft) => draft.fields.description).sort()).toEqual([
+    "",
+    "この端末の続き",
+  ]);
+  for (const draft of drafts)
+    await client().drafts.delete({
+      id: draft.id,
+      version: draft.version,
+      operationId: crypto.randomUUID(),
+    });
+});

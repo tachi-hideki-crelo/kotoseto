@@ -1,6 +1,7 @@
 import {
   type Attachment,
   idSchema,
+  isStaleDraftError,
   PRIORITY_LABELS,
   type Priority,
   prioritySchema,
@@ -221,7 +222,14 @@ function TaskEditor({
     (!editing && requestedPriority.success ? requestedPriority.data : "none");
   const initialAssigneeId =
     kept?.assigneeId !== undefined
-      ? kept.assigneeId
+      ? // Only someone in the draft's project stays assigned.
+        kept.assigneeId &&
+        snapshot?.people.some(
+          (person) =>
+            person.projectId === draftProject && person.id === kept.assigneeId,
+        )
+        ? kept.assigneeId
+        : null
       : !editing && idSchema.safeParse(params.assigneeId).success
         ? (params.assigneeId ?? null)
         : null;
@@ -368,10 +376,21 @@ function TaskEditor({
         input,
         Crypto.randomUUID,
       );
-      const saved = await api.drafts.save({
-        ...input,
-        operationId: pendingDraft.current.id,
-      });
+      let saved: TaskDraft;
+      try {
+        saved = await api.drafts.save({
+          ...input,
+          operationId: pendingDraft.current.id,
+        });
+      } catch (cause) {
+        if (!draftRecord || !isStaleDraftError(cause)) throw cause;
+        // Changed or deleted on another device: keep this input as a new draft.
+        const { id: _id, version: _version, ...fresh } = input;
+        saved = await api.drafts.save({
+          ...fresh,
+          operationId: Crypto.randomUUID(),
+        });
+      }
       pendingDraft.current = null;
       setDraftRecord(saved);
       return true;
