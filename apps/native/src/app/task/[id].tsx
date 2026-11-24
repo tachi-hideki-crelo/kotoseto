@@ -103,9 +103,9 @@ export default function TaskEditorRoute() {
   // The draft's project and assignee are checked against the workspace, so
   // wait for it as well before the form takes its starting values.
   // An error is shown even before the workspace arrives, and so is a
-  // workspace that failed to load, instead of waiting without end.
-  const workspaceFailed =
-    !workspace.data && !workspace.loading && Boolean(workspace.error);
+  // workspace that is no longer loading without data (it failed, or the
+  // device is offline with nothing kept), instead of waiting without end.
+  const workspaceFailed = !workspace.data && !workspace.loading;
   if (
     draftId &&
     (loaded?.id !== draftId ||
@@ -123,7 +123,8 @@ export default function TaskEditorRoute() {
         <Text style={styles.error}>
           {loaded?.error ??
             (loaded?.draft
-              ? (workspace.error ?? "")
+              ? (workspace.error ??
+                "タスクの一覧を読み込めないため、下書きを開けません。通信できる状態でもう一度お試しください。")
               : "下書きが見つかりません。削除された可能性があります。")}
         </Text>
         <Pressable onPress={() => router.back()}>
@@ -357,6 +358,10 @@ function TaskEditor({
         canDraft
           ? `下書きに保存すると、あとで続きを書けます。${
               files.length ? "添付ファイルは下書きに保存されません。" : ""
+            }${
+              params.sourceMessageId
+                ? "チャットの投稿とのリンクは下書きに保存されません。"
+                : ""
             }`
           : ""
       }`,
@@ -1214,9 +1219,15 @@ function TaskEditor({
               </Text>
             </Pressable>
           )}
-          {!editing && files.length > 0 && (
+          {!editing && (files.length > 0 || !!params.sourceMessageId) && (
             <Text style={styles.note}>
-              添付ファイルは下書きに保存されません。
+              {[
+                files.length > 0 && "添付ファイル",
+                params.sourceMessageId && "チャットの投稿とのリンク",
+              ]
+                .filter(Boolean)
+                .join("と")}
+              は下書きに保存されません。
             </Text>
           )}
           {!workspace.editable && (

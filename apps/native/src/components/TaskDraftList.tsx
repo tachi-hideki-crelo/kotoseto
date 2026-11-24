@@ -49,7 +49,10 @@ export function TaskDraftList({
     }
   }, []);
   useEffect(() => {
-    if (visible) void load();
+    if (!visible) return;
+    // Another device may have changed the drafts: never show the old list.
+    setDrafts(null);
+    void load();
   }, [visible, load]);
   async function remove(draft: TaskDraft) {
     setBusy(true);

@@ -61,8 +61,12 @@ export function TaskDraftPanel({
         size="sm"
         aria-expanded={open}
         onClick={() => {
-          // Reload on opening: another device may have changed the drafts.
-          if (!open) void load();
+          // Reload on opening: another device may have changed the drafts,
+          // so the old list is not shown meanwhile.
+          if (!open) {
+            setDrafts(null);
+            void load();
+          }
           setOpen(!open);
         }}
       >

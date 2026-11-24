@@ -940,6 +940,9 @@ export default function TaskDialog({
             <p>
               入力した内容を保存せずにタスクの作成をやめますか？
               {draftable ? "下書きに保存すると、あとで続きを書けます。" : ""}
+              {draftable && source
+                ? "チャットの投稿とのリンクは下書きに保存されません。"
+                : ""}
             </p>
             <div className="form-actions">
               <Button
