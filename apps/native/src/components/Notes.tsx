@@ -432,8 +432,9 @@ function NoteEditor({
       setTitle(note.title);
       setBody(note.body);
       pending.current = null;
-      await onSaved();
+      // Republish the widgets even if reloading the list below fails.
       refreshWidgets();
+      await onSaved();
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -471,8 +472,9 @@ function NoteEditor({
       pending.current = operationFor(pending.current, input, Crypto.randomUUID);
       await api.notes.delete({ ...input, operationId: pending.current.id });
       pending.current = null;
-      await onSaved();
+      // Republish the widgets even if reloading the list below fails.
       refreshWidgets();
+      await onSaved();
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -661,6 +663,9 @@ function NoteEditor({
                 }}
                 onFocus={() => {
                   bodyFocused.current = true;
+                  // Coming from the title with the keyboard already up,
+                  // nothing else changes size: check the caret here.
+                  followCaret();
                 }}
                 onBlur={() => {
                   bodyFocused.current = false;

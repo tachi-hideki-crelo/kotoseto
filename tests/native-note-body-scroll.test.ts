@@ -38,7 +38,7 @@ describe("memo widget freshness", () => {
   it("republishes the widgets right after a memo is saved or deleted", () => {
     const notes = readFileSync("apps/native/src/components/Notes.tsx", "utf8");
     expect(
-      notes.match(/await onSaved\(\);\n\s+refreshWidgets\(\);/g),
+      notes.match(/refreshWidgets\(\);\n\s+await onSaved\(\);/g),
     ).toHaveLength(2);
     expect(notes).toContain("void onRefresh().catch(() => undefined);");
   });
