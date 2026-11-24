@@ -57,3 +57,12 @@ describe("memo widget freshness", () => {
     );
   });
 });
+
+it("writes the zero-width space as an escape, so tools cannot strip it", () => {
+  const source = readFileSync(
+    "apps/native/src/lib/note-body-scroll.ts",
+    "utf8",
+  );
+  expect(source).not.toContain("\u200b");
+  expect(source).toContain("\\u200b");
+});

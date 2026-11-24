@@ -8,7 +8,7 @@ export const NOTE_MIRROR_INSET = 13;
 // everything before it. A trailing zero-width space keeps a new, empty last
 // line in the measured height.
 export function caretMirrorText(text: string, caret: number) {
-  return `${text.slice(0, Math.max(0, Math.min(caret, text.length)))}​`;
+  return `${text.slice(0, Math.max(0, Math.min(caret, text.length)))}\u200b`;
 }
 
 // Scroll offset that brings the caret (its bottom, in the sheet's content)
