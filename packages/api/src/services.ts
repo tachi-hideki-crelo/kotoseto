@@ -42,6 +42,7 @@ import {
   profilePersonJoins,
   readProfile,
 } from "./profile";
+import { moveGuard, moveStatements, planAttachmentMove } from "./task-move";
 
 export const taskColumns =
   "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt, recurring_task_id AS recurringTaskId, recurring_occurrence AS recurringOccurrence";
@@ -1165,9 +1166,26 @@ export async function createTask(
 }
 export async function updateTask(
   ctx: Context,
-  input: TaskFields & { id: string; version: number; operationId: string },
+  input: TaskFields & {
+    id: string;
+    version: number;
+    operationId: string;
+    // Set to move the task to another project the user is also in.
+    projectId?: string;
+  },
 ) {
   const previous = await taskForUser(ctx, input.id);
+  const projectId = input.projectId ?? previous.projectId;
+  const moving = projectId !== previous.projectId;
+  if (moving) {
+    const prior = await replayOperation<{ id: string; version: number }>(
+      ctx,
+      "task.update",
+      input,
+    );
+    if (prior) return prior;
+    await member(ctx, projectId);
+  }
   const startDate =
     input.startDate === undefined
       ? (previous.startDate ?? null)
@@ -1180,7 +1198,7 @@ export async function updateTask(
       message:
         period.error.issues[0]?.message ?? "開始と期限を確認してください",
     });
-  await validateAssignee(ctx, previous.projectId, input.assigneeId);
+  await validateAssignee(ctx, projectId, input.assigneeId);
   if (
     previous.status === "done" &&
     input.status === "done" &&
@@ -1200,9 +1218,28 @@ export async function updateTask(
       });
   }
   await validateAttachments(ctx, previous.projectId, input.attachmentIds);
+  // Attachments go with the task: moved, or copied when also used elsewhere.
+  const plan = moving
+    ? await planAttachmentMove(
+        ctx,
+        input.id,
+        previous.projectId,
+        projectId,
+        input.attachmentIds,
+      )
+    : null;
+  const attachmentIds = plan?.ids ?? input.attachmentIds;
   const updated = {
     ...previous,
     ...input,
+    projectId,
+    ...(moving
+      ? {
+          sourceMessageId: null,
+          recurringTaskId: null,
+          recurringOccurrence: null,
+        }
+      : {}),
     startDate,
     startAt,
     version: input.version + 1,
@@ -1215,21 +1252,43 @@ export async function updateTask(
         : updated.updatedAt
       : null;
   updated.completedAt = completedAt;
+  const guard = writeGuard(
+    ctx,
+    previous.projectId,
+    input.attachmentIds,
+    !moving && input.assigneeId ? [input.assigneeId] : [],
+  );
+  if (moving && plan) {
+    // Also a member of the new project, and so is the person assigned.
+    const extra = moveGuard(previous.projectId, projectId, plan);
+    guard.query += ` AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)${
+      input.assigneeId
+        ? " AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)"
+        : ""
+    }${extra.query}`;
+    guard.values.push(
+      projectId,
+      ctx.user.id,
+      ...(input.assigneeId ? [projectId, input.assigneeId] : []),
+      ...extra.values,
+    );
+  }
   const result = await atomic(
     ctx,
     "task.update",
     input,
-    writeGuard(
-      ctx,
-      previous.projectId,
-      input.attachmentIds,
-      input.assigneeId ? [input.assigneeId] : [],
-    ),
+    guard,
     { id: input.id, version: updated.version },
     [
+      // A task leaves its chat post and its recurring series behind: both
+      // belong to the old project.
       sql(
         ctx,
-        "UPDATE tasks SET title=?,description=?,status=?,priority=?,assignee_id=?,start_date=?,start_at=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=?,completed_at=? WHERE id=? AND version=?",
+        "UPDATE tasks SET project_id=?,source_message_id=CASE WHEN project_id=? THEN source_message_id END,recurring_task_id=CASE WHEN project_id=? THEN recurring_task_id END,recurring_occurrence=CASE WHEN project_id=? THEN recurring_occurrence END,title=?,description=?,status=?,priority=?,assignee_id=?,start_date=?,start_at=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=?,completed_at=? WHERE id=? AND version=?",
+        projectId,
+        projectId,
+        projectId,
+        projectId,
         input.title,
         input.description,
         input.status,
@@ -1245,12 +1304,15 @@ export async function updateTask(
         input.id,
         input.version,
       ),
+      ...(moving && plan
+        ? moveStatements(ctx, input.id, previous.projectId, projectId, plan)
+        : []),
       sql(
         ctx,
         "DELETE FROM attachment_links WHERE target_type='task' AND target_id=?",
         input.id,
       ),
-      ...attachmentStatements(ctx, "task", input.id, input.attachmentIds),
+      ...attachmentStatements(ctx, "task", input.id, attachmentIds),
       ...(previous.assigneeId !== input.assigneeId
         ? assignment(ctx, updated, input.operationId)
         : []),
@@ -1260,6 +1322,10 @@ export async function updateTask(
     ],
     true,
   );
+  if (moving) {
+    notify(ctx, projectId);
+    queueCalendarProject(ctx, projectId);
+  }
   notify(ctx, previous.projectId);
   queueCalendarProject(ctx, previous.projectId);
   return result;

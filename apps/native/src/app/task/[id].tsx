@@ -111,6 +111,14 @@ function TaskEditor({ params }: { params: RouteParams }) {
     choices,
   });
   const project = snapshot?.projects.find((item) => item.id === projectId);
+  // Editing can move the task to another project. Attachments keep uploading
+  // to the task's current project and move with it when it is saved.
+  const [moveTo, setMoveTo] = useState<string | null>(null);
+  const destination =
+    (editing && moveTo
+      ? snapshot?.projects.find((item) => item.id === moveTo)
+      : undefined) ?? project;
+  const moving = Boolean(editing && destination && destination !== project);
   const sourceFiles = resolvedSource?.attachments ?? [];
   const sourceAttachmentIds = sourceFiles.map((file) => file.id);
   const remoteFiles =
@@ -321,6 +329,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
     setBaseVersion(task.version);
     setAddedFiles([]);
     setRemovedIds([]);
+    setMoveTo(null);
     setConflict(false);
     setError(null);
   }
@@ -437,8 +446,9 @@ function TaskEditor({ params }: { params: RouteParams }) {
     }
     setBusy(true);
     try {
+      const move = moving && destination ? { projectId: destination.id } : {};
       const operationValue = editing
-        ? { ...fields.data, id: task?.id, version: baseVersion }
+        ? { ...fields.data, ...move, id: task?.id, version: baseVersion }
         : {
             ...fields.data,
             projectId: project.id,
@@ -452,6 +462,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
       if (editing && task) {
         await api.tasks.update({
           ...fields.data,
+          ...move,
           id: task.id,
           version: baseVersion,
           operationId: pendingSave.current.id,
@@ -528,7 +539,7 @@ function TaskEditor({ params }: { params: RouteParams }) {
     );
 
   const members = snapshot.people.filter(
-    (person) => person.projectId === project.id,
+    (person) => person.projectId === (destination ?? project).id,
   );
   return (
     <SafeAreaView style={styles.page} edges={safeEdges}>
@@ -546,7 +557,59 @@ function TaskEditor({ params }: { params: RouteParams }) {
         innerViewRef={formContent}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
-        {editing || source || params.sourceMessageId ? (
+        {editing ? (
+          <>
+            <Text style={styles.label}>プロジェクト</Text>
+            <View style={styles.options}>
+              {snapshot.projects.map((item) => {
+                const selected = item.id === (destination ?? project).id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.name}に移動`}
+                    accessibilityState={{ selected }}
+                    disabled={!workspace.editable || busy || uploading}
+                    onPress={() => {
+                      if (selected) return;
+                      setMoveTo(item.id === project.id ? null : item.id);
+                      // The assignee stays only if they are in the new project too.
+                      if (
+                        assigneeId &&
+                        !snapshot.people.some(
+                          (person) =>
+                            person.projectId === item.id &&
+                            person.id === assigneeId,
+                        )
+                      )
+                        setAssigneeId(null);
+                    }}
+                    style={[styles.option, selected && styles.selected]}
+                  >
+                    <Text
+                      style={selected ? styles.selectedText : styles.optionText}
+                    >
+                      {item.emoji ? `${item.emoji} ` : ""}
+                      {item.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {moving && destination && (
+              <Text style={styles.note} testID="task-move-note">
+                保存すると「{destination.name}
+                」に移動し、そのメンバーに共有されます。添付ファイルも一緒に移ります。
+                {task?.sourceMessageId
+                  ? "元のチャットの投稿とのリンクは外れます。"
+                  : ""}
+                {task?.recurringTaskId
+                  ? "定期タスクとのつながりは外れ、このタスクだけが移ります。"
+                  : ""}
+              </Text>
+            )}
+          </>
+        ) : source || params.sourceMessageId ? (
           <Text style={styles.project}>{project.name}</Text>
         ) : (
           <>

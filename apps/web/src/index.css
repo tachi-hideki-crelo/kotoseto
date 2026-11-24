@@ -1603,6 +1603,10 @@ h1 {
   font-size: 13px;
   line-height: 1.8;
 }
+.task-move-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .board-heading > .icon-button {
   margin-left: auto;
 }

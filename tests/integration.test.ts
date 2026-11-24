@@ -5043,3 +5043,149 @@ describe("mobile authorization and delivery", () => {
     }
   });
 });
+
+describe("moving a task to another project", () => {
+  async function fileProject(id: string) {
+    return (
+      await db
+        .prepare("SELECT project_id AS projectId FROM attachments WHERE id=?")
+        .bind(id)
+        .first<{ projectId: string }>()
+    )?.projectId;
+  }
+  async function download(id: string) {
+    return mf.dispatchFetch(`http://localhost/api/files/${id}`, {
+      headers: { Cookie: "taskroom_dev=demo-owner" },
+    });
+  }
+
+  it("moves the task with its own attachments and keeps the operation replayable", async () => {
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const created = await owner.tasks.create({
+      ...defaults,
+      title: "移動するタスク",
+      projectId: "project-web",
+      assigneeId: "demo-member",
+      attachmentIds: [fileId],
+      completionNotificationsEnabled: true,
+      operationId: op(),
+    });
+    const input = {
+      ...defaults,
+      title: "移動するタスク",
+      assigneeId: "demo-member",
+      attachmentIds: [fileId],
+      id: created.id,
+      version: 1,
+      projectId: "project-brand",
+      operationId: op(),
+    };
+    const moved = await owner.tasks.update(input);
+    expect(moved.version).toBe(2);
+    // A lost response is retried with the same operation: same result, no new copies.
+    expect(await owner.tasks.update(input)).toEqual(moved);
+    const { task, attachments } = await owner.tasks.get({ id: created.id });
+    expect(task.projectId).toBe("project-brand");
+    expect(attachments.map((file) => file.id)).toEqual([fileId]);
+    expect(await fileProject(fileId)).toBe("project-brand");
+    expect((await download(fileId)).status).toBe(200);
+    const preference = await db
+      .prepare(
+        "SELECT project_id AS projectId,enabled FROM task_completion_preferences WHERE task_id=?",
+      )
+      .bind(created.id)
+      .first<{ projectId: string; enabled: number }>();
+    expect(preference).toEqual({ projectId: "project-brand", enabled: 1 });
+  });
+
+  it("copies an attachment the chat post still uses and leaves the post as it was", async () => {
+    const fileId = op();
+    expect((await upload(fileId)).status).toBe(200);
+    const message = await owner.messages.create({
+      projectId: "project-web",
+      body: "移動するタスクの元の投稿",
+      attachmentIds: [fileId],
+      operationId: op(),
+    });
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      sourceMessageId: message.id,
+      operationId: op(),
+    });
+    await owner.tasks.update({
+      ...defaults,
+      attachmentIds: [fileId],
+      id: created.id,
+      version: 1,
+      projectId: "project-team",
+      operationId: op(),
+    });
+    const { task, attachments } = await owner.tasks.get({ id: created.id });
+    expect(task.projectId).toBe("project-team");
+    // The post's project keeps the post: the task no longer points at it.
+    expect(task.sourceMessageId).toBeNull();
+    expect(attachments).toHaveLength(1);
+    const copy = attachments[0]?.id ?? "";
+    expect(copy).not.toBe(fileId);
+    expect(await fileProject(copy)).toBe("project-team");
+    expect(await fileProject(fileId)).toBe("project-web");
+    expect(await (await download(copy)).text()).toBe(
+      await (await download(fileId)).text(),
+    );
+    const post = (await owner.snapshot()).attachments.filter(
+      (file) => file.id === fileId,
+    );
+    expect(post.map((file) => file.targetType)).toEqual(["message"]);
+  });
+
+  it("refuses a project the user is not in and an assignee who is not in it", async () => {
+    const created = await owner.tasks.create({
+      ...defaults,
+      projectId: "project-web",
+      assigneeId: "demo-member",
+      operationId: op(),
+    });
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        id: created.id,
+        version: 1,
+        projectId: "project-private",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const solo = await owner.projects.create({
+      workspaceId: "workspace-main",
+      name: "移動先テスト",
+      description: "",
+      color: "#62866b",
+      operationId: op(),
+    });
+    await expect(
+      owner.tasks.update({
+        ...defaults,
+        assigneeId: "demo-member",
+        id: created.id,
+        version: 1,
+        projectId: solo.id,
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // Without the assignee the same move works.
+    await owner.tasks.update({
+      ...defaults,
+      id: created.id,
+      version: 1,
+      projectId: solo.id,
+      operationId: op(),
+    });
+    expect((await owner.tasks.get({ id: created.id })).task.projectId).toBe(
+      solo.id,
+    );
+    await expect(member.tasks.get({ id: created.id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+});
