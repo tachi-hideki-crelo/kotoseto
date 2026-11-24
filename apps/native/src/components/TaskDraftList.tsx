@@ -1,6 +1,6 @@
 import { type Project, type TaskDraft, taskDraftLabel } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { api, errorMessage } from "../lib/api";
+import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { ModalSheet } from "./ModalSheet";
 
@@ -36,6 +37,9 @@ export function TaskDraftList({
   const [drafts, setDrafts] = useState<TaskDraft[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A retried deletion of the same draft reuses its operation, so it replays
+  // instead of failing against a draft already gone.
+  const pendingDelete = useRef<PendingOperation | null>(null);
   const load = useCallback(async () => {
     setError("");
     try {
@@ -51,11 +55,17 @@ export function TaskDraftList({
     setBusy(true);
     setError("");
     try {
+      const input = { id: draft.id, version: draft.version };
+      pendingDelete.current = operationFor(
+        pendingDelete.current,
+        input,
+        Crypto.randomUUID,
+      );
       await api.drafts.delete({
-        id: draft.id,
-        version: draft.version,
-        operationId: Crypto.randomUUID(),
+        ...input,
+        operationId: pendingDelete.current.id,
       });
+      pendingDelete.current = null;
       await load();
     } catch (cause) {
       setError(errorMessage(cause));

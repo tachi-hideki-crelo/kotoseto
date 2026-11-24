@@ -5107,7 +5107,14 @@ describe("task drafts", () => {
         operationId: op(),
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
-    await owner.drafts.delete({ id: saved.id, version: 2, operationId: op() });
+    // Deleting with an older version loses to the newer one too.
+    await expect(
+      owner.drafts.delete({ id: saved.id, version: 1, operationId: op() }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const removal = { id: saved.id, version: 2, operationId: op() };
+    await owner.drafts.delete(removal);
+    // A lost response retried with the same operation replays the deletion.
+    expect(await owner.drafts.delete(removal)).toEqual({ deleted: true });
     expect(
       (await owner.drafts.list()).drafts.some((d) => d.id === saved.id),
     ).toBe(false);

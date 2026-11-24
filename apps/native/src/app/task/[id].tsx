@@ -126,7 +126,12 @@ export default function TaskEditorRoute() {
     <TaskEditor
       key={`${userId ?? "anonymous"}:${params.id}:${params.sourceMessageId ?? ""}:${params.projectId ?? ""}:${params.projectIds ?? ""}:${params.dueDate ?? ""}:${draftId ?? ""}`}
       params={params}
-      savedDraft={loaded?.draft ?? undefined}
+      // Only the draft this route names; an earlier one is never carried over.
+      savedDraft={
+        draftId && loaded?.id === draftId
+          ? (loaded.draft ?? undefined)
+          : undefined
+      }
     />
   );
 }
@@ -327,7 +332,9 @@ function TaskEditor({
     }
     Alert.alert(
       "未保存の変更",
-      "入力した内容を保存せずにタスクの作成をやめますか？下書きに保存すると、あとで続きを書けます。",
+      `入力した内容を保存せずにタスクの作成をやめますか？下書きに保存すると、あとで続きを書けます。${
+        files.length ? "添付ファイルは下書きに保存されません。" : ""
+      }`,
       [
         { text: "編集を続ける", style: "cancel" },
         // A file still uploading cannot go into a draft; finish or cancel it first.
