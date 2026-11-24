@@ -432,7 +432,9 @@ function TaskEditor({
       addedFiles.length > 0 ||
       removedIds.length > 0 ||
       chosenProjectId !== startingProjectId);
-  usePreventRemove(unsavedNewTask, ({ data }) => {
+  // Leaving is held while a save runs too, even with nothing unsaved: the
+  // save closes this screen when it finishes and must not close another.
+  usePreventRemove(unsavedNewTask || busy, ({ data }) => {
     if (leaving.current) {
       navigation.dispatch(data.action);
       return;

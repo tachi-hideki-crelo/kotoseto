@@ -197,14 +197,16 @@ export default function TaskDialog({
   // A file still uploading counts as input: it is not in `files` until done.
   const unsaved = !task && (draft !== initialDraft || uploading);
   function close() {
-    if (unsaved) {
-      // Leaving mid-save would stop nothing; say why the dialog stays.
-      if (busy)
-        toast.info("保存中です。保存が終わるまでお待ちください。", {
-          id: "task-dialog-saving",
-        });
-      else setConfirmDiscard(true);
-    } else onClose();
+    // A running save closes the dialog when it finishes; closing now would
+    // let it close another one later. Say why the dialog stays.
+    if (busy) {
+      toast.info("保存中です。保存が終わるまでお待ちください。", {
+        id: "task-dialog-saving",
+      });
+      return;
+    }
+    if (unsaved) setConfirmDiscard(true);
+    else onClose();
   }
   const saveButton = useSingleTapSubmit();
   useEffect(() => {
