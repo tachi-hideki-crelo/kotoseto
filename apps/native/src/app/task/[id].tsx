@@ -916,7 +916,16 @@ function TaskEditor({
             // Leaving this form asks first when it holds unsaved input.
             router.replace({
               pathname: "/task/[id]",
-              params: { id: "new", draftId: next.id },
+              // The view's context stays; the draft's own values win over it.
+              params: {
+                id: "new",
+                draftId: next.id,
+                ...(params.projectId ? { projectId: params.projectId } : {}),
+                ...(params.projectIds ? { projectIds: params.projectIds } : {}),
+                ...(params.dueDate ? { dueDate: params.dueDate } : {}),
+                ...(params.priority ? { priority: params.priority } : {}),
+                ...(params.assigneeId ? { assigneeId: params.assigneeId } : {}),
+              },
             });
           }}
         />

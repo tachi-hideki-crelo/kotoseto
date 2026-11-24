@@ -162,7 +162,18 @@ export default function TaskDialog({
     recurrence: RecurrenceRule | null;
     completionNotificationOverride: boolean | undefined;
     files: string[];
-  }) => JSON.stringify(values);
+  }) =>
+    JSON.stringify({
+      ...values,
+      // The same repeat setting compares equal whatever its key order.
+      recurrence: values.recurrence
+        ? Object.fromEntries(
+            Object.entries(values.recurrence).sort(([a], [b]) =>
+              a < b ? -1 : 1,
+            ),
+          )
+        : null,
+    });
   const draft = formState({
     project,
     title,
@@ -1021,12 +1032,9 @@ export default function TaskDialog({
               >
                 編集を続ける
               </Button>
-              {draftable && (
-                <Button
-                  variant="outline"
-                  disabled={disabled || busy || uploading}
-                  onClick={() => void saveAsDraft()}
-                >
+              {/* Offered only when it works, like the hint above it. */}
+              {canDraft && (
+                <Button variant="outline" onClick={() => void saveAsDraft()}>
                   下書きに保存
                 </Button>
               )}
