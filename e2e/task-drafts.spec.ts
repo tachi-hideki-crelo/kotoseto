@@ -53,10 +53,7 @@ test("a new task saved as a draft can be finished later and leaves no draft", as
   expect(saved?.projectId).toBe("project-web");
 
   dialog = await openNewTask(page);
-  await dialog
-    .getByRole("button", { name: /^下書き/ })
-    .first()
-    .click();
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
   await dialog.locator(".task-draft-open", { hasText: title }).click();
   await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
   await expect(dialog.getByLabel("説明", { exact: true })).toHaveValue(
@@ -69,10 +66,7 @@ test("a new task saved as a draft can be finished later and leaves no draft", as
   );
   await expect(dialog).toHaveCount(0);
   dialog = await openNewTask(page);
-  await dialog
-    .getByRole("button", { name: /^下書き/ })
-    .first()
-    .click();
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
   await dialog.locator(".task-draft-open", { hasText: title }).click();
   await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
   await dialog
@@ -136,11 +130,10 @@ test("a draft changed on another device keeps this device's input as a new draft
     operationId: crypto.randomUUID(),
   });
   const dialog = await openNewTask(page);
-  await dialog
-    .getByRole("button", { name: /^下書き/ })
-    .first()
-    .click();
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
   await dialog.locator(".task-draft-open", { hasText: title }).click();
+  // Opening fetches the draft as it is now; wait until the form holds it.
+  await expect(page.getByLabel("タスク名", { exact: true })).toHaveValue(title);
   // Another device updates the same draft meanwhile.
   await client().drafts.save({
     id: original.id,
@@ -194,10 +187,7 @@ test("deleting a draft asks first", async ({ page }) => {
     operationId: crypto.randomUUID(),
   });
   const dialog = await openNewTask(page);
-  await dialog
-    .getByRole("button", { name: /^下書き/ })
-    .first()
-    .click();
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
   await dialog
     .getByRole("button", { name: `下書き「${title}」を削除`, exact: true })
     .click();

@@ -29,6 +29,19 @@ export const TASK_DRAFT_DATA_LIMIT = 100000;
 // The project only while its owner is still in it.
 const draftColumns =
   "id,CASE WHEN EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=task_drafts.project_id AND m.user_id=task_drafts.user_id) THEN project_id END AS projectId,data,version,created_at AS createdAt,updated_at AS updatedAt";
+// What a write returns: the row as stored (its project was checked when it
+// was written).
+const writtenColumns =
+  "id,project_id AS projectId,data,version,created_at AS createdAt,updated_at AS updatedAt";
+function writtenDraft(results: D1Result[]) {
+  for (const result of results) {
+    const row = (result.results as DraftRow[] | undefined)?.find(
+      (item) => item && "createdAt" in item && "data" in item,
+    );
+    if (row) return toDraft(row);
+  }
+  return undefined;
+}
 // The project to store: the one asked for when the person is in it, else none.
 const memberProject =
   "(SELECT p.id FROM projects p WHERE p.id=? AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.user_id=?))";
@@ -116,6 +129,7 @@ export async function saveDraft(
   const data = draftData(input.fields);
   if (input.id && input.version) {
     const { id, version } = input;
+    let written: TaskDraft | undefined;
     await atomic(
       ctx,
       "draft.update",
@@ -129,7 +143,7 @@ export async function saveDraft(
       [
         sql(
           ctx,
-          `UPDATE task_drafts SET project_id=${memberProject},data=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=?`,
+          `UPDATE task_drafts SET project_id=${memberProject},data=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? RETURNING ${writtenColumns}`,
           input.projectId,
           ctx.user.id,
           data,
@@ -140,8 +154,14 @@ export async function saveDraft(
         ),
       ],
       true,
-      () => notifyDrafts(ctx),
+      (results) => {
+        written = writtenDraft(results);
+        notifyDrafts(ctx);
+      },
     );
+    // A save made now answers with exactly what it wrote, even if another
+    // device changed or deleted the draft right after.
+    if (written) return written;
     return asWritten(await readDraft(ctx, id), version + 1, input.fields, now);
   }
   // An early, readable answer at the limit. The atomic guard below is what
@@ -157,6 +177,7 @@ export async function saveDraft(
   ).first<{ count: number }>();
   if ((count?.count ?? 0) >= TASK_DRAFT_LIMIT) throw draftLimitError();
   const id = crypto.randomUUID();
+  let written: TaskDraft | undefined;
   const result = await atomic(
     ctx,
     "draft.create",
@@ -169,7 +190,7 @@ export async function saveDraft(
     [
       sql(
         ctx,
-        `INSERT INTO task_drafts(id,user_id,project_id,data,version,created_at,updated_at) VALUES(?,?,${memberProject},?,1,?,?)`,
+        `INSERT INTO task_drafts(id,user_id,project_id,data,version,created_at,updated_at) VALUES(?,?,${memberProject},?,1,?,?) RETURNING ${writtenColumns}`,
         id,
         ctx.user.id,
         input.projectId,
@@ -180,7 +201,10 @@ export async function saveDraft(
       ),
     ],
     false,
-    () => notifyDrafts(ctx),
+    (results) => {
+      written = writtenDraft(results);
+      notifyDrafts(ctx);
+    },
   ).catch(async (error) => {
     // Another save reached the limit first: say so, not a generic conflict.
     if (
@@ -192,6 +216,9 @@ export async function saveDraft(
       throw draftLimitError();
     throw error;
   });
+  if (written) return written;
+  // A replayed creation reads the draft; one deleted since answers NOT_FOUND,
+  // which tells the client to save again under a new operation.
   return asWritten(await readDraft(ctx, result.id), 1, input.fields, now);
 }
 

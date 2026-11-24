@@ -11,6 +11,15 @@ import { Button } from "./common";
 
 // The person's saved task drafts, shown inside the new-task dialog. Picking
 // one continues it; a form with unsaved input asks before it is replaced.
+function isDraftGone(cause: unknown) {
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    cause.code === "NOT_FOUND"
+  );
+}
+
 export function TaskDraftPanel({
   projects,
   disabled,
@@ -52,6 +61,12 @@ export function TaskDraftPanel({
       const { drafts: listed } = await api.drafts.list();
       if (request !== latestLoad.current) return null;
       setDrafts(listed);
+      // An open question follows the draft as now listed (or closes when the
+      // draft is gone), so it never acts on an old version.
+      const latest = (draft: TaskDraft | null) =>
+        draft ? (listed.find((item) => item.id === draft.id) ?? null) : null;
+      setPending(latest);
+      setRemoving(latest);
       // A deletion is kept for retry only while its version is still listed.
       const current = new Set(listed.map(taskDraftVersionKey));
       for (const key of deletions.current.keys())
@@ -62,6 +77,26 @@ export function TaskDraftPanel({
       return null;
     }
   }, []);
+  // Opens the draft as it is now: another device may have changed or deleted
+  // it since the list was read.
+  async function openLatest(draft: TaskDraft) {
+    setBusy(true);
+    setError("");
+    try {
+      const latest = await api.drafts.get({ id: draft.id });
+      setPending(null);
+      onOpen(latest);
+    } catch (cause) {
+      await load();
+      setError(
+        isDraftGone(cause)
+          ? "この下書きはほかの端末で削除されました。"
+          : errorMessage(cause),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   async function remove(draft: TaskDraft) {
     setBusy(true);
     setError("");
@@ -142,7 +177,7 @@ export function TaskDraftPanel({
                   onClick={() => {
                     setRemoving(null);
                     if (unsaved) setPending(draft);
-                    else onOpen(draft);
+                    else void openLatest(draft);
                   }}
                 >
                   <strong>{taskDraftLabel(draft.fields)}</strong>
@@ -220,10 +255,7 @@ export function TaskDraftPanel({
                   type="button"
                   size="sm"
                   disabled={disabled || busy || uploading || saving}
-                  onClick={() => {
-                    onOpen(pending);
-                    setPending(null);
-                  }}
+                  onClick={() => void openLatest(pending)}
                 >
                   開く
                 </Button>
