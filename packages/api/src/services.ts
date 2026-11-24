@@ -1192,7 +1192,16 @@ export async function updateTask(
   }
   const projectId = input.projectId ?? previous.projectId;
   const moving = projectId !== previous.projectId;
-  if (moving) await member(ctx, projectId);
+  if (moving) {
+    await member(ctx, projectId);
+    // An edit based on an older version would fail at the write anyway; say so
+    // before copying any file to the new project.
+    if (previous.version !== input.version)
+      throw new ORPCError("CONFLICT", {
+        message:
+          "別の端末で更新されたか、アクセス権が変更されました。最新の内容を確認してください。",
+      });
+  }
   const startDate =
     input.startDate === undefined
       ? (previous.startDate ?? null)

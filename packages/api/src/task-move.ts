@@ -168,10 +168,17 @@ export async function discardCopies(ctx: Context, plan: AttachmentMovePlan) {
         objectKey,
         objectKey,
       ).run();
-    } catch {
+    } catch (error) {
       // A queued key is retried by the file deletion job; an unqueued row is
       // still an unlinked attachment, which the daily cleanup removes.
-      console.warn(JSON.stringify({ event: "task_move_copy_cleanup_failed" }));
+      console.warn(
+        JSON.stringify({
+          event: "task_move_copy_cleanup_failed",
+          attachmentId: id,
+          queued: Boolean(objectKey),
+          cause: error instanceof Error ? error.name : "unknown",
+        }),
+      );
     }
   }
 }
