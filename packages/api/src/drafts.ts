@@ -68,6 +68,16 @@ export async function listDrafts(ctx: Context) {
   return { drafts: drafts.map(toDraft) };
 }
 
+// The fields as stored, refused when longer than the table allows.
+export function draftData(fields: TaskDraftFields) {
+  const data = JSON.stringify(fields);
+  if (data.length > TASK_DRAFT_DATA_LIMIT)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "下書きが長すぎるため保存できません。説明を短くしてください",
+    });
+  return data;
+}
+
 export async function readDraft(ctx: Context, id: string) {
   const row = await sql(
     ctx,
@@ -97,11 +107,13 @@ export async function saveDraft(
   },
 ): Promise<TaskDraft> {
   const now = new Date().toISOString();
-  const data = JSON.stringify(input.fields);
-  if (data.length > TASK_DRAFT_DATA_LIMIT)
+  // An id names the draft to update and its version the one it is based on:
+  // one without the other is refused, never taken for a new draft.
+  if (Boolean(input.id) !== Boolean(input.version))
     throw new ORPCError("BAD_REQUEST", {
-      message: "下書きが長すぎるため保存できません。説明を短くしてください",
+      message: "下書きの版を指定してください",
     });
+  const data = draftData(input.fields);
   if (input.id && input.version) {
     const { id, version } = input;
     await atomic(

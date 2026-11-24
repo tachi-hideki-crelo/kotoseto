@@ -140,3 +140,21 @@ describe("comparing repeat settings", () => {
     expect(sameRecurrence(rule, null)).toBe(false);
   });
 });
+
+describe("the stored draft length", () => {
+  it("allows exactly the table's limit and refuses one character more", async () => {
+    const { draftData, TASK_DRAFT_DATA_LIMIT } = await import(
+      "../packages/api/src/drafts"
+    );
+    const base = taskDraftFields(form);
+    const empty = JSON.stringify({ ...base, description: "" }).length;
+    const exact = {
+      ...base,
+      description: "a".repeat(TASK_DRAFT_DATA_LIMIT - empty),
+    };
+    expect(draftData(exact)).toHaveLength(TASK_DRAFT_DATA_LIMIT);
+    expect(() =>
+      draftData({ ...exact, description: `${exact.description}a` }),
+    ).toThrow("下書きが長すぎる");
+  });
+});
