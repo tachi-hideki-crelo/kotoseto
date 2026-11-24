@@ -217,14 +217,20 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
                 ? { ...target, rect: await measureDragRect(registration.node) }
                 : target;
             }),
-          ).then((measured) => {
-            if (session.current !== current) return;
-            const drift = (scrollControl.current?.offset ?? 0) - scrolledFrom;
-            for (const target of measured) target.rect.y -= drift;
-            current.targets = measured;
-            live.measuring = false;
-            updateLater.current();
-          });
+          )
+            .then((measured) => {
+              if (session.current !== current) return;
+              const drift = (scrollControl.current?.offset ?? 0) - scrolledFrom;
+              for (const target of measured) target.rect.y -= drift;
+              current.targets = measured;
+            })
+            // A failed measure keeps the places it had; the drag goes on.
+            .catch(() => {})
+            .finally(() => {
+              if (session.current !== current) return;
+              live.measuring = false;
+              updateLater.current();
+            });
         }, LIVE_MOVE_MS + 40);
       }
       showHint();
@@ -521,12 +527,12 @@ function orderKey(kind: DragKind, scope: string) {
 // The order to show for a list that reorders while one of its items is
 // dragged: the live order during that drag, the saved one otherwise. Letting
 // go calls onCommit with the move that gives the order on screen.
-export function useDragOrder(
+export function useDragOrder<T extends string>(
   kind: DragKind,
   scope: string,
-  ids: readonly string[],
+  ids: readonly T[],
   onCommit: ReorderCommit,
-): readonly string[] {
+): readonly T[] {
   const drag = useContext(DragContext);
   const latest = useRef({ ids, onCommit });
   latest.current = { ids, onCommit };
@@ -545,7 +551,7 @@ export function useDragOrder(
     live.kind === kind &&
     live.scope === scope &&
     sameOrder([...live.ids].sort(), [...ids].sort())
-    ? live.ids
+    ? (live.ids as T[])
     : ids;
 }
 

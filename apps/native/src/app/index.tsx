@@ -847,7 +847,7 @@ function HomeScreen() {
                   </Pressable>
                 </View>
                 <View style={styles.overview}>
-                  {(cardOrder as SummaryCard[]).map((card) => (
+                  {cardOrder.map((card) => (
                     <DragTargetView
                       key={card}
                       style={[
