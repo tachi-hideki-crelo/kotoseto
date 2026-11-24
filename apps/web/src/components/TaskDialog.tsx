@@ -248,7 +248,15 @@ export default function TaskDialog({
           separate
             ? "元の下書きがほかの端末で変更されていたため、新しい下書きとして保存しました"
             : "下書きに保存しました"
-        }${files.length ? "（添付ファイルは保存されません）" : ""}`,
+        }${
+          files.length && source
+            ? "（添付ファイルとチャットの投稿とのリンクは保存されません）"
+            : files.length
+              ? "（添付ファイルは保存されません）"
+              : source
+                ? "（チャットの投稿とのリンクは保存されません）"
+                : ""
+        }`,
       );
       onClose();
     } catch (cause) {
@@ -525,6 +533,7 @@ export default function TaskDialog({
           <TaskDraftPanel
             projects={snapshot.projects}
             disabled={disabled}
+            uploading={uploading}
             unsaved={unsaved}
             currentDraftId={draftRecord?.id}
             onOpen={openDraft}

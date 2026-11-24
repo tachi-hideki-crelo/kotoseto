@@ -10,12 +10,16 @@ import { Button } from "./common";
 export function TaskDraftPanel({
   projects,
   disabled,
+  uploading,
   unsaved,
   currentDraftId,
   onOpen,
 }: {
   projects: Pick<Project, "id" | "name">[];
   disabled: boolean;
+  // A file still uploading would land in the form after the draft replaced
+  // it, so no draft opens until it finishes.
+  uploading: boolean;
   unsaved: boolean;
   currentDraftId?: string;
   onOpen: (draft: TaskDraft) => void;
@@ -93,7 +97,7 @@ export function TaskDraftPanel({
                 <button
                   type="button"
                   className="task-draft-open"
-                  disabled={busy}
+                  disabled={busy || uploading}
                   onClick={() => {
                     setRemoving(null);
                     if (unsaved) setPending(draft);
@@ -177,6 +181,7 @@ export function TaskDraftPanel({
                 <Button
                   type="button"
                   size="sm"
+                  disabled={uploading}
                   onClick={() => {
                     onOpen(pending);
                     setPending(null);

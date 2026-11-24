@@ -80,35 +80,48 @@ export default function TaskEditorRoute() {
     draft: TaskDraft | null;
     error?: string;
   } | null>(null);
+  const { sessionPending } = workspace;
+  // A loaded draft belongs to one person: after an account switch the old one
+  // is never shown while the new person's is fetched.
+  const loadKey = draftId && userId ? `${userId}:${draftId}` : undefined;
   useEffect(() => {
-    if (!draftId) return;
+    // Before the session is known (a cold start from a link), the request
+    // would be refused; it runs once the session is settled, and again for
+    // another signed-in person.
+    if (!draftId || !loadKey || sessionPending) return;
     let current = true;
     void api.drafts
       .list()
       .then(({ drafts }) => {
         if (current)
           setLoaded({
-            id: draftId,
+            id: loadKey,
             draft: drafts.find((draft) => draft.id === draftId) ?? null,
           });
       })
       .catch((cause) => {
         if (current)
-          setLoaded({ id: draftId, draft: null, error: errorMessage(cause) });
+          setLoaded({ id: loadKey, draft: null, error: errorMessage(cause) });
       });
     return () => {
       current = false;
     };
-  }, [draftId]);
+  }, [draftId, loadKey, sessionPending]);
   // The draft's project and assignee are checked against the workspace, so
   // wait for it as well before the form takes its starting values.
   // An error is shown even before the workspace arrives, and so is a
   // workspace that is no longer loading without data (it failed, or the
   // device is offline with nothing kept), instead of waiting without end.
-  const workspaceFailed = !workspace.data && !workspace.loading;
+  const workspaceFailed =
+    !workspace.data && !workspace.loading && !sessionPending;
+  // Signed out, the draft is never fetched.
+  const signedOut = !sessionPending && !userId;
   if (
     draftId &&
-    (loaded?.id !== draftId ||
+    !signedOut &&
+    // Without a key the session is still pending.
+    (!loadKey ||
+      loaded?.id !== loadKey ||
       (!workspace.data && loaded.draft && !workspaceFailed))
   )
     return (
@@ -117,15 +130,17 @@ export default function TaskEditorRoute() {
         <Text style={styles.note}>下書きを読み込んでいます</Text>
       </SafeAreaView>
     );
-  if (draftId && (!loaded?.draft || workspaceFailed))
+  if (draftId && (signedOut || !loaded?.draft || workspaceFailed))
     return (
       <SafeAreaView style={styles.center}>
         <Text style={styles.error}>
-          {loaded?.error ??
-            (loaded?.draft
-              ? (workspace.error ??
-                "タスクの一覧を読み込めないため、下書きを開けません。通信できる状態でもう一度お試しください。")
-              : "下書きが見つかりません。削除された可能性があります。")}
+          {signedOut
+            ? "下書きを開くには、ログインしてください。"
+            : (loaded?.error ??
+              (loaded?.draft
+                ? (workspace.error ??
+                  "タスクの一覧を読み込めないため、下書きを開けません。通信できる状態でもう一度お試しください。")
+                : "下書きが見つかりません。削除された可能性があります。"))}
         </Text>
         <Pressable onPress={() => router.back()}>
           <Text style={styles.link}>戻る</Text>
@@ -138,7 +153,7 @@ export default function TaskEditorRoute() {
       params={params}
       // Only the draft this route names; an earlier one is never carried over.
       savedDraft={
-        draftId && loaded?.id === draftId
+        loadKey && loaded?.id === loadKey
           ? (loaded.draft ?? undefined)
           : undefined
       }
