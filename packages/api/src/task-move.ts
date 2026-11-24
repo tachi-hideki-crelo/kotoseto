@@ -228,13 +228,24 @@ export function moveStatements(
 
 // The move commits only while its copies still wait in the new project and,
 // when files change host, while the new host still has room for them.
-export function moveGuard(from: string, to: string, plan: AttachmentMovePlan) {
+export function moveGuard(
+  taskId: string,
+  from: string,
+  to: string,
+  plan: AttachmentMovePlan,
+) {
   const bytes =
     plan.movedBytes > 0
       ? movedBytesGuard(from, to, plan.movedBytes)
       : { query: "1", values: [] as unknown[] };
   return {
-    query: ` AND ${bytes.query}${plan.copies
+    query: ` AND ${bytes.query}${plan.moved
+      .map(
+        // Still used by this task alone, or it would be taken from the post.
+        () =>
+          " AND NOT EXISTS(SELECT 1 FROM attachment_links WHERE attachment_id=? AND NOT (target_type='task' AND target_id=?))",
+      )
+      .join("")}${plan.copies
       .map(
         () =>
           " AND EXISTS(SELECT 1 FROM attachments WHERE id=? AND project_id=? AND ready=0)",
@@ -242,6 +253,7 @@ export function moveGuard(from: string, to: string, plan: AttachmentMovePlan) {
       .join("")}`,
     values: [
       ...bytes.values,
+      ...plan.moved.flatMap((id) => [id, taskId]),
       ...plan.copies.flatMap(({ to: id }) => [id, to]),
     ] as unknown[],
   };

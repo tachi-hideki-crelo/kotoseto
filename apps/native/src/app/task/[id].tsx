@@ -118,7 +118,9 @@ function TaskEditor({ params }: { params: RouteParams }) {
     (editing && moveTo
       ? snapshot?.projects.find((item) => item.id === moveTo)
       : undefined) ?? project;
-  const moving = Boolean(editing && destination && destination !== project);
+  const moving = Boolean(
+    editing && destination && project && destination.id !== project.id,
+  );
   const sourceFiles = resolvedSource?.attachments ?? [];
   const sourceAttachmentIds = sourceFiles.map((file) => file.id);
   const remoteFiles =

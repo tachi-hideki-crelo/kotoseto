@@ -1267,7 +1267,7 @@ export async function updateTask(
   );
   if (moving && plan) {
     // Also a member of the new project, and so is the person assigned.
-    const extra = moveGuard(previous.projectId, projectId, plan);
+    const extra = moveGuard(input.id, previous.projectId, projectId, plan);
     guard.query += ` AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)${
       input.assigneeId
         ? " AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)"
