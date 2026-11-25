@@ -159,11 +159,20 @@ export interface LiftedTouch {
 export function twoFingersLifting(touch: LiftedTouch) {
   const changed = touch.changedTouches ?? [];
   if (changed.length > 1) return true;
+  const touches = touch.touches ?? [];
+  // Fingers the platform gives no number (old Android): more listed as down
+  // than were lifted means another is still down, whether or not the lifted
+  // one is still listed.
+  if (
+    touches.some((other) => other.identifier === undefined) &&
+    touches.length > Math.max(1, changed.length)
+  )
+    return true;
   const lifted = new Set([
     touch.identifier,
     ...changed.map((item) => item.identifier),
   ]);
-  return (touch.touches ?? []).some((other) => !lifted.has(other.identifier));
+  return touches.some((other) => !lifted.has(other.identifier));
 }
 
 export function dragScrollStep(point: DragPoint, viewport: DragRect) {

@@ -349,6 +349,13 @@ describe("letting go with two fingers on the phone", () => {
       true,
     );
   });
+  it("ends the drag on old Android when another finger is still listed as down", () => {
+    // The lifted finger still listed, and another one.
+    expect(twoFingersLifting({ touches: [{}, {}], changedTouches: [{}] })).toBe(
+      true,
+    );
+    expect(twoFingersLifting({ touches: [{}, {}] })).toBe(true);
+  });
   it("lets go normally with the one finger, listed or not", () => {
     expect(
       twoFingersLifting({
@@ -358,6 +365,11 @@ describe("letting go with two fingers on the phone", () => {
       }),
     ).toBe(false);
     expect(twoFingersLifting({ identifier: 1, touches: [] })).toBe(false);
+    // Old Android, one finger: listed or not, it is the one lifted.
+    expect(twoFingersLifting({ touches: [{}], changedTouches: [{}] })).toBe(
+      false,
+    );
+    expect(twoFingersLifting({ touches: [{}] })).toBe(false);
     expect(twoFingersLifting({})).toBe(false);
   });
 });
