@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { rowFills } from "../apps/web/src/lib/view-row-fill";
+import {
+  FILL_FLIP_MS,
+  fillFlipGuard,
+  rowFills,
+} from "../apps/web/src/lib/view-row-fill";
 
 describe("room added to views that share a row", () => {
   it("brings each view up to the tallest in its row", () => {
@@ -56,5 +60,25 @@ describe("room added to views that share a row", () => {
         { top: 0, natural: 300 },
       ]),
     ).toEqual([0, 0]);
+  });
+});
+
+describe("room that would flip back and forth", () => {
+  it("skips going straight back to the room before the last change", () => {
+    const allowed = fillFlipGuard();
+    expect(allowed("a", 0)).toBe(true);
+    expect(allowed("b", 10)).toBe(true);
+    // Giving "b" changed what it is measured from, and "a" comes back.
+    expect(allowed("a", 20)).toBe(false);
+    expect(allowed("a", 30)).toBe(false);
+    // Nothing new to write.
+    expect(allowed("b", 40)).toBe(false);
+  });
+  it("still follows the page changing back later, or to anything new", () => {
+    const allowed = fillFlipGuard();
+    expect(allowed("a", 0)).toBe(true);
+    expect(allowed("b", 10)).toBe(true);
+    expect(allowed("a", 10 + FILL_FLIP_MS)).toBe(true);
+    expect(allowed("c", 10 + FILL_FLIP_MS + 1)).toBe(true);
   });
 });

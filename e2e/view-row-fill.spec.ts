@@ -151,6 +151,64 @@ test("views in a row share its height, and a shorter list shows more tasks at th
   await shot(page, "row-fill-wide");
 });
 
+test("views sharing a row stay even and settle at other widths", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/");
+  await expect(
+    page
+      .locator('[data-view-id="view-list"] .task-row')
+      .filter({ hasText: "行の高さの確認" }),
+  ).toHaveCount(12, { timeout: 10_000 });
+  // The tallest gap between heights of views that share a row.
+  const unevenRows = () =>
+    page.locator(".views-grid > .view-panel").evaluateAll((nodes) => {
+      const rows = new Map<number, number[]>();
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        const top = Math.round(rect.top);
+        rows.set(top, [...(rows.get(top) ?? []), rect.height]);
+      }
+      return Math.max(
+        0,
+        ...[...rows.values()]
+          .filter((heights) => heights.length > 1)
+          .map((heights) => Math.max(...heights) - Math.min(...heights)),
+      );
+    });
+  const sharedRows = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll(
+        (nodes) =>
+          nodes.length -
+          new Set(
+            nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
+          ).size,
+      );
+  const fills = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) =>
+        nodes.map((node) =>
+          (node as HTMLElement).style.getPropertyValue("--view-fill"),
+        ),
+      );
+  // Three across, narrower three across, then two across with the calendar
+  // below, and back.
+  for (const width of [1300, 1000, 1600]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect.poll(sharedRows).toBeGreaterThan(0);
+    await expect.poll(unevenRows).toBeLessThanOrEqual(1);
+    const settled = await fills();
+    for (let check = 0; check < 5; check++) {
+      await page.waitForTimeout(100);
+      expect(await fills()).toEqual(settled);
+    }
+  }
+});
+
 test("a view alone in its row keeps its own height", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/");

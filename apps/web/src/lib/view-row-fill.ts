@@ -89,7 +89,8 @@ function naturalHeight(panel: HTMLElement) {
   return content - Math.max(0, shown - wanted);
 }
 
-function fillRows(grid: HTMLElement) {
+// The room each panel is to have, as its `--view-fill` value ("" for none).
+function plannedFills(grid: HTMLElement) {
   const panels = [...grid.children].filter(
     (node): node is HTMLElement =>
       node instanceof HTMLElement && node.matches(".view-panel"),
@@ -100,15 +101,42 @@ function fillRows(grid: HTMLElement) {
       natural: naturalHeight(panel),
     })),
   );
-  panels.forEach((panel, index) => {
+  return panels.map((panel, index) => {
     const fill = fills[index] ?? 0;
     // Room in whole pixels, changed only by 2px or more (a pixel of room is
     // never worth giving or taking): a sub-pixel measure can never flip it
     // back and forth.
-    if (Math.abs(fill - fillOf(panel)) < 2) return;
-    if (fill) panel.style.setProperty(FILL_VAR, `${fill}px`);
-    else panel.style.removeProperty(FILL_VAR);
+    const value =
+      Math.abs(fill - fillOf(panel)) < 2
+        ? panel.style.getPropertyValue(FILL_VAR)
+        : fill
+          ? `${fill}px`
+          : "";
+    return { panel, value };
   });
+}
+
+// How soon after giving room a change straight back to the room before it
+// counts as the room itself undoing its own effect (a scrollbar appearing
+// and going, text wrapping at the edge) rather than the page changing.
+export const FILL_FLIP_MS = 250;
+
+// Stops the room flipping between two answers when giving it changes what it
+// is measured from: going back to the room of two changes ago, straight
+// after a change, is skipped. Later changes back (the page resized back) are
+// kept.
+export function fillFlipGuard() {
+  let before: string | undefined;
+  let now: string | undefined;
+  let at = Number.NEGATIVE_INFINITY;
+  return (next: string, time: number) => {
+    if (next === now) return false;
+    if (next === before && time - at < FILL_FLIP_MS) return false;
+    before = now;
+    now = next;
+    at = time;
+    return true;
+  };
 }
 
 // Keeps the room in step as panels, their tasks and the page width change.
@@ -117,11 +145,24 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
     const section = grid.current;
     if (!section) return;
     let frame = 0;
+    const allowed = fillFlipGuard();
+    const fillRows = () => {
+      const planned = plannedFills(section);
+      const key = planned
+        .map(({ panel, value }) => `${panel.dataset.viewId ?? ""}=${value}`)
+        .join(" ");
+      if (!allowed(key, performance.now())) return;
+      for (const { panel, value } of planned) {
+        if (value === panel.style.getPropertyValue(FILL_VAR)) continue;
+        if (value) panel.style.setProperty(FILL_VAR, value);
+        else panel.style.removeProperty(FILL_VAR);
+      }
+    };
     const schedule = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        fillRows(section);
+        fillRows();
         watch();
       });
     };
