@@ -40,6 +40,9 @@ async function box(page: Page, selector: string) {
 
 // The layout before this test, read first in beforeEach: unset when even
 // that failed, so there is nothing to put back.
+// The tests share the tasks and layout made below, so they run one by one
+// even if the config ever runs tests in parallel.
+test.describe.configure({ mode: "serial" });
 let original: Layout | undefined;
 const taskIds: string[] = [];
 test.beforeEach(async ({ page }) => {

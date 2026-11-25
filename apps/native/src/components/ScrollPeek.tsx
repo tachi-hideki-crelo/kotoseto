@@ -61,7 +61,9 @@ export function ScrollPeek({
   // 同じ中身の高さで onNearEnd を何度も呼ばないように、呼んだときの高さを覚える。
   const nearEndFor = useRef(-1);
   // 窓の、実際の高さ。広げていない間も測るので、広げ直して大きさが変わらない
-  // （onLayout が来ない）ときも、今の高さを使える。
+  // （onLayout が来ない）ときも、今の高さを使える。fill だけが切り替わったときは、
+  // 新しい高さが届くまでの 1 フレームだけ、広げていない窓の高さ（= height）を使う。
+  // これは広げない窓と同じ高さなので、ツマミが誤って出たり消えたりはしない。
   const [frameHeight, setFrameHeight] = useState<number>();
   const fills = fill && enabled && height !== undefined;
   const windowHeight = enabled
