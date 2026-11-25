@@ -200,6 +200,48 @@ test("going offline mid-drag puts the views back at once and letting go saves no
   expect((await client().snapshot()).layoutVersion).toBe(before);
 });
 
+test("a view removed on another device mid-drag stops the drag and letting go saves nothing more", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  if (!from || !to) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  // Another device takes the board away.
+  await saveLayout({
+    ...DEFAULT_LAYOUT,
+    views: DEFAULT_LAYOUT.views.filter((view) => view.id !== "view-board"),
+  });
+  await expect.poll(ids).toEqual(["view-list", "view-calendar"]);
+  await expect(
+    page.getByText("ほかの端末でビューが増えたか減ったため"),
+  ).toBeVisible();
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "いまは並び替えできません",
+  );
+  const after = (await client().snapshot()).layoutVersion;
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-list", "view-calendar"]);
+  expect((await client().snapshot()).layoutVersion).toBe(after);
+});
+
 test("today's circle leaves a holiday's name readable", async ({ page }) => {
   // The clock is installed for every test; only move it to the holiday.
   await page.clock.setFixedTime(new Date("2026-11-23T03:00:00Z"));

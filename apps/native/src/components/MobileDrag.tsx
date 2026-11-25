@@ -196,8 +196,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       // A point under the header over the list keeps the order it has.
       if (
         (live.measuring && !outside) ||
-        current.point.y <
-          (scrollControl.current?.rect.y ?? Number.NEGATIVE_INFINITY)
+        // Out of the list (under the header too) still puts it back below.
+        (!outside &&
+          current.point.y <
+            (scrollControl.current?.rect.y ?? Number.NEGATIVE_INFINITY))
       ) {
         showHint();
         return;
@@ -647,7 +649,9 @@ export function useDragOrder<T extends string>(
     [registerOrder, kind, scope],
   );
   const live = drag?.liveOrder;
-  // A list changed by another device mid-drag shows as saved.
+  // A list whose items were added or removed on another device mid-drag
+  // shows as saved. One only reordered there keeps the live order; letting go
+  // then saves the move against the latest order.
   return live &&
     live.kind === kind &&
     live.scope === scope &&

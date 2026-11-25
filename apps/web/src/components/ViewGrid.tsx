@@ -62,6 +62,14 @@ interface LiveDrag {
   halted?: boolean;
 }
 
+// The same views, in any order.
+function sameMembers(a: readonly string[], b: readonly string[]) {
+  return sameOrder([...a].sort(), [...b].sort());
+}
+
+const CHANGED_MESSAGE =
+  "ほかの端末でビューが増えたか減ったため、並び替えを取りやめました。もう一度動かしてください。";
+
 const HALTED_MESSAGE =
   "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。";
 
@@ -101,6 +109,8 @@ export default function ViewGrid({
   // A pointer drag: the order it started from and the order shown now.
   const [base, setBase] = useState<string[] | null>(null);
   const [order, setOrder] = useState<string[] | null>(null);
+  // The drag no longer reorders (editing turned off, or the views changed).
+  const [halted, setHalted] = useState(false);
   const live = useRef<LiveDrag | null>(null);
   const grid = useRef<HTMLElement>(null);
   const viewsRef = useRef(views);
@@ -211,8 +221,27 @@ export default function ViewGrid({
     const moved = !sameOrder(current.ids, current.base);
     current.ids = [...current.base];
     setOrder(null);
+    setHalted(true);
     if (moved) toast.error(HALTED_MESSAGE);
   }, [disabled]);
+  // A view added or removed on another device mid-drag: the order being
+  // dragged no longer covers the page, so the drag stops and says why.
+  useEffect(() => {
+    const current = live.current;
+    if (!current || current.halted) return;
+    if (
+      sameMembers(
+        views.map((view) => view.id),
+        current.base,
+      )
+    )
+      return;
+    current.halted = true;
+    current.ids = [...current.base];
+    setOrder(null);
+    setHalted(true);
+    toast.error(CHANGED_MESSAGE);
+  }, [views]);
   const clear = () => {
     stopTracking.current?.();
     stopTracking.current = null;
@@ -220,13 +249,24 @@ export default function ViewGrid({
     setActive(null);
     setBase(null);
     setOrder(null);
+    setHalted(false);
   };
   const shown = order
     ? order.flatMap((id) => views.filter((view) => view.id === id))
     : views;
-  // A view added or removed by another device mid-drag shows the saved order.
-  const displayed = shown.length === views.length ? shown : views;
-  const moved = Boolean(order && base && !sameOrder(order, base));
+  // A view added or removed by another device mid-drag shows the saved order,
+  // even when one went and another came.
+  const sameViews = Boolean(
+    order &&
+      sameMembers(
+        order,
+        views.map((view) => view.id),
+      ),
+  );
+  const displayed = sameViews ? shown : views;
+  const moved = Boolean(
+    sameViews && base && !halted && order && !sameOrder(order, base),
+  );
   return (
     <DndContext
       sensors={sensors}
@@ -367,7 +407,7 @@ export default function ViewGrid({
               <GripVertical size={16} />
               <strong>{active.title}</strong>
               <span className={moved ? "view-drag-target-hint" : undefined}>
-                {viewDragHint(keyboard, moved, disabled)}
+                {viewDragHint(keyboard, moved, disabled || halted)}
               </span>
             </div>
           )}
