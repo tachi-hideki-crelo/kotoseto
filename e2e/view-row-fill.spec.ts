@@ -121,6 +121,20 @@ test("views in a row share its height, and a shorter list shows more tasks at th
       nodes.map((node) => Math.round(node.getBoundingClientRect().height)),
     );
   expect(new Set(rows).size).toBe(1);
+  // Settled: the room given stays the same frame after frame.
+  const fills = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) =>
+        nodes.map((node) =>
+          (node as HTMLElement).style.getPropertyValue("--view-fill"),
+        ),
+      );
+  const settled = await fills();
+  for (let check = 0; check < 5; check++) {
+    await page.waitForTimeout(100);
+    expect(await fills()).toEqual(settled);
+  }
   await shot(page, "row-fill-wide");
 });
 

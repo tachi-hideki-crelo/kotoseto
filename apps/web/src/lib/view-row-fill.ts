@@ -95,7 +95,10 @@ function fillRows(grid: HTMLElement) {
   );
   panels.forEach((panel, index) => {
     const fill = fills[index] ?? 0;
-    if (Math.abs(fill - fillOf(panel)) < 1) return;
+    // Room in whole pixels, changed only by 2px or more (a pixel of room is
+    // never worth giving or taking): a sub-pixel measure can never flip it
+    // back and forth.
+    if (Math.abs(fill - fillOf(panel)) < 2) return;
     if (fill) panel.style.setProperty(FILL_VAR, `${fill}px`);
     else panel.style.removeProperty(FILL_VAR);
   });

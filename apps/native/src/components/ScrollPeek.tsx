@@ -109,9 +109,12 @@ export function ScrollPeek({
   useEffect(() => {
     if (!scrollable) release();
   }, [scrollable, release]);
-  // 広げるのをやめたら、測った高さを捨てる（次に広げたときに古い高さを使わない）。
+  // 広げるのをやめたら、測った高さと続きを頼んだ記録を捨てる（次に広げたときに、
+  // 古い高さを使わず、同じ中身の高さでも続きを頼めるように）。
   useEffect(() => {
-    if (!fills) setFrameHeight(undefined);
+    if (fills) return;
+    setFrameHeight(undefined);
+    nearEndFor.current = -1;
   }, [fills]);
   // 広げた窓に、描画した分がすべて収まったら、続きを描画して窓を埋める。
   useEffect(() => {
