@@ -9,6 +9,7 @@ import {
   dragHoverLabel,
   dragScrollStep,
   dragTargetAt,
+  liveReleaseMove,
   liveReleaseOrder,
   measureDragRect,
   movedEnough,
@@ -281,6 +282,19 @@ describe("live reorder area on the phone", () => {
     expect(
       liveReleaseOrder({ base: live.base, ids: live.ids }, { x: 0, y: 9999 }),
     ).toEqual(["b", "a", "c"]);
+  });
+
+  it("saves the move on screen only when let go inside the list", () => {
+    const live = { base: ["a", "b", "c"], ids: ["b", "a", "c"], area };
+    expect(liveReleaseMove(live, { x: 150, y: 300 }, "b")).toEqual({
+      id: "b",
+      targetId: "a",
+      placement: "before",
+    });
+    expect(liveReleaseMove(live, { x: 150, y: 700 }, "b")).toBeNull();
+    expect(
+      liveReleaseMove({ ...live, ids: live.base }, { x: 150, y: 300 }, "b"),
+    ).toBeNull();
   });
 
   it("moves a place measured earlier by the scroll since", () => {

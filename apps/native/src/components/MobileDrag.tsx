@@ -1,7 +1,6 @@
 import {
   liveDropIndex,
   orderWithItemAt,
-  reorderMove,
   sameOrder,
 } from "@taskroom/shared";
 import {
@@ -39,6 +38,7 @@ import {
   dragTargetAt,
   LIVE_MOVE_MS,
   LONG_PRESS_MS,
+  liveReleaseMove,
   liveReleaseOrder,
   measureDragRect,
   movedEnough,
@@ -105,6 +105,8 @@ interface DragSession {
     ids: string[];
     // The list is moving to the new order; its places are measured after.
     measuring: boolean;
+    // The measure that waits for the list to settle after a move.
+    timer?: ReturnType<typeof setTimeout>;
     // Where the items were when the drag started, kept in step with
     // scrolling. Outside it the item goes back to where it was. It never
     // moves with the order shown, so the order cannot flip at its edge.
@@ -227,7 +229,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         });
         // The items have moved: measure where they are now, then follow the
         // finger again from there.
-        setTimeout(() => {
+        live.timer = setTimeout(() => {
+          live.timer = undefined;
           if (session.current !== current) return;
           void Promise.all(
             current.targets.map(async (target) => {
@@ -307,23 +310,26 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       setHover(null);
       setPreview(null);
       setLiveOrder(null);
+      // A measure still waiting for the list to settle has nothing to do.
+      if (current?.live?.timer) clearTimeout(current.live.timer);
       // Let go out of the list, even while it was still being measured after
       // a move: the order goes back to where it was.
       const live = current?.live;
-      const liveIds =
-        live && current ? liveReleaseOrder(live, current.point) : undefined;
+      const liveMove =
+        live && current
+          ? liveReleaseMove(live, current.point, current.item.id)
+          : null;
       if (
         !commit ||
         !current?.ready ||
         // A list scrolled under a still finger has still moved the item.
-        (!movedEnough(current.start, current.point) &&
-          !(live && liveIds && !sameOrder(liveIds, live.base)))
+        (!movedEnough(current.start, current.point) && !liveMove)
       )
         return;
-      if (live && liveIds) {
+      if (live) {
         // Letting go keeps the order on screen. The move is saved in the same
         // update that ends the drag, so the list never jumps back.
-        const move = reorderMove(live.base, liveIds, current.item.id);
+        const move = liveMove;
         const group = groups.current.get(
           orderKey(current.item.kind, current.item.scope),
         );

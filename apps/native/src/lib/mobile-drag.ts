@@ -1,4 +1,4 @@
-import type { Layout, SummaryCard } from "@taskroom/shared";
+import { type Layout, reorderMove, type SummaryCard } from "@taskroom/shared";
 
 export type DragKind = "summary" | "view" | "task";
 export interface DragItem {
@@ -189,4 +189,14 @@ export function liveReleaseOrder(
 // A place measured at scroll offset `at`, moved to where it is at `offset`.
 export function rectAtScroll(rect: DragRect, at: number, offset: number) {
   return { ...rect, y: rect.y - (offset - at) };
+}
+
+// The move to save when a live reorder is let go at `point`, or null when it
+// leaves the order as it was (nothing moved, or let go out of the list).
+export function liveReleaseMove(
+  live: { base: readonly string[]; ids: readonly string[]; area?: DragRect },
+  point: DragPoint,
+  id: string,
+) {
+  return reorderMove(live.base, liveReleaseOrder(live, point), id);
 }

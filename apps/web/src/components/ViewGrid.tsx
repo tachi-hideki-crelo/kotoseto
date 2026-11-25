@@ -237,6 +237,9 @@ export default function ViewGrid({
           ids: [...ids],
           point: start,
           rendering: false,
+          // A drag cannot start while editing is off; if one does, it keeps
+          // the saved order.
+          halted: disabled,
           height: section?.getBoundingClientRect().height ?? 0,
           columns: section
             ? getComputedStyle(section).gridTemplateColumns.split(" ").length
