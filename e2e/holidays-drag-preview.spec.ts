@@ -219,6 +219,57 @@ test("a touch elsewhere does not move a mouse drag, and letting go keeps the mou
     .toEqual(["view-calendar", "view-list", "view-board"]);
 });
 
+test("panels grown mid-drag for another reason count as over them at once", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const list = page.locator('[data-view-id="view-list"]');
+  const board = page.locator('[data-view-id="view-board"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  if (!from || !to) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  // Low on the list, clear of the page's auto-scroll near the top edge.
+  await page.mouse.move(to.x + 30, to.y + to.height - 40, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  const before = await page.locator(".views-grid").boundingBox();
+  if (!before) throw new Error("View coordinates are missing");
+  // The board, now alone in the last row, grows (as when its tasks load)
+  // without any change of order.
+  await board.evaluate((node) => {
+    node.style.minHeight = `${node.getBoundingClientRect().height + 300}px`;
+  });
+  const grown = await board.boundingBox();
+  if (!grown) throw new Error("View coordinates are missing");
+  expect(grown.y + grown.height).toBeGreaterThan(
+    before.y + before.height + 200,
+  );
+  // Past the panels' old bottom, on the left of the grown board: the
+  // calendar goes before it.
+  await page.mouse.move(grown.x + 30, before.y + before.height + 80, {
+    steps: 15,
+  });
+  await expect.poll(ids).toEqual(["view-list", "view-calendar", "view-board"]);
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      (await client().snapshot()).layout.views.map((view) => view.id),
+    )
+    .toEqual(["view-list", "view-calendar", "view-board"]);
+});
+
 test("going offline mid-drag puts the views back at once and letting go saves nothing", async ({
   page,
   context,

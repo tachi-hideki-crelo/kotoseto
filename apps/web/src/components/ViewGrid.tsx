@@ -72,10 +72,12 @@ const HALTED_MESSAGE =
 // Out of the panels, with some room around them. The bottom is the lowest
 // the panels have reached during the drag, so a new order that makes them
 // taller can still be reached, and one that makes them shorter does not move
-// the edge under a still pointer.
+// the edge under a still pointer. Panels that grow for another reason, such
+// as tasks loading mid-drag, widen it as soon as they are seen.
 function outsidePanels(current: LiveDrag, section: HTMLElement) {
   const { point } = current;
   const bounds = section.getBoundingClientRect();
+  current.height = Math.max(current.height, bounds.height);
   return (
     point.x < bounds.left - 20 ||
     point.x > bounds.right + 20 ||

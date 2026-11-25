@@ -116,6 +116,11 @@ interface DragSession {
     // scrolling. Outside it the item goes back to where it was. It never
     // moves with the order shown, so the order cannot flip at its edge.
     area?: DragRect;
+    // Out of the area for the first time since the finger was last in it:
+    // the items are measured again before the order goes back, in case they
+    // grew for another reason (tasks loading). "checking" while the measure
+    // runs, "checked" once it answered.
+    recheck?: "checking" | "checked";
   };
 }
 interface DragContextValue {
@@ -195,6 +200,70 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       ),
     [],
   );
+  // Measures the items of a live reorder where they are now, after `delay`
+  // (the list settling after a move), then follows the finger from there.
+  // A later move drops it.
+  const measureAgain = useCallback(
+    (
+      current: DragSession,
+      live: NonNullable<DragSession["live"]>,
+      move: number,
+      delay: number,
+    ) => {
+      const settled = () => session.current === current && live.move === move;
+      // A measure still pending for an earlier order is replaced.
+      if (live.timer) clearTimeout(live.timer);
+      live.timer = setTimeout(() => {
+        live.timer = undefined;
+        if (!settled()) return;
+        void Promise.all(
+          current.targets.map(async (target) => {
+            const registration = targets.current.get(target.key);
+            if (!registration) return [];
+            // A view taken off screen may never answer: keep the place it
+            // had (already kept in step with scrolling) after a short wait.
+            let wait: ReturnType<typeof setTimeout> | undefined;
+            const rect = await Promise.race([
+              measureDragRect(registration.node),
+              new Promise<null>((resolve) => {
+                wait = setTimeout(() => resolve(null), LIVE_MOVE_MS * 2);
+              }),
+            ]).finally(() => clearTimeout(wait));
+            // The scroll the answer was measured at: a scroll after it
+            // moves the item once more.
+            const at = scrollControl.current?.offset ?? 0;
+            // On a timeout, a copy of the place as of now: later scrolls
+            // move the copy only through the step below, once.
+            return [{ ...target, rect: rect ?? { ...target.rect }, at }];
+          }),
+        )
+          .then((measured) => {
+            if (!settled()) return;
+            const offset = scrollControl.current?.offset ?? 0;
+            current.targets = measured.flat().map(({ at, ...target }) => ({
+              ...target,
+              rect: rectAtScroll(target.rect, at, offset),
+            }));
+            // A grid whose rows change height with the order: the list may
+            // now reach further. The area only grows, so its edge cannot
+            // flip the order back and forth.
+            live.area = unionRect(
+              live.area,
+              rectAround(current.targets.map((target) => target.rect)),
+            );
+          })
+          // A failed measure keeps the places it had; the drag goes on.
+          .catch(() => {})
+          .finally(() => {
+            if (!settled()) return;
+            live.measuring = false;
+            if (live.recheck === "checking") live.recheck = "checked";
+            updateLater.current();
+          });
+      }, delay);
+    },
+    [],
+  );
   const updateTarget = useCallback(() => {
     const current = session.current;
     if (current?.live) {
@@ -211,20 +280,31 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             : { key: "", label: "", idle, live: true },
         );
       };
-      if (!current.ready) return;
       // Items added or removed on another device: the list shows as saved,
-      // so the drag ends instead of saving an order never on screen.
+      // so the drag ends instead of saving an order never on screen. Seen
+      // even while the drag's first places are still being measured.
       const change = listChange(current);
       if (change) {
         stopChanged.current(change === "gone");
         return;
       }
-      // Out of the list, letting go changes nothing: the order goes back at
-      // once, even while the list is still being measured after a move.
+      if (!current.ready) return;
+      // Out of the list, letting go changes nothing: the order goes back,
+      // even while the list is still being measured after a move. The first
+      // time out, only once the items are measured where they are now.
       const outside = Boolean(live.area && !nearRect(live.area, current.point));
+      if (!outside) live.recheck = undefined;
+      else if (!live.measuring && !live.recheck) {
+        // First out of the area: measure the items where they are now first.
+        live.recheck = "checking";
+        live.measuring = true;
+        measureAgain(current, live, ++live.move, 0);
+        showHint();
+        return;
+      }
       // A point under the header over the list keeps the order it has.
       if (
-        (live.measuring && !outside) ||
+        (live.measuring && (!outside || live.recheck === "checking")) ||
         // Out of the list (under the header too) still puts it back below.
         (!outside &&
           current.point.y <
@@ -250,10 +330,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       if (!sameOrder(next, live.ids)) {
         live.ids = [...next];
         live.measuring = true;
-        // A measure still pending for the order before this one is replaced.
-        if (live.timer) clearTimeout(live.timer);
         const move = ++live.move;
-        const settled = () => session.current === current && live.move === move;
         LayoutAnimation.configureNext(
           LayoutAnimation.create(LIVE_MOVE_MS, "easeInEaseOut", "opacity"),
         );
@@ -264,53 +341,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         });
         // The items have moved: measure where they are now, then follow the
         // finger again from there.
-        live.timer = setTimeout(() => {
-          live.timer = undefined;
-          if (!settled()) return;
-          void Promise.all(
-            current.targets.map(async (target) => {
-              const registration = targets.current.get(target.key);
-              if (!registration) return [];
-              // A view taken off screen may never answer: keep the place it
-              // had (already kept in step with scrolling) after a short wait.
-              let wait: ReturnType<typeof setTimeout> | undefined;
-              const rect = await Promise.race([
-                measureDragRect(registration.node),
-                new Promise<null>((resolve) => {
-                  wait = setTimeout(() => resolve(null), LIVE_MOVE_MS * 2);
-                }),
-              ]).finally(() => clearTimeout(wait));
-              // The scroll the answer was measured at: a scroll after it
-              // moves the item once more.
-              const at = scrollControl.current?.offset ?? 0;
-              // On a timeout, a copy of the place as of now: later scrolls
-              // move the copy only through the step below, once.
-              return [{ ...target, rect: rect ?? { ...target.rect }, at }];
-            }),
-          )
-            .then((measured) => {
-              if (!settled()) return;
-              const offset = scrollControl.current?.offset ?? 0;
-              current.targets = measured.flat().map(({ at, ...target }) => ({
-                ...target,
-                rect: rectAtScroll(target.rect, at, offset),
-              }));
-              // A grid whose rows change height with the order: the list may
-              // now reach further. The area only grows, so its edge cannot
-              // flip the order back and forth.
-              live.area = unionRect(
-                live.area,
-                rectAround(current.targets.map((target) => target.rect)),
-              );
-            })
-            // A failed measure keeps the places it had; the drag goes on.
-            .catch(() => {})
-            .finally(() => {
-              if (!settled()) return;
-              live.measuring = false;
-              updateLater.current();
-            });
-        }, LIVE_MOVE_MS + 40);
+        measureAgain(current, live, move, LIVE_MOVE_MS + 40);
       }
       showHint();
       return;
@@ -336,7 +367,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         ? previous
         : next,
     );
-  }, [targetAt, listChange]);
+  }, [targetAt, listChange, measureAgain]);
   updateLater.current = updateTarget;
   const finish = useCallback(
     (commit: boolean) => {
