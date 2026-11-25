@@ -146,6 +146,26 @@ export function movedEnough(start: DragPoint, point: DragPoint) {
   return Math.hypot(point.x - start.x, point.y - start.y) >= MIN_DRAG_DISTANCE;
 }
 
+export interface LiftedTouch {
+  identifier?: unknown;
+  touches?: readonly { identifier?: unknown }[];
+  changedTouches?: readonly { identifier?: unknown }[];
+}
+
+// Whether two fingers were down as one was lifted: another still down, or
+// two lifted at once. The lifted finger itself never counts, whether or not
+// the platform still lists it, and whether it names it as the event or among
+// the fingers that changed.
+export function twoFingersLifting(touch: LiftedTouch) {
+  const changed = touch.changedTouches ?? [];
+  if (changed.length > 1) return true;
+  const lifted = new Set([
+    touch.identifier,
+    ...changed.map((item) => item.identifier),
+  ]);
+  return (touch.touches ?? []).some((other) => !lifted.has(other.identifier));
+}
+
 export function dragScrollStep(point: DragPoint, viewport: DragRect) {
   if (!containsPoint(viewport, point)) return 0;
   const edge = Math.min(64, viewport.height / 4);

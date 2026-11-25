@@ -40,6 +40,7 @@ import {
   LIVE_MOVE_MS,
   LIVE_REORDER_CHANGED,
   LIVE_REORDER_HALTED,
+  type LiftedTouch,
   LONG_PRESS_MS,
   liveReleaseMove,
   liveReleaseOrder,
@@ -49,6 +50,7 @@ import {
   nextPageScrollHolds,
   rectAround,
   rectAtScroll,
+  twoFingersLifting,
   unionRect,
 } from "../lib/mobile-drag";
 import { useAppColors } from "../lib/theme";
@@ -140,6 +142,9 @@ interface DragContextValue {
   register: (target: TargetRegistration) => () => void;
   scroll: (control: ScrollControl | null) => void;
   scrollOffset: (offset: number) => void;
+  // A reordering item changed its size or place (a view resized on another
+  // device, tasks loaded into it).
+  resized: (key: string) => void;
 }
 const DragContext = createContext<DragContextValue | null>(null);
 // Separate from DragContext, which changes on every hovered target.
@@ -427,29 +432,14 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   // Letting go where the finger leaves the screen, which may be past the last
   // move reported (a fast flick out of the list).
   const release = useCallback(
-    (touch: {
-      pageX?: number;
-      pageY?: number;
-      identifier?: unknown;
-      touches?: readonly { identifier?: unknown }[];
-      changedTouches?: readonly { identifier?: unknown }[];
-    }) => {
+    (touch: LiftedTouch & { pageX?: number; pageY?: number }) => {
       const current = session.current;
       // A plain tap anywhere on the page: no drag to end.
       if (!current) return;
-      // A finger lifted while another is still down: it may not be the one
-      // dragging, so its place says nothing. Two fingers end a drag anyway.
-      // The lifted finger itself never counts, whether or not the platform
-      // still lists it, and whether it names it as the event or among the
-      // fingers that changed.
-      const lifted = new Set([
-        touch.identifier,
-        ...(touch.changedTouches ?? []).map((item) => item.identifier),
-      ]);
-      const others = (touch.touches ?? []).filter(
-        (other) => !lifted.has(other.identifier),
-      );
-      if (others.length) {
+      // A finger lifted while another is still down (it may not be the one
+      // dragging, so its place says nothing), or two lifted at once: two
+      // fingers end a drag anyway.
+      if (twoFingersLifting(touch)) {
         cancel();
         return;
       }
@@ -586,6 +576,22 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     },
     [updateTarget],
   );
+  // An item of a live reorder resized or moved for another reason than the
+  // order (a view resized on another device, its tasks loaded): measure the
+  // items where they are now, so the finger is not followed from old places.
+  // Its own moves are already being measured.
+  const resized = useCallback(
+    (key: string) => {
+      const current = session.current;
+      const live = current?.live;
+      if (!current?.ready || !live || live.measuring) return;
+      if (!current.targets.some((target) => target.key === key)) return;
+      live.measuring = true;
+      // After a settle as long as a move's, in case the change is animated.
+      measureAgain(current, live, ++live.move, LIVE_MOVE_MS + 40);
+    },
+    [measureAgain],
+  );
   useEffect(() => {
     if (!sourceKey) return;
     const timer = setInterval(() => {
@@ -638,6 +644,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       register,
       scroll,
       scrollOffset,
+      resized,
     }),
     [
       sourceKey,
@@ -651,6 +658,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       register,
       scroll,
       scrollOffset,
+      resized,
     ],
   );
   return (
@@ -870,8 +878,21 @@ export function DragTargetView({
     drag?.hover?.key === target.key && !drag.hover.idle ? drag.hover : null;
   // The item being moved leaves a dashed outline where it was.
   const isSource = drag?.sourceKey === target.key;
+  const resized = drag?.resized;
   return (
-    <View {...props} ref={node} collapsable={false}>
+    <View
+      {...props}
+      ref={node}
+      collapsable={false}
+      onLayout={
+        reorder
+          ? (event) => {
+              resized?.(key);
+              props.onLayout?.(event);
+            }
+          : props.onLayout
+      }
+    >
       {children}
       {isSource && (
         <View

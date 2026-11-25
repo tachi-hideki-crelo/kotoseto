@@ -147,23 +147,12 @@ export default function ViewGrid({
     }
     return id ? [{ id }] : [];
   };
-  // Puts the dragged panel where the pointer is among the others, read from
-  // where they are on screen now.
-  const follow = () => {
-    const current = live.current;
-    const section = grid.current;
-    if (!current || current.rendering || current.halted || !section) return;
-    const { point } = current;
-    if (outsidePanels(current, section)) {
-      // Outside the panels the drag puts the view back where it was, so
-      // letting go there changes nothing.
-      if (sameOrder(current.ids, current.base)) return;
-      current.ids = [...current.base];
-      current.rendering = true;
-      setOrder(current.ids);
-      return;
-    }
-    const { columns } = current;
+  // The order with the dragged panel where the pointer is among the others,
+  // read from where they are on screen now. The others keep their order
+  // among themselves whatever the dragged one does, so the panels as last
+  // drawn answer it even while a newer order is still being drawn.
+  const orderAtPointer = (current: LiveDrag, section: HTMLElement) => {
+    const { point, columns } = current;
     const others = [
       ...section.querySelectorAll<HTMLElement>(":scope > [data-view-id]"),
     ]
@@ -189,11 +178,27 @@ export default function ViewGrid({
           stacked: columns === 1 || !view || view.width >= columns,
         };
       });
-    const next = orderWithItemAt(
+    return orderWithItemAt(
       current.ids,
       current.id,
       liveDropIndex(point, others),
     );
+  };
+  // Puts the dragged panel where the pointer is among the others.
+  const follow = () => {
+    const current = live.current;
+    const section = grid.current;
+    if (!current || current.rendering || current.halted || !section) return;
+    if (outsidePanels(current, section)) {
+      // Outside the panels the drag puts the view back where it was, so
+      // letting go there changes nothing.
+      if (sameOrder(current.ids, current.base)) return;
+      current.ids = [...current.base];
+      current.rendering = true;
+      setOrder(current.ids);
+      return;
+    }
+    const next = orderAtPointer(current, section);
     if (sameOrder(next, current.ids)) return;
     current.ids = next;
     current.rendering = true;
@@ -385,21 +390,19 @@ export default function ViewGrid({
       }}
       onDragCancel={clear}
       onDragEnd={({ active, over }) => {
-        // Follow the pointer once more where it was let go, so the order
-        // saved is the one for that place, not the previous frame's.
-        if (live.current && !live.current.rendering) followRef.current();
         const current = live.current;
-        // Let go out of the panels, even on the frame a new order is still
-        // being drawn: the view goes back where it was. Read before clear()
-        // takes the grid's drag state away.
-        // `current.ids` is the order last asked for, even while it is still
-        // being drawn, so it is the order the page shows as it is let go.
+        // Where it was let go: out of the panels the view goes back where it
+        // was; over them it takes the place under the pointer, read once
+        // more there, even on the frame a new order is still being drawn.
+        // Read before clear() takes the grid's drag state away.
         const section = grid.current;
         const ids = !current
           ? null
-          : section && outsidePanels(current, section)
-            ? current.base
-            : current.ids;
+          : !section || current.halted
+            ? current.ids
+            : outsidePanels(current, section)
+              ? current.base
+              : orderAtPointer(current, section);
         clear();
         if (current?.halted) return;
         if (disabled) {

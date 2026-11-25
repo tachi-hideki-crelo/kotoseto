@@ -18,6 +18,7 @@ import {
   rectAround,
   rectAtScroll,
   reorderByTarget,
+  twoFingersLifting,
   unionRect,
 } from "../apps/native/src/lib/mobile-drag";
 
@@ -322,5 +323,41 @@ describe("live reorder area on the phone", () => {
     expect(rectAtScroll(rect, 40, 40)).toEqual(rect);
     expect(rectAtScroll(rect, 40, 100)).toEqual({ ...rect, y: 140 });
     expect(rectAtScroll(rect, 100, 40)).toEqual({ ...rect, y: 260 });
+  });
+});
+
+describe("letting go with two fingers on the phone", () => {
+  it("ends the drag when one finger lifts and another stays down", () => {
+    expect(
+      twoFingersLifting({
+        identifier: 1,
+        touches: [{ identifier: 2 }],
+        changedTouches: [{ identifier: 1 }],
+      }),
+    ).toBe(true);
+  });
+  it("ends the drag when two fingers lift at once and none is listed as down", () => {
+    expect(
+      twoFingersLifting({
+        identifier: 1,
+        touches: [],
+        changedTouches: [{ identifier: 1 }, { identifier: 2 }],
+      }),
+    ).toBe(true);
+    // Old Android: no identifiers at all.
+    expect(twoFingersLifting({ touches: [], changedTouches: [{}, {}] })).toBe(
+      true,
+    );
+  });
+  it("lets go normally with the one finger, listed or not", () => {
+    expect(
+      twoFingersLifting({
+        identifier: 1,
+        touches: [{ identifier: 1 }],
+        changedTouches: [{ identifier: 1 }],
+      }),
+    ).toBe(false);
+    expect(twoFingersLifting({ identifier: 1, touches: [] })).toBe(false);
+    expect(twoFingersLifting({})).toBe(false);
   });
 });

@@ -270,6 +270,66 @@ test("panels grown mid-drag for another reason count as over them at once", asyn
     .toEqual(["view-list", "view-calendar", "view-board"]);
 });
 
+test("letting go while a new order is still being drawn saves the place under the pointer", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const list = await page.locator('[data-view-id="view-list"]').boundingBox();
+  const board = await page.locator('[data-view-id="view-board"]').boundingBox();
+  if (!from || !list || !board) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await expect(page.locator(".view-drag-preview")).toBeVisible();
+  // Low in the row, clear of the page's auto-scroll near the top edge.
+  const y = Math.min(list.y + list.height, board.y + board.height) - 40;
+  // Over the list's left half, the calendar is asked to go first. On the
+  // same frame, before that order is drawn, the pointer moves on to the
+  // board's left half and is let go there.
+  await page.evaluate(
+    ({ first, last }) =>
+      new Promise<void>((resolve) => {
+        const fire = (type: string, at: { x: number; y: number }) =>
+          document.dispatchEvent(
+            new MouseEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              clientX: at.x,
+              clientY: at.y,
+              buttons: type === "mouseup" ? 0 : 1,
+            }),
+          );
+        fire("mousemove", first);
+        // Runs after the drag's own frame, which asked for the new order.
+        requestAnimationFrame(() => {
+          fire("mousemove", last);
+          fire("mouseup", last);
+          resolve();
+        });
+      }),
+    { first: { x: list.x + 30, y }, last: { x: board.x + 30, y } },
+  );
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  // The calendar takes the place under the pointer as let go (before the
+  // board), not the one asked for a frame earlier (before the list).
+  await expect.poll(ids).toEqual(["view-list", "view-calendar", "view-board"]);
+  await expect
+    .poll(async () =>
+      (await client().snapshot()).layout.views.map((view) => view.id),
+    )
+    .toEqual(["view-list", "view-calendar", "view-board"]);
+});
+
 test("going offline mid-drag puts the views back at once and letting go saves nothing", async ({
   page,
   context,
