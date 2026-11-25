@@ -370,6 +370,11 @@ describe("letting go with two fingers on the phone", () => {
       false,
     );
     expect(twoFingersLifting({ touches: [{}] })).toBe(false);
+    // Nothing named but the fingers still down, the lifted one among them.
+    expect(twoFingersLifting({ touches: [{ identifier: 1 }] })).toBe(false);
+    expect(
+      twoFingersLifting({ touches: [{ identifier: 1 }, { identifier: 2 }] }),
+    ).toBe(true);
     expect(twoFingersLifting({})).toBe(false);
   });
 });

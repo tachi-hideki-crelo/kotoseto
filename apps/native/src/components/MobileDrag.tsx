@@ -310,7 +310,12 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         stopChanged.current(change === "gone");
         return;
       }
-      if (!current.ready) return;
+      // Still measuring the drag's first places: the live hint from the
+      // start (the list's area is not known yet, so it is over the list).
+      if (!current.ready) {
+        showHint();
+        return;
+      }
       // Out of the list, letting go changes nothing: the order goes back,
       // even while the list is still being measured after a move. The first
       // time out, only once the items are measured where they are now.

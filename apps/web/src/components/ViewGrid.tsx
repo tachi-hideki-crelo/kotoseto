@@ -398,6 +398,9 @@ export default function ViewGrid({
         // more there, even on the frame a new order is still being drawn.
         // Read before clear() takes the grid's drag state away.
         const section = grid.current;
+        // The grid is always on the page while a drag goes on; without it
+        // (never in practice) there is nothing to read, so the order asked
+        // for last stands.
         const ids = !current
           ? null
           : !section || current.halted
