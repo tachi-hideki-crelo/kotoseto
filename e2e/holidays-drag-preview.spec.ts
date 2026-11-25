@@ -160,6 +160,46 @@ test("dragging a view out of the panels puts it back and letting go there saves 
   expect((await client().snapshot()).layoutVersion).toBe(before);
 });
 
+test("going offline mid-drag puts the views back at once and letting go saves nothing", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const before = (await client().snapshot()).layoutVersion;
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  if (!from || !to) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  await context.setOffline(true);
+  // Back to the saved order while still held, and told why.
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  await expect(page.getByText("編集できない状態になったため")).toBeVisible();
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "いまは並び替えできません",
+  );
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 5 });
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  await page.mouse.up();
+  await context.setOffline(false);
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  expect((await client().snapshot()).layoutVersion).toBe(before);
+});
+
 test("today's circle leaves a holiday's name readable", async ({ page }) => {
   // The clock is installed for every test; only move it to the holiday.
   await page.clock.setFixedTime(new Date("2026-11-23T03:00:00Z"));

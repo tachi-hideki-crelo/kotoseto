@@ -34,7 +34,12 @@ import { TaskCalendarDragProvider } from "./TaskCalendarDrag";
 
 // The hint on the dragged panel. While it is dragged with the pointer, the
 // other panels make room for it, so the page already shows the new order.
-export function viewDragHint(keyboard: boolean, moved: boolean) {
+export function viewDragHint(
+  keyboard: boolean,
+  moved: boolean,
+  disabled = false,
+) {
+  if (disabled) return "いまは並び替えできません。離すと元の並びのままです";
   if (keyboard) return "矢印キーで移動先を選び、Enter で確定";
   return moved
     ? "離すと、この位置に決まります"
@@ -53,7 +58,12 @@ interface LiveDrag {
   // order cannot flip back and forth at it.
   height: number;
   columns: number;
+  // Editing turned off during the drag: the saved order stays on screen.
+  halted?: boolean;
 }
+
+const HALTED_MESSAGE =
+  "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。";
 
 // Out of the panels as they were when the drag started, with some room
 // around them.
@@ -130,7 +140,7 @@ export default function ViewGrid({
   const follow = () => {
     const current = live.current;
     const section = grid.current;
-    if (!current || current.rendering || !section) return;
+    if (!current || current.rendering || current.halted || !section) return;
     const { point } = current;
     if (outsidePanels(current, section)) {
       // Outside the panels the drag puts the view back where it was, so
@@ -184,6 +194,17 @@ export default function ViewGrid({
   }, [order]);
   // Leaving the page mid-drag still takes the pointer listeners away.
   useEffect(() => () => stopTracking.current?.(), []);
+  // Editing turned off mid-drag (offline, another save): the panels go back
+  // to the saved order at once, as on the phone, and letting go saves nothing.
+  useEffect(() => {
+    const current = live.current;
+    if (!disabled || !current || current.halted) return;
+    current.halted = true;
+    const moved = !sameOrder(current.ids, current.base);
+    current.ids = [...current.base];
+    setOrder(null);
+    if (moved) toast.error(HALTED_MESSAGE);
+  }, [disabled]);
   const clear = () => {
     stopTracking.current?.();
     stopTracking.current = null;
@@ -239,13 +260,24 @@ export default function ViewGrid({
           later();
         };
         const scrolled = later;
+        // Where the pointer is let go, read before the drag ends (capture on
+        // the window runs ahead of the drag library's own listeners), so a
+        // fast flick out of the panels still counts as outside.
+        const release = (event: MouseEvent | TouchEvent) => {
+          const point = getEventCoordinates(event);
+          if (point && live.current) live.current.point = point;
+        };
         window.addEventListener("mousemove", track);
         window.addEventListener("touchmove", track, { passive: true });
         window.addEventListener("scroll", scrolled, true);
+        window.addEventListener("mouseup", release, true);
+        window.addEventListener("touchend", release, true);
         stopTracking.current = () => {
           window.removeEventListener("mousemove", track);
           window.removeEventListener("touchmove", track);
           window.removeEventListener("scroll", scrolled, true);
+          window.removeEventListener("mouseup", release, true);
+          window.removeEventListener("touchend", release, true);
           if (frame) cancelAnimationFrame(frame);
         };
       }}
@@ -261,13 +293,12 @@ export default function ViewGrid({
             ? current.base
             : current?.ids;
         clear();
+        if (current?.halted) return;
         if (disabled) {
-          // Editing turned off mid-drag (offline, another save): a page that
-          // was about to keep a new order says why it went back.
+          // Editing turned off as it was let go: a page that was about to
+          // keep a new order says why it went back.
           if (current && ids && !sameOrder(ids, current.base))
-            toast.error(
-              "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。",
-            );
+            toast.error(HALTED_MESSAGE);
           return;
         }
         if (current && ids) {
@@ -312,7 +343,7 @@ export default function ViewGrid({
               <GripVertical size={16} />
               <strong>{active.title}</strong>
               <span className={moved ? "view-drag-target-hint" : undefined}>
-                {viewDragHint(keyboard, moved)}
+                {viewDragHint(keyboard, moved, disabled)}
               </span>
             </div>
           )}

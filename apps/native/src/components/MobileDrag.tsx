@@ -339,6 +339,21 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     [targetAt],
   );
   const cancel = useCallback(() => finish(false), [finish]);
+  // Letting go where the finger leaves the screen, which may be past the last
+  // move reported (a fast flick out of the list).
+  const release = useCallback(
+    (touch: { pageX?: number; pageY?: number }) => {
+      const current = session.current;
+      if (
+        current &&
+        Number.isFinite(touch.pageX) &&
+        Number.isFinite(touch.pageY)
+      )
+        current.point = { x: touch.pageX as number, y: touch.pageY as number };
+      finish(true);
+    },
+    [finish],
+  );
   // Editing turned off mid-drag (offline, another save): a list already
   // showing a new order says why it went back.
   const abandon = useCallback(() => {
@@ -489,12 +504,12 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           if (gesture.numberActiveTouches > 1) cancel();
           else move({ x: gesture.moveX, y: gesture.moveY });
         },
-        onPanResponderRelease: () => finish(true),
+        onPanResponderRelease: (event) => release(event.nativeEvent),
         onPanResponderTerminate: cancel,
         onPanResponderTerminationRequest: () => false,
         onShouldBlockNativeResponder: () => Boolean(session.current),
       }),
-    [cancel, finish, move],
+    [cancel, move, release],
   );
   const context = useMemo(
     () => ({
@@ -536,7 +551,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
               onTouchStart={(event) => {
                 if (event.nativeEvent.touches?.length > 1) cancel();
               }}
-              onTouchEnd={() => finish(true)}
+              onTouchEnd={(event) => release(event.nativeEvent)}
               onTouchCancel={cancel}
             >
               {children}

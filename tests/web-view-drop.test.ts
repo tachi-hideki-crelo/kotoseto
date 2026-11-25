@@ -11,6 +11,10 @@ describe("web view drag preview", () => {
       "置きたい位置まで動かして、離してください",
     );
     expect(viewDragHint(false, true)).toBe("離すと、この位置に決まります");
+    // Editing turned off mid-drag: the saved order stays.
+    expect(viewDragHint(false, true, true)).toBe(
+      "いまは並び替えできません。離すと元の並びのままです",
+    );
   });
 
   it("moves the panels while dragging instead of marking a target", () => {

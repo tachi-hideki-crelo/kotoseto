@@ -22,7 +22,7 @@ import { useColumns } from "../lib/columns-context";
 import type { DragItem } from "../lib/mobile-drag";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { COLLAPSED_LIMIT, nextLimit } from "../lib/view-limit";
-import { DragHandle, DragTargetView } from "./MobileDrag";
+import { DragHandle, DragTargetView, useDragActive } from "./MobileDrag";
 import { MonthCalendar } from "./MonthCalendar";
 import { PeekTaskList } from "./ScrollPeek";
 import { ShowMore } from "./ShowMore";
@@ -55,6 +55,11 @@ export function TaskView({
 }) {
   const { styles } = useThemedStyles(createStyles);
   const { columnsForView, wide } = useColumns();
+  // While an item is dragged the list shows its live order, so the arrows
+  // (which move by the saved order) wait until it is let go.
+  const dragging = useDragActive();
+  const canMoveUp = editable && !dragging && index > 0;
+  const canMoveDown = editable && !dragging && index < count - 1;
   // 広い画面で全幅にしたボードは、列を横に並べる。縦長のスマホでは縦に並べる。
   const sideBySide = wide && columnsForView(view.id) === 1;
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
@@ -123,30 +128,18 @@ export function TaskView({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${view.title}を上へ移動`}
-          disabled={!editable || index === 0}
+          disabled={!canMoveUp}
           onPress={() => onMove(-1)}
         >
-          <Text
-            style={[
-              styles.action,
-              (!editable || index === 0) && styles.disabled,
-            ]}
-          >
-            ↑
-          </Text>
+          <Text style={[styles.action, !canMoveUp && styles.disabled]}>↑</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${view.title}を下へ移動`}
-          disabled={!editable || index === count - 1}
+          disabled={!canMoveDown}
           onPress={() => onMove(1)}
         >
-          <Text
-            style={[
-              styles.action,
-              (!editable || index === count - 1) && styles.disabled,
-            ]}
-          >
+          <Text style={[styles.action, !canMoveDown && styles.disabled]}>
             ↓
           </Text>
         </Pressable>
