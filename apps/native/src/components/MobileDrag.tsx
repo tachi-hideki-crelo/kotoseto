@@ -172,7 +172,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     if (current?.live) {
       const live = current.live;
       const showHint = () => {
-        const idle = sameOrder(live.ids, live.base);
+        // Out of the list, letting go puts the item back.
+        const idle =
+          sameOrder(live.ids, live.base) ||
+          Boolean(live.area && !nearRect(live.area, current.point));
         setHover((previous) =>
           previous?.live && previous.idle === idle
             ? previous
@@ -247,6 +250,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
                 ...target,
                 rect: { ...target.rect, y: target.rect.y - (offset - at) },
               }));
+              // A grid whose rows change height with the order: the list may
+              // now reach further. The area only grows, so its edge cannot
+              // flip the order back and forth.
+              live.area = unionRect(live.area, spanOf(current.targets));
             })
             // A failed measure keeps the places it had; the drag goes on.
             .catch(() => {})
@@ -291,22 +298,26 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       setHover(null);
       setPreview(null);
       setLiveOrder(null);
+      // Let go out of the list, even while it was still being measured after
+      // a move: the order goes back to where it was.
+      const live = current?.live;
+      const liveIds = !live
+        ? undefined
+        : live.area && current && !nearRect(live.area, current.point)
+          ? live.base
+          : live.ids;
       if (
         !commit ||
         !current?.ready ||
         // A list scrolled under a still finger has still moved the item.
         (!movedEnough(current.start, current.point) &&
-          !(current.live && !sameOrder(current.live.ids, current.live.base)))
+          !(live && liveIds && !sameOrder(liveIds, live.base)))
       )
         return;
-      if (current.live) {
+      if (live && liveIds) {
         // Letting go keeps the order on screen. The move is saved in the same
         // update that ends the drag, so the list never jumps back.
-        const move = reorderMove(
-          current.live.base,
-          current.live.ids,
-          current.item.id,
-        );
+        const move = reorderMove(live.base, liveIds, current.item.id);
         const group = groups.current.get(
           orderKey(current.item.kind, current.item.scope),
         );
@@ -575,6 +586,18 @@ function spanOf(targets: readonly DragTarget[]): DragRect | undefined {
   const bottom = Math.max(
     ...targets.map((target) => target.rect.y + target.rect.height),
   );
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function unionRect(
+  a: DragRect | undefined,
+  b: DragRect | undefined,
+): DragRect | undefined {
+  if (!a || !b) return a ?? b;
+  const left = Math.min(a.x, b.x);
+  const top = Math.min(a.y, b.y);
+  const right = Math.max(a.x + a.width, b.x + b.width);
+  const bottom = Math.max(a.y + a.height, b.y + b.height);
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 

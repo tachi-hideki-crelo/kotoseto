@@ -29,6 +29,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "sonner";
 import { TaskCalendarDragProvider } from "./TaskCalendarDrag";
 
 // The hint on the dragged panel. While it is dragged with the pointer, the
@@ -52,6 +53,19 @@ interface LiveDrag {
   // order cannot flip back and forth at it.
   height: number;
   columns: number;
+}
+
+// Out of the panels as they were when the drag started, with some room
+// around them.
+function outsidePanels(current: LiveDrag, section: HTMLElement) {
+  const { point } = current;
+  const bounds = section.getBoundingClientRect();
+  return (
+    point.x < bounds.left - 20 ||
+    point.x > bounds.right + 20 ||
+    point.y < bounds.top - 20 ||
+    point.y > bounds.top + current.height + 20
+  );
 }
 
 export default function ViewGrid({
@@ -118,13 +132,7 @@ export default function ViewGrid({
     const section = grid.current;
     if (!current || current.rendering || !section) return;
     const { point } = current;
-    const bounds = section.getBoundingClientRect();
-    if (
-      point.x < bounds.left - 20 ||
-      point.x > bounds.right + 20 ||
-      point.y < bounds.top - 20 ||
-      point.y > bounds.top + current.height + 20
-    ) {
+    if (outsidePanels(current, section)) {
       // Outside the panels the drag puts the view back where it was, so
       // letting go there changes nothing.
       if (sameOrder(current.ids, current.base)) return;
@@ -244,12 +252,28 @@ export default function ViewGrid({
       onDragCancel={clear}
       onDragEnd={({ active, over }) => {
         const current = live.current;
+        // Let go out of the panels, even on the frame a new order is still
+        // being drawn: the view goes back where it was. Read before clear()
+        // takes the grid's drag state away.
+        const section = grid.current;
+        const ids =
+          current && section && outsidePanels(current, section)
+            ? current.base
+            : current?.ids;
         clear();
-        if (disabled) return;
-        if (current) {
+        if (disabled) {
+          // Editing turned off mid-drag (offline, another save): a page that
+          // was about to keep a new order says why it went back.
+          if (current && ids && !sameOrder(ids, current.base))
+            toast.error(
+              "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。",
+            );
+          return;
+        }
+        if (current && ids) {
           // Saved in the same update that ends the drag, so the panels stay
           // where they are on screen.
-          const move = reorderMove(current.base, current.ids, current.id);
+          const move = reorderMove(current.base, ids, current.id);
           // The view or its neighbour removed on another device meanwhile:
           // nothing to send.
           if (
