@@ -119,8 +119,15 @@ export default function ViewGrid({
       point.x > bounds.right + 20 ||
       point.y < bounds.top - 20 ||
       point.y > bounds.bottom + 20
-    )
+    ) {
+      // Outside the panels the drag puts the view back where it was, so
+      // letting go there changes nothing.
+      if (sameOrder(current.ids, current.base)) return;
+      current.ids = [...current.base];
+      current.rendering = true;
+      setOrder(current.ids);
       return;
+    }
     const columns =
       getComputedStyle(section).gridTemplateColumns.split(" ").length;
     const others = [

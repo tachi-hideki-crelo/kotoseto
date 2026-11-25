@@ -124,6 +124,42 @@ test("dragging a view moves the others out of the way before letting go", async 
     .toEqual(["view-calendar", "view-list", "view-board"]);
 });
 
+test("dragging a view out of the panels puts it back and letting go there saves nothing", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const before = (await client().snapshot()).layoutVersion;
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  const grid = await page.locator(".views-grid").boundingBox();
+  if (!from || !to || !grid) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  // Out to the left of the panels: the order goes back while still held.
+  await page.mouse.move(grid.x - 60, to.y + to.height / 2, { steps: 10 });
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "置きたい位置まで動かして、離してください",
+  );
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  expect((await client().snapshot()).layoutVersion).toBe(before);
+});
+
 test("today's circle leaves a holiday's name readable", async ({ page }) => {
   // The clock is installed for every test; only move it to the holiday.
   await page.clock.setFixedTime(new Date("2026-11-23T03:00:00Z"));

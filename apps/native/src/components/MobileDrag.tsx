@@ -183,12 +183,13 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         showHint();
         return;
       }
-      const others = current.targets
-        .filter((target) => target.key !== current.item.key)
-        .map((target) => ({
-          rect: target.rect,
-          stacked: !targets.current.get(target.key)?.reorder?.grid,
-        }));
+      // An item removed meanwhile (another device) no longer takes a place.
+      const others = current.targets.flatMap((target) => {
+        const registration = targets.current.get(target.key);
+        return target.key === current.item.key || !registration
+          ? []
+          : [{ rect: target.rect, stacked: !registration.reorder?.grid }];
+      });
       const next = orderWithItemAt(
         live.ids,
         current.item.id,
@@ -209,21 +210,24 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         // finger again from there.
         setTimeout(() => {
           if (session.current !== current) return;
-          // A scroll while measuring moves the items once more.
-          const scrolledFrom = scrollControl.current?.offset ?? 0;
           void Promise.all(
             current.targets.map(async (target) => {
               const registration = targets.current.get(target.key);
-              return registration
-                ? { ...target, rect: await measureDragRect(registration.node) }
-                : target;
+              if (!registration) return [];
+              const rect = await measureDragRect(registration.node);
+              // The scroll the answer was measured at: a scroll after it
+              // moves the item once more.
+              const at = scrollControl.current?.offset ?? 0;
+              return [{ ...target, rect, at }];
             }),
           )
             .then((measured) => {
               if (session.current !== current) return;
-              const drift = (scrollControl.current?.offset ?? 0) - scrolledFrom;
-              for (const target of measured) target.rect.y -= drift;
-              current.targets = measured;
+              const offset = scrollControl.current?.offset ?? 0;
+              current.targets = measured.flat().map(({ at, ...target }) => ({
+                ...target,
+                rect: { ...target.rect, y: target.rect.y - (offset - at) },
+              }));
             })
             // A failed measure keeps the places it had; the drag goes on.
             .catch(() => {})
