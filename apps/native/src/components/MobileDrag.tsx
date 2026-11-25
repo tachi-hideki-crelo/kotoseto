@@ -104,6 +104,8 @@ interface DragSession {
     measuring: boolean;
     // The measure that waits for the list to settle after a move.
     timer?: ReturnType<typeof setTimeout>;
+    // Counts the moves: a measure started before a later move is dropped.
+    move: number;
     // Where the items were when the drag started, kept in step with
     // scrolling. Outside it the item goes back to where it was. It never
     // moves with the order shown, so the order cannot flip at its edge.
@@ -188,9 +190,12 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         );
       };
       if (!current.ready) return;
+      // Out of the list, letting go changes nothing: the order goes back at
+      // once, even while the list is still being measured after a move.
+      const outside = Boolean(live.area && !nearRect(live.area, current.point));
       // A point under the header over the list keeps the order it has.
       if (
-        live.measuring ||
+        (live.measuring && !outside) ||
         current.point.y <
           (scrollControl.current?.rect.y ?? Number.NEGATIVE_INFINITY)
       ) {
@@ -204,18 +209,20 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           ? []
           : [{ rect: target.rect, stacked: !registration.reorder?.grid }];
       });
-      // Out of the list, letting go changes nothing.
-      const next =
-        live.area && !nearRect(live.area, current.point)
-          ? live.base
-          : orderWithItemAt(
-              live.ids,
-              current.item.id,
-              liveDropIndex(current.point, others),
-            );
+      const next = outside
+        ? live.base
+        : orderWithItemAt(
+            live.ids,
+            current.item.id,
+            liveDropIndex(current.point, others),
+          );
       if (!sameOrder(next, live.ids)) {
         live.ids = [...next];
         live.measuring = true;
+        // A measure still pending for the order before this one is replaced.
+        if (live.timer) clearTimeout(live.timer);
+        const move = ++live.move;
+        const settled = () => session.current === current && live.move === move;
         LayoutAnimation.configureNext(
           LayoutAnimation.create(LIVE_MOVE_MS, "easeInEaseOut", "opacity"),
         );
@@ -228,19 +235,20 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         // finger again from there.
         live.timer = setTimeout(() => {
           live.timer = undefined;
-          if (session.current !== current) return;
+          if (!settled()) return;
           void Promise.all(
             current.targets.map(async (target) => {
               const registration = targets.current.get(target.key);
               if (!registration) return [];
               // A view taken off screen may never answer: keep the place it
               // had (already kept in step with scrolling) after a short wait.
+              let wait: ReturnType<typeof setTimeout> | undefined;
               const rect = await Promise.race([
                 measureDragRect(registration.node),
-                new Promise<null>((resolve) =>
-                  setTimeout(() => resolve(null), LIVE_MOVE_MS * 2),
-                ),
-              ]);
+                new Promise<null>((resolve) => {
+                  wait = setTimeout(() => resolve(null), LIVE_MOVE_MS * 2);
+                }),
+              ]).finally(() => clearTimeout(wait));
               // The scroll the answer was measured at: a scroll after it
               // moves the item once more.
               const at = scrollControl.current?.offset ?? 0;
@@ -250,7 +258,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             }),
           )
             .then((measured) => {
-              if (session.current !== current) return;
+              if (!settled()) return;
               const offset = scrollControl.current?.offset ?? 0;
               current.targets = measured.flat().map(({ at, ...target }) => ({
                 ...target,
@@ -267,7 +275,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             // A failed measure keeps the places it had; the drag goes on.
             .catch(() => {})
             .finally(() => {
-              if (session.current !== current) return;
+              if (!settled()) return;
               live.measuring = false;
               updateLater.current();
             });
@@ -345,13 +353,23 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   // Letting go where the finger leaves the screen, which may be past the last
   // move reported (a fast flick out of the list).
   const release = useCallback(
-    (touch: { pageX?: number; pageY?: number; touches?: unknown[] }) => {
+    (touch: {
+      pageX?: number;
+      pageY?: number;
+      identifier?: unknown;
+      touches?: readonly { identifier?: unknown }[];
+    }) => {
       const current = session.current;
       // A plain tap anywhere on the page: no drag to end.
       if (!current) return;
       // A finger lifted while another is still down: it may not be the one
       // dragging, so its place says nothing. Two fingers end a drag anyway.
-      if (touch.touches?.length) {
+      // The lifted finger itself never counts, whether or not the platform
+      // still lists it.
+      const others = (touch.touches ?? []).filter(
+        (other) => other.identifier !== touch.identifier,
+      );
+      if (others.length) {
         cancel();
         return;
       }
@@ -396,7 +414,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       const group = groups.current.get(orderKey(item.kind, item.scope));
       const ids = group ? [...group.ids()] : [];
       if (targets.current.get(item.key)?.reorder && ids.includes(item.id))
-        current.live = { base: ids, ids: [...ids], measuring: false };
+        current.live = { base: ids, ids: [...ids], measuring: false, move: 0 };
       session.current = current;
       offset.setValue({ x: 0, y: 0 });
       setSourceKey(item.key);

@@ -288,6 +288,9 @@ export default function ViewGrid({
       }}
       onDragCancel={clear}
       onDragEnd={({ active, over }) => {
+        // Follow the pointer once more where it was let go, so the order
+        // saved is the one for that place, not the previous frame's.
+        if (live.current && !live.current.rendering) followRef.current();
         const current = live.current;
         // Let go out of the panels, even on the frame a new order is still
         // being drawn: the view goes back where it was. Read before clear()
