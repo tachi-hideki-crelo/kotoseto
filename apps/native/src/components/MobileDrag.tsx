@@ -180,8 +180,11 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     const group = groups.current.get(
       orderKey(current.item.kind, current.item.scope),
     );
-    if (!group) return "gone";
-    return sameMembers(group.ids(), live.base) ? null : "changed";
+    // A list with no items left went away with what it showed (signed out,
+    // the workspace reloading), not changed on another device.
+    const ids = group?.ids() ?? [];
+    if (!group || !ids.length) return "gone";
+    return sameMembers(ids, live.base) ? null : "changed";
   }, []);
   // Several controls may hold the page at once; it scrolls again when all let go.
   const [pageScrollHolds, setPageScrollHolds] = useState(0);

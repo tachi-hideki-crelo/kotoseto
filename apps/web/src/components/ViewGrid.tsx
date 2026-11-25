@@ -134,6 +134,8 @@ export default function ViewGrid({
     let best = Infinity,
       id: string | null = null;
     for (const container of context.droppableContainers) {
+      // A panel that takes no drop is never picked.
+      if (container.disabled) continue;
       const rect = context.droppableRects.get(container.id);
       if (!rect) continue;
       const distance = Math.hypot(
