@@ -49,22 +49,21 @@ function fillOf(panel: HTMLElement) {
 function naturalHeight(panel: HTMLElement) {
   const box = panel.getBoundingClientRect();
   const style = getComputedStyle(panel);
-  let margin = 0;
-  // The lowest child, with its own bottom margin: only that margin keeps the
-  // panel open below it (a margin between children is already in the
-  // place of the next one).
+  // The lowest edge of its children, each with its own bottom margin. A
+  // margin between children sits above the next one, so only the last one's
+  // can reach lower.
   let bottom = box.top;
   for (const child of panel.children) {
     if (!(child instanceof HTMLElement)) continue;
     const childStyle = getComputedStyle(child);
     if (childStyle.position === "absolute" || childStyle.position === "fixed")
       continue;
-    const rect = child.getBoundingClientRect();
-    if (rect.bottom < bottom) continue;
-    bottom = rect.bottom;
-    margin = Number.parseFloat(childStyle.marginBottom) || 0;
+    bottom = Math.max(
+      bottom,
+      child.getBoundingClientRect().bottom +
+        (Number.parseFloat(childStyle.marginBottom) || 0),
+    );
   }
-  bottom += margin;
   const content =
     bottom -
     box.top +

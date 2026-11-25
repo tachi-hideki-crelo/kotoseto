@@ -27,10 +27,13 @@ async function saveLayout(layout: Layout) {
 }
 async function shot(page: Page, name: string) {
   const dir = process.env.E2E_SHOTS;
+  // Pictures for a person to look at: one that cannot be taken never fails
+  // the test.
   if (dir)
     await page
       .locator(".views-grid")
-      .screenshot({ path: `${dir}/${name}.png` });
+      .screenshot({ path: `${dir}/${name}.png` })
+      .catch(() => undefined);
 }
 async function box(page: Page, selector: string) {
   const found = await page.locator(selector).first().boundingBox();
