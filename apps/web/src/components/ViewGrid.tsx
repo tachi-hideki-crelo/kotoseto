@@ -214,22 +214,23 @@ export default function ViewGrid({
             : 1,
         };
         setBase(ids);
-        // Follows the pointer itself, and page scrolling during the drag.
-        const track = (event: MouseEvent | TouchEvent) => {
-          const point = getEventCoordinates(event);
-          if (!point || !live.current) return;
-          live.current.point = point;
-          followRef.current();
-        };
-        // Scrolling fires often: follow once per frame.
+        // Follows the pointer itself, and page scrolling during the drag,
+        // once per frame however often they fire.
         let frame = 0;
-        const scrolled = () => {
+        const later = () => {
           if (frame) return;
           frame = requestAnimationFrame(() => {
             frame = 0;
             followRef.current();
           });
         };
+        const track = (event: MouseEvent | TouchEvent) => {
+          const point = getEventCoordinates(event);
+          if (!point || !live.current) return;
+          live.current.point = point;
+          later();
+        };
+        const scrolled = later;
         window.addEventListener("mousemove", track);
         window.addEventListener("touchmove", track, { passive: true });
         window.addEventListener("scroll", scrolled, true);

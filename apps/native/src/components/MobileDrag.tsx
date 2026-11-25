@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import {
+  Alert,
   Animated,
   LayoutAnimation,
   PanResponder,
@@ -99,6 +100,10 @@ interface DragSession {
     ids: string[];
     // The list is moving to the new order; its places are measured after.
     measuring: boolean;
+    // Where the items were when the drag started, kept in step with
+    // scrolling. Outside it the item goes back to where it was. It never
+    // moves with the order shown, so the order cannot flip at its edge.
+    area?: DragRect;
   };
 }
 interface DragContextValue {
@@ -113,6 +118,7 @@ interface DragContextValue {
   isActive: (key: string) => boolean;
   start: (item: DragItem, point: DragPoint, node: View) => void;
   cancel: () => void;
+  abandon: () => void;
   register: (target: TargetRegistration) => () => void;
   scroll: (control: ScrollControl | null) => void;
   scrollOffset: (offset: number) => void;
@@ -190,13 +196,17 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           ? []
           : [{ rect: target.rect, stacked: !registration.reorder?.grid }];
       });
-      const next = orderWithItemAt(
-        live.ids,
-        current.item.id,
-        liveDropIndex(current.point, others),
-      );
+      // Out of the list, letting go changes nothing.
+      const next =
+        live.area && !nearRect(live.area, current.point)
+          ? live.base
+          : orderWithItemAt(
+              live.ids,
+              current.item.id,
+              liveDropIndex(current.point, others),
+            );
       if (!sameOrder(next, live.ids)) {
-        live.ids = next;
+        live.ids = [...next];
         live.measuring = true;
         LayoutAnimation.configureNext(
           LayoutAnimation.create(LIVE_MOVE_MS, "easeInEaseOut", "opacity"),
@@ -225,7 +235,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
               // The scroll the answer was measured at: a scroll after it
               // moves the item once more.
               const at = scrollControl.current?.offset ?? 0;
-              return [{ ...target, rect: rect ?? target.rect, at }];
+              // On a timeout, a copy of the place as of now: later scrolls
+              // move the copy only through the step below, once.
+              return [{ ...target, rect: rect ?? { ...target.rect }, at }];
             }),
           )
             .then((measured) => {
@@ -310,6 +322,18 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     [targetAt],
   );
   const cancel = useCallback(() => finish(false), [finish]);
+  // Editing turned off mid-drag (offline, another save): a list already
+  // showing a new order says why it went back.
+  const abandon = useCallback(() => {
+    const live = session.current?.live;
+    const moved = Boolean(live && !sameOrder(live.ids, live.base));
+    finish(false);
+    if (moved)
+      Alert.alert(
+        "並び替えを取りやめました",
+        "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。",
+      );
+  }, [finish]);
   const move = useCallback(
     (point: DragPoint) => {
       const current = session.current;
@@ -361,6 +385,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       ]).then(([rootRect, sourceRect, measuredTargets]) => {
         if (session.current !== current) return;
         current.targets = measuredTargets;
+        if (current.live) current.live.area = spanOf(measuredTargets);
         current.ready = true;
         setPreview({
           label: item.label,
@@ -405,6 +430,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       control.offset = nextOffset;
       if (session.current) {
         for (const target of session.current.targets) target.rect.y -= delta;
+        const area = session.current.live?.area;
+        if (area) area.y -= delta;
         updateTarget();
       }
     },
@@ -458,6 +485,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       isActive,
       start,
       cancel,
+      abandon,
       register,
       scroll,
       scrollOffset,
@@ -470,6 +498,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       isActive,
       start,
       cancel,
+      abandon,
       register,
       scroll,
       scrollOffset,
@@ -532,6 +561,30 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         </PageScrollHoldContext.Provider>
       </DragActiveContext.Provider>
     </DragContext.Provider>
+  );
+}
+
+// The rectangle around all the items of a list.
+function spanOf(targets: readonly DragTarget[]): DragRect | undefined {
+  if (!targets.length) return undefined;
+  const left = Math.min(...targets.map((target) => target.rect.x));
+  const top = Math.min(...targets.map((target) => target.rect.y));
+  const right = Math.max(
+    ...targets.map((target) => target.rect.x + target.rect.width),
+  );
+  const bottom = Math.max(
+    ...targets.map((target) => target.rect.y + target.rect.height),
+  );
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+// Within the list, with some room around it for a finger.
+function nearRect(rect: DragRect, point: DragPoint, margin = 20) {
+  return (
+    point.x >= rect.x - margin &&
+    point.x <= rect.x + rect.width + margin &&
+    point.y >= rect.y - margin &&
+    point.y <= rect.y + rect.height + margin
   );
 }
 
@@ -600,8 +653,8 @@ export function DragHandle({
     [item.key, isActive, cancel],
   );
   useEffect(() => {
-    if (!enabled && isDragging) drag?.cancel();
-  }, [enabled, isDragging, drag?.cancel]);
+    if (!enabled && isDragging) drag?.abandon();
+  }, [enabled, isDragging, drag?.abandon]);
   return (
     <Pressable
       {...props}

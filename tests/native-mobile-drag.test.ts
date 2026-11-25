@@ -217,6 +217,9 @@ describe("drop preview while dragging", () => {
     expect(drag).toContain("{dragHoverLabel(hover)}");
     expect(drag).toContain("liveDropIndex(current.point, others)");
     expect(drag).toContain("group.onCommit(move)");
+    // Out of the list the item goes back; losing editing mid-drag says so.
+    expect(drag).toContain("!nearRect(live.area, current.point)");
+    expect(drag).toContain("drag?.abandon()");
     const view = readFileSync(
       "apps/native/src/components/TaskView.tsx",
       "utf8",
