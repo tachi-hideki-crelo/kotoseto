@@ -59,7 +59,10 @@ function naturalHeight(panel: HTMLElement) {
     );
   }
   const content =
-    bottom - box.top + (Number.parseFloat(style.borderBottomWidth) || 0);
+    bottom -
+    box.top +
+    (Number.parseFloat(style.paddingBottom) || 0) +
+    (Number.parseFloat(style.borderBottomWidth) || 0);
   const fill = fillOf(panel);
   // Lists side by side (board columns): the tallest sets the height.
   let shown = 0;
@@ -114,11 +117,14 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
     };
     const sizes = new ResizeObserver(schedule);
     const watched = new Set<Element>();
-    // The panels and their lists; new ones as they appear.
+    // The panels, what they hold (a section opened or a title edited inside
+    // changes its size) and their lists; new ones as they appear.
     const watch = () => {
       const now = new Set<Element>([
         section,
-        ...section.querySelectorAll(`.view-panel, ${FILL_AREA}`),
+        ...section.querySelectorAll(
+          `.view-panel, .view-panel > *, ${FILL_AREA}`,
+        ),
       ]);
       for (const node of watched)
         if (!now.has(node)) {
@@ -131,7 +137,8 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
           watched.add(node);
         }
     };
-    // Tasks added or removed change a list's content without resizing it.
+    // Tasks added or removed change a list's content without resizing it
+    // (a list at its limit).
     const changes = new MutationObserver(schedule);
     changes.observe(section, { childList: true, subtree: true });
     watch();
