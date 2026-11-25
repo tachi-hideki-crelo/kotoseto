@@ -214,11 +214,18 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             current.targets.map(async (target) => {
               const registration = targets.current.get(target.key);
               if (!registration) return [];
-              const rect = await measureDragRect(registration.node);
+              // A view taken off screen may never answer: keep the place it
+              // had (already kept in step with scrolling) after a short wait.
+              const rect = await Promise.race([
+                measureDragRect(registration.node),
+                new Promise<null>((resolve) =>
+                  setTimeout(() => resolve(null), LIVE_MOVE_MS * 2),
+                ),
+              ]);
               // The scroll the answer was measured at: a scroll after it
               // moves the item once more.
               const at = scrollControl.current?.offset ?? 0;
-              return [{ ...target, rect, at }];
+              return [{ ...target, rect: rect ?? target.rect, at }];
             }),
           )
             .then((measured) => {

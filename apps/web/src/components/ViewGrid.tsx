@@ -47,6 +47,11 @@ interface LiveDrag {
   point: { x: number; y: number };
   // The new order is being drawn; the panels are read again after.
   rendering: boolean;
+  // The panels' height and columns in the order the drag started from. The
+  // edge that counts as "outside" never moves with the order shown, so the
+  // order cannot flip back and forth at it.
+  height: number;
+  columns: number;
 }
 
 export default function ViewGrid({
@@ -118,7 +123,7 @@ export default function ViewGrid({
       point.x < bounds.left - 20 ||
       point.x > bounds.right + 20 ||
       point.y < bounds.top - 20 ||
-      point.y > bounds.bottom + 20
+      point.y > bounds.top + current.height + 20
     ) {
       // Outside the panels the drag puts the view back where it was, so
       // letting go there changes nothing.
@@ -128,8 +133,7 @@ export default function ViewGrid({
       setOrder(current.ids);
       return;
     }
-    const columns =
-      getComputedStyle(section).gridTemplateColumns.split(" ").length;
+    const { columns } = current;
     const others = [
       ...section.querySelectorAll<HTMLElement>(":scope > [data-view-id]"),
     ]
@@ -194,12 +198,17 @@ export default function ViewGrid({
         const start = byKeyboard ? null : getEventCoordinates(activatorEvent);
         if (!start) return;
         const ids = views.map((view) => view.id);
+        const section = grid.current;
         live.current = {
           id: String(active.id),
           base: ids,
           ids: [...ids],
           point: start,
           rendering: false,
+          height: section?.getBoundingClientRect().height ?? 0,
+          columns: section
+            ? getComputedStyle(section).gridTemplateColumns.split(" ").length
+            : 1,
         };
         setBase(ids);
         // Follows the pointer itself, and page scrolling during the drag.
@@ -209,7 +218,15 @@ export default function ViewGrid({
           live.current.point = point;
           followRef.current();
         };
-        const scrolled = () => followRef.current();
+        // Scrolling fires often: follow once per frame.
+        let frame = 0;
+        const scrolled = () => {
+          if (frame) return;
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            followRef.current();
+          });
+        };
         window.addEventListener("mousemove", track);
         window.addEventListener("touchmove", track, { passive: true });
         window.addEventListener("scroll", scrolled, true);
@@ -217,6 +234,7 @@ export default function ViewGrid({
           window.removeEventListener("mousemove", track);
           window.removeEventListener("touchmove", track);
           window.removeEventListener("scroll", scrolled, true);
+          if (frame) cancelAnimationFrame(frame);
         };
       }}
       onDragCancel={clear}
