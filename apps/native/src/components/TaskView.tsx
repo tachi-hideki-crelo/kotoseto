@@ -181,7 +181,9 @@ export function TaskView({
           <PeekTaskList
             items={tasks}
             limit={limit}
-            fill
+            // Only views laid out side by side share a row's height; one
+            // alone on a narrow screen keeps the window it always had.
+            fill={wide}
             renderItem={(task) => renderTask(task, false)}
           />
           <ShowMore
@@ -198,13 +200,21 @@ export function TaskView({
           style={[styles.board, styles.fill, sideBySide && styles.boardRow]}
           testID={`board:${view.id}`}
         >
-          {statusesForBoard(view).map((status) => {
+          {statusesForBoard(view).map((status, index, statuses) => {
             const columnTasks = tasks.filter((task) => task.status === status);
             const columnLimit = columnLimits[status] ?? COLLAPSED_LIMIT;
+            // The room a row gives: every column side by side, or the last
+            // of columns stacked in a view beside others.
+            const takesRoom =
+              sideBySide || (wide && index === statuses.length - 1);
             return (
               <DragTargetView
                 key={status}
-                style={[styles.column, sideBySide && styles.columnInRow]}
+                style={[
+                  styles.column,
+                  sideBySide && styles.columnInRow,
+                  !sideBySide && takesRoom && styles.fill,
+                ]}
                 testID={`board-column:${view.id}:${status}`}
                 target={{
                   key: `board:${view.id}:${status}`,
@@ -234,7 +244,7 @@ export function TaskView({
                 <PeekTaskList
                   items={columnTasks}
                   limit={columnLimit}
-                  fill={sideBySide}
+                  fill={takesRoom}
                   renderItem={(task) =>
                     renderTask(task, true, {
                       key: `board:${view.id}:${task.id}`,
