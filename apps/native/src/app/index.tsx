@@ -512,6 +512,13 @@ function HomeScreen() {
   // A drag shows the new order before it is let go, so a move that cannot be
   // saved now says so instead of quietly going back.
   function dropReorder(move: LayoutMove) {
+    if (!workspace.editable) {
+      Alert.alert(
+        "並び替えを保存できませんでした",
+        "今は編集できません。通信できる状態で、もう一度動かしてください。",
+      );
+      return;
+    }
     if (layoutWriting.current) {
       Alert.alert(
         "並び替えを保存できませんでした",
