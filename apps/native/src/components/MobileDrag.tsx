@@ -129,7 +129,8 @@ interface DragContextValue {
   ) => () => void;
   isActive: (key: string) => boolean;
   start: (item: DragItem, point: DragPoint, node: View) => void;
-  cancel: () => void;
+  // The dragged item's handle went away.
+  lose: () => void;
   abandon: () => void;
   register: (target: TargetRegistration) => () => void;
   scroll: (control: ScrollControl | null) => void;
@@ -155,9 +156,21 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const [hover, setHover] = useState<DragHover | null>(null);
   const [liveOrder, setLiveOrder] = useState<LiveOrder | null>(null);
   const updateLater = useRef(() => {});
-  // Ends a live reorder whose list gained or lost items on another device
-  // (said so), or whose list went away with its screen (nothing to say).
-  const stopChanged = useRef((_listGone: boolean) => {});
+  // Ends a live reorder whose list gained or lost items on another device,
+  // and says so unless `quiet` (the list went away with its screen).
+  const stopChanged = useRef((_quiet: boolean) => {});
+  // How the dragged item's list stands against the drag's start: its items
+  // added or removed ("changed"), the list itself gone with its screen
+  // ("gone"), or neither (null).
+  const listChange = useCallback((current: DragSession) => {
+    const live = current.live;
+    if (!live) return null;
+    const group = groups.current.get(
+      orderKey(current.item.kind, current.item.scope),
+    );
+    if (!group) return "gone";
+    return sameMembers(group.ids(), live.base) ? null : "changed";
+  }, []);
   // Several controls may hold the page at once; it scrolls again when all let go.
   const [pageScrollHolds, setPageScrollHolds] = useState(0);
   const holdPageScroll = useCallback(
@@ -201,11 +214,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       if (!current.ready) return;
       // Items added or removed on another device: the list shows as saved,
       // so the drag ends instead of saving an order never on screen.
-      const group = groups.current.get(
-        orderKey(current.item.kind, current.item.scope),
-      );
-      if (!group || !sameMembers(group.ids(), live.base)) {
-        stopChanged.current(!group);
+      const change = listChange(current);
+      if (change) {
+        stopChanged.current(change === "gone");
         return;
       }
       // Out of the list, letting go changes nothing: the order goes back at
@@ -325,7 +336,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         ? previous
         : next,
     );
-  }, [targetAt]);
+  }, [targetAt, listChange]);
   updateLater.current = updateTarget;
   const finish = useCallback(
     (commit: boolean) => {
@@ -356,9 +367,11 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           orderKey(current.item.kind, current.item.scope),
         );
         // Items added or removed on another device since the drag started:
-        // the list shows as saved, so nothing is saved, and it says why.
-        if (!group || !sameMembers(group.ids(), live.base)) {
-          if (liveMove)
+        // the list shows as saved, so nothing is saved, and it says why. A
+        // list gone with its screen has nothing to say.
+        const change = listChange(current);
+        if (change || !group) {
+          if (change === "changed" && liveMove)
             Alert.alert(
               LIVE_REORDER_CHANGED.title,
               LIVE_REORDER_CHANGED.message,
@@ -377,7 +390,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       if (target && registration?.enabled())
         registration.onDrop?.(current.item, current.point, target);
     },
-    [targetAt],
+    [targetAt, listChange],
   );
   const cancel = useCallback(() => finish(false), [finish]);
   // Letting go where the finger leaves the screen, which may be past the last
@@ -409,11 +422,18 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     },
     [cancel, finish],
   );
-  stopChanged.current = (listGone) => {
+  stopChanged.current = (quiet) => {
     finish(false);
-    if (!listGone)
+    if (!quiet)
       Alert.alert(LIVE_REORDER_CHANGED.title, LIVE_REORDER_CHANGED.message);
   };
+  // The dragged item's handle unmounted: the item removed on another device
+  // says so like any other change of items; a list closed with its screen,
+  // or a plain drag, just ends.
+  const lose = useCallback(() => {
+    const current = session.current;
+    stopChanged.current(!current || listChange(current) !== "changed");
+  }, [listChange]);
   // Editing turned off mid-drag (offline, another save): a list already
   // showing a new order says why it went back.
   const abandon = useCallback(() => {
@@ -576,7 +596,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       registerOrder,
       isActive,
       start,
-      cancel,
+      lose,
       abandon,
       register,
       scroll,
@@ -589,7 +609,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       registerOrder,
       isActive,
       start,
-      cancel,
+      lose,
       abandon,
       register,
       scroll,
@@ -715,12 +735,12 @@ export function DragHandle({
   const longPressed = useRef(false);
   const isDragging = drag?.sourceKey === item.key;
   const isActive = drag?.isActive;
-  const cancel = drag?.cancel;
+  const lose = drag?.lose;
   useEffect(
     () => () => {
-      if (isActive?.(item.key)) cancel?.();
+      if (isActive?.(item.key)) lose?.();
     },
-    [item.key, isActive, cancel],
+    [item.key, isActive, lose],
   );
   useEffect(() => {
     if (!enabled && isDragging) drag?.abandon();

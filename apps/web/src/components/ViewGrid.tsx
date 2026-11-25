@@ -323,23 +323,31 @@ export default function ViewGrid({
           later();
         };
         const scrolled = later;
+        // A second finger on the page stops the reorder at once, as on the
+        // phone: the views go back and letting go saves nothing.
+        const stopTwoFingers = () => {
+          if (!live.current || live.current.halted) return;
+          live.current.halted = true;
+          live.current.ids = [...live.current.base];
+          setOrder(null);
+          setHalted(true);
+        };
+        const touched = (event: TouchEvent) => {
+          if (event.touches.length > 1) stopTwoFingers();
+        };
         // Where the pointer is let go, read before the drag ends (capture on
         // the window runs ahead of the drag library's own listeners), so a
         // fast flick out of the panels still counts as outside.
         const release = (event: MouseEvent | TouchEvent) => {
           if (!live.current) return;
-          // A finger lifted while another is still down: the place left is
-          // not the dragging finger's, so the drag saves nothing (as on the
-          // phone, where two fingers end a drag).
+          // A finger lifted while another is still down: whichever it was,
+          // two fingers were down, so the drag saves nothing.
           if (
             typeof TouchEvent !== "undefined" &&
             event instanceof TouchEvent &&
             event.touches.length > 0
           ) {
-            live.current.halted = true;
-            live.current.ids = [...live.current.base];
-            setOrder(null);
-            setHalted(true);
+            stopTwoFingers();
             return;
           }
           const point = getEventCoordinates(event);
@@ -350,12 +358,14 @@ export default function ViewGrid({
         window.addEventListener("scroll", scrolled, true);
         window.addEventListener("mouseup", release, true);
         window.addEventListener("touchend", release, true);
+        window.addEventListener("touchstart", touched, true);
         stopTracking.current = () => {
           window.removeEventListener("mousemove", track);
           window.removeEventListener("touchmove", track);
           window.removeEventListener("scroll", scrolled, true);
           window.removeEventListener("mouseup", release, true);
           window.removeEventListener("touchend", release, true);
+          window.removeEventListener("touchstart", touched, true);
           if (frame) cancelAnimationFrame(frame);
         };
       }}
