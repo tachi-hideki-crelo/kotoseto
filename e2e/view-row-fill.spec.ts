@@ -203,8 +203,8 @@ test("views sharing a row stay even and settle at other widths", async ({
           (node as HTMLElement).style.getPropertyValue("--view-fill"),
         ),
       );
-  // Three across, narrower three across, then two across with the calendar
-  // below, and back.
+  // From 1600px (three across): 1300px, still three across but narrower;
+  // 1000px, two across with the calendar alone below; then 1600px again.
   for (const width of [1300, 1000, 1600]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect.poll(sharedRows).toBeGreaterThan(0);
