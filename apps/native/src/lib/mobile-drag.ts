@@ -148,3 +148,45 @@ export function dragScrollStep(point: DragPoint, viewport: DragRect) {
 export function nextPageScrollHolds(count: number, held: boolean) {
   return Math.max(0, count + (held ? 1 : -1));
 }
+
+// The rectangle around all the given rectangles.
+export function rectAround(rects: readonly DragRect[]): DragRect | undefined {
+  if (!rects.length) return undefined;
+  const left = Math.min(...rects.map((rect) => rect.x));
+  const top = Math.min(...rects.map((rect) => rect.y));
+  const right = Math.max(...rects.map((rect) => rect.x + rect.width));
+  const bottom = Math.max(...rects.map((rect) => rect.y + rect.height));
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+export function unionRect(
+  a: DragRect | undefined,
+  b: DragRect | undefined,
+): DragRect | undefined {
+  if (!a || !b) return a ?? b;
+  return rectAround([a, b]);
+}
+
+// Within the list, with some room around it for a finger.
+export function nearRect(rect: DragRect, point: DragPoint, margin = 20) {
+  return (
+    point.x >= rect.x - margin &&
+    point.x <= rect.x + rect.width + margin &&
+    point.y >= rect.y - margin &&
+    point.y <= rect.y + rect.height + margin
+  );
+}
+
+// The order a live reorder keeps when let go at `point`: out of the list's
+// area the item goes back to where it was.
+export function liveReleaseOrder(
+  live: { base: readonly string[]; ids: readonly string[]; area?: DragRect },
+  point: DragPoint,
+): readonly string[] {
+  return live.area && !nearRect(live.area, point) ? live.base : live.ids;
+}
+
+// A place measured at scroll offset `at`, moved to where it is at `offset`.
+export function rectAtScroll(rect: DragRect, at: number, offset: number) {
+  return { ...rect, y: rect.y - (offset - at) };
+}

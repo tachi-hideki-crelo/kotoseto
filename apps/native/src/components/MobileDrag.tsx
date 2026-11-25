@@ -39,9 +39,14 @@ import {
   dragTargetAt,
   LIVE_MOVE_MS,
   LONG_PRESS_MS,
+  liveReleaseOrder,
   measureDragRect,
   movedEnough,
+  nearRect,
   nextPageScrollHolds,
+  rectAround,
+  rectAtScroll,
+  unionRect,
 } from "../lib/mobile-drag";
 import { useAppColors } from "../lib/theme";
 
@@ -173,9 +178,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       const live = current.live;
       const showHint = () => {
         // Out of the list, letting go puts the item back.
-        const idle =
-          sameOrder(live.ids, live.base) ||
-          Boolean(live.area && !nearRect(live.area, current.point));
+        const idle = sameOrder(
+          liveReleaseOrder(live, current.point),
+          live.base,
+        );
         setHover((previous) =>
           previous?.live && previous.idle === idle
             ? previous
@@ -248,12 +254,15 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
               const offset = scrollControl.current?.offset ?? 0;
               current.targets = measured.flat().map(({ at, ...target }) => ({
                 ...target,
-                rect: { ...target.rect, y: target.rect.y - (offset - at) },
+                rect: rectAtScroll(target.rect, at, offset),
               }));
               // A grid whose rows change height with the order: the list may
               // now reach further. The area only grows, so its edge cannot
               // flip the order back and forth.
-              live.area = unionRect(live.area, spanOf(current.targets));
+              live.area = unionRect(
+                live.area,
+                rectAround(current.targets.map((target) => target.rect)),
+              );
             })
             // A failed measure keeps the places it had; the drag goes on.
             .catch(() => {})
@@ -301,11 +310,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       // Let go out of the list, even while it was still being measured after
       // a move: the order goes back to where it was.
       const live = current?.live;
-      const liveIds = !live
-        ? undefined
-        : live.area && current && !nearRect(live.area, current.point)
-          ? live.base
-          : live.ids;
+      const liveIds =
+        live && current ? liveReleaseOrder(live, current.point) : undefined;
       if (
         !commit ||
         !current?.ready ||
@@ -396,7 +402,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       ]).then(([rootRect, sourceRect, measuredTargets]) => {
         if (session.current !== current) return;
         current.targets = measuredTargets;
-        if (current.live) current.live.area = spanOf(measuredTargets);
+        if (current.live)
+          current.live.area = rectAround(
+            measuredTargets.map((target) => target.rect),
+          );
         current.ready = true;
         setPreview({
           label: item.label,
@@ -572,42 +581,6 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         </PageScrollHoldContext.Provider>
       </DragActiveContext.Provider>
     </DragContext.Provider>
-  );
-}
-
-// The rectangle around all the items of a list.
-function spanOf(targets: readonly DragTarget[]): DragRect | undefined {
-  if (!targets.length) return undefined;
-  const left = Math.min(...targets.map((target) => target.rect.x));
-  const top = Math.min(...targets.map((target) => target.rect.y));
-  const right = Math.max(
-    ...targets.map((target) => target.rect.x + target.rect.width),
-  );
-  const bottom = Math.max(
-    ...targets.map((target) => target.rect.y + target.rect.height),
-  );
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
-
-function unionRect(
-  a: DragRect | undefined,
-  b: DragRect | undefined,
-): DragRect | undefined {
-  if (!a || !b) return a ?? b;
-  const left = Math.min(a.x, b.x);
-  const top = Math.min(a.y, b.y);
-  const right = Math.max(a.x + a.width, b.x + b.width);
-  const bottom = Math.max(a.y + a.height, b.y + b.height);
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
-
-// Within the list, with some room around it for a finger.
-function nearRect(rect: DragRect, point: DragPoint, margin = 20) {
-  return (
-    point.x >= rect.x - margin &&
-    point.x <= rect.x + rect.width + margin &&
-    point.y >= rect.y - margin &&
-    point.y <= rect.y + rect.height + margin
   );
 }
 

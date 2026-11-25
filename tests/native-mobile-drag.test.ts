@@ -9,10 +9,15 @@ import {
   dragHoverLabel,
   dragScrollStep,
   dragTargetAt,
+  liveReleaseOrder,
   measureDragRect,
   movedEnough,
+  nearRect,
   nextPageScrollHolds,
+  rectAround,
+  rectAtScroll,
   reorderByTarget,
+  unionRect,
 } from "../apps/native/src/lib/mobile-drag";
 
 const item: DragItem = {
@@ -229,5 +234,59 @@ describe("drop preview while dragging", () => {
     expect(home).toContain("reorder={{ grid: true }}");
     expect(home).toContain('useDragOrder(\n    "view",');
     expect(home).toContain('useDragOrder(\n    "summary",');
+  });
+});
+
+describe("live reorder area on the phone", () => {
+  const area = { x: 0, y: 100, width: 300, height: 400 };
+
+  it("spans the items and only grows", () => {
+    expect(rectAround([])).toBeUndefined();
+    expect(
+      rectAround([
+        { x: 0, y: 100, width: 140, height: 80 },
+        { x: 160, y: 100, width: 140, height: 120 },
+        { x: 0, y: 230, width: 140, height: 80 },
+      ]),
+    ).toEqual({ x: 0, y: 100, width: 300, height: 210 });
+    expect(unionRect(undefined, area)).toEqual(area);
+    expect(unionRect(area, undefined)).toEqual(area);
+    // A 2-column grid that got taller reaches further; a shorter one keeps
+    // the area it had.
+    expect(unionRect(area, { x: 0, y: 100, width: 300, height: 450 })).toEqual({
+      x: 0,
+      y: 100,
+      width: 300,
+      height: 450,
+    });
+    expect(unionRect(area, { x: 0, y: 100, width: 300, height: 300 })).toEqual(
+      area,
+    );
+  });
+
+  it("counts a finger just around the list as inside", () => {
+    expect(nearRect(area, { x: 150, y: 300 })).toBe(true);
+    expect(nearRect(area, { x: -20, y: 80 })).toBe(true);
+    expect(nearRect(area, { x: 150, y: 520 })).toBe(true);
+    expect(nearRect(area, { x: 150, y: 521 })).toBe(false);
+    expect(nearRect(area, { x: 321, y: 300 })).toBe(false);
+  });
+
+  it("keeps the order on screen inside the list and the old one outside", () => {
+    const live = { base: ["a", "b", "c"], ids: ["b", "a", "c"], area };
+    expect(liveReleaseOrder(live, { x: 150, y: 300 })).toEqual(["b", "a", "c"]);
+    // Out of the list, even while the list was still being measured.
+    expect(liveReleaseOrder(live, { x: 150, y: 700 })).toEqual(["a", "b", "c"]);
+    // Not measured yet: the order on screen.
+    expect(
+      liveReleaseOrder({ base: live.base, ids: live.ids }, { x: 0, y: 9999 }),
+    ).toEqual(["b", "a", "c"]);
+  });
+
+  it("moves a place measured earlier by the scroll since", () => {
+    const rect = { x: 0, y: 200, width: 300, height: 80 };
+    expect(rectAtScroll(rect, 40, 40)).toEqual(rect);
+    expect(rectAtScroll(rect, 40, 100)).toEqual({ ...rect, y: 140 });
+    expect(rectAtScroll(rect, 100, 40)).toEqual({ ...rect, y: 260 });
   });
 });
