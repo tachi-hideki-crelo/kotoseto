@@ -166,10 +166,13 @@ export default function ViewGrid({
   const followRef = useRef(follow);
   followRef.current = follow;
   // The panels have moved to the new order: follow the pointer from there.
+  // On the next frame, never inside this update, so a change of order can
+  // never chain into another one within the same render.
   useLayoutEffect(() => {
     if (!live.current?.rendering) return;
     live.current.rendering = false;
-    followRef.current();
+    const frame = requestAnimationFrame(() => followRef.current());
+    return () => cancelAnimationFrame(frame);
   }, [order]);
   // Leaving the page mid-drag still takes the pointer listeners away.
   useEffect(() => () => stopTracking.current?.(), []);
