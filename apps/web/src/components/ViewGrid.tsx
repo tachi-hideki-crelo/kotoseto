@@ -315,8 +315,20 @@ export default function ViewGrid({
         // the window runs ahead of the drag library's own listeners), so a
         // fast flick out of the panels still counts as outside.
         const release = (event: MouseEvent | TouchEvent) => {
+          if (!live.current) return;
+          // A finger lifted while another is still down: the place left is
+          // not the dragging finger's, so the drag saves nothing (as on the
+          // phone, where two fingers end a drag).
+          if (
+            typeof TouchEvent !== "undefined" &&
+            event instanceof TouchEvent &&
+            event.touches.length > 0
+          ) {
+            live.current.halted = true;
+            return;
+          }
           const point = getEventCoordinates(event);
-          if (point && live.current) live.current.point = point;
+          if (point) live.current.point = point;
         };
         window.addEventListener("mousemove", track);
         window.addEventListener("touchmove", track, { passive: true });
