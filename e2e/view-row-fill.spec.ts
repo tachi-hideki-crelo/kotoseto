@@ -38,9 +38,12 @@ async function box(page: Page, selector: string) {
   return found;
 }
 
-let original: Layout;
+// The layout before this test, read first in beforeEach: unset when even
+// that failed, so there is nothing to put back.
+let original: Layout | undefined;
 const taskIds: string[] = [];
 test.beforeEach(async ({ page }) => {
+  original = undefined;
   original = (await client().snapshot()).layout;
   for (let index = 0; index < 12; index++)
     taskIds.push(
@@ -87,7 +90,9 @@ test.afterEach(async () => {
       });
     }),
   ]);
-  const restored = await Promise.allSettled([saveLayout(original)]);
+  const layout = original;
+  original = undefined;
+  const restored = await Promise.allSettled(layout ? [saveLayout(layout)] : []);
   const failed = [...results, ...restored].find(
     (result) => result.status === "rejected",
   );
