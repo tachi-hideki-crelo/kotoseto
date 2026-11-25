@@ -52,7 +52,11 @@ function naturalHeight(panel: HTMLElement) {
   // The lowest edge of its children, each with its own bottom margin. A
   // margin between children sits above the next one, so only the last one's
   // can reach lower.
-  let bottom = box.top;
+  // With no child in the flow, the content ends where the padding starts.
+  let bottom =
+    box.top +
+    (Number.parseFloat(style.borderTopWidth) || 0) +
+    (Number.parseFloat(style.paddingTop) || 0);
   for (const child of panel.children) {
     if (!(child instanceof HTMLElement)) continue;
     const childStyle = getComputedStyle(child);

@@ -166,32 +166,35 @@ test("views sharing a row stay even and settle at other widths", async ({
   await expect(
     page.locator(`${list} .task-row`).filter({ hasText: "行の高さの確認" }),
   ).toHaveCount(12, { timeout: 10_000 });
-  // The tallest gap between heights of views that share a row.
-  const unevenRows = () =>
-    page.locator(".views-grid > .view-panel").evaluateAll((nodes) => {
-      const rows = new Map<number, number[]>();
-      for (const node of nodes) {
-        const rect = node.getBoundingClientRect();
-        const top = Math.round(rect.top);
-        rows.set(top, [...(rows.get(top) ?? []), rect.height]);
-      }
-      return Math.max(
-        0,
-        ...[...rows.values()]
-          .filter((heights) => heights.length > 1)
-          .map((heights) => Math.max(...heights) - Math.min(...heights)),
-      );
-    });
-  const sharedRows = () =>
-    page
+  // The views' heights by row, grouped as the page groups them: from the
+  // top down, one starting less than 2px below the one before shares its row.
+  const rows = async () => {
+    const panels = await page
       .locator(".views-grid > .view-panel")
-      .evaluateAll(
-        (nodes) =>
-          nodes.length -
-          new Set(
-            nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
-          ).size,
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { top: rect.top, height: rect.height };
+        }),
       );
+    const grouped: number[][] = [];
+    let last = Number.NEGATIVE_INFINITY;
+    for (const panel of panels.sort((a, b) => a.top - b.top)) {
+      if (panel.top - last >= 2) grouped.push([]);
+      grouped.at(-1)?.push(panel.height);
+      last = panel.top;
+    }
+    return grouped.filter((heights) => heights.length > 1);
+  };
+  // The tallest gap between heights of views that share a row.
+  const unevenRows = async () =>
+    Math.max(
+      0,
+      ...(await rows()).map(
+        (heights) => Math.max(...heights) - Math.min(...heights),
+      ),
+    );
+  const sharedRows = async () => (await rows()).length;
   const fills = () =>
     page
       .locator(".views-grid > .view-panel")
