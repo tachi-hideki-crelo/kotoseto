@@ -300,8 +300,24 @@ export default function ViewGrid({
             followRef.current();
           });
         };
+        // The finger that started the drag: another one put down meanwhile
+        // does not move the order.
+        const finger =
+          typeof TouchEvent !== "undefined" &&
+          activatorEvent instanceof TouchEvent
+            ? activatorEvent.changedTouches[0]?.identifier
+            : undefined;
         const track = (event: MouseEvent | TouchEvent) => {
-          const point = getEventCoordinates(event);
+          const touch =
+            finger === undefined || !("touches" in event)
+              ? undefined
+              : Array.from(event.touches).find(
+                  (item) => item.identifier === finger,
+                );
+          if (finger !== undefined && "touches" in event && !touch) return;
+          const point = touch
+            ? { x: touch.clientX, y: touch.clientY }
+            : getEventCoordinates(event);
           if (!point || !live.current) return;
           live.current.point = point;
           later();
@@ -323,6 +339,7 @@ export default function ViewGrid({
             live.current.halted = true;
             live.current.ids = [...live.current.base];
             setOrder(null);
+            setHalted(true);
             return;
           }
           const point = getEventCoordinates(event);

@@ -155,8 +155,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const [hover, setHover] = useState<DragHover | null>(null);
   const [liveOrder, setLiveOrder] = useState<LiveOrder | null>(null);
   const updateLater = useRef(() => {});
-  // Ends a live reorder whose list gained or lost items on another device.
-  const stopChanged = useRef(() => {});
+  // Ends a live reorder whose list gained or lost items on another device
+  // (said so), or whose list went away with its screen (nothing to say).
+  const stopChanged = useRef((_listGone: boolean) => {});
   // Several controls may hold the page at once; it scrolls again when all let go.
   const [pageScrollHolds, setPageScrollHolds] = useState(0);
   const holdPageScroll = useCallback(
@@ -204,7 +205,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         orderKey(current.item.kind, current.item.scope),
       );
       if (!group || !sameMembers(group.ids(), live.base)) {
-        stopChanged.current();
+        stopChanged.current(!group);
         return;
       }
       // Out of the list, letting go changes nothing: the order goes back at
@@ -408,9 +409,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     },
     [cancel, finish],
   );
-  stopChanged.current = () => {
+  stopChanged.current = (listGone) => {
     finish(false);
-    Alert.alert(LIVE_REORDER_CHANGED.title, LIVE_REORDER_CHANGED.message);
+    if (!listGone)
+      Alert.alert(LIVE_REORDER_CHANGED.title, LIVE_REORDER_CHANGED.message);
   };
   // Editing turned off mid-drag (offline, another save): a list already
   // showing a new order says why it went back.
