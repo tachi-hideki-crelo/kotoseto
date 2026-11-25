@@ -1,4 +1,9 @@
-import { liveDropIndex, orderWithItemAt, sameOrder } from "@taskroom/shared";
+import {
+  liveDropIndex,
+  orderWithItemAt,
+  sameMembers,
+  sameOrder,
+} from "@taskroom/shared";
 import {
   createContext,
   type PropsWithChildren,
@@ -44,7 +49,6 @@ import {
   nextPageScrollHolds,
   rectAround,
   rectAtScroll,
-  sameMembers,
   unionRect,
 } from "../lib/mobile-drag";
 import { useAppColors } from "../lib/theme";
@@ -682,7 +686,7 @@ export function useDragOrder<T extends string>(
   return live &&
     live.kind === kind &&
     live.scope === scope &&
-    sameOrder([...live.ids].sort(), [...ids].sort())
+    sameMembers(live.ids, ids)
     ? (live.ids as T[])
     : ids;
 }

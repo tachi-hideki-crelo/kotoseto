@@ -17,6 +17,7 @@ import {
   liveDropIndex,
   orderWithItemAt,
   reorderMove,
+  sameMembers,
   sameOrder,
   type ViewConfig,
 } from "@taskroom/shared";
@@ -60,11 +61,6 @@ interface LiveDrag {
   columns: number;
   // Editing turned off during the drag: the saved order stays on screen.
   halted?: boolean;
-}
-
-// The same views, in any order.
-function sameMembers(a: readonly string[], b: readonly string[]) {
-  return sameOrder([...a].sort(), [...b].sort());
 }
 
 const CHANGED_MESSAGE =

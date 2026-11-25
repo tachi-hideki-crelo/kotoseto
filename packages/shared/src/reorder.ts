@@ -55,6 +55,11 @@ export function sameOrder(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
+// The same items, in any order: nothing was added or removed.
+export function sameMembers(a: readonly string[], b: readonly string[]) {
+  return sameOrder([...a].sort(), [...b].sort());
+}
+
 // The move that turns `before` into `after` when only `id` changed place,
 // named by its new neighbour. Null when nothing moved.
 export function reorderMove(

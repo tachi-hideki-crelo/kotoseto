@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { DEFAULT_LAYOUT } from "@taskroom/shared";
+import { DEFAULT_LAYOUT, sameMembers } from "@taskroom/shared";
 import { describe, expect, it } from "vitest";
 import {
   applyLayoutMove,
@@ -18,7 +18,6 @@ import {
   rectAround,
   rectAtScroll,
   reorderByTarget,
-  sameMembers,
   unionRect,
 } from "../apps/native/src/lib/mobile-drag";
 
