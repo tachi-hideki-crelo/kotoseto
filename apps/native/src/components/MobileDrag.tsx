@@ -271,7 +271,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       if (
         !commit ||
         !current?.ready ||
-        !movedEnough(current.start, current.point)
+        // A list scrolled under a still finger has still moved the item.
+        (!movedEnough(current.start, current.point) &&
+          !(current.live && !sameOrder(current.live.ids, current.live.base)))
       )
         return;
       if (current.live) {
