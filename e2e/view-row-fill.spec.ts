@@ -74,16 +74,24 @@ test.beforeEach(async ({ page }) => {
   ]);
   await page.clock.install({ time: new Date("2026-11-10T03:00:00Z") });
 });
+// Every task is deleted and the layout put back, even when one step fails:
+// the other specs share this data.
 test.afterEach(async () => {
-  for (const id of taskIds.splice(0)) {
-    const { task } = await client().tasks.get({ id });
-    await client().tasks.delete({
-      id,
-      version: task.version,
-      operationId: crypto.randomUUID(),
-    });
-  }
-  await saveLayout(original);
+  const results = await Promise.allSettled([
+    ...taskIds.splice(0).map(async (id) => {
+      const { task } = await client().tasks.get({ id });
+      await client().tasks.delete({
+        id,
+        version: task.version,
+        operationId: crypto.randomUUID(),
+      });
+    }),
+  ]);
+  const restored = await Promise.allSettled([saveLayout(original)]);
+  const failed = [...results, ...restored].find(
+    (result) => result.status === "rejected",
+  );
+  if (failed?.status === "rejected") throw failed.reason;
 });
 
 test("views in a row share its height, and a shorter list shows more tasks at the same height each", async ({

@@ -17,6 +17,7 @@ import {
   nextPeekRendered,
   offsetForThumbDrag,
   PEEK_RENDER_STEP,
+  peekWindowMeasured,
   thumbHeight,
   thumbOffset,
 } from "../lib/view-limit";
@@ -59,7 +60,8 @@ export function ScrollPeek({
   const holding = useRef(false);
   // 同じ中身の高さで onNearEnd を何度も呼ばないように、呼んだときの高さを覚える。
   const nearEndFor = useRef(-1);
-  // 広げた窓の、実際の高さ。
+  // 窓の、実際の高さ。広げていない間も測るので、広げ直して大きさが変わらない
+  // （onLayout が来ない）ときも、今の高さを使える。
   const [frameHeight, setFrameHeight] = useState<number>();
   const fills = fill && enabled && height !== undefined;
   const windowHeight = enabled
@@ -75,7 +77,11 @@ export function ScrollPeek({
     [offset],
   );
   const max = maxScrollOffset(windowHeight, contentHeight);
-  const scrollable = enabled && height !== undefined && max > 0;
+  // 広げる窓は、測り終えるまでツマミを出さない（余白だけ取っておく）。
+  const scrollable =
+    enabled &&
+    peekWindowMeasured(height, fills, frameHeight) !== undefined &&
+    max > 0;
   // 中身が減ったり窓を外したりしたら、はみ出した位置に残らないように戻す。
   useEffect(() => {
     if (!enabled) scrollTo(0);
@@ -109,13 +115,17 @@ export function ScrollPeek({
   useEffect(() => {
     if (!scrollable) release();
   }, [scrollable, release]);
-  // 広げるのをやめたら、測った高さと続きを頼んだ記録を捨てる（次に広げたときに、
-  // 古い高さを使わず、同じ中身の高さでも続きを頼めるように）。
+  // 広げるのをやめたら、続きを頼んだ記録を捨てる（次に広げたときに、同じ中身の
+  // 高さでも続きを頼めるように）。
   useEffect(() => {
-    if (fills) return;
-    setFrameHeight(undefined);
-    nearEndFor.current = -1;
+    if (!fills) nearEndFor.current = -1;
   }, [fills]);
+  // 窓を外したら、測った高さを捨てる（外している間の高さは中身全体の高さで、窓の
+  // 高さではない）。窓を付け直すと高さが変わるので、測り直しが届く（変わらない
+  // ときは、中身が窓に収まっていて、ツマミは要らない）。
+  useEffect(() => {
+    if (!enabled) setFrameHeight(undefined);
+  }, [enabled]);
   // 広げた窓に、描画した分がすべて収まったら、続きを描画して窓を埋める。
   useEffect(() => {
     if (
@@ -198,7 +208,7 @@ export function ScrollPeek({
             : { height }),
       ]}
       onLayout={
-        fills
+        enabled && height !== undefined
           ? (event) => setFrameHeight(event.nativeEvent.layout.height)
           : undefined
       }

@@ -14,21 +14,24 @@ export interface FillPanel {
 // The room to add to each panel's lists so that it reaches the tallest panel
 // in its row.
 export function rowFills(panels: readonly FillPanel[]): number[] {
-  const rows: { top: number; height: number }[] = [];
-  const rowOf = (top: number) => {
-    let row = rows.find((candidate) => Math.abs(candidate.top - top) < 2);
-    if (!row) {
-      row = { top, height: 0 };
-      rows.push(row);
-    }
-    return row;
-  };
-  for (const panel of panels) {
-    const row = rowOf(panel.top);
-    row.height = Math.max(row.height, panel.natural);
+  // Panels taken from the top down: one starting less than 2px below the
+  // panel before it shares its row, so tops that drift by a fraction of a
+  // pixel from one panel to the next still make one row.
+  const order = panels
+    .map((panel, index) => ({ ...panel, index }))
+    .sort((a, b) => a.top - b.top);
+  const rowOf: number[] = [];
+  const heights: number[] = [];
+  let lastTop = Number.NEGATIVE_INFINITY;
+  for (const panel of order) {
+    if (panel.top - lastTop >= 2) heights.push(0);
+    const row = heights.length - 1;
+    rowOf[panel.index] = row;
+    heights[row] = Math.max(heights[row] ?? 0, panel.natural);
+    lastTop = panel.top;
   }
-  return panels.map((panel) =>
-    Math.max(0, Math.round(rowOf(panel.top).height - panel.natural)),
+  return panels.map((panel, index) =>
+    Math.max(0, Math.round((heights[rowOf[index] ?? 0] ?? 0) - panel.natural)),
   );
 }
 
@@ -46,18 +49,22 @@ function fillOf(panel: HTMLElement) {
 function naturalHeight(panel: HTMLElement) {
   const box = panel.getBoundingClientRect();
   const style = getComputedStyle(panel);
+  let margin = 0;
+  // The lowest child, with its own bottom margin: only that margin keeps the
+  // panel open below it (a margin between children is already in the
+  // place of the next one).
   let bottom = box.top;
   for (const child of panel.children) {
     if (!(child instanceof HTMLElement)) continue;
     const childStyle = getComputedStyle(child);
     if (childStyle.position === "absolute" || childStyle.position === "fixed")
       continue;
-    bottom = Math.max(
-      bottom,
-      child.getBoundingClientRect().bottom +
-        (Number.parseFloat(childStyle.marginBottom) || 0),
-    );
+    const rect = child.getBoundingClientRect();
+    if (rect.bottom < bottom) continue;
+    bottom = rect.bottom;
+    margin = Number.parseFloat(childStyle.marginBottom) || 0;
   }
+  bottom += margin;
   const content =
     bottom -
     box.top +

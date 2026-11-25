@@ -67,6 +67,16 @@ export function thumbOffset(
   return (clamp(offset, max) / max) * travel;
 }
 
+// ツマミを出してよい窓の高さ。余った高さまで広げる窓は、並べて測るまで高さが
+// 決まらない（3 件ぶんの高さで仮に出すと、測った後に消えて一瞬ちらつく）。
+export function peekWindowMeasured(
+  height: number | undefined,
+  fills: boolean,
+  frameHeight: number | undefined,
+) {
+  return fills ? frameHeight : height;
+}
+
 // 余った高さまで広げた窓（ScrollPeek の fill）に、描画した分がすべて収まっていて、
 // 続きを描画して窓を埋めるべきか。同じ中身の高さでは 2 度頼まない。描画し尽くして
 // 中身が増えなくなったら（件数の上限、または高さの無い行）、そこで止まる。

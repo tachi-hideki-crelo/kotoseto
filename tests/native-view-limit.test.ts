@@ -12,6 +12,7 @@ import {
   nextPeekRendered,
   offsetForThumbDrag,
   PEEK_RENDER_STEP,
+  peekWindowMeasured,
   remainingCount,
   thumbHeight,
   thumbOffset,
@@ -91,5 +92,17 @@ describe("a collapsed window grown into its row's spare height", () => {
     let rendered = PEEK_RENDER_STEP;
     for (let step = 0; step < 20; step++) rendered = nextPeekRendered(rendered);
     expect(rendered).toBe(EXPANDED_STEP);
+  });
+});
+
+describe("a window that fills its row shows its knob once measured", () => {
+  it("has no height to scroll in until it is laid out", () => {
+    expect(peekWindowMeasured(120, true, undefined)).toBeUndefined();
+    expect(peekWindowMeasured(120, true, 400)).toBe(400);
+  });
+  it("uses its own height when it does not fill", () => {
+    expect(peekWindowMeasured(120, false, undefined)).toBe(120);
+    expect(peekWindowMeasured(120, false, 400)).toBe(120);
+    expect(peekWindowMeasured(undefined, false, undefined)).toBeUndefined();
   });
 });

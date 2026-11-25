@@ -23,14 +23,30 @@ describe("room added to views that share a row", () => {
     expect(rowFills([])).toEqual([]);
   });
 
-  it("shares a row only within 2px of the same top", () => {
+  it("starts a new row 2px or more below the view before it", () => {
     expect(
       rowFills([
         { top: 0, natural: 300 },
         { top: 1.9, natural: 200 },
+      ]),
+    ).toEqual([0, 100]);
+    expect(
+      rowFills([
+        { top: 0, natural: 300 },
         { top: 2, natural: 100 },
       ]),
-    ).toEqual([0, 100, 0]);
+    ).toEqual([0, 0]);
+  });
+
+  it("keeps tops that drift a little from view to view in one row, in any order", () => {
+    expect(
+      rowFills([
+        { top: 3, natural: 100 },
+        { top: 0, natural: 300 },
+        { top: 1.5, natural: 200 },
+        { top: 400, natural: 50 },
+      ]),
+    ).toEqual([200, 0, 100, 0]);
   });
 
   it("adds nothing to views of the same height", () => {
