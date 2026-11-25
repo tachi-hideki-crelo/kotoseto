@@ -117,7 +117,9 @@ export default function ViewGrid({
   );
   // Only keyboard moves pick a target panel; a pointer drag reorders live.
   const collision: CollisionDetection = (context) => {
-    if (context.pointerCoordinates) return [];
+    // A pointer drag without a starting point (none in practice) falls back
+    // to picking a panel, so it still moves the view.
+    if (context.pointerCoordinates && live.current) return [];
     // Keyboard coordinates select an actual panel, independent of its size.
     let best = Infinity,
       id: string | null = null;
@@ -291,10 +293,11 @@ export default function ViewGrid({
         // being drawn: the view goes back where it was. Read before clear()
         // takes the grid's drag state away.
         const section = grid.current;
-        const ids =
-          current && section && outsidePanels(current, section)
+        const ids = !current
+          ? null
+          : section && outsidePanels(current, section)
             ? current.base
-            : current?.ids;
+            : current.ids;
         clear();
         if (current?.halted) return;
         if (disabled) {
@@ -304,6 +307,8 @@ export default function ViewGrid({
             toast.error(HALTED_MESSAGE);
           return;
         }
+        // A pointer drag saves the order on screen; a keyboard move (no
+        // live order) saves the panel it picked, below.
         if (current && ids) {
           // Saved in the same update that ends the drag, so the panels stay
           // where they are on screen.

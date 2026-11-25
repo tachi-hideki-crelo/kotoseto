@@ -12,7 +12,7 @@
 - Android `0.1.55` / versionCode `56` を、PR #106 のマージ後の main（`87ace21`）にバージョンの更新を足したコミット（`00e7411`）から `eas build --local`（preview、eas-cli 27.7.2）で作成した。`:kotoseto-glance:testReleaseUnitTest` を含むビルドは成功した。署名証明書は配布中の 0.1.54 と同一（SHA-256 `e74f6219…375d`）、署名は v2 のみ。`aapt2 dump badging` の出力は、バージョンの行以外 0.1.54 と一致した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソースの一致を確かめた。同梱ソースの `app/task/[id].tsx`・`TaskDraftList.tsx`・`task-draft-route.ts`・`draft-save.ts`・`Notes.tsx`・`note-body-scroll.ts`・`MonthCalendar.tsx`・`ScrollPeek.tsx`・`MobileDrag.tsx`・`mobile-drag.ts` と、shared の `holidays.ts`・`index.ts` がリポジトリと一致し、接続先が本番（`https://kotoseto.com`）で、ローカルの API を含まないことも確かめた。111,466,844 バイト、SHA-256 `7c53f7c7c04c241f20b2f52f7571a6fc64a74b788882b90c97f95d2d3cc869a8`。
 - 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.55-<sha256>.apk` へ登録し、取得し直したファイルの SHA-256 とサイズが一致することを確かめた。配布情報は `scripts/create-native-release.mjs` で作った。`ANDROID_RELEASE` の切り替えは、この PR のマージ後の本番公開で行う。
 - PR #107 のマージ後、本番の配布用 URL から取得した APK の SHA-256 と署名証明書が一致することを確かめた。持ち主が Android 実機で 0.1.55 に更新し、下書き・プロジェクトの変更・つまみ・祝日・メモ・ウィジェットへの反映に問題がないことを確かめた（2026-11-25）。ビューのドラッグは、離す前から並びを入れ替える動きに変える（次の版）。
-- 未確認: iOS（未配布）。
+- 未確認: iOS（未配布）。次の版で、スマホのビューと集計カードのライブ並び替え（離す前の入れ替え、一覧の外で離すと元に戻る、ドラッグ中の ↑↓ の無効化、編集できなくなったときの知らせ）を Android 実機で確かめる。
 
 ## Android 0.1.54: ビューを 3 件にしまい、ツマミで続きを見る・広い画面でボードの列を横並び（2026-11-13。配布済み、実機で確認済み）
 

@@ -345,15 +345,21 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   // Letting go where the finger leaves the screen, which may be past the last
   // move reported (a fast flick out of the list).
   const release = useCallback(
-    (touch: { pageX?: number; pageY?: number }) => {
+    (touch: { pageX?: number; pageY?: number; touches?: unknown[] }) => {
       const current = session.current;
       // A plain tap anywhere on the page: no drag to end.
       if (!current) return;
+      // A finger lifted while another is still down: it may not be the one
+      // dragging, so its place says nothing. Two fingers end a drag anyway.
+      if (touch.touches?.length) {
+        cancel();
+        return;
+      }
       if (Number.isFinite(touch.pageX) && Number.isFinite(touch.pageY))
         current.point = { x: touch.pageX as number, y: touch.pageY as number };
       finish(true);
     },
-    [finish],
+    [cancel, finish],
   );
   // Editing turned off mid-drag (offline, another save): a list already
   // showing a new order says why it went back.
