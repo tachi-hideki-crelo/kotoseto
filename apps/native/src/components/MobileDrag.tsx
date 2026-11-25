@@ -368,7 +368,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         // update that ends the drag, so the list never jumps back.
         const move = liveMove;
         // The list decides whether it can save now (and says so if not).
-        if (move && group) group.onCommit(move);
+        if (move) group.onCommit(move);
         return;
       }
       const target = targetAt(current);

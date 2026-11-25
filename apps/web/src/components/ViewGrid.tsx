@@ -321,6 +321,8 @@ export default function ViewGrid({
             event.touches.length > 0
           ) {
             live.current.halted = true;
+            live.current.ids = [...live.current.base];
+            setOrder(null);
             return;
           }
           const point = getEventCoordinates(event);
