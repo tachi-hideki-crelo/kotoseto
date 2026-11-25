@@ -401,6 +401,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       pageY?: number;
       identifier?: unknown;
       touches?: readonly { identifier?: unknown }[];
+      changedTouches?: readonly { identifier?: unknown }[];
     }) => {
       const current = session.current;
       // A plain tap anywhere on the page: no drag to end.
@@ -408,9 +409,14 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       // A finger lifted while another is still down: it may not be the one
       // dragging, so its place says nothing. Two fingers end a drag anyway.
       // The lifted finger itself never counts, whether or not the platform
-      // still lists it.
+      // still lists it, and whether it names it as the event or among the
+      // fingers that changed.
+      const lifted = new Set([
+        touch.identifier,
+        ...(touch.changedTouches ?? []).map((item) => item.identifier),
+      ]);
       const others = (touch.touches ?? []).filter(
-        (other) => other.identifier !== touch.identifier,
+        (other) => !lifted.has(other.identifier),
       );
       if (others.length) {
         cancel();

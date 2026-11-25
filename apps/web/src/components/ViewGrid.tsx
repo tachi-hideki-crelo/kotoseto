@@ -306,6 +306,15 @@ export default function ViewGrid({
             followRef.current();
           });
         };
+        // A second finger on the page stops the reorder at once, as on the
+        // phone: the views go back and letting go saves nothing.
+        const stopTwoFingers = () => {
+          if (!live.current || live.current.halted) return;
+          live.current.halted = true;
+          live.current.ids = [...live.current.base];
+          setOrder(null);
+          setHalted(true);
+        };
         // Only the kind of input that started the drag moves it: a mouse on
         // a touch screen laptop does not move a touch drag, nor the reverse.
         const isTouch = (event: Event): event is TouchEvent =>
@@ -318,6 +327,12 @@ export default function ViewGrid({
           : undefined;
         const track = (event: MouseEvent | TouchEvent) => {
           if (isTouch(event) !== byTouch) return;
+          // Two fingers already down when the drag began, or put down
+          // since: the reorder stops, as on the phone.
+          if (isTouch(event) && event.touches.length > 1) {
+            stopTwoFingers();
+            return;
+          }
           const touch =
             finger === undefined || !isTouch(event)
               ? undefined
@@ -333,15 +348,6 @@ export default function ViewGrid({
           later();
         };
         const scrolled = later;
-        // A second finger on the page stops the reorder at once, as on the
-        // phone: the views go back and letting go saves nothing.
-        const stopTwoFingers = () => {
-          if (!live.current || live.current.halted) return;
-          live.current.halted = true;
-          live.current.ids = [...live.current.base];
-          setOrder(null);
-          setHalted(true);
-        };
         const touched = (event: TouchEvent) => {
           if (byTouch && event.touches.length > 1) stopTwoFingers();
         };
