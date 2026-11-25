@@ -156,10 +156,9 @@ test("views sharing a row stay even and settle at other widths", async ({
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
+  const list = '[data-view-id="view-list"]';
   await expect(
-    page
-      .locator('[data-view-id="view-list"] .task-row')
-      .filter({ hasText: "行の高さの確認" }),
+    page.locator(`${list} .task-row`).filter({ hasText: "行の高さの確認" }),
   ).toHaveCount(12, { timeout: 10_000 });
   // The tallest gap between heights of views that share a row.
   const unevenRows = () =>
@@ -201,6 +200,16 @@ test("views sharing a row stay even and settle at other widths", async ({
     await page.setViewportSize({ width, height: 1000 });
     await expect.poll(sharedRows).toBeGreaterThan(0);
     await expect.poll(unevenRows).toBeLessThanOrEqual(1);
+    // Stretched views always look even: wait for the list (the shortest,
+    // with tasks past its own limit) to be given its room for this width,
+    // reaching down to its panel's bottom.
+    await expect
+      .poll(async () => {
+        const panel = await box(page, list);
+        const table = await box(page, `${list} .task-table`);
+        return Math.abs(panel.y + panel.height - (table.y + table.height));
+      })
+      .toBeLessThan(3);
     const settled = await fills();
     for (let check = 0; check < 5; check++) {
       await page.waitForTimeout(100);

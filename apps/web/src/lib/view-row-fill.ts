@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 // Views side by side share their row's height. A view shorter than its row
 // shows more of its tasks there (its scrolling list grows; each task keeps
@@ -121,37 +121,71 @@ function plannedFills(grid: HTMLElement) {
 // and going, text wrapping at the edge) rather than the page changing.
 export const FILL_FLIP_MS = 250;
 
+export interface FillCheck {
+  write: boolean;
+  // Look again after this long: a change back held as a flip may be the page
+  // changing back after all, and nothing else may come to show it.
+  retryAfter?: number;
+}
+
 // Stops the room flipping between two answers when giving it changes what it
 // is measured from: going back to the room of two changes ago, straight
-// after a change, is skipped. Later changes back (the page resized back) are
-// kept.
+// after a change, is held, and looked at once more after FILL_FLIP_MS (the
+// page resized straight back is followed then). Held again on that second
+// look, it is a flip: the room stays as it is until the page changes.
 export function fillFlipGuard() {
   let before: string | undefined;
   let now: string | undefined;
   let at = Number.NEGATIVE_INFINITY;
-  return (next: string, time: number) => {
-    if (next === now) return false;
-    if (next === before && time - at < FILL_FLIP_MS) return false;
+  // A second look is already on its way, or was had, since the last change
+  // the page itself made.
+  let retried = false;
+  return (next: string, time: number, retry = false): FillCheck => {
+    if (next === now) return { write: false };
+    if (next === before && time - at < FILL_FLIP_MS) {
+      if (retried) return { write: false };
+      retried = true;
+      return { write: false, retryAfter: FILL_FLIP_MS };
+    }
     before = now;
     now = next;
     at = time;
-    return true;
+    // Only a change the page made (not the second look) allows another.
+    if (!retry) retried = false;
+    return { write: true };
   };
 }
 
 // Keeps the room in step as panels, their tasks and the page width change.
 export function useRowFill(grid: { current: HTMLElement | null }) {
+  // The grid element itself, picked up again after every render: a grid
+  // drawn anew (a remount) gets watched in place of the old one.
+  const [section, setSection] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (grid.current !== section) setSection(grid.current);
+  });
   useEffect(() => {
-    const section = grid.current;
     if (!section) return;
     let frame = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    // The run is the second look at a change held as a flip.
+    let retrying = false;
     const allowed = fillFlipGuard();
     const fillRows = () => {
       const planned = plannedFills(section);
       const key = planned
         .map(({ panel, value }) => `${panel.dataset.viewId ?? ""}=${value}`)
         .join(" ");
-      if (!allowed(key, performance.now())) return;
+      const check = allowed(key, performance.now(), retrying);
+      retrying = false;
+      if (check.retryAfter !== undefined) {
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => {
+          retrying = true;
+          schedule();
+        }, check.retryAfter);
+      }
+      if (!check.write) return;
       for (const { panel, value } of planned) {
         if (value === panel.style.getPropertyValue(FILL_VAR)) continue;
         if (value) panel.style.setProperty(FILL_VAR, value);
@@ -196,8 +230,9 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
     schedule();
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(retryTimer);
       sizes.disconnect();
       changes.disconnect();
     };
-  }, [grid]);
+  }, [section]);
 }

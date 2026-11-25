@@ -64,21 +64,47 @@ describe("room added to views that share a row", () => {
 });
 
 describe("room that would flip back and forth", () => {
-  it("skips going straight back to the room before the last change", () => {
+  const write = { write: false };
+  it("holds going straight back to the room before the last change, and looks once more later", () => {
     const allowed = fillFlipGuard();
-    expect(allowed("a", 0)).toBe(true);
-    expect(allowed("b", 10)).toBe(true);
+    expect(allowed("a", 0)).toEqual({ write: true });
+    expect(allowed("b", 10)).toEqual({ write: true });
     // Giving "b" changed what it is measured from, and "a" comes back.
-    expect(allowed("a", 20)).toBe(false);
-    expect(allowed("a", 30)).toBe(false);
+    expect(allowed("a", 20)).toEqual({
+      write: false,
+      retryAfter: FILL_FLIP_MS,
+    });
+    // One second look is on its way already.
+    expect(allowed("a", 30)).toEqual(write);
     // Nothing new to write.
-    expect(allowed("b", 40)).toBe(false);
+    expect(allowed("b", 40)).toEqual(write);
   });
-  it("still follows the page changing back later, or to anything new", () => {
+  it("follows the page changing straight back on the second look", () => {
     const allowed = fillFlipGuard();
-    expect(allowed("a", 0)).toBe(true);
-    expect(allowed("b", 10)).toBe(true);
-    expect(allowed("a", 10 + FILL_FLIP_MS)).toBe(true);
-    expect(allowed("c", 10 + FILL_FLIP_MS + 1)).toBe(true);
+    allowed("a", 0);
+    allowed("b", 10);
+    allowed("a", 20);
+    expect(allowed("a", 20 + FILL_FLIP_MS, true)).toEqual({ write: true });
+  });
+  it("stays put once the second look flips back again", () => {
+    const allowed = fillFlipGuard();
+    allowed("a", 0);
+    allowed("b", 10);
+    allowed("a", 20);
+    allowed("a", 20 + FILL_FLIP_MS, true);
+    // "a" brought "b" back: a flip, held with no further look.
+    expect(allowed("b", 30 + FILL_FLIP_MS)).toEqual(write);
+  });
+  it("looks again after a change the page made", () => {
+    const allowed = fillFlipGuard();
+    allowed("a", 0);
+    allowed("b", 10);
+    allowed("a", 20);
+    allowed("a", 20 + FILL_FLIP_MS, true);
+    expect(allowed("c", 1000)).toEqual({ write: true });
+    expect(allowed("a", 1010)).toEqual({
+      write: false,
+      retryAfter: FILL_FLIP_MS,
+    });
   });
 });
