@@ -11,6 +11,7 @@ import { type AppColors, useThemedStyles } from "../lib/theme";
 import {
   COLLAPSED_LIMIT,
   canPeekScroll,
+  fillNeedsMore,
   maxScrollOffset,
   nearScrollEnd,
   nextPeekRendered,
@@ -114,8 +115,10 @@ export function ScrollPeek({
   }, [fills]);
   // 広げた窓に、描画した分がすべて収まったら、続きを描画して窓を埋める。
   useEffect(() => {
-    if (!fills || frameHeight === undefined || contentHeight <= 0) return;
-    if (frameHeight < contentHeight - 1 || nearEndFor.current === contentHeight)
+    if (
+      !fills ||
+      !fillNeedsMore(frameHeight, contentHeight, nearEndFor.current)
+    )
       return;
     nearEndFor.current = contentHeight;
     latest.current.onNearEnd?.();

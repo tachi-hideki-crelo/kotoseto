@@ -67,6 +67,22 @@ export function thumbOffset(
   return (clamp(offset, max) / max) * travel;
 }
 
+// 余った高さまで広げた窓（ScrollPeek の fill）に、描画した分がすべて収まっていて、
+// 続きを描画して窓を埋めるべきか。同じ中身の高さでは 2 度頼まない。描画し尽くして
+// 中身が増えなくなったら（件数の上限、または高さの無い行）、そこで止まる。
+export function fillNeedsMore(
+  frameHeight: number | undefined,
+  contentHeight: number,
+  askedAt: number,
+) {
+  return (
+    frameHeight !== undefined &&
+    contentHeight > 0 &&
+    frameHeight >= contentHeight - 1 &&
+    askedAt !== contentHeight
+  );
+}
+
 // しまった状態で、窓の中に最初に描画する件数（見えている 3 件を含む）。
 // ツマミで終わり近くまでスクロールしたら、この件数ずつ EXPANDED_STEP まで増やす。
 export const PEEK_RENDER_STEP = 10;

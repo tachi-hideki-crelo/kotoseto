@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   COLLAPSED_LIMIT,
   canPeekScroll,
+  EXPANDED_STEP,
+  fillNeedsMore,
   isExpanded,
   MIN_THUMB_HEIGHT,
   maxScrollOffset,
@@ -66,5 +68,28 @@ describe("view scroll knob", () => {
     expect(nearScrollEnd(250, 200, 700)).toBe(false);
     expect(nearScrollEnd(300, 200, 700)).toBe(true);
     expect(nearScrollEnd(0, 200, 300)).toBe(true);
+  });
+});
+
+describe("a collapsed window grown into its row's spare height", () => {
+  it("asks for more tasks only while everything drawn fits", () => {
+    // Not measured yet, or nothing drawn: nothing to ask.
+    expect(fillNeedsMore(undefined, 300, -1)).toBe(false);
+    expect(fillNeedsMore(400, 0, -1)).toBe(false);
+    // The drawn tasks fit (within a pixel): draw more.
+    expect(fillNeedsMore(400, 300, -1)).toBe(true);
+    expect(fillNeedsMore(299.5, 300, -1)).toBe(true);
+    // Tasks hidden below the window: the knob scrolls to them instead.
+    expect(fillNeedsMore(250, 300, -1)).toBe(false);
+  });
+
+  it("stops once more drawing no longer adds height", () => {
+    // Asked at this height already: the list had nothing more to draw (all
+    // tasks shown, or rows with no height), so it is not asked again.
+    expect(fillNeedsMore(400, 300, 300)).toBe(false);
+    // The drawn count itself stops at the expanded step.
+    let rendered = PEEK_RENDER_STEP;
+    for (let step = 0; step < 20; step++) rendered = nextPeekRendered(rendered);
+    expect(rendered).toBe(EXPANDED_STEP);
   });
 });

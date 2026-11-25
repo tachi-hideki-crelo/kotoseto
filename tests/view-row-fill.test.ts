@@ -22,4 +22,23 @@ describe("room added to views that share a row", () => {
     ).toEqual([0, 0]);
     expect(rowFills([])).toEqual([]);
   });
+
+  it("shares a row only within 2px of the same top", () => {
+    expect(
+      rowFills([
+        { top: 0, natural: 300 },
+        { top: 1.9, natural: 200 },
+        { top: 2, natural: 100 },
+      ]),
+    ).toEqual([0, 100, 0]);
+  });
+
+  it("adds nothing to views of the same height", () => {
+    expect(
+      rowFills([
+        { top: 0, natural: 300 },
+        { top: 0, natural: 300 },
+      ]),
+    ).toEqual([0, 0]);
+  });
 });
