@@ -140,6 +140,19 @@ describe("mobile layout insertion and conflict retry", () => {
     ]);
     expect(next?.summaryCards).toBe(layout.summaryCards);
   });
+  it("saves nothing when the view or its new neighbour was removed on another device", () => {
+    for (const move of [
+      { id: "view-list", targetId: "view-gone" },
+      { id: "view-gone", targetId: "view-list" },
+    ])
+      expect(
+        applyLayoutMove(DEFAULT_LAYOUT, {
+          kind: "view",
+          ...move,
+          placement: "after",
+        }),
+      ).toBeNull();
+  });
   it("summary reordering preserves the mobile theme, visibility and view configurations", () => {
     const layout = {
       ...DEFAULT_LAYOUT,

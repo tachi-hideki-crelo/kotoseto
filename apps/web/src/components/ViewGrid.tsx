@@ -157,7 +157,13 @@ export default function ViewGrid({
     const others = [
       ...section.querySelectorAll<HTMLElement>(":scope > [data-view-id]"),
     ]
-      .filter((panel) => panel.dataset.viewId !== current.id)
+      // Only the panels of this drag's order: one added on another device
+      // meanwhile takes no place in it.
+      .filter(
+        (panel) =>
+          panel.dataset.viewId !== current.id &&
+          current.ids.includes(panel.dataset.viewId ?? ""),
+      )
       .map((panel) => {
         const rect = panel.getBoundingClientRect();
         const view = viewsRef.current.find(
@@ -295,6 +301,8 @@ export default function ViewGrid({
         // Let go out of the panels, even on the frame a new order is still
         // being drawn: the view goes back where it was. Read before clear()
         // takes the grid's drag state away.
+        // `current.ids` is the order last asked for, even while it is still
+        // being drawn, so it is the order the page shows as it is let go.
         const section = grid.current;
         const ids = !current
           ? null
@@ -306,7 +314,12 @@ export default function ViewGrid({
         if (disabled) {
           // Editing turned off as it was let go: a page that was about to
           // keep a new order says why it went back.
-          if (current && ids && !sameOrder(ids, current.base))
+          // A keyboard move that picked another panel is stopped too, and
+          // says so.
+          if (
+            (current && ids && !sameOrder(ids, current.base)) ||
+            (!current && over && active.id !== over.id)
+          )
             toast.error(HALTED_MESSAGE);
           return;
         }
