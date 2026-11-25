@@ -156,6 +156,9 @@ export interface LiftedTouch {
 // two lifted at once. The lifted finger itself never counts, whether or not
 // the platform still lists it, and whether it names it as the event or among
 // the fingers that changed.
+// React Native always gives `touches` and `changedTouches` with a lifted
+// finger; an event with neither says nothing of other fingers and counts as
+// the one finger let go.
 export function twoFingersLifting(touch: LiftedTouch) {
   const changed = touch.changedTouches ?? [];
   if (changed.length > 1) return true;

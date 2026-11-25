@@ -166,6 +166,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const [hover, setHover] = useState<DragHover | null>(null);
   const [liveOrder, setLiveOrder] = useState<LiveOrder | null>(null);
   const updateLater = useRef(() => {});
+  // Set below: measures a live reorder's items again (an item drawn since).
+  const remeasureLater = useRef(() => {});
   // Ends a live reorder whose list gained or lost items on another device,
   // and says so unless `quiet` (the list went away with its screen).
   const stopChanged = useRef((_quiet: boolean) => {});
@@ -221,10 +223,18 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       live.timer = setTimeout(() => {
         live.timer = undefined;
         if (!settled()) return;
+        // The items of the list as registered now: one that appeared since
+        // the drag began takes its place too, one removed has none.
+        const { kind, scope } = current.item;
+        const registrations = [...targets.current.values()].filter(
+          (target) =>
+            target.kind === kind && target.scope === scope && target.enabled(),
+        );
         void Promise.all(
-          current.targets.map(async (target) => {
-            const registration = targets.current.get(target.key);
-            if (!registration) return [];
+          registrations.map(async (registration) => {
+            const known = current.targets.find(
+              (target) => target.key === registration.key,
+            );
             // A view taken off screen may never answer: keep the place it
             // had (already kept in step with scrolling) after a short wait.
             let wait: ReturnType<typeof setTimeout> | undefined;
@@ -238,8 +248,12 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             // moves the item once more.
             const at = scrollControl.current?.offset ?? 0;
             // On a timeout, a copy of the place as of now: later scrolls
-            // move the copy only through the step below, once.
-            return [{ ...target, rect: rect ?? { ...target.rect }, at }];
+            // move the copy only through the step below, once. A new item
+            // that never answered has no place yet.
+            const place = rect ?? (known && { ...known.rect });
+            if (!place) return [];
+            const { key, id } = registration;
+            return [{ key, kind, scope, id, rect: place, at }];
           }),
         )
           .then((measured) => {
@@ -542,6 +556,14 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   );
   const register = useCallback((target: TargetRegistration) => {
     targets.current.set(target.key, target);
+    // An item of the list being reordered, drawn after the drag began.
+    const current = session.current;
+    if (
+      current?.live &&
+      target.kind === current.item.kind &&
+      target.scope === current.item.scope
+    )
+      remeasureLater.current();
     return () => {
       if (targets.current.get(target.key) === target)
         targets.current.delete(target.key);
@@ -583,17 +605,23 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   // order (a view resized on another device, its tasks loaded): measure the
   // items where they are now, so the finger is not followed from old places.
   // Its own moves are already being measured.
+  // Measures the items of a live reorder again, once the list settles.
+  const remeasure = useCallback(() => {
+    const current = session.current;
+    const live = current?.live;
+    if (!current?.ready || !live || live.measuring) return;
+    live.measuring = true;
+    // After a settle as long as a move's, in case the change is animated.
+    measureAgain(current, live, ++live.move, LIVE_MOVE_MS + 40);
+  }, [measureAgain]);
+  remeasureLater.current = remeasure;
   const resized = useCallback(
     (key: string) => {
       const current = session.current;
-      const live = current?.live;
-      if (!current?.ready || !live || live.measuring) return;
-      if (!current.targets.some((target) => target.key === key)) return;
-      live.measuring = true;
-      // After a settle as long as a move's, in case the change is animated.
-      measureAgain(current, live, ++live.move, LIVE_MOVE_MS + 40);
+      if (!current?.targets.some((target) => target.key === key)) return;
+      remeasure();
     },
-    [measureAgain],
+    [remeasure],
   );
   useEffect(() => {
     if (!sourceKey) return;
