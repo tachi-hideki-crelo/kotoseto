@@ -1,8 +1,4 @@
-import {
-  liveDropIndex,
-  orderWithItemAt,
-  sameOrder,
-} from "@taskroom/shared";
+import { liveDropIndex, orderWithItemAt, sameOrder } from "@taskroom/shared";
 import {
   createContext,
   type PropsWithChildren,
@@ -37,6 +33,7 @@ import {
   dragScrollStep,
   dragTargetAt,
   LIVE_MOVE_MS,
+  LIVE_REORDER_HALTED,
   LONG_PRESS_MS,
   liveReleaseMove,
   liveReleaseOrder,
@@ -350,11 +347,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const release = useCallback(
     (touch: { pageX?: number; pageY?: number }) => {
       const current = session.current;
-      if (
-        current &&
-        Number.isFinite(touch.pageX) &&
-        Number.isFinite(touch.pageY)
-      )
+      // A plain tap anywhere on the page: no drag to end.
+      if (!current) return;
+      if (Number.isFinite(touch.pageX) && Number.isFinite(touch.pageY))
         current.point = { x: touch.pageX as number, y: touch.pageY as number };
       finish(true);
     },
@@ -367,10 +362,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     const moved = Boolean(live && !sameOrder(live.ids, live.base));
     finish(false);
     if (moved)
-      Alert.alert(
-        "並び替えを取りやめました",
-        "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。",
-      );
+      Alert.alert(LIVE_REORDER_HALTED.title, LIVE_REORDER_HALTED.message);
   }, [finish]);
   const move = useCallback(
     (point: DragPoint) => {

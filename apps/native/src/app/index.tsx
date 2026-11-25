@@ -62,7 +62,11 @@ import { api, errorMessage } from "../lib/api";
 import { useColumns } from "../lib/columns-context";
 import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
 import { ipadContentWidth } from "../lib/ipad-layout";
-import { applyLayoutMove, type LayoutMove } from "../lib/mobile-drag";
+import {
+  applyLayoutMove,
+  type LayoutMove,
+  LIVE_REORDER_HALTED,
+} from "../lib/mobile-drag";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useKeyboardVisible } from "../lib/use-keyboard-visible";
@@ -513,16 +517,13 @@ function HomeScreen() {
   // saved now says so instead of quietly going back.
   function dropReorder(move: LayoutMove) {
     if (!workspace.editable) {
-      Alert.alert(
-        "並び替えを保存できませんでした",
-        "今は編集できません。通信できる状態で、もう一度動かしてください。",
-      );
+      Alert.alert(LIVE_REORDER_HALTED.title, LIVE_REORDER_HALTED.message);
       return;
     }
     if (layoutWriting.current) {
       Alert.alert(
-        "並び替えを保存できませんでした",
-        "前の並び替えを保存しています。保存が終わってから、もう一度動かしてください。",
+        LIVE_REORDER_HALTED.title,
+        "前の並び替えを保存しているため、元の並びに戻しました。保存が終わってから、もう一度動かしてください。",
       );
       return;
     }

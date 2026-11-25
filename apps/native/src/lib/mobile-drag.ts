@@ -34,6 +34,13 @@ export const LONG_PRESS_MS = 400;
 export const MIN_DRAG_DISTANCE = 6;
 // How long the other items take to make room for a dragged view or card.
 export const LIVE_MOVE_MS = 160;
+// Said when editing is off as a live reorder ends, mid-drag or as it is let
+// go: the list is back in the saved order either way.
+export const LIVE_REORDER_HALTED = {
+  title: "並び替えを取りやめました",
+  message:
+    "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。",
+};
 
 // PressEvent and PanResponder report positions relative to the React root.
 // measure()'s page coordinates use the same space, including embedded roots.
