@@ -124,6 +124,7 @@ export default function TimelineView({
         <p className="timeline-hint">開始から期限までの期間を表示 · 日本時間</p>
         <section
           className="timeline-scroll"
+          data-view-fill
           aria-label="タスクの期間（横にスクロールできます）"
         >
           <div className="timeline-grid" style={gridStyle}>

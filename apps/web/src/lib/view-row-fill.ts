@@ -1,0 +1,145 @@
+import { useEffect } from "react";
+
+// Views side by side share their row's height. A view shorter than its row
+// shows more of its tasks there (its scrolling list grows; each task keeps
+// its height), and any height still left stays as empty space at its bottom.
+
+export interface FillPanel {
+  // Where the panel starts: panels with the same top share a row.
+  top: number;
+  // Its height with no room added to its lists.
+  natural: number;
+}
+
+// The room to add to each panel's lists so that it reaches the tallest panel
+// in its row.
+export function rowFills(panels: readonly FillPanel[]): number[] {
+  const rows: { top: number; height: number }[] = [];
+  const rowOf = (top: number) => {
+    let row = rows.find((candidate) => Math.abs(candidate.top - top) < 2);
+    if (!row) {
+      row = { top, height: 0 };
+      rows.push(row);
+    }
+    return row;
+  };
+  for (const panel of panels) {
+    const row = rowOf(panel.top);
+    row.height = Math.max(row.height, panel.natural);
+  }
+  return panels.map((panel) =>
+    Math.max(0, Math.round(rowOf(panel.top).height - panel.natural)),
+  );
+}
+
+// The lists that may grow carry this attribute. Their CSS adds the room as
+// `max-height: calc(<their own limit> + var(--view-fill, 0px))`.
+const FILL_AREA = "[data-view-fill]";
+const FILL_VAR = "--view-fill";
+
+function fillOf(panel: HTMLElement) {
+  return Number.parseFloat(panel.style.getPropertyValue(FILL_VAR)) || 0;
+}
+
+// The panel's height from its own content (a stretched panel is taller), less
+// the room its lists were given.
+function naturalHeight(panel: HTMLElement) {
+  const box = panel.getBoundingClientRect();
+  const style = getComputedStyle(panel);
+  let bottom = box.top;
+  for (const child of panel.children) {
+    if (!(child instanceof HTMLElement)) continue;
+    const childStyle = getComputedStyle(child);
+    if (childStyle.position === "absolute" || childStyle.position === "fixed")
+      continue;
+    bottom = Math.max(
+      bottom,
+      child.getBoundingClientRect().bottom +
+        (Number.parseFloat(childStyle.marginBottom) || 0),
+    );
+  }
+  const content =
+    bottom - box.top + (Number.parseFloat(style.borderBottomWidth) || 0);
+  const fill = fillOf(panel);
+  // Lists side by side (board columns): the tallest sets the height.
+  let shown = 0;
+  let wanted = 0;
+  for (const area of panel.querySelectorAll<HTMLElement>(FILL_AREA)) {
+    const height = area.getBoundingClientRect().height;
+    const limit = Number.parseFloat(getComputedStyle(area).maxHeight) - fill;
+    // Borders and a sideways scrollbar, which the content height leaves out.
+    const frame = area.offsetHeight - area.clientHeight;
+    const full = area.scrollHeight + frame;
+    shown = Math.max(shown, height);
+    wanted = Math.max(
+      wanted,
+      Number.isFinite(limit) ? Math.min(full, limit) : full,
+    );
+  }
+  return content - Math.max(0, shown - wanted);
+}
+
+function fillRows(grid: HTMLElement) {
+  const panels = [...grid.children].filter(
+    (node): node is HTMLElement =>
+      node instanceof HTMLElement && node.matches(".view-panel"),
+  );
+  const fills = rowFills(
+    panels.map((panel) => ({
+      top: panel.getBoundingClientRect().top,
+      natural: naturalHeight(panel),
+    })),
+  );
+  panels.forEach((panel, index) => {
+    const fill = fills[index] ?? 0;
+    if (Math.abs(fill - fillOf(panel)) < 1) return;
+    if (fill) panel.style.setProperty(FILL_VAR, `${fill}px`);
+    else panel.style.removeProperty(FILL_VAR);
+  });
+}
+
+// Keeps the room in step as panels, their tasks and the page width change.
+export function useRowFill(grid: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const section = grid.current;
+    if (!section) return;
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        fillRows(section);
+        watch();
+      });
+    };
+    const sizes = new ResizeObserver(schedule);
+    const watched = new Set<Element>();
+    // The panels and their lists; new ones as they appear.
+    const watch = () => {
+      const now = new Set<Element>([
+        section,
+        ...section.querySelectorAll(`.view-panel, ${FILL_AREA}`),
+      ]);
+      for (const node of watched)
+        if (!now.has(node)) {
+          sizes.unobserve(node);
+          watched.delete(node);
+        }
+      for (const node of now)
+        if (!watched.has(node)) {
+          sizes.observe(node);
+          watched.add(node);
+        }
+    };
+    // Tasks added or removed change a list's content without resizing it.
+    const changes = new MutationObserver(schedule);
+    changes.observe(section, { childList: true, subtree: true });
+    watch();
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+      changes.disconnect();
+    };
+  }, [grid]);
+}

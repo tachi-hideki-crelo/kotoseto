@@ -16,6 +16,7 @@ import type { ViewConfig } from "@taskroom/shared";
 import { GripVertical } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRowFill } from "../lib/view-row-fill";
 import { TaskCalendarDragProvider } from "./TaskCalendarDrag";
 
 type Side = "before" | "after";
@@ -55,6 +56,8 @@ export default function ViewGrid({
   const [active, setActive] = useState<ViewConfig | null>(null);
   // Keyboard moves pick a panel with the arrow keys, not the pointer.
   const [keyboard, setKeyboard] = useState(false);
+  const grid = useRef<HTMLElement>(null);
+  useRowFill(grid);
   const [target, setTarget] = useState<Target | null>(null);
   const targetRef = useRef<Target | null>(null);
   const initialGrid = useRef<{ left: number; top: number } | null>(null);
@@ -227,6 +230,7 @@ export default function ViewGrid({
       >
         <TaskCalendarDragProvider>
           <section
+            ref={grid}
             className="views-grid"
             aria-label="ビューの配置"
             aria-busy={saving}

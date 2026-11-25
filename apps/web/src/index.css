@@ -1085,7 +1085,10 @@ h1 {
 .views-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
+  /* Views in a row share its height, so there is no empty space under a
+     short one (where a drag would read as past it). A shorter view shows more
+     of its tasks there (useRowFill), and keeps any space left at its bottom. */
+  align-items: stretch;
   gap: 20px;
 }
 .view-panel {
@@ -1326,7 +1329,7 @@ h1 {
   background: transparent;
 }
 .task-table {
-  max-height: 386px;
+  max-height: calc(386px + var(--view-fill, 0px));
   overflow: auto;
 }
 .table-head,
@@ -1790,7 +1793,7 @@ h1 {
 }
 .board-cards {
   display: grid;
-  max-height: 440px;
+  max-height: calc(440px + var(--view-fill, 0px));
   overflow: auto;
   padding: 1px;
   gap: 10px;
@@ -3683,7 +3686,7 @@ dialog::backdrop {
     scroll-snap-align: start;
   }
   .board-cards {
-    max-height: 390px;
+    max-height: calc(390px + var(--view-fill, 0px));
   }
   .card-title > button:last-child,
   .card-title > .card-name {
@@ -4674,7 +4677,7 @@ dialog::backdrop {
 }
 .timeline-scroll {
   overflow-x: auto;
-  max-height: 620px;
+  max-height: calc(620px + var(--view-fill, 0px));
   border: 1px solid var(--border);
   border-radius: 12px;
 }

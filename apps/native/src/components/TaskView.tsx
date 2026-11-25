@@ -174,13 +174,14 @@ export function TaskView({
         </Pressable>
       </View>
       {view.type === "list" && (
-        <View>
+        <View style={styles.fill}>
           {!tasks.length && (
             <Text style={styles.empty}>表示するタスクはありません。</Text>
           )}
           <PeekTaskList
             items={tasks}
             limit={limit}
+            fill
             renderItem={(task) => renderTask(task, false)}
           />
           <ShowMore
@@ -194,7 +195,7 @@ export function TaskView({
       )}
       {view.type === "board" && (
         <View
-          style={[styles.board, sideBySide && styles.boardRow]}
+          style={[styles.board, styles.fill, sideBySide && styles.boardRow]}
           testID={`board:${view.id}`}
         >
           {statusesForBoard(view).map((status) => {
@@ -233,6 +234,7 @@ export function TaskView({
                 <PeekTaskList
                   items={columnTasks}
                   limit={columnLimit}
+                  fill={sideBySide}
                   renderItem={(task) =>
                     renderTask(task, true, {
                       key: `board:${view.id}:${task.id}`,
@@ -327,8 +329,13 @@ const createStyles = (colors: AppColors) =>
     action: { color: colors.primary, fontSize: 12, fontWeight: "700" },
     disabled: { opacity: 0.3 },
     empty: { color: colors.mutedForeground, fontSize: 12, paddingVertical: 10 },
+    // A view as tall as its row (side by side with a taller one) shows more of
+    // its tasks there; any height left stays empty at its bottom.
+    fill: { flexGrow: 1 },
     board: { gap: 10 },
-    boardRow: { flexDirection: "row", alignItems: "flex-start" },
+    // Columns side by side share the board's height, so a short one's tasks
+    // can fill it as well.
+    boardRow: { flexDirection: "row", alignItems: "stretch" },
     column: { backgroundColor: colors.muted, borderRadius: 18, padding: 10 },
     columnInRow: { flex: 1, flexBasis: 0, minWidth: 0 },
     columnTitle: {

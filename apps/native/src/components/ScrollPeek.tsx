@@ -27,15 +27,19 @@ import { usePageScrollHold } from "./MobileDrag";
 // enabled が切り替わっても children の親は変えない（タスクを作り直さず、状態を保つ）。
 // 高さが決まるまで（undefined の間）は窓を固定せず、中身そのままの高さで表示する。
 // 読み上げ機能では、続きは「さらに表示」で開いて読む（ツマミは読み上げの対象にしない）。
+// fill のときは、親に余った高さまで窓を広げ、より多くのタスクを見せる（タスク 1 件の
+// 高さは変えない）。横に並んだビューが同じ行の高さにそろうときに使う。
 export function ScrollPeek({
   enabled,
   height,
+  fill = false,
   resetKey,
   onNearEnd,
   children,
 }: {
   enabled: boolean;
   height: number | undefined;
+  fill?: boolean;
   // 変わったら、中身が入れ替わったとみなして先頭へ戻す（タイムラインの月など）。
   resetKey?: string;
   // 続きの終わり近くまでスクロールしたとき。続きを追加で描画するのに使う。
@@ -54,7 +58,12 @@ export function ScrollPeek({
   const holding = useRef(false);
   // 同じ中身の高さで onNearEnd を何度も呼ばないように、呼んだときの高さを覚える。
   const nearEndFor = useRef(-1);
-  const windowHeight = enabled ? (height ?? 0) : 0;
+  // 広げた窓の、実際の高さ。
+  const [frameHeight, setFrameHeight] = useState<number>();
+  const fills = fill && enabled && height !== undefined;
+  const windowHeight = enabled
+    ? ((fills ? frameHeight : undefined) ?? height ?? 0)
+    : 0;
   const latest = useRef({ windowHeight, contentHeight, onNearEnd });
   latest.current = { windowHeight, contentHeight, onNearEnd };
   const scrollTo = useCallback(
@@ -99,6 +108,18 @@ export function ScrollPeek({
   useEffect(() => {
     if (!scrollable) release();
   }, [scrollable, release]);
+  // 広げるのをやめたら、測った高さを捨てる（次に広げたときに古い高さを使わない）。
+  useEffect(() => {
+    if (!fills) setFrameHeight(undefined);
+  }, [fills]);
+  // 広げた窓に、描画した分がすべて収まったら、続きを描画して窓を埋める。
+  useEffect(() => {
+    if (!fills || frameHeight === undefined || contentHeight <= 0) return;
+    if (frameHeight < contentHeight - 1 || nearEndFor.current === contentHeight)
+      return;
+    nearEndFor.current = contentHeight;
+    latest.current.onNearEnd?.();
+  }, [fills, frameHeight, contentHeight]);
   const responder = useMemo(() => {
     // ドラッグの基準。中身が増えたら、その時点の位置と指の位置で取り直す。
     let base = { offset: 0, dy: 0, content: 0 };
@@ -155,7 +176,27 @@ export function ScrollPeek({
     [offset, max, windowHeight, contentHeight],
   );
   return (
-    <View style={[styles.frame, enabled && height !== undefined && { height }]}>
+    <View
+      style={[
+        styles.frame,
+        enabled &&
+          height !== undefined &&
+          (fills
+            ? {
+                // 3 件ぶんの高さを基準に、余った高さまで伸びる。中身より高くはしない。
+                flexBasis: height,
+                flexGrow: 1,
+                minHeight: height,
+                maxHeight: Math.max(height, contentHeight),
+              }
+            : { height }),
+      ]}
+      onLayout={
+        fills
+          ? (event) => setFrameHeight(event.nativeEvent.layout.height)
+          : undefined
+      }
+    >
       <View style={[styles.window, enabled && styles.clip]}>
         <Animated.View
           style={{ transform: [{ translateY: contentShift }] }}
@@ -241,10 +282,13 @@ export function usePeekRendered(resetKey?: string) {
 export function PeekTaskList<T extends { id: string }>({
   items,
   limit,
+  fill,
   renderItem,
 }: {
   items: T[];
   limit: number;
+  // 余った高さまで窓を広げる（ScrollPeek の fill）。
+  fill?: boolean;
   renderItem: (item: T) => ReactNode;
 }) {
   const [height, setHeight] = useState<number>();
@@ -257,7 +301,7 @@ export function PeekTaskList<T extends { id: string }>({
       ? COLLAPSED_LIMIT
       : rendered;
   return (
-    <ScrollPeek enabled={peek} height={height} onNearEnd={more}>
+    <ScrollPeek enabled={peek} height={height} fill={fill} onNearEnd={more}>
       {items.slice(0, count).map((item, index) => (
         <View
           key={item.id}
