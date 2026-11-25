@@ -299,11 +299,14 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       // time out, only once the items are measured where they are now.
       const outside = Boolean(live.area && !nearRect(live.area, current.point));
       if (!outside) live.recheck = undefined;
-      else if (!live.measuring && !live.recheck) {
+      else if (!live.recheck) {
         // First out of the area: measure the items where they are now first.
+        // A measure already under way (after a move) answers for it.
         live.recheck = "checking";
-        live.measuring = true;
-        measureAgain(current, live, ++live.move, 0);
+        if (!live.measuring) {
+          live.measuring = true;
+          measureAgain(current, live, ++live.move, 0);
+        }
         showHint();
         return;
       }
@@ -607,6 +610,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   }, [sourceKey]);
   useEffect(
     () => () => {
+      // A measure still waiting has nothing to do once the page is gone.
+      const timer = session.current?.live?.timer;
+      if (timer) clearTimeout(timer);
       session.current = null;
     },
     [],
