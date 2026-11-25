@@ -160,6 +160,65 @@ test("dragging a view out of the panels puts it back and letting go there saves 
   expect((await client().snapshot()).layoutVersion).toBe(before);
 });
 
+test("a touch elsewhere does not move a mouse drag, and letting go keeps the mouse's place", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  const grid = await page.locator(".views-grid").boundingBox();
+  if (!from || !to || !grid) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  // Low on the list, clear of the page's auto-scroll near the top edge.
+  const over = { x: to.x + 30, y: to.y + to.height - 40 };
+  await page.mouse.move(over.x, over.y, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  // A touch out of the panels (a touch screen laptop) while the mouse holds.
+  await page.evaluate(
+    ({ x, y }) => {
+      const touch = new Touch({
+        identifier: 7,
+        target: document.body,
+        clientX: x,
+        clientY: y,
+      });
+      for (const type of ["touchstart", "touchmove", "touchend"]) {
+        const touches = type === "touchend" ? [] : [touch];
+        window.dispatchEvent(
+          new TouchEvent(type, {
+            touches,
+            changedTouches: [touch],
+            bubbles: true,
+          }),
+        );
+      }
+    },
+    { x: grid.x - 60, y: over.y },
+  );
+  await page.waitForTimeout(200);
+  expect(await ids()).toEqual(["view-calendar", "view-list", "view-board"]);
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  await expect
+    .poll(async () =>
+      (await client().snapshot()).layout.views.map((view) => view.id),
+    )
+    .toEqual(["view-calendar", "view-list", "view-board"]);
+});
+
 test("going offline mid-drag puts the views back at once and letting go saves nothing", async ({
   page,
   context,

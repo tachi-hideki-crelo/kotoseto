@@ -69,8 +69,10 @@ const CHANGED_MESSAGE =
 const HALTED_MESSAGE =
   "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。";
 
-// Out of the panels as they were when the drag started, with some room
-// around them.
+// Out of the panels, with some room around them. The bottom is the lowest
+// the panels have reached during the drag, so a new order that makes them
+// taller can still be reached, and one that makes them shorter does not move
+// the edge under a still pointer.
 function outsidePanels(current: LiveDrag, section: HTMLElement) {
   const { point } = current;
   const bounds = section.getBoundingClientRect();
@@ -203,6 +205,10 @@ export default function ViewGrid({
   useLayoutEffect(() => {
     if (!live.current?.rendering) return;
     live.current.rendering = false;
+    // Panels grown taller by the new order widen the area that counts as
+    // over them; it never shrinks during the drag.
+    const height = grid.current?.getBoundingClientRect().height ?? 0;
+    live.current.height = Math.max(live.current.height, height);
     const frame = requestAnimationFrame(() => followRef.current());
     return () => cancelAnimationFrame(frame);
   }, [order]);
@@ -300,21 +306,25 @@ export default function ViewGrid({
             followRef.current();
           });
         };
+        // Only the kind of input that started the drag moves it: a mouse on
+        // a touch screen laptop does not move a touch drag, nor the reverse.
+        const isTouch = (event: Event): event is TouchEvent =>
+          typeof TouchEvent !== "undefined" && event instanceof TouchEvent;
+        const byTouch = isTouch(activatorEvent);
         // The finger that started the drag: another one put down meanwhile
         // does not move the order.
-        const finger =
-          typeof TouchEvent !== "undefined" &&
-          activatorEvent instanceof TouchEvent
-            ? activatorEvent.changedTouches[0]?.identifier
-            : undefined;
+        const finger = isTouch(activatorEvent)
+          ? activatorEvent.changedTouches[0]?.identifier
+          : undefined;
         const track = (event: MouseEvent | TouchEvent) => {
+          if (isTouch(event) !== byTouch) return;
           const touch =
-            finger === undefined || !("touches" in event)
+            finger === undefined || !isTouch(event)
               ? undefined
               : Array.from(event.touches).find(
                   (item) => item.identifier === finger,
                 );
-          if (finger !== undefined && "touches" in event && !touch) return;
+          if (finger !== undefined && !touch) return;
           const point = touch
             ? { x: touch.clientX, y: touch.clientY }
             : getEventCoordinates(event);
@@ -333,20 +343,16 @@ export default function ViewGrid({
           setHalted(true);
         };
         const touched = (event: TouchEvent) => {
-          if (event.touches.length > 1) stopTwoFingers();
+          if (byTouch && event.touches.length > 1) stopTwoFingers();
         };
         // Where the pointer is let go, read before the drag ends (capture on
         // the window runs ahead of the drag library's own listeners), so a
         // fast flick out of the panels still counts as outside.
         const release = (event: MouseEvent | TouchEvent) => {
-          if (!live.current) return;
+          if (!live.current || isTouch(event) !== byTouch) return;
           // A finger lifted while another is still down: whichever it was,
           // two fingers were down, so the drag saves nothing.
-          if (
-            typeof TouchEvent !== "undefined" &&
-            event instanceof TouchEvent &&
-            event.touches.length > 0
-          ) {
+          if (isTouch(event) && event.touches.length > 0) {
             stopTwoFingers();
             return;
           }
