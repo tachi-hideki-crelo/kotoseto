@@ -41,6 +41,22 @@ export const LIVE_REORDER_HALTED = {
   message:
     "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。",
 };
+// Said when items were added or removed on another device during the drag.
+export const LIVE_REORDER_CHANGED = {
+  title: "並び替えを取りやめました",
+  message:
+    "ほかの端末で項目が増えたか減ったため、元の並びに戻しました。もう一度動かしてください。",
+};
+
+// The same items, in any order.
+export function sameMembers(a: readonly string[], b: readonly string[]) {
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return (
+    left.length === right.length &&
+    left.every((id, index) => id === right[index])
+  );
+}
 
 // PressEvent and PanResponder report positions relative to the React root.
 // measure()'s page coordinates use the same space, including embedded roots.

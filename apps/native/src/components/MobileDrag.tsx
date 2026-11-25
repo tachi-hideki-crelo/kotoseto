@@ -33,6 +33,7 @@ import {
   dragScrollStep,
   dragTargetAt,
   LIVE_MOVE_MS,
+  LIVE_REORDER_CHANGED,
   LIVE_REORDER_HALTED,
   LONG_PRESS_MS,
   liveReleaseMove,
@@ -43,6 +44,7 @@ import {
   nextPageScrollHolds,
   rectAround,
   rectAtScroll,
+  sameMembers,
   unionRect,
 } from "../lib/mobile-drag";
 import { useAppColors } from "../lib/theme";
@@ -149,6 +151,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const [hover, setHover] = useState<DragHover | null>(null);
   const [liveOrder, setLiveOrder] = useState<LiveOrder | null>(null);
   const updateLater = useRef(() => {});
+  // Ends a live reorder whose list gained or lost items on another device.
+  const stopChanged = useRef(() => {});
   // Several controls may hold the page at once; it scrolls again when all let go.
   const [pageScrollHolds, setPageScrollHolds] = useState(0);
   const holdPageScroll = useCallback(
@@ -190,6 +194,15 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         );
       };
       if (!current.ready) return;
+      // Items added or removed on another device: the list shows as saved,
+      // so the drag ends instead of saving an order never on screen.
+      const group = groups.current.get(
+        orderKey(current.item.kind, current.item.scope),
+      );
+      if (!group || !sameMembers(group.ids(), live.base)) {
+        stopChanged.current();
+        return;
+      }
       // Out of the list, letting go changes nothing: the order goes back at
       // once, even while the list is still being measured after a move.
       const outside = Boolean(live.area && !nearRect(live.area, current.point));
@@ -334,12 +347,22 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       )
         return;
       if (live) {
-        // Letting go keeps the order on screen. The move is saved in the same
-        // update that ends the drag, so the list never jumps back.
-        const move = liveMove;
         const group = groups.current.get(
           orderKey(current.item.kind, current.item.scope),
         );
+        // Items added or removed on another device since the drag started:
+        // the list shows as saved, so nothing is saved, and it says why.
+        if (!group || !sameMembers(group.ids(), live.base)) {
+          if (liveMove)
+            Alert.alert(
+              LIVE_REORDER_CHANGED.title,
+              LIVE_REORDER_CHANGED.message,
+            );
+          return;
+        }
+        // Letting go keeps the order on screen. The move is saved in the same
+        // update that ends the drag, so the list never jumps back.
+        const move = liveMove;
         // The list decides whether it can save now (and says so if not).
         if (move && group) group.onCommit(move);
         return;
@@ -381,6 +404,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     },
     [cancel, finish],
   );
+  stopChanged.current = () => {
+    finish(false);
+    Alert.alert(LIVE_REORDER_CHANGED.title, LIVE_REORDER_CHANGED.message);
+  };
   // Editing turned off mid-drag (offline, another save): a list already
   // showing a new order says why it went back.
   const abandon = useCallback(() => {

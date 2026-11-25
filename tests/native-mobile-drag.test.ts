@@ -18,6 +18,7 @@ import {
   rectAround,
   rectAtScroll,
   reorderByTarget,
+  sameMembers,
   unionRect,
 } from "../apps/native/src/lib/mobile-drag";
 
@@ -308,6 +309,13 @@ describe("live reorder area on the phone", () => {
     expect(
       liveReleaseMove({ ...live, ids: live.base }, { x: 150, y: 300 }, "b"),
     ).toBeNull();
+  });
+
+  it("tells when items were added or removed, not just reordered", () => {
+    expect(sameMembers(["a", "b", "c"], ["c", "a", "b"])).toBe(true);
+    expect(sameMembers(["a", "b", "c"], ["a", "b"])).toBe(false);
+    // One gone and another added: the same count, other items.
+    expect(sameMembers(["a", "b", "c"], ["a", "b", "d"])).toBe(false);
   });
 
   it("moves a place measured earlier by the scroll since", () => {
