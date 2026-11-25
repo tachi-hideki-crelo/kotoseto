@@ -298,7 +298,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         const group = groups.current.get(
           orderKey(current.item.kind, current.item.scope),
         );
-        if (move && group) group.onCommit(move);
+        // Editing turned off meanwhile (offline, a save under way): the list
+        // goes back to the saved order and nothing is sent.
+        const editable = targets.current.get(current.item.key)?.enabled();
+        if (move && group && editable) group.onCommit(move);
         return;
       }
       const target = targetAt(current);
