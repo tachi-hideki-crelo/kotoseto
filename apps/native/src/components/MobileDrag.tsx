@@ -425,8 +425,11 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     );
   }, [targetAt, listChange, measureAgain, othersOf]);
   updateLater.current = updateTarget;
+  // `atRelease`: the finger's place as it was let go is known, so the order
+  // is read once more there. Without it (a lift that gave no place), the
+  // order on screen stands.
   const finish = useCallback(
-    (commit: boolean) => {
+    (commit: boolean, atRelease = false) => {
       const current = session.current;
       session.current = null;
       setSourceKey(null);
@@ -443,6 +446,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       // web. While the list still moves after a move, or under the header,
       // the order on screen stands.
       if (
+        atRelease &&
         live &&
         current?.ready &&
         !live.measuring &&
@@ -511,9 +515,11 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         cancel();
         return;
       }
-      if (Number.isFinite(touch.pageX) && Number.isFinite(touch.pageY))
+      const placed =
+        Number.isFinite(touch.pageX) && Number.isFinite(touch.pageY);
+      if (placed)
         current.point = { x: touch.pageX as number, y: touch.pageY as number };
-      finish(true);
+      finish(true, placed);
     },
     [cancel, finish],
   );

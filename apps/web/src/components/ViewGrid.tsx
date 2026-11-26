@@ -306,6 +306,9 @@ export default function ViewGrid({
         stopTracking.current?.();
         stopTracking.current = null;
         live.current = null;
+        setOrder(null);
+        setHalted(false);
+        setBase(null);
         const byKeyboard = activatorEvent instanceof KeyboardEvent;
         setKeyboard(byKeyboard);
         setActive(views.find((view) => view.id === active.id) ?? null);
