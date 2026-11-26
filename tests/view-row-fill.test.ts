@@ -65,7 +65,7 @@ describe("room added to views that share a row", () => {
 });
 
 describe("room that would flip back and forth", () => {
-  const write = { write: false };
+  const noWrite = { write: false };
   it("holds going straight back to the room before the last change, and looks once more later", () => {
     const allowed = fillFlipGuard();
     expect(allowed("a", 0)).toEqual({ write: true });
@@ -76,9 +76,9 @@ describe("room that would flip back and forth", () => {
       retryAfter: FILL_FLIP_MS,
     });
     // One second look is on its way already.
-    expect(allowed("a", 30)).toEqual(write);
+    expect(allowed("a", 30)).toEqual(noWrite);
     // Nothing new to write.
-    expect(allowed("b", 40)).toEqual(write);
+    expect(allowed("b", 40)).toEqual(noWrite);
   });
   it("follows the page changing straight back on the second look", () => {
     const allowed = fillFlipGuard();
@@ -94,7 +94,7 @@ describe("room that would flip back and forth", () => {
     allowed("a", 20);
     allowed("a", 20 + FILL_FLIP_MS, true);
     // "a" brought "b" back: a flip, held with no further look.
-    expect(allowed("b", 30 + FILL_FLIP_MS)).toEqual(write);
+    expect(allowed("b", 30 + FILL_FLIP_MS)).toEqual(noWrite);
   });
   it("looks again after a change the page made", () => {
     const allowed = fillFlipGuard();
