@@ -459,6 +459,9 @@ export default function ViewGrid({
           !current || current.halted
             ? null
             : !section ||
+                // reachPanels runs before current.height is read (arguments
+                // go left to right), so the height judged by is the tallest
+                // the grid has been, as while it was dragged.
                 outsidePanels(
                   current.point,
                   reachPanels(current, section),

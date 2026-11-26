@@ -1017,7 +1017,8 @@ export function DragTargetView({
   }, [register, key, kind, scope, id, label, grid]);
   const hover =
     drag?.hover?.key === target.key && !drag.hover.idle ? drag.hover : null;
-  // The item being moved leaves a dashed outline where it was.
+  // The item being moved shows as a dashed outline: where it was, or, in a
+  // list reordered as it is dragged, the spot it will take when let go.
   const isSource = drag?.sourceKey === target.key;
   const resized = drag?.resized;
   return (
