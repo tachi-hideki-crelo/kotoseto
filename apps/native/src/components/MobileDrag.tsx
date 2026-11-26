@@ -302,6 +302,18 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     },
     [],
   );
+  // The other items of a live reorder where they were last measured. An
+  // item removed meanwhile (another device) no longer takes a place.
+  const othersOf = useCallback(
+    (current: DragSession) =>
+      current.targets.flatMap((target) => {
+        const registration = targets.current.get(target.key);
+        return target.key === current.item.key || !registration
+          ? []
+          : [{ rect: target.rect, stacked: !registration.reorder?.grid }];
+      }),
+    [],
+  );
   const updateTarget = useCallback(() => {
     const current = session.current;
     if (current?.live) {
@@ -363,12 +375,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         return;
       }
       // An item removed meanwhile (another device) no longer takes a place.
-      const others = current.targets.flatMap((target) => {
-        const registration = targets.current.get(target.key);
-        return target.key === current.item.key || !registration
-          ? []
-          : [{ rect: target.rect, stacked: !registration.reorder?.grid }];
-      });
+      const others = othersOf(current);
       const next = outside
         ? live.base
         : orderWithItemAt(
@@ -416,7 +423,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         ? previous
         : next,
     );
-  }, [targetAt, listChange, measureAgain]);
+  }, [targetAt, listChange, measureAgain, othersOf]);
   updateLater.current = updateTarget;
   const finish = useCallback(
     (commit: boolean) => {
@@ -431,6 +438,23 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       // Let go out of the list, even while it was still being measured after
       // a move: the order goes back to where it was.
       const live = current?.live;
+      // Over the list where it is let go, the order for that very place, read
+      // once more (the last move may not have been followed yet), as on the
+      // web. While the list still moves after a move, or under the header,
+      // the order on screen stands.
+      if (
+        live &&
+        current?.ready &&
+        !live.measuring &&
+        !(live.area && !nearRect(live.area, current.point)) &&
+        current.point.y >=
+          (scrollControl.current?.rect.y ?? Number.NEGATIVE_INFINITY)
+      )
+        live.ids = orderWithItemAt(
+          live.ids,
+          current.item.id,
+          liveDropIndex(current.point, othersOf(current)),
+        );
       const liveMove =
         live && current
           ? liveReleaseMove(live, current.point, current.item.id)
@@ -470,7 +494,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       if (target && registration?.enabled())
         registration.onDrop?.(current.item, current.point, target);
     },
-    [targetAt, listChange],
+    [targetAt, listChange, othersOf],
   );
   const cancel = useCallback(() => finish(false), [finish]);
   // Letting go where the finger leaves the screen, which may be past the last
@@ -848,7 +872,8 @@ export function useDragOrder<T extends string>(
     : ids;
 }
 
-// True while a task is being dragged, so the screen around it can hold still.
+// True while anything is being dragged (a task, a view or a summary card), so
+// the screen around it can hold still.
 export function useDragActive() {
   return useContext(DragActiveContext);
 }
