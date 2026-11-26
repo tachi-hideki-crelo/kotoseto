@@ -39,6 +39,9 @@ export function rowFills(panels: readonly FillPanel[]): number[] {
 // `max-height: calc(<their own limit> + var(--view-fill, 0px))`, in every
 // rule that sets their max-height: the room is taken back out of it to find
 // their own limit, so a rule without it would keep adding room.
+// Every .task-table, .board-cards and .timeline-scroll in a panel carries the
+// attribute: the room reaches each of them through the panel, and is taken
+// back only from the lists that carry it.
 const FILL_AREA = "[data-view-fill]";
 const FILL_VAR = "--view-fill";
 
