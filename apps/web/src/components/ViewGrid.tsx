@@ -367,7 +367,11 @@ export default function ViewGrid({
           if (!live.current || isTouch(event) !== byTouch) return;
           // A finger lifted while another is still down: whichever it was,
           // two fingers were down, so the drag saves nothing.
-          if (isTouch(event) && event.touches.length > 0) {
+          // Two fingers lifted at once say so too.
+          if (
+            isTouch(event) &&
+            (event.touches.length > 0 || event.changedTouches.length > 1)
+          ) {
             stopTwoFingers();
             return;
           }

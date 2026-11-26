@@ -261,6 +261,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         )
           .then((measured) => {
             if (!settled()) return;
+            // None answered (the list turning uneditable as it was measured,
+            // which ends the drag next): the places it had stay.
+            if (!measured.flat().length) return;
             const offset = scrollControl.current?.offset ?? 0;
             current.targets = measured.flat().map(({ at, ...target }) => ({
               ...target,
@@ -566,15 +569,23 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     targets.current.set(target.key, target);
     // An item of the list being reordered, drawn after the drag began.
     const current = session.current;
-    if (
-      current?.live &&
-      target.kind === current.item.kind &&
-      target.scope === current.item.scope
-    )
+    const sameList = (drag: DragSession | null) =>
+      Boolean(
+        drag?.live &&
+          target.kind === drag.item.kind &&
+          target.scope === drag.item.scope,
+      );
+    if (sameList(current)) {
+      // Items added on another device are seen at once, even with the
+      // finger held still.
+      updateLater.current();
       remeasureLater.current();
+    }
     return () => {
       if (targets.current.get(target.key) === target)
         targets.current.delete(target.key);
+      // An item removed, likewise.
+      if (sameList(session.current)) updateLater.current();
     };
   }, []);
   const registerOrder = useCallback(
