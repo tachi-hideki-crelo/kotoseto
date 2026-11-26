@@ -237,9 +237,12 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     (
       current: DragSession,
       live: NonNullable<DragSession["live"]>,
-      move: number,
       delay: number,
     ) => {
+      // Every measure is a move of its own: one started later (a new order,
+      // another measure) makes this one stale.
+      live.measuring = true;
+      const move = ++live.move;
       const settled = () => session.current === current && live.move === move;
       // A measure still pending for an earlier order is replaced.
       if (live.timer) clearTimeout(live.timer);
@@ -351,10 +354,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         // First out of the area: measure the items where they are now first.
         // A measure already under way (after a move) answers for it.
         live.recheck = "checking";
-        if (!live.measuring) {
-          live.measuring = true;
-          measureAgain(current, live, ++live.move, 0);
-        }
+        if (!live.measuring) measureAgain(current, live, 0);
         showHint();
         return;
       }
@@ -380,8 +380,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           );
       if (!sameOrder(next, live.ids)) {
         live.ids = [...next];
+        // Measuring from before the new order is drawn, so nothing reads
+        // the old places meanwhile.
         live.measuring = true;
-        const move = ++live.move;
         LayoutAnimation.configureNext(
           LayoutAnimation.create(LIVE_MOVE_MS, "easeInEaseOut", "opacity"),
         );
@@ -392,7 +393,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         });
         // The items have moved: measure where they are now, then follow the
         // finger again from there.
-        measureAgain(current, live, move, LIVE_MOVE_MS + 40);
+        measureAgain(current, live, LIVE_MOVE_MS + 40);
       }
       showHint();
       return;
@@ -618,10 +619,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             measuredTargets.map((target) => target.rect),
           );
         current.ready = true;
-        if ((missed || current.live?.resizedEarly) && current.live) {
-          current.live.measuring = true;
-          measureAgain(current, current.live, ++current.live.move, 0);
-        }
+        if ((missed || current.live?.resizedEarly) && current.live)
+          measureAgain(current, current.live, 0);
         setPreview({
           label: item.label,
           x: sourceRect.x - rootRect.x,
@@ -697,9 +696,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     const current = session.current;
     const live = current?.live;
     if (!current?.ready || !live || live.measuring) return;
-    live.measuring = true;
     // After a settle as long as a move's, in case the change is animated.
-    measureAgain(current, live, ++live.move, LIVE_MOVE_MS + 40);
+    measureAgain(current, live, LIVE_MOVE_MS + 40);
   }, [measureAgain]);
   remeasureLater.current = remeasure;
   const resized = useCallback(

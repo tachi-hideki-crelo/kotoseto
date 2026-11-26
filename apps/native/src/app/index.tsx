@@ -516,7 +516,8 @@ function HomeScreen() {
   // A drag shows the new order before it is let go, so a move that cannot be
   // saved now says so instead of quietly going back.
   function dropReorder(move: LayoutMove) {
-    if (!workspace.editable) {
+    // No workspace (never drawn with lists, but as on the web) says so too.
+    if (!workspace.editable || !snapshot?.workspace) {
       Alert.alert(LIVE_REORDER_HALTED.title, LIVE_REORDER_HALTED.message);
       return;
     }

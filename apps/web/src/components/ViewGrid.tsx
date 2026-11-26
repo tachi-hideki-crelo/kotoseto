@@ -182,9 +182,12 @@ export default function ViewGrid({
       )
       .map((panel) => {
         const rect = panel.getBoundingClientRect();
-        const view = viewsRef.current.find(
-          (item) => item.id === panel.dataset.viewId,
-        );
+        // The width the panel is drawn at (one being resized shows its new
+        // width before it is saved), else the saved one.
+        const width =
+          Number(panel.dataset.width) ||
+          viewsRef.current.find((item) => item.id === panel.dataset.viewId)
+            ?.width;
         return {
           rect: {
             x: rect.left,
@@ -192,7 +195,7 @@ export default function ViewGrid({
             width: rect.width,
             height: rect.height,
           },
-          stacked: columns === 1 || !view || view.width >= columns,
+          stacked: columns === 1 || !width || width >= columns,
         };
       });
     return orderWithItemAt(
@@ -363,14 +366,18 @@ export default function ViewGrid({
         const finger = isTouch(activatorEvent)
           ? activatorEvent.changedTouches[0]?.identifier
           : undefined;
+        // Two fingers already down when the drag began, or put down since
+        // (seen as it moves or as it touches): the reorder stops, as on the
+        // phone. Only a touch drag counts its fingers.
+        const twoFingers = (event: MouseEvent | TouchEvent) => {
+          if (!byTouch || !isTouch(event) || event.touches.length < 2)
+            return false;
+          stopTwoFingers();
+          return true;
+        };
         const track = (event: MouseEvent | TouchEvent) => {
           if (isTouch(event) !== byTouch) return;
-          // Two fingers already down when the drag began, or put down
-          // since: the reorder stops, as on the phone.
-          if (isTouch(event) && event.touches.length > 1) {
-            stopTwoFingers();
-            return;
-          }
+          if (twoFingers(event)) return;
           const touch =
             finger === undefined || !isTouch(event)
               ? undefined
@@ -387,7 +394,7 @@ export default function ViewGrid({
         };
         const scrolled = later;
         const touched = (event: TouchEvent) => {
-          if (byTouch && event.touches.length > 1) stopTwoFingers();
+          twoFingers(event);
         };
         // Where the pointer is let go, read before the drag ends (capture on
         // the window runs ahead of the drag library's own listeners), so a
