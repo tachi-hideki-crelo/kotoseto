@@ -87,6 +87,20 @@ export function TaskView({
       view,
     ],
   );
+  const boardStatuses = statusesForBoard(view);
+  // The room a row gives a board: every column side by side, or, of columns
+  // stacked in a view beside others, the one with the most tasks (the first
+  // of them on a tie), which has the most to show.
+  const counts = new Map<string, number>();
+  for (const task of tasks)
+    counts.set(task.status, (counts.get(task.status) ?? 0) + 1);
+  const roomyStatus = boardStatuses.reduce<string | undefined>(
+    (best, status) =>
+      best === undefined || (counts.get(status) ?? 0) > (counts.get(best) ?? 0)
+        ? status
+        : best,
+    undefined,
+  );
   const typeLabel = {
     list: "一覧",
     calendar: "カレンダー",
@@ -200,19 +214,10 @@ export function TaskView({
           style={[styles.board, styles.fill, sideBySide && styles.boardRow]}
           testID={`board:${view.id}`}
         >
-          {statusesForBoard(view).map((status, _index, statuses) => {
+          {boardStatuses.map((status) => {
             const columnTasks = tasks.filter((task) => task.status === status);
             const columnLimit = columnLimits[status] ?? COLLAPSED_LIMIT;
-            // The room a row gives: every column side by side, or, of
-            // columns stacked in a view beside others, the one with the most
-            // tasks (the first of them on a tie), which has the most to show.
-            const roomy = statuses.reduce((best, candidate) =>
-              tasks.filter((task) => task.status === candidate).length >
-              tasks.filter((task) => task.status === best).length
-                ? candidate
-                : best,
-            );
-            const takesRoom = sideBySide || (wide && status === roomy);
+            const takesRoom = sideBySide || (wide && status === roomyStatus);
             return (
               <DragTargetView
                 key={status}

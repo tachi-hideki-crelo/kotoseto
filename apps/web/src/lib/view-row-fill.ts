@@ -187,7 +187,27 @@ export function useRowFill(
     // The views whose change was held as a flip, looked at once more on the
     // next run: only theirs is a second look.
     let retrying = new Set<string>();
-    const waiting = new Set<string>();
+    // Each held view, and when it is to be looked at again.
+    const waiting = new Map<string, number>();
+    // One timer, set for the earliest view due: each view is looked at
+    // again on its own time, never later because another was held since.
+    const lookAgainLater = () => {
+      clearTimeout(retryTimer);
+      if (!waiting.size) return;
+      const due = Math.min(...waiting.values());
+      retryTimer = setTimeout(
+        () => {
+          const now = performance.now();
+          retrying = new Set(
+            // A timer may fire a hair before its time by this clock.
+            [...waiting].filter(([, at]) => at <= now + 1).map(([id]) => id),
+          );
+          for (const id of retrying) waiting.delete(id);
+          schedule();
+        },
+        Math.max(0, due - performance.now()),
+      );
+    };
     // One guard per view: a view flipping holds only its own room, never
     // a steady view's change.
     const guards = new Map<string, ReturnType<typeof fillFlipGuard>>();
@@ -204,32 +224,24 @@ export function useRowFill(
       const now = performance.now();
       const retry = retrying;
       retrying = new Set();
-      let retryAfter: number | undefined;
       const planned = plannedFills(section);
       // Views gone from the grid leave no guard behind: one put back later
       // starts afresh.
-      const seen = new Set(planned.map(({ panel }) => panel.dataset.viewId));
+      const idOf = (panel: HTMLElement) => panel.dataset.viewId ?? "";
+      const seen = new Set(planned.map(({ panel }) => idOf(panel)));
       for (const id of guards.keys()) if (!seen.has(id)) guards.delete(id);
+      for (const id of waiting.keys()) if (!seen.has(id)) waiting.delete(id);
       for (const { panel, value } of planned) {
-        const id = panel.dataset.viewId ?? "";
+        const id = idOf(panel);
         const check = guardOf(id)(value, now, retry.has(id));
-        if (check.retryAfter !== undefined) {
-          retryAfter = Math.max(retryAfter ?? 0, check.retryAfter);
-          waiting.add(id);
-        }
+        if (check.retryAfter !== undefined)
+          waiting.set(id, now + check.retryAfter);
         if (!check.write || value === panel.style.getPropertyValue(FILL_VAR))
           continue;
         if (value) panel.style.setProperty(FILL_VAR, value);
         else panel.style.removeProperty(FILL_VAR);
       }
-      if (retryAfter !== undefined) {
-        clearTimeout(retryTimer);
-        retryTimer = setTimeout(() => {
-          retrying = new Set(waiting);
-          waiting.clear();
-          schedule();
-        }, retryAfter);
-      }
+      lookAgainLater();
     };
     const schedule = () => {
       if (frame) return;
