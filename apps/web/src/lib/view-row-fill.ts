@@ -186,9 +186,9 @@ export function useRowFill(
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     // The views whose change was held as a flip, looked at once more on the
     // next run: only theirs is a second look.
-    let retrying = new Set<string>();
+    let retrying = new Set<HTMLElement>();
     // Each held view, and when it is to be looked at again.
-    const waiting = new Map<string, number>();
+    const waiting = new Map<HTMLElement, number>();
     // One timer, set for the earliest view due: each view is looked at
     // again on its own time, never later because another was held since.
     const lookAgainLater = () => {
@@ -200,22 +200,25 @@ export function useRowFill(
           const now = performance.now();
           retrying = new Set(
             // A timer may fire a hair before its time by this clock.
-            [...waiting].filter(([, at]) => at <= now + 1).map(([id]) => id),
+            [...waiting]
+              .filter(([, at]) => at <= now + 1)
+              .map(([panel]) => panel),
           );
-          for (const id of retrying) waiting.delete(id);
+          for (const panel of retrying) waiting.delete(panel);
           schedule();
         },
         Math.max(0, due - performance.now()),
       );
     };
-    // One guard per view: a view flipping holds only its own room, never
-    // a steady view's change.
-    const guards = new Map<string, ReturnType<typeof fillFlipGuard>>();
-    const guardOf = (id: string) => {
-      let guard = guards.get(id);
+    // One guard per view, kept with its panel: a view removed and put back
+    // (a new panel, even with the same id) starts afresh, and one flipping
+    // holds only its own room, never a steady view's change.
+    const guards = new Map<HTMLElement, ReturnType<typeof fillFlipGuard>>();
+    const guardOf = (panel: HTMLElement) => {
+      let guard = guards.get(panel);
       if (!guard) {
         guard = fillFlipGuard();
-        guards.set(id, guard);
+        guards.set(panel, guard);
       }
       return guard;
     };
@@ -227,15 +230,15 @@ export function useRowFill(
       const planned = plannedFills(section);
       // Views gone from the grid leave no guard behind: one put back later
       // starts afresh.
-      const idOf = (panel: HTMLElement) => panel.dataset.viewId ?? "";
-      const seen = new Set(planned.map(({ panel }) => idOf(panel)));
-      for (const id of guards.keys()) if (!seen.has(id)) guards.delete(id);
-      for (const id of waiting.keys()) if (!seen.has(id)) waiting.delete(id);
+      const seen = new Set(planned.map(({ panel }) => panel));
+      for (const panel of guards.keys())
+        if (!seen.has(panel)) guards.delete(panel);
+      for (const panel of waiting.keys())
+        if (!seen.has(panel)) waiting.delete(panel);
       for (const { panel, value } of planned) {
-        const id = idOf(panel);
-        const check = guardOf(id)(value, now, retry.has(id));
+        const check = guardOf(panel)(value, now, retry.has(panel));
         if (check.retryAfter !== undefined)
-          waiting.set(id, now + check.retryAfter);
+          waiting.set(panel, now + check.retryAfter);
         if (!check.write || value === panel.style.getPropertyValue(FILL_VAR))
           continue;
         if (value) panel.style.setProperty(FILL_VAR, value);
