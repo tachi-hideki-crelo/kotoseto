@@ -434,10 +434,9 @@ export default function ViewGrid({
         // The grid is always on the page while a drag goes on; without it
         // (never in practice) there is nothing to read the pointer against,
         // so the view stays where it was, as when let go out of the panels.
-        const ids = !current
-          ? null
-          : current.halted
-            ? current.ids
+        const ids =
+          !current || current.halted
+            ? null
             : !section ||
                 outsidePanels(
                   current.point,

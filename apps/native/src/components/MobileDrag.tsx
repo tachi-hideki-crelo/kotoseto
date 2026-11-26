@@ -478,6 +478,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         // the list shows as saved, so nothing is saved, and it says why. A
         // list gone with its screen has nothing to say.
         const change = listChange(current);
+        // listChange already says "gone" for a list without its group; the
+        // check on the group is kept only so that it is known to be there
+        // below.
         if (change || !group) {
           if (change === "changed" && liveMove)
             Alert.alert(
