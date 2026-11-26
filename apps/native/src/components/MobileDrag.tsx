@@ -793,6 +793,8 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
               onTouchStart={(event) => {
                 if (event.nativeEvent.touches?.length > 1) cancel();
               }}
+              // Letting go reaches here and the responder's release both:
+              // the first ends the drag, the other finds none to end.
               onTouchEnd={(event) => release(event.nativeEvent)}
               onTouchCancel={cancel}
             >

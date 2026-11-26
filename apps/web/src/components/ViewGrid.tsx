@@ -120,6 +120,9 @@ export default function ViewGrid({
   // The drag no longer reorders (editing turned off, or the views changed).
   const [halted, setHalted] = useState(false);
   const live = useRef<LiveDrag | null>(null);
+  // The views as a keyboard move began, to tell whether another device
+  // changed them before it was confirmed.
+  const keyboardBase = useRef<string[] | null>(null);
   const grid = useRef<HTMLElement>(null);
   const viewsRef = useRef(views);
   viewsRef.current = views;
@@ -311,6 +314,7 @@ export default function ViewGrid({
         setBase(null);
         const byKeyboard = activatorEvent instanceof KeyboardEvent;
         setKeyboard(byKeyboard);
+        keyboardBase.current = byKeyboard ? views.map((view) => view.id) : null;
         setActive(views.find((view) => view.id === active.id) ?? null);
         const start = byKeyboard ? null : getEventCoordinates(activatorEvent);
         if (!start) return;
@@ -388,6 +392,8 @@ export default function ViewGrid({
         // fast flick out of the panels still counts as outside.
         const release = (event: MouseEvent | TouchEvent) => {
           if (!live.current || isTouch(event) !== byTouch) return;
+          // Only the main button lets go of a mouse drag.
+          if (!isTouch(event) && event.button !== 0) return;
           // A finger lifted while another is still down: whichever it was,
           // two fingers were down, so the drag saves nothing.
           // Two fingers lifted at once say so too.
@@ -486,6 +492,20 @@ export default function ViewGrid({
           return;
         }
         if (!over || active.id === over.id) return;
+        // A keyboard move whose views changed on another device meanwhile:
+        // nothing is saved, and it says why, as for a pointer drag.
+        const startedWith = keyboardBase.current;
+        keyboardBase.current = null;
+        if (
+          startedWith &&
+          !sameMembers(
+            views.map((view) => view.id),
+            startedWith,
+          )
+        ) {
+          toast.error(CHANGED_MESSAGE);
+          return;
+        }
         void onMove(String(active.id), String(over.id)).catch(() => undefined);
       }}
     >
