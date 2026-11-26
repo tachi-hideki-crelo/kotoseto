@@ -1156,8 +1156,8 @@ h1 {
 }
 .panel-dragging {
   z-index: 30;
-  /* The spot the panel is leaving: a dashed outline, its contents faded. The
-     outline takes no space, so nothing moves while dragging. */
+  /* The spot the panel will take: a dashed outline, its contents faded. The
+     other panels make room for it while it is dragged. */
   outline: 2px dashed var(--muted-foreground);
   outline-offset: -2px;
   background: var(--muted);
@@ -1195,111 +1195,6 @@ h1 {
 }
 .view-drag-target-hint {
   color: var(--primary);
-}
-/* Where the dragged panel will be put: a bar on that edge with round ends and
-   a "ここに移動" tag, so the result is clear before letting go. The panel clips
-   its overflow, so both stay inside its edge. */
-.view-drop-top,
-.view-drop-bottom,
-.view-drop-left,
-.view-drop-right {
-  box-shadow: inset 0 0 0 2px
-    color-mix(in srgb, var(--primary) 35%, transparent);
-}
-.view-drop-top::after,
-.view-drop-bottom::after,
-.view-drop-left::after,
-.view-drop-right::after {
-  content: "";
-  position: absolute;
-  z-index: 6;
-  pointer-events: none;
-}
-.view-drop-top::before,
-.view-drop-bottom::before,
-.view-drop-left::before,
-.view-drop-right::before {
-  content: "ここに移動";
-  position: absolute;
-  z-index: 7;
-  pointer-events: none;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-  box-shadow: 0 4px 12px #0003;
-}
-.view-drop-top::after {
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
-  background:
-    linear-gradient(var(--primary), var(--primary)) center / 100% 5px no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) left center
-    / 12px 12px no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) right
-    center / 12px 12px no-repeat;
-}
-.view-drop-bottom::after {
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
-  background:
-    linear-gradient(var(--primary), var(--primary)) center / 100% 5px no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) left center
-    / 12px 12px no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) right
-    center / 12px 12px no-repeat;
-}
-.view-drop-left::after {
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 12px;
-  background:
-    linear-gradient(var(--primary), var(--primary)) center / 5px 100% no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center top
-    / 12px 12px no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center
-    bottom / 12px 12px no-repeat;
-}
-.view-drop-right::after {
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: 12px;
-  background:
-    linear-gradient(var(--primary), var(--primary)) center / 5px 100% no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center top
-    / 12px 12px no-repeat,
-    radial-gradient(circle, var(--primary) 0 5px, transparent 5.5px) center
-    bottom / 12px 12px no-repeat;
-}
-.view-drop-top::before {
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.view-drop-bottom::before {
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.view-drop-left::before {
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-.view-drop-right::before {
-  right: 14px;
-  top: 50%;
-  transform: translateY(-50%);
 }
 .view-resize-handle {
   position: absolute;

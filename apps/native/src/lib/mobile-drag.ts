@@ -1,4 +1,4 @@
-import type { Layout, SummaryCard } from "@taskroom/shared";
+import { type Layout, reorderMove, type SummaryCard } from "@taskroom/shared";
 
 export type DragKind = "summary" | "view" | "task";
 export interface DragItem {
@@ -32,6 +32,21 @@ export interface LayoutMove {
 
 export const LONG_PRESS_MS = 400;
 export const MIN_DRAG_DISTANCE = 6;
+// How long the other items take to make room for a dragged view or card.
+export const LIVE_MOVE_MS = 160;
+// Said when editing is off as a live reorder ends, mid-drag or as it is let
+// go: the list is back in the saved order either way.
+export const LIVE_REORDER_HALTED = {
+  title: "並び替えを取りやめました",
+  message:
+    "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。",
+};
+// Said when items were added or removed on another device during the drag.
+export const LIVE_REORDER_CHANGED = {
+  title: "並び替えを取りやめました",
+  message:
+    "ほかの端末で項目が増えたか減ったため、元の並びに戻しました。もう一度動かしてください。",
+};
 
 // PressEvent and PanResponder report positions relative to the React root.
 // measure()'s page coordinates use the same space, including embedded roots.
@@ -83,43 +98,17 @@ export function dragTargetAt(
   );
 }
 
-export type DragPlacement = "before" | "after";
-
-export function dropPlacement(
-  kind: DragKind,
-  rect: DragRect,
-  point: DragPoint,
-  grid = kind === "summary",
-): DragPlacement {
-  // Summary cards always form a grid; view panels form a vertical list unless
-  // a wide screen lays them out in two columns.
-  const after = grid
-    ? point.x >= rect.x + rect.width / 2
-    : point.y >= rect.y + rect.height / 2;
-  return after ? "after" : "before";
-}
-
 // The hint on the dragged card: what letting go here will do.
 export function dragHoverLabel(
-  hover: {
-    placement: DragPlacement | null;
-    grid: boolean;
-    label: string;
-    idle?: boolean;
-  } | null,
+  hover: { label: string; idle?: boolean; live?: boolean } | null,
 ) {
+  if (hover?.live)
+    return hover.idle
+      ? "置きたい位置まで動かして、指を離してください"
+      : "指を離すと、この位置に決まります";
   if (!hover) return "移動先の上で指を離してください";
   if (hover.idle) return "元の場所です（離しても移動しません）";
-  const name = hover.label ? `「${hover.label}」` : "ここ";
-  if (!hover.placement) return `${name}へ移動`;
-  const side = hover.grid
-    ? hover.placement === "before"
-      ? "左"
-      : "右"
-    : hover.placement === "before"
-      ? "上"
-      : "下";
-  return `${name}の${side}へ移動`;
+  return `${hover.label ? `「${hover.label}」` : "ここ"}へ移動`;
 }
 
 export function reorderByTarget<T>(
@@ -157,6 +146,46 @@ export function movedEnough(start: DragPoint, point: DragPoint) {
   return Math.hypot(point.x - start.x, point.y - start.y) >= MIN_DRAG_DISTANCE;
 }
 
+export interface LiftedTouch {
+  identifier?: unknown;
+  touches?: readonly { identifier?: unknown }[];
+  changedTouches?: readonly { identifier?: unknown }[];
+}
+
+// Whether two fingers were down as one was lifted: another still down, or
+// two lifted at once. The lifted finger itself never counts, whether or not
+// the platform still lists it, and whether it names it as the event or among
+// the fingers that changed.
+// React Native always gives `touches` and `changedTouches` with a lifted
+// finger; an event with neither says nothing of other fingers and counts as
+// the one finger let go.
+export function twoFingersLifting(touch: LiftedTouch) {
+  const changed = touch.changedTouches ?? [];
+  if (changed.length > 1) return true;
+  const touches = touch.touches ?? [];
+  // Neither the lifted finger nor the changed ones named: only a count of
+  // more than one still listed says another is down.
+  if (touch.identifier === undefined && !touch.changedTouches?.length)
+    return touches.length > 1;
+  // Fingers the platform gives no number (old Android): more listed as down
+  // than were lifted means another is still down, whether or not the lifted
+  // one is still listed.
+  if (
+    touches.some((other) => other.identifier === undefined) &&
+    touches.length > Math.max(1, changed.length)
+  )
+    return true;
+  // The lifted finger by its number. Only when no number is given at all is
+  // an unnumbered finger the lifted one: with the lifted one numbered, a
+  // finger still down without a number is another.
+  const named = [
+    touch.identifier,
+    ...changed.map((item) => item.identifier),
+  ].filter((id) => id !== undefined);
+  const lifted = new Set(named.length ? named : [undefined]);
+  return touches.some((other) => !lifted.has(other.identifier));
+}
+
 export function dragScrollStep(point: DragPoint, viewport: DragRect) {
   if (!containsPoint(viewport, point)) return 0;
   const edge = Math.min(64, viewport.height / 4);
@@ -171,4 +200,56 @@ export function dragScrollStep(point: DragPoint, viewport: DragRect) {
 // is paired with one release; a stray release never goes below zero.
 export function nextPageScrollHolds(count: number, held: boolean) {
   return Math.max(0, count + (held ? 1 : -1));
+}
+
+// The rectangle around all the given rectangles.
+export function rectAround(rects: readonly DragRect[]): DragRect | undefined {
+  if (!rects.length) return undefined;
+  const left = Math.min(...rects.map((rect) => rect.x));
+  const top = Math.min(...rects.map((rect) => rect.y));
+  const right = Math.max(...rects.map((rect) => rect.x + rect.width));
+  const bottom = Math.max(...rects.map((rect) => rect.y + rect.height));
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+export function unionRect(
+  a: DragRect | undefined,
+  b: DragRect | undefined,
+): DragRect | undefined {
+  if (!a || !b) return a ?? b;
+  return rectAround([a, b]);
+}
+
+// Within the list, with some room around it for a finger.
+export function nearRect(rect: DragRect, point: DragPoint, margin = 20) {
+  return (
+    point.x >= rect.x - margin &&
+    point.x <= rect.x + rect.width + margin &&
+    point.y >= rect.y - margin &&
+    point.y <= rect.y + rect.height + margin
+  );
+}
+
+// The order a live reorder keeps when let go at `point`: out of the list's
+// area the item goes back to where it was.
+export function liveReleaseOrder(
+  live: { base: readonly string[]; ids: readonly string[]; area?: DragRect },
+  point: DragPoint,
+): readonly string[] {
+  return live.area && !nearRect(live.area, point) ? live.base : live.ids;
+}
+
+// A place measured at scroll offset `at`, moved to where it is at `offset`.
+export function rectAtScroll(rect: DragRect, at: number, offset: number) {
+  return { ...rect, y: rect.y - (offset - at) };
+}
+
+// The move to save when a live reorder is let go at `point`, or null when it
+// leaves the order as it was (nothing moved, or let go out of the list).
+export function liveReleaseMove(
+  live: { base: readonly string[]; ids: readonly string[]; area?: DragRect },
+  point: DragPoint,
+  id: string,
+) {
+  return reorderMove(live.base, liveReleaseOrder(live, point), id);
 }

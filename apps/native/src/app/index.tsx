@@ -40,6 +40,7 @@ import {
   DragTargetView,
   MobileDragProvider,
   useDragActive,
+  useDragOrder,
 } from "../components/MobileDrag";
 import { ModalSheet } from "../components/ModalSheet";
 import { MonthCalendar } from "../components/MonthCalendar";
@@ -63,8 +64,8 @@ import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import {
   applyLayoutMove,
-  dropPlacement,
   type LayoutMove,
+  LIVE_REORDER_HALTED,
 } from "../lib/mobile-drag";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -512,6 +513,24 @@ function HomeScreen() {
     if (next) void saveLayout(next, move);
   }
 
+  // A drag shows the new order before it is let go, so a move that cannot be
+  // saved now says so instead of quietly going back.
+  function dropReorder(move: LayoutMove) {
+    // No workspace (never drawn with lists, but as on the web) says so too.
+    if (!workspace.editable || !snapshot?.workspace) {
+      Alert.alert(LIVE_REORDER_HALTED.title, LIVE_REORDER_HALTED.message);
+      return;
+    }
+    if (layoutWriting.current) {
+      Alert.alert(
+        LIVE_REORDER_HALTED.title,
+        "前の並び替えを保存しているため、元の並びに戻しました。保存が終わってから、もう一度動かしてください。",
+      );
+      return;
+    }
+    reorderLayout(move);
+  }
+
   function retryMove() {
     if (!snapshot || !pendingMove) return;
     if (!applyLayoutMove(snapshot.layout, pendingMove)) {
@@ -579,6 +598,20 @@ function HomeScreen() {
       Alert.alert("ログアウト", errorMessage(cause));
     }
   }
+
+  // While a view or a summary card is dragged, the others make room for it.
+  const viewOrder = useDragOrder(
+    "view",
+    "page",
+    snapshot?.layout.views.map((view) => view.id) ?? [],
+    (move) => dropReorder({ kind: "view", ...move }),
+  );
+  const cardOrder = useDragOrder(
+    "summary",
+    "overview",
+    snapshot?.layout.summaryCards ?? [],
+    (move) => dropReorder({ kind: "summary", ...move }),
+  );
 
   if (workspace.sessionPending || (workspace.loading && !snapshot))
     return (
@@ -823,7 +856,7 @@ function HomeScreen() {
                   </Pressable>
                 </View>
                 <View style={styles.overview}>
-                  {snapshot.layout.summaryCards.map((card) => (
+                  {cardOrder.map((card) => (
                     <DragTargetView
                       key={card}
                       style={[
@@ -839,18 +872,6 @@ function HomeScreen() {
                       label={SUMMARY_LABELS[card]}
                       reorder={{ grid: true }}
                       enabled={workspace.editable && !layoutBusy}
-                      onDrop={(item, point, target) =>
-                        reorderLayout({
-                          kind: "summary",
-                          id: item.id,
-                          targetId: card,
-                          placement: dropPlacement(
-                            "summary",
-                            target.rect,
-                            point,
-                          ),
-                        })
-                      }
                     >
                       <DragHandle
                         item={{
@@ -941,57 +962,64 @@ function HomeScreen() {
                   </Text>
                 )}
                 <View style={wide && [styles.grid, styles.viewsGrid]}>
-                  {snapshot.layout.views.map((layoutView, index) => (
-                    <TaskView
-                      key={layoutView.id}
-                      style={
-                        wide &&
-                        (columnsForView(layoutView.id) === 2
-                          ? styles.gridItem
-                          : styles.gridFull)
-                      }
-                      view={viewForScope(layoutView, {
-                        projectId: project?.id,
-                        mine: widgetConfig?.kind === "mine",
-                      })}
-                      snapshot={snapshot}
-                      index={index}
-                      count={snapshot.layout.views.length}
-                      editable={workspace.editable && !layoutBusy}
-                      onConfigure={() =>
-                        router.push({
-                          pathname: "/view/[id]",
-                          params: {
-                            id: layoutView.id,
-                            projectId: project?.id,
-                            mine:
-                              widgetConfig?.kind === "mine"
-                                ? "true"
-                                : undefined,
-                          },
-                        })
-                      }
-                      onMove={(offset) => moveView(index, offset)}
-                      onReorder={reorderLayout}
-                      onStatusMove={(task, status) =>
-                        void moveBoardTask(task, status)
-                      }
-                      onDay={(date, view) => setCalendarDay({ date, view })}
-                      renderTask={(task, card, dragItem) => (
-                        <TaskRow
-                          task={task}
-                          card={card}
-                          dragItem={dragItem}
-                          interactionDisabled={movingTasks.has(task.id)}
-                          projectColor={
-                            snapshot.projects.find(
-                              (project) => project.id === task.projectId,
-                            )?.color ?? colors.foreground
-                          }
-                        />
-                      )}
-                    />
-                  ))}
+                  {viewOrder
+                    .flatMap((id) => {
+                      const index = snapshot.layout.views.findIndex(
+                        (view) => view.id === id,
+                      );
+                      const layoutView = snapshot.layout.views[index];
+                      return layoutView ? [{ layoutView, index }] : [];
+                    })
+                    .map(({ layoutView, index }) => (
+                      <TaskView
+                        key={layoutView.id}
+                        style={
+                          wide &&
+                          (columnsForView(layoutView.id) === 2
+                            ? styles.gridItem
+                            : styles.gridFull)
+                        }
+                        view={viewForScope(layoutView, {
+                          projectId: project?.id,
+                          mine: widgetConfig?.kind === "mine",
+                        })}
+                        snapshot={snapshot}
+                        index={index}
+                        count={snapshot.layout.views.length}
+                        editable={workspace.editable && !layoutBusy}
+                        onConfigure={() =>
+                          router.push({
+                            pathname: "/view/[id]",
+                            params: {
+                              id: layoutView.id,
+                              projectId: project?.id,
+                              mine:
+                                widgetConfig?.kind === "mine"
+                                  ? "true"
+                                  : undefined,
+                            },
+                          })
+                        }
+                        onMove={(offset) => moveView(index, offset)}
+                        onStatusMove={(task, status) =>
+                          void moveBoardTask(task, status)
+                        }
+                        onDay={(date, view) => setCalendarDay({ date, view })}
+                        renderTask={(task, card, dragItem) => (
+                          <TaskRow
+                            task={task}
+                            card={card}
+                            dragItem={dragItem}
+                            interactionDisabled={movingTasks.has(task.id)}
+                            projectColor={
+                              snapshot.projects.find(
+                                (project) => project.id === task.projectId,
+                              )?.color ?? colors.foreground
+                            }
+                          />
+                        )}
+                      />
+                    ))}
                 </View>
               </>
             )}

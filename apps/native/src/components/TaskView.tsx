@@ -19,14 +19,10 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useColumns } from "../lib/columns-context";
-import {
-  type DragItem,
-  dropPlacement,
-  type LayoutMove,
-} from "../lib/mobile-drag";
+import type { DragItem } from "../lib/mobile-drag";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { COLLAPSED_LIMIT, nextLimit, roomiestStatus } from "../lib/view-limit";
-import { DragHandle, DragTargetView } from "./MobileDrag";
+import { DragHandle, DragTargetView, useDragActive } from "./MobileDrag";
 import { MonthCalendar } from "./MonthCalendar";
 import { PeekTaskList } from "./ScrollPeek";
 import { ShowMore } from "./ShowMore";
@@ -40,7 +36,6 @@ export function TaskView({
   editable,
   onConfigure,
   onMove,
-  onReorder,
   onStatusMove,
   renderTask,
   onDay,
@@ -53,7 +48,6 @@ export function TaskView({
   editable: boolean;
   onConfigure: () => void;
   onMove: (offset: -1 | 1) => void;
-  onReorder: (move: LayoutMove) => void;
   onStatusMove: (task: Task, status: Status) => void;
   renderTask: (task: Task, card: boolean, dragItem?: DragItem) => ReactNode;
   onDay: (date: string, view: ViewConfig) => void;
@@ -61,6 +55,12 @@ export function TaskView({
 }) {
   const { styles } = useThemedStyles(createStyles);
   const { columnsForView, wide } = useColumns();
+  // While an item is dragged the list shows its live order, so the arrows
+  // (which move by the saved order) wait until it is let go. A task dragged
+  // too: moving a view would move the places it was measured to drop on.
+  const dragging = useDragActive();
+  const canMoveUp = editable && !dragging && index > 0;
+  const canMoveDown = editable && !dragging && index < count - 1;
   // 広い画面で全幅にしたボードは、列を横に並べる。縦長のスマホでは縦に並べる。
   const sideBySide = wide && columnsForView(view.id) === 1;
   // A half-width view, which may share its row with another: only then is
@@ -128,19 +128,6 @@ export function TaskView({
       label={view.title}
       reorder={{ grid: columnsForView(view.id) === 2 }}
       enabled={editable}
-      onDrop={(item, point, target) =>
-        onReorder({
-          kind: "view",
-          id: item.id,
-          targetId: view.id,
-          placement: dropPlacement(
-            "view",
-            target.rect,
-            point,
-            columnsForView(view.id) === 2,
-          ),
-        })
-      }
     >
       <View style={styles.header}>
         <DragHandle
@@ -164,30 +151,18 @@ export function TaskView({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${view.title}を上へ移動`}
-          disabled={!editable || index === 0}
+          disabled={!canMoveUp}
           onPress={() => onMove(-1)}
         >
-          <Text
-            style={[
-              styles.action,
-              (!editable || index === 0) && styles.disabled,
-            ]}
-          >
-            ↑
-          </Text>
+          <Text style={[styles.action, !canMoveUp && styles.disabled]}>↑</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${view.title}を下へ移動`}
-          disabled={!editable || index === count - 1}
+          disabled={!canMoveDown}
           onPress={() => onMove(1)}
         >
-          <Text
-            style={[
-              styles.action,
-              (!editable || index === count - 1) && styles.disabled,
-            ]}
-          >
+          <Text style={[styles.action, !canMoveDown && styles.disabled]}>
             ↓
           </Text>
         </Pressable>

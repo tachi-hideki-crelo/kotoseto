@@ -1,6 +1,7 @@
 name: Claude PR Review
 
-# PR の作成・更新のたびに Claude が自動レビューする。
+# PR を作ったとき（と、下書きを外したとき・開き直したとき）に Claude が自動レビューする。
+# push のたび（synchronize）には動かさない。修正ループの再レビューは、Mac の SWE-2（`/swe2-review`）だけで行う（2026-11-26、利用枠の節約）。
 # 認証は ANTHROPIC_API_KEY（Console の API キー）。Max 付属の月次 API クレジット（Agent SDK が適用対象）から消費される。
 # CLAUDE_CODE_OAUTH_TOKEN は使わないこと（プランの使用枠を消費してしまう）。
 #
@@ -11,9 +12,9 @@ name: Claude PR Review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review]
 
-# 同じ PR に新しい push が来たら古いレビューは打ち切る（クレジット節約）
+# 同じ PR で新しいレビューが始まったら（開き直したときなど）、古いレビューは打ち切る（クレジット節約）
 concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true

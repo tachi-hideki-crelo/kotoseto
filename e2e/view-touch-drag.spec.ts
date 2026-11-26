@@ -159,7 +159,7 @@ for (const selector of [".panel-header h2", ".panel-grip"]) {
   });
 }
 
-test("long-pressing the title inserts before and after the indicated view and persists", async ({
+test("long-pressing the title moves the view among the others while held, and letting go persists it", async ({
   page,
 }) => {
   const source = page.locator('[data-view-id="touch-a"]');
@@ -171,7 +171,12 @@ test("long-pressing the title inserts before and after the indicated view and pe
     x: box.x + box.width / 2,
     y: box.y + 20,
   });
-  await expect(target).toHaveClass(/view-drop-before/);
+  await expect
+    .poll(() => order(page))
+    .toEqual([ids[1], ids[0], ids[2], ids[3]]);
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "離すと、この位置に決まります",
+  );
   await touch(gesture.session, "touchEnd");
   await gesture.session.detach();
   await expect
@@ -196,7 +201,9 @@ test("long-pressing the title inserts before and after the indicated view and pe
     x: box.x + box.width / 2,
     y: box.y + box.height - 20,
   });
-  await expect(target).toHaveClass(/view-drop-after/);
+  await expect
+    .poll(() => order(page))
+    .toEqual([ids[1], ids[2], ids[0], ids[3]]);
   await page.screenshot({
     path: "output/web-view-touch/2026-10-16/long-press.png",
   });
@@ -214,6 +221,50 @@ test("long-pressing the title inserts before and after the indicated view and pe
     .poll(() => order(page))
     .toEqual([ids[1], ids[2], ids[0], ids[3]]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a second finger mid-drag puts the views back at once, and letting go saves nothing", async ({
+  page,
+}) => {
+  const before = (await client().snapshot()).layoutVersion;
+  const source = page.locator('[data-view-id="touch-a"]');
+  const target = page.locator('[data-view-id="touch-c"]');
+  const gesture = await longPress(page, source.locator(".panel-header h2"));
+  const box = await target.boundingBox();
+  if (!box) throw new Error("Missing destination");
+  const end = { x: box.x + box.width / 2, y: box.y + 20 };
+  await moveTo(gesture.session, gesture.start, end);
+  await expect
+    .poll(() => order(page))
+    .toEqual([ids[1], ids[0], ids[2], ids[3]]);
+  // A second finger touches down while the first still holds the view.
+  const second = { x: 40, y: 200 };
+  await gesture.session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      { ...end, id: 1 },
+      { ...second, id: 2 },
+    ],
+  });
+  await expect.poll(() => order(page)).toEqual(ids);
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "いまは並び替えできません",
+  );
+  // Moving on does not bring the reorder back.
+  await gesture.session.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [
+      { x: end.x, y: end.y + 60, id: 1 },
+      { ...second, id: 2 },
+    ],
+  });
+  await page.waitForTimeout(200);
+  expect(await order(page)).toEqual(ids);
+  await touch(gesture.session, "touchEnd");
+  await gesture.session.detach();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(() => order(page)).toEqual(ids);
+  expect((await client().snapshot()).layoutVersion).toBe(before);
 });
 
 test("short taps and cancelled long presses do not save, and the settings button stays usable", async ({

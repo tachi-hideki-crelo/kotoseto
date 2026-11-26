@@ -81,7 +81,7 @@ test("the calendar marks holidays apart from tasks", async ({ page }) => {
   await shot(page, "web-holidays");
 });
 
-test("dragging a view shows where it will land before letting go", async ({
+test("dragging a view moves the others out of the way before letting go", async ({
   page,
 }) => {
   await page.goto("/");
@@ -96,12 +96,21 @@ test("dragging a view shows where it will land before letting go", async ({
   await page.mouse.down();
   await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
   await expect(page.locator(".view-drag-preview")).toBeVisible();
-  // Over the left half of the list, which sits in a row with the others.
+  // Over the left half of the list, which sits in a row with the others: the
+  // panels swap places while the button is still held.
   await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
-  await expect(list).toHaveClass(/view-drop-before/);
-  await expect(list).toHaveClass(/view-drop-left/);
+  await expect
+    .poll(() =>
+      page
+        .locator(".views-grid > .view-panel")
+        .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId)),
+    )
+    .toEqual(["view-calendar", "view-list", "view-board"]);
   await expect(page.locator(".view-drag-preview")).toContainText(
-    `「${DEFAULT_LAYOUT.views[0].title}」の左へ移動`,
+    "離すと、この位置に決まります",
+  );
+  await expect(page.locator(".view-drag-preview")).not.toContainText(
+    "ここに移動",
   );
   await expect(calendar).toHaveClass(/panel-dragging/);
   await shot(page, "web-drag-preview");
@@ -113,6 +122,308 @@ test("dragging a view shows where it will land before letting go", async ({
         .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId)),
     )
     .toEqual(["view-calendar", "view-list", "view-board"]);
+});
+
+test("dragging a view out of the panels puts it back and letting go there saves nothing", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const before = (await client().snapshot()).layoutVersion;
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  const grid = await page.locator(".views-grid").boundingBox();
+  if (!from || !to || !grid) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  // Out to the left of the panels: the order goes back while still held.
+  await page.mouse.move(grid.x - 60, to.y + to.height / 2, { steps: 10 });
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "置きたい位置まで動かして、離してください",
+  );
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  expect((await client().snapshot()).layoutVersion).toBe(before);
+});
+
+test("a touch elsewhere does not move a mouse drag, and letting go keeps the mouse's place", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  const grid = await page.locator(".views-grid").boundingBox();
+  if (!from || !to || !grid) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  // Low on the list, clear of the page's auto-scroll near the top edge.
+  const over = { x: to.x + 30, y: to.y + to.height - 40 };
+  await page.mouse.move(over.x, over.y, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  // A touch out of the panels (a touch screen laptop) while the mouse holds.
+  await page.evaluate(
+    ({ x, y }) => {
+      const touch = new Touch({
+        identifier: 7,
+        target: document.body,
+        clientX: x,
+        clientY: y,
+      });
+      for (const type of ["touchstart", "touchmove", "touchend"]) {
+        const touches = type === "touchend" ? [] : [touch];
+        window.dispatchEvent(
+          new TouchEvent(type, {
+            touches,
+            changedTouches: [touch],
+            bubbles: true,
+          }),
+        );
+      }
+    },
+    { x: grid.x - 60, y: over.y },
+  );
+  await page.waitForTimeout(200);
+  expect(await ids()).toEqual(["view-calendar", "view-list", "view-board"]);
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  await expect
+    .poll(async () =>
+      (await client().snapshot()).layout.views.map((view) => view.id),
+    )
+    .toEqual(["view-calendar", "view-list", "view-board"]);
+});
+
+test("panels grown mid-drag for another reason count as over them at once", async ({
+  page,
+}) => {
+  // Tall enough for the panels and the grown board to stay on screen: no
+  // auto-scroll near an edge moves them under the pointer.
+  await page.setViewportSize({ width: 1600, height: 2000 });
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const list = page.locator('[data-view-id="view-list"]');
+  const board = page.locator('[data-view-id="view-board"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  if (!from || !to) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  // Low on the list, clear of the page's auto-scroll near the top edge.
+  await page.mouse.move(to.x + 30, to.y + to.height - 40, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  const before = await page.locator(".views-grid").boundingBox();
+  if (!before) throw new Error("View coordinates are missing");
+  // The board, now alone in the last row, grows (as when its tasks load)
+  // without any change of order.
+  await board.evaluate((node) => {
+    node.style.minHeight = `${node.getBoundingClientRect().height + 300}px`;
+  });
+  const grown = await board.boundingBox();
+  if (!grown) throw new Error("View coordinates are missing");
+  expect(grown.y + grown.height).toBeGreaterThan(
+    before.y + before.height + 200,
+  );
+  // Past the panels' old bottom, on the left of the grown board: the
+  // calendar goes before it.
+  await page.mouse.move(grown.x + 30, before.y + before.height + 80, {
+    steps: 15,
+  });
+  await expect.poll(ids).toEqual(["view-list", "view-calendar", "view-board"]);
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      (await client().snapshot()).layout.views.map((view) => view.id),
+    )
+    .toEqual(["view-list", "view-calendar", "view-board"]);
+});
+
+test("letting go while a new order is still being drawn saves the place under the pointer", async ({
+  page,
+}) => {
+  // Tall enough for the panels to stay on screen: the drag's auto-scroll
+  // near an edge never moves them under the pointer.
+  await page.setViewportSize({ width: 1600, height: 2000 });
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  if (!from) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await expect(page.locator(".view-drag-preview")).toBeVisible();
+  // Over the list's left half, the calendar is asked to go first. On the
+  // same frame, before that order is drawn, the pointer moves on to the
+  // board's left half and is let go there. Both places are read on the page
+  // right then, as the page may have scrolled during the drag.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const rect = (id: string) => {
+          const panel = document.querySelector(`[data-view-id="${id}"]`);
+          if (!panel) throw new Error(`${id} is missing`);
+          return panel.getBoundingClientRect();
+        };
+        const list = rect("view-list");
+        const board = rect("view-board");
+        // Low in the row, clear of the auto-scroll near the screen's edges.
+        const y = Math.max(
+          Math.max(list.top, board.top, 0) + 80,
+          Math.min(list.bottom, board.bottom, window.innerHeight - 120) - 40,
+        );
+        const fire = (type: string, x: number) =>
+          document.dispatchEvent(
+            new MouseEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: y,
+              buttons: type === "mouseup" ? 0 : 1,
+            }),
+          );
+        fire("mousemove", list.left + 30);
+        // Runs after the drag's own frame, which asked for the new order.
+        requestAnimationFrame(() => {
+          fire("mousemove", board.left + 30);
+          fire("mouseup", board.left + 30);
+          resolve();
+        });
+      }),
+  );
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  // The calendar takes the place under the pointer as let go (before the
+  // board), not the one asked for a frame earlier (before the list).
+  await expect.poll(ids).toEqual(["view-list", "view-calendar", "view-board"]);
+  await expect
+    .poll(async () =>
+      (await client().snapshot()).layout.views.map((view) => view.id),
+    )
+    .toEqual(["view-list", "view-calendar", "view-board"]);
+});
+
+test("going offline mid-drag puts the views back at once and letting go saves nothing", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const before = (await client().snapshot()).layoutVersion;
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  if (!from || !to) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  await context.setOffline(true);
+  // Back to the saved order while still held, and told why.
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  await expect(page.getByText("編集できない状態になったため")).toBeVisible();
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "いまは並び替えできません",
+  );
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 5 });
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  await page.mouse.up();
+  await context.setOffline(false);
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  expect((await client().snapshot()).layoutVersion).toBe(before);
+});
+
+test("a view removed on another device mid-drag stops the drag and letting go saves nothing more", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const ids = () =>
+    page
+      .locator(".views-grid > .view-panel")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewId));
+  await expect.poll(ids).toEqual(["view-list", "view-board", "view-calendar"]);
+  const list = page.locator('[data-view-id="view-list"]');
+  const origin = page
+    .locator('[data-view-id="view-calendar"]')
+    .locator(".panel-header h2");
+  await origin.scrollIntoViewIfNeeded();
+  const from = await origin.boundingBox();
+  const to = await list.boundingBox();
+  if (!from || !to) throw new Error("View coordinates are missing");
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 15 });
+  await expect.poll(ids).toEqual(["view-calendar", "view-list", "view-board"]);
+  // Another device takes the board away.
+  await saveLayout({
+    ...DEFAULT_LAYOUT,
+    views: DEFAULT_LAYOUT.views.filter((view) => view.id !== "view-board"),
+  });
+  await expect.poll(ids).toEqual(["view-list", "view-calendar"]);
+  await expect(
+    page.getByText("ほかの端末でビューが増えたか減ったため"),
+  ).toBeVisible();
+  await expect(page.locator(".view-drag-preview")).toContainText(
+    "いまは並び替えできません",
+  );
+  const after = (await client().snapshot()).layoutVersion;
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".view-drag-preview")).toHaveCount(0);
+  await expect.poll(ids).toEqual(["view-list", "view-calendar"]);
+  expect((await client().snapshot()).layoutVersion).toBe(after);
 });
 
 test("today's circle leaves a holiday's name readable", async ({ page }) => {
