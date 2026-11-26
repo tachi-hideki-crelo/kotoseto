@@ -113,6 +113,9 @@ export function TimelineView({
       <Text style={styles.hint}>
         開始から期限までの期間 · 横にスクロールできます
       </Text>
+      {/* 横に並んだビューの行に余りがあっても、タイムラインの窓は広げない（fill を
+          渡さない）。枠線は窓の外側にあり、窓を広げるには枠ごと伸ばすしかないので、
+          中身が短いと枠の中に空きが出てしまう。余りは、ビューの下の空きとして残す。 */}
       <View style={styles.timelineFrame}>
         <ScrollPeek
           enabled={peek}

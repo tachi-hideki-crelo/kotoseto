@@ -160,7 +160,10 @@ export function fillFlipGuard() {
     before = now;
     now = next;
     at = time;
-    // Only a change the page made (not the second look) allows another.
+    // Only a change the page made (not the second look) allows another: a
+    // second look that wrote a third room could otherwise go round three
+    // rooms for ever, each held and looked at again in turn. A change back
+    // held after it stays held until the page changes again.
     if (!retry) retried = false;
     return { write: true };
   };
