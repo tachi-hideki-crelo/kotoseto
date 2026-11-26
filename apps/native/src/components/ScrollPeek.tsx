@@ -134,20 +134,29 @@ export function ScrollPeek({
   // ので onLayout が来ない場合など）は、自分で一度測る。以後の変化は onLayout が届ける。
   useEffect(() => {
     if (!fills || frameHeight !== undefined) return;
+    // 答えが届く前に窓が外れたら、何もしない。
+    let live = true;
     frame.current?.measure((_x, _y, _width, measured) => {
-      if (measured > 0) setFrameHeight((known) => known ?? measured);
+      if (live && measured > 0) setFrameHeight((known) => known ?? measured);
     });
+    return () => {
+      live = false;
+    };
   }, [fills, frameHeight]);
   // 広げた窓に、描画した分がすべて収まったら、続きを描画して窓を埋める。
+  // 続きを頼めるときだけ、頼んだ高さを覚える（全件を描いた後に覚えると、タスクが
+  // 増えても同じ高さのままでは二度と頼めなくなる）。
   useEffect(() => {
+    const ask = onNearEnd;
     if (
+      !ask ||
       !fills ||
       !fillNeedsMore(frameHeight, contentHeight, nearEndFor.current)
     )
       return;
     nearEndFor.current = contentHeight;
-    latest.current.onNearEnd?.();
-  }, [fills, frameHeight, contentHeight]);
+    ask();
+  }, [fills, frameHeight, contentHeight, onNearEnd]);
   const responder = useMemo(() => {
     // ドラッグの基準。中身が増えたら、その時点の位置と指の位置で取り直す。
     let base = { offset: 0, dy: 0, content: 0 };

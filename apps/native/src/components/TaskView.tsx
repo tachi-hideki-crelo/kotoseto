@@ -89,9 +89,9 @@ export function TaskView({
   );
   // Kept while the statuses chosen stay the same (the view itself is made
   // anew for each render).
-  const statusKey = statusesForBoard(view).join(" ");
+  const statusKey = JSON.stringify(statusesForBoard(view));
   const boardStatuses = useMemo(
-    () => statusKey.split(" ").filter(Boolean) as Status[],
+    () => JSON.parse(statusKey) as Status[],
     [statusKey],
   );
   // The room a row gives a board: every column side by side, or, of columns
