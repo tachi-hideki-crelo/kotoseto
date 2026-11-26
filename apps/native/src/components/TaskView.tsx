@@ -100,11 +100,14 @@ export function TaskView({
   );
   // The room a row gives a board: every column side by side, or, of columns
   // stacked in a view beside others, the one with the most tasks (the first
-  // of them on a tie), which has the most to show. Boards only.
+  // of them on a tie), which has the most to show. Boards beside others only
+  // (columns side by side all take it).
   const roomyStatus = useMemo(
     () =>
-      view.type === "board" ? roomiestStatus(boardStatuses, tasks) : undefined,
-    [view.type, tasks, boardStatuses],
+      view.type === "board" && besideOthers
+        ? roomiestStatus(boardStatuses, tasks)
+        : undefined,
+    [view.type, besideOthers, tasks, boardStatuses],
   );
   const typeLabel = {
     list: "一覧",
