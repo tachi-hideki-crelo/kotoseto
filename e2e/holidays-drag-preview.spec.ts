@@ -276,6 +276,9 @@ test("panels grown mid-drag for another reason count as over them at once", asyn
 test("letting go while a new order is still being drawn saves the place under the pointer", async ({
   page,
 }) => {
+  // Tall enough for the panels to stay on screen: the drag's auto-scroll
+  // near an edge never moves them under the pointer.
+  await page.setViewportSize({ width: 1600, height: 2000 });
   await page.goto("/");
   const ids = () =>
     page

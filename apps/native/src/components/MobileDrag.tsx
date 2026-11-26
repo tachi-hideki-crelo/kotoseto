@@ -91,6 +91,9 @@ interface DragHover {
   idle: boolean;
   // A live reorder: the list itself shows where the item goes.
   live?: boolean;
+  // A live reorder whose places are still being measured: letting go now
+  // changes nothing yet.
+  waiting?: boolean;
 }
 interface ScrollControl {
   node: ScrollView;
@@ -309,10 +312,13 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           liveReleaseOrder(live, current.point),
           live.base,
         );
+        const waiting = !current.ready;
         setHover((previous) =>
-          previous?.live && previous.idle === idle
+          previous?.live &&
+          previous.idle === idle &&
+          Boolean(previous.waiting) === waiting
             ? previous
-            : { key: "", label: "", idle, live: true },
+            : { key: "", label: "", idle, live: true, waiting },
         );
       };
       // Items added or removed on another device: the list shows as saved,

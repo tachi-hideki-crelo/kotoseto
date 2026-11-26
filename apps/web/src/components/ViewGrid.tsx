@@ -54,11 +54,10 @@ interface LiveDrag {
   point: { x: number; y: number };
   // The new order is being drawn; the panels are read again after.
   rendering: boolean;
-  // The panels' height and columns in the order the drag started from. The
-  // edge that counts as "outside" never moves with the order shown, so the
-  // order cannot flip back and forth at it.
+  // The panels' height in the order the drag started from. The edge that
+  // counts as "outside" never moves with the order shown, so the order
+  // cannot flip back and forth at it.
   height: number;
-  columns: number;
   // Editing turned off during the drag: the saved order stays on screen.
   halted?: boolean;
 }
@@ -163,7 +162,11 @@ export default function ViewGrid({
   // among themselves whatever the dragged one does, so the panels as last
   // drawn answer it even while a newer order is still being drawn.
   const orderAtPointer = (current: LiveDrag, section: HTMLElement) => {
-    const { point, columns } = current;
+    const { point } = current;
+    // The columns as laid out now: the window may have been resized since
+    // the drag began.
+    const columns =
+      getComputedStyle(section).gridTemplateColumns.split(" ").length;
     const others = [
       ...section.querySelectorAll<HTMLElement>(":scope > [data-view-id]"),
     ]
@@ -320,9 +323,6 @@ export default function ViewGrid({
           // the saved order.
           halted: disabled,
           height: section?.getBoundingClientRect().height ?? 0,
-          columns: section
-            ? getComputedStyle(section).gridTemplateColumns.split(" ").length
-            : 1,
         };
         setBase(ids);
         // Follows the pointer itself, and page scrolling during the drag,

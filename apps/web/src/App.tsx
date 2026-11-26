@@ -1186,8 +1186,14 @@ export default function App() {
                   views={snapshot.layout.views}
                   disabled={disabled}
                   saving={layoutEditor.saving}
-                  onMove={(active, target, side) =>
-                    saveLayout((layout) => {
+                  onMove={(active, target, side) => {
+                    // Editing turned off between letting go and saving: say
+                    // why nothing was kept (the grid passes no error on).
+                    if (disabled || !snapshot?.workspace) {
+                      toast.error("オンラインで設定を変更してください");
+                      return Promise.resolve();
+                    }
+                    return saveLayout((layout) => {
                       const views = [...layout.views];
                       const from = views.findIndex(
                         (view) => view.id === active,
@@ -1201,8 +1207,8 @@ export default function App() {
                         : to;
                       views.splice(index, 0, moved);
                       return { ...layout, views };
-                    })
-                  }
+                    });
+                  }}
                 >
                   {(view) => {
                     const effective = {

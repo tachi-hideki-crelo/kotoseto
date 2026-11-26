@@ -100,8 +100,16 @@ export function dragTargetAt(
 
 // The hint on the dragged card: what letting go here will do.
 export function dragHoverLabel(
-  hover: { label: string; idle?: boolean; live?: boolean } | null,
+  hover: {
+    label: string;
+    idle?: boolean;
+    live?: boolean;
+    waiting?: boolean;
+  } | null,
 ) {
+  // The places are still being measured (a moment): letting go now changes
+  // nothing.
+  if (hover?.live && hover.waiting) return "位置を確かめています…";
   if (hover?.live)
     return hover.idle
       ? "置きたい位置まで動かして、指を離してください"
