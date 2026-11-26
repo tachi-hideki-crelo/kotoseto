@@ -471,14 +471,15 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           orderKey(current.item.kind, current.item.scope),
         );
         // Items added or removed on another device since the drag started:
-        // the list shows as saved, so nothing is saved, and it says why. A
+        // the list shows as saved, so nothing is saved, and it says why,
+        // whether or not the order on screen had changed, as on the web. A
         // list gone with its screen has nothing to say.
         const change = listChange(current);
         // listChange already says "gone" for a list without its group; the
         // check on the group is kept only so that it is known to be there
         // below.
         if (change || !group) {
-          if (change === "changed" && liveMove)
+          if (change === "changed")
             Alert.alert(
               LIVE_REORDER_CHANGED.title,
               LIVE_REORDER_CHANGED.message,
@@ -499,7 +500,11 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     },
     [targetAt, listChange, othersOf],
   );
-  const cancel = useCallback(() => finish(false), [finish]);
+  // Only a drag under way has anything to end (every touch with a second
+  // finger reaches here).
+  const cancel = useCallback(() => {
+    if (session.current) finish(false);
+  }, [finish]);
   // Letting go where the finger leaves the screen, which may be past the last
   // move reported (a fast flick out of the list).
   const release = useCallback(

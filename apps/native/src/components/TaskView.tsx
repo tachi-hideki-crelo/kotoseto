@@ -56,7 +56,8 @@ export function TaskView({
   const { styles } = useThemedStyles(createStyles);
   const { columnsForView, wide } = useColumns();
   // While an item is dragged the list shows its live order, so the arrows
-  // (which move by the saved order) wait until it is let go.
+  // (which move by the saved order) wait until it is let go. A task dragged
+  // too: moving a view would move the places it was measured to drop on.
   const dragging = useDragActive();
   const canMoveUp = editable && !dragging && index > 0;
   const canMoveDown = editable && !dragging && index < count - 1;
