@@ -242,7 +242,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             // had (already kept in step with scrolling) after a short wait.
             let wait: ReturnType<typeof setTimeout> | undefined;
             const rect = await Promise.race([
-              measureDragRect(registration.node),
+              // One that fails to measure is treated like one that never
+              // answered; the others keep their answers.
+              measureDragRect(registration.node).catch(() => null),
               new Promise<null>((resolve) => {
                 wait = setTimeout(() => resolve(null), LIVE_MOVE_MS * 2);
               }),

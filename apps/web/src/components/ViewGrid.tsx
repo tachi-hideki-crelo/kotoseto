@@ -418,13 +418,14 @@ export default function ViewGrid({
         // Read before clear() takes the grid's drag state away.
         const section = grid.current;
         // The grid is always on the page while a drag goes on; without it
-        // (never in practice) there is nothing to read, so the order asked
-        // for last stands.
+        // (never in practice) there is nothing to read the pointer against,
+        // so the view stays where it was, as when let go out of the panels.
         const ids = !current
           ? null
-          : !section || current.halted
+          : current.halted
             ? current.ids
-            : outsidePanels(
+            : !section ||
+                outsidePanels(
                   current.point,
                   reachPanels(current, section),
                   current.height,
