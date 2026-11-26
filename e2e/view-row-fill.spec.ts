@@ -259,16 +259,19 @@ test("a view alone in its row keeps its own height", async ({ page }) => {
   await expect(
     page.locator(`${list} .task-row`).filter({ hasText: "行の高さの確認" }),
   ).toHaveCount(12, { timeout: 10_000 });
-  await page.waitForTimeout(300);
-  expect(
-    await page
-      .locator(".views-grid > .view-panel")
-      .evaluateAll((nodes) =>
-        nodes.map((node) =>
-          (node as HTMLElement).style.getPropertyValue("--view-fill"),
+  // No room is ever given, frame after frame.
+  for (let check = 0; check < 5; check++) {
+    await page.waitForTimeout(100);
+    expect(
+      await page
+        .locator(".views-grid > .view-panel")
+        .evaluateAll((nodes) =>
+          nodes.map((node) =>
+            (node as HTMLElement).style.getPropertyValue("--view-fill"),
+          ),
         ),
-      ),
-  ).toEqual(["", "", ""]);
+    ).toEqual(["", "", ""]);
+  }
   expect(
     Math.round((await box(page, `${list} .task-table`)).height),
   ).toBeLessThanOrEqual(386);

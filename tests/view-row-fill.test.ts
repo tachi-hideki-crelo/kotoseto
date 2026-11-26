@@ -115,7 +115,11 @@ describe("lists that take a row's room", () => {
   it("add the room in every rule that limits their height", () => {
     // The room is taken back out of the limit to find a list's own height;
     // a rule without it would make the room grow on every measure.
-    const css = readFileSync("apps/web/src/index.css", "utf8");
+    // Comments taken out first: a rule written in one is not a rule.
+    const css = readFileSync("apps/web/src/index.css", "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
     const limits = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(
       ([, selector = "", body = ""]) =>
         /\.(task-table|board-cards|timeline-scroll)\b/.test(selector)
