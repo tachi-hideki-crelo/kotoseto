@@ -567,6 +567,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
       };
       const group = groups.current.get(orderKey(item.kind, item.scope));
       const ids = group ? [...group.ids()] : [];
+      // A list that reorders always registers its order (useDragOrder) with
+      // the item in it: its items have no drop of their own, so one picked
+      // up without its order would move nothing when let go.
       if (targets.current.get(item.key)?.reorder && ids.includes(item.id))
         current.live = { base: ids, ids: [...ids], measuring: false, move: 0 };
       session.current = current;
@@ -702,9 +705,15 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const resized = useCallback(
     (key: string) => {
       const current = session.current;
-      // Before the first places are in, any item of the list may be one.
+      // Before the first places are in, any item of the list may be one;
+      // an item of another list is not.
       if (current?.live && !current.ready) {
-        current.live.resizedEarly = true;
+        const target = targets.current.get(key);
+        if (
+          target?.kind === current.item.kind &&
+          target.scope === current.item.scope
+        )
+          current.live.resizedEarly = true;
         return;
       }
       if (!current?.targets.some((target) => target.key === key)) return;

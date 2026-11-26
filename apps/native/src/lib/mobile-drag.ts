@@ -175,10 +175,14 @@ export function twoFingersLifting(touch: LiftedTouch) {
     touches.length > Math.max(1, changed.length)
   )
     return true;
-  const lifted = new Set([
+  // The lifted finger by its number. Only when no number is given at all is
+  // an unnumbered finger the lifted one: with the lifted one numbered, a
+  // finger still down without a number is another.
+  const named = [
     touch.identifier,
     ...changed.map((item) => item.identifier),
-  ]);
+  ].filter((id) => id !== undefined);
+  const lifted = new Set(named.length ? named : [undefined]);
   return touches.some((other) => !lifted.has(other.identifier));
 }
 

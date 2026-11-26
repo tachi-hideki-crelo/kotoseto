@@ -356,6 +356,12 @@ describe("letting go with two fingers on the phone", () => {
     );
     expect(twoFingersLifting({ touches: [{}, {}] })).toBe(true);
   });
+  it("sees an unnumbered finger still down when the lifted one is numbered", () => {
+    expect(
+      twoFingersLifting({ touches: [{}], changedTouches: [{ identifier: 1 }] }),
+    ).toBe(true);
+    expect(twoFingersLifting({ identifier: 1, touches: [{}] })).toBe(true);
+  });
   it("lets go normally with the one finger, listed or not", () => {
     expect(
       twoFingersLifting({
