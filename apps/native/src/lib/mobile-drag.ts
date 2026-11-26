@@ -165,7 +165,7 @@ export function twoFingersLifting(touch: LiftedTouch) {
   const touches = touch.touches ?? [];
   // Neither the lifted finger nor the changed ones named: only a count of
   // more than one still listed says another is down.
-  if (touch.identifier === undefined && !touch.changedTouches)
+  if (touch.identifier === undefined && !touch.changedTouches?.length)
     return touches.length > 1;
   // Fingers the platform gives no number (old Android): more listed as down
   // than were lifted means another is still down, whether or not the lifted

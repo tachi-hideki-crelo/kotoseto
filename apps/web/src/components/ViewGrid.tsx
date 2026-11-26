@@ -399,9 +399,21 @@ export default function ViewGrid({
           // A finger lifted while another is still down: whichever it was,
           // two fingers were down, so the drag saves nothing.
           // Two fingers lifted at once say so too.
+          // The lifted finger itself never counts, should a browser still
+          // list it as down.
+          const lifted = isTouch(event)
+            ? new Set(
+                Array.from(event.changedTouches).map(
+                  (touch) => touch.identifier,
+                ),
+              )
+            : new Set<number>();
           if (
             isTouch(event) &&
-            (event.touches.length > 0 || event.changedTouches.length > 1)
+            (Array.from(event.touches).some(
+              (touch) => !lifted.has(touch.identifier),
+            ) ||
+              event.changedTouches.length > 1)
           ) {
             stopTwoFingers();
             return;
