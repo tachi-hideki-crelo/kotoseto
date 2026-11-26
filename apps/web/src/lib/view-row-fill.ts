@@ -90,12 +90,13 @@ function naturalHeight(panel: HTMLElement) {
     const box = area.getBoundingClientRect();
     const height = box.height;
     // Lists one above another would each take the room, which is counted
-    // here once: said while developing, before it goes unnoticed.
+    // here once: said while developing, before it goes unnoticed. Above or
+    // below the first one, whichever comes first in the page.
     firstTop ??= box.top;
     if (
       import.meta.env.DEV &&
       !warnedStacked.has(panel) &&
-      box.top - firstTop >= 2
+      Math.abs(box.top - firstTop) >= 2
     ) {
       warnedStacked.add(panel);
       console.warn("view_fill_areas_stacked", panel.dataset.viewId);

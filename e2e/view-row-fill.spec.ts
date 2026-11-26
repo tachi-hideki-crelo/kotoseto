@@ -48,7 +48,33 @@ async function box(page: Page, selector: string) {
 test.describe.configure({ mode: "serial" });
 let original: Layout | undefined;
 const taskIds: string[] = [];
+// Deletes the tasks made so far. One that could not be deleted stays listed
+// to be tried again.
+async function deleteTasks() {
+  const ids = taskIds.splice(0);
+  const deleted = await Promise.allSettled(
+    ids.map(async (id) => {
+      const { task } = await client().tasks.get({ id });
+      await client().tasks.delete({
+        id,
+        version: task.version,
+        operationId: crypto.randomUUID(),
+      });
+    }),
+  );
+  deleted.forEach((result, index) => {
+    const id = ids[index];
+    if (result.status === "rejected" && id) taskIds.push(id);
+  });
+  return deleted;
+}
 test.beforeEach(async ({ page }) => {
+  // Tasks the last test could not delete are tried again first, so they never
+  // crowd this test's list; still there, this test stops here and says why.
+  const left = (await deleteTasks()).find(
+    (result) => result.status === "rejected",
+  );
+  if (left?.status === "rejected") throw left.reason;
   original = undefined;
   original = (await client().snapshot()).layout;
   for (let index = 0; index < 12; index++)
@@ -85,23 +111,9 @@ test.beforeEach(async ({ page }) => {
 });
 // Every task is deleted and the layout put back, even when one step fails:
 // the other specs share this data. A task that could not be deleted is tried
-// again after the next test, so it is not left to crowd the next one's list.
+// again before the next test.
 test.afterEach(async () => {
-  const ids = taskIds.splice(0);
-  const deleted = await Promise.allSettled(
-    ids.map(async (id) => {
-      const { task } = await client().tasks.get({ id });
-      await client().tasks.delete({
-        id,
-        version: task.version,
-        operationId: crypto.randomUUID(),
-      });
-    }),
-  );
-  deleted.forEach((result, index) => {
-    const id = ids[index];
-    if (result.status === "rejected" && id) taskIds.push(id);
-  });
+  const deleted = await deleteTasks();
   const layout = original;
   original = undefined;
   const restored = await Promise.allSettled(layout ? [saveLayout(layout)] : []);
