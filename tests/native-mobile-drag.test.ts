@@ -209,10 +209,6 @@ describe("page scroll holds", () => {
 describe("drop preview while dragging", () => {
   it("says what letting go will do", () => {
     expect(dragHoverLabel(null)).toBe("移動先の上で指を離してください");
-    // A live reorder still measuring its places says so.
-    expect(
-      dragHoverLabel({ label: "", idle: true, live: true, waiting: true }),
-    ).toBe("位置を確かめています…");
     // A board column takes the task in.
     expect(dragHoverLabel({ label: "進行中" })).toBe("「進行中」へ移動");
     // Over the column the task is already in.

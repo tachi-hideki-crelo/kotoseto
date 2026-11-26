@@ -272,6 +272,8 @@ export default function ViewGrid({
     current.ids = [...current.base];
     setOrder(null);
     setHalted(true);
+    // Said even before the view moved: the drag itself stops, and the
+    // preview says no reorder can be made now.
     toast.error(CHANGED_MESSAGE);
   }, [views]);
   const clear = () => {

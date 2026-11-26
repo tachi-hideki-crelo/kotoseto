@@ -91,9 +91,6 @@ interface DragHover {
   idle: boolean;
   // A live reorder: the list itself shows where the item goes.
   live?: boolean;
-  // A live reorder whose places are still being measured: letting go now
-  // changes nothing yet.
-  waiting?: boolean;
 }
 interface ScrollControl {
   node: ScrollView;
@@ -324,13 +321,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           liveReleaseOrder(live, current.point),
           live.base,
         );
-        const waiting = !current.ready;
         setHover((previous) =>
-          previous?.live &&
-          previous.idle === idle &&
-          Boolean(previous.waiting) === waiting
+          previous?.live && previous.idle === idle
             ? previous
-            : { key: "", label: "", idle, live: true, waiting },
+            : { key: "", label: "", idle, live: true },
         );
       };
       // Items added or removed on another device: the list shows as saved,
@@ -341,12 +335,9 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         stopChanged.current(change === "gone");
         return;
       }
-      // Still measuring the drag's first places: the live hint from the
-      // start (the list's area is not known yet, so it is over the list).
-      if (!current.ready) {
-        showHint();
-        return;
-      }
+      // Still measuring the drag's first places: no preview shows yet, so
+      // there is no hint to give.
+      if (!current.ready) return;
       // Out of the list, letting go changes nothing: the order goes back,
       // even while the list is still being measured after a move. The first
       // time out, only once the items are measured where they are now.
