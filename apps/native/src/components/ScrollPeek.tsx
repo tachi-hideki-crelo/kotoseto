@@ -119,11 +119,13 @@ export function ScrollPeek({
   useEffect(() => {
     if (!scrollable) release();
   }, [scrollable, release]);
-  // 広げるのをやめたら、続きを頼んだ記録を捨てる（次に広げたときに、同じ中身の
-  // 高さでも続きを頼めるように）。
+  // 広げるのをやめたら（fill か窓を外したら）、続きを頼んだ記録を捨てる（次に
+  // 広げたときに、同じ中身の高さでも続きを頼めるように）。3 件ぶんの高さを測り直す
+  // 間（height が一時的に無い間）は、やめたとはみなさない。
+  const fillWanted = fill && enabled;
   useEffect(() => {
-    if (!fills) nearEndFor.current = -1;
-  }, [fills]);
+    if (!fillWanted) nearEndFor.current = -1;
+  }, [fillWanted]);
   // 窓を外したら、測った高さを捨てる（外している間の高さは中身全体の高さで、窓の
   // 高さではない）。窓を付け直すと高さが変わるので、測り直しが届く（変わらない
   // ときは、中身が窓に収まっていて、ツマミは要らない）。

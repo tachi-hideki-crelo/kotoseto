@@ -46,6 +46,8 @@ function fillOf(panel: HTMLElement) {
   return Number.parseFloat(panel.style.getPropertyValue(FILL_VAR)) || 0;
 }
 
+let warnedStacked = false;
+
 // The panel's height from its own content (a stretched panel is taller), less
 // the room its lists were given.
 function naturalHeight(panel: HTMLElement) {
@@ -82,8 +84,17 @@ function naturalHeight(panel: HTMLElement) {
   // so the room given shows once in its height.
   let shown = 0;
   let wanted = 0;
+  let firstTop: number | undefined;
   for (const area of panel.querySelectorAll<HTMLElement>(FILL_AREA)) {
-    const height = area.getBoundingClientRect().height;
+    const box = area.getBoundingClientRect();
+    const height = box.height;
+    // Lists one above another would each take the room, which is counted
+    // here once: said while developing, before it goes unnoticed.
+    firstTop ??= box.top;
+    if (import.meta.env.DEV && !warnedStacked && box.top - firstTop >= 2) {
+      warnedStacked = true;
+      console.warn("view_fill_areas_stacked");
+    }
     const limit = Number.parseFloat(getComputedStyle(area).maxHeight) - fill;
     // Borders and a sideways scrollbar, which the content height leaves out.
     const frame = area.offsetHeight - area.clientHeight;
