@@ -11,6 +11,7 @@ import { type AppColors, useThemedStyles } from "../lib/theme";
 import {
   COLLAPSED_LIMIT,
   canPeekScroll,
+  EXPANDED_STEP,
   fillNeedsMore,
   maxScrollOffset,
   nearScrollEnd,
@@ -319,7 +320,16 @@ export function PeekTaskList<T extends { id: string }>({
       ? COLLAPSED_LIMIT
       : rendered;
   return (
-    <ScrollPeek enabled={peek} height={height} fill={fill} onNearEnd={more}>
+    <ScrollPeek
+      enabled={peek}
+      height={height}
+      fill={fill}
+      // Everything drawn already, or as much as is ever drawn at once: no
+      // more to ask for.
+      onNearEnd={
+        rendered < items.length && rendered < EXPANDED_STEP ? more : undefined
+      }
+    >
       {items.slice(0, count).map((item, index) => (
         <View
           key={item.id}

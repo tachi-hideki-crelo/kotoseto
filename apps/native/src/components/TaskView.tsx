@@ -200,13 +200,19 @@ export function TaskView({
           style={[styles.board, styles.fill, sideBySide && styles.boardRow]}
           testID={`board:${view.id}`}
         >
-          {statusesForBoard(view).map((status, index, statuses) => {
+          {statusesForBoard(view).map((status, _index, statuses) => {
             const columnTasks = tasks.filter((task) => task.status === status);
             const columnLimit = columnLimits[status] ?? COLLAPSED_LIMIT;
-            // The room a row gives: every column side by side, or the last
-            // of columns stacked in a view beside others.
-            const takesRoom =
-              sideBySide || (wide && index === statuses.length - 1);
+            // The room a row gives: every column side by side, or, of
+            // columns stacked in a view beside others, the one with the most
+            // tasks (the first of them on a tie), which has the most to show.
+            const roomy = statuses.reduce((best, candidate) =>
+              tasks.filter((task) => task.status === candidate).length >
+              tasks.filter((task) => task.status === best).length
+                ? candidate
+                : best,
+            );
+            const takesRoom = sideBySide || (wide && status === roomy);
             return (
               <DragTargetView
                 key={status}

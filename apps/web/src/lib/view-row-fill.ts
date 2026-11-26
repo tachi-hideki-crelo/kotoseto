@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // Views side by side share their row's height. A view shorter than its row
 // shows more of its tasks there (its scrolling list grows; each task keeps
@@ -161,7 +161,19 @@ export function fillFlipGuard() {
 }
 
 // Keeps the room in step as panels, their tasks and the page width change.
-export function useRowFill(grid: { current: HTMLElement | null }) {
+// `paused` while a view is dragged: the panels keep their heights under the
+// pointer, and catch up once it is let go.
+export function useRowFill(
+  grid: { current: HTMLElement | null },
+  paused = false,
+) {
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resume = useRef(() => {});
+  // Catching up once the drag ends.
+  useEffect(() => {
+    if (!paused) resume.current();
+  }, [paused]);
   // The grid element itself, picked up again after every render: a grid
   // drawn anew (a remount) gets watched in place of the old one.
   const [section, setSection] = useState<HTMLElement | null>(null);
@@ -172,8 +184,10 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
     if (!section) return;
     let frame = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    // The run is the second look at a change held as a flip.
-    let retrying = false;
+    // The views whose change was held as a flip, looked at once more on the
+    // next run: only theirs is a second look.
+    let retrying = new Set<string>();
+    const waiting = new Set<string>();
     // One guard per view: a view flipping holds only its own room, never
     // a steady view's change.
     const guards = new Map<string, ReturnType<typeof fillFlipGuard>>();
@@ -186,14 +200,23 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
       return guard;
     };
     const fillRows = () => {
+      if (pausedRef.current) return;
       const now = performance.now();
       const retry = retrying;
-      retrying = false;
+      retrying = new Set();
       let retryAfter: number | undefined;
-      for (const { panel, value } of plannedFills(section)) {
-        const check = guardOf(panel.dataset.viewId ?? "")(value, now, retry);
-        if (check.retryAfter !== undefined)
+      const planned = plannedFills(section);
+      // Views gone from the grid leave no guard behind: one put back later
+      // starts afresh.
+      const seen = new Set(planned.map(({ panel }) => panel.dataset.viewId));
+      for (const id of guards.keys()) if (!seen.has(id)) guards.delete(id);
+      for (const { panel, value } of planned) {
+        const id = panel.dataset.viewId ?? "";
+        const check = guardOf(id)(value, now, retry.has(id));
+        if (check.retryAfter !== undefined) {
           retryAfter = Math.max(retryAfter ?? 0, check.retryAfter);
+          waiting.add(id);
+        }
         if (!check.write || value === panel.style.getPropertyValue(FILL_VAR))
           continue;
         if (value) panel.style.setProperty(FILL_VAR, value);
@@ -202,7 +225,8 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
       if (retryAfter !== undefined) {
         clearTimeout(retryTimer);
         retryTimer = setTimeout(() => {
-          retrying = true;
+          retrying = new Set(waiting);
+          waiting.clear();
           schedule();
         }, retryAfter);
       }
@@ -243,7 +267,9 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
     changes.observe(section, { childList: true, subtree: true });
     watch();
     schedule();
+    resume.current = schedule;
     return () => {
+      resume.current = () => {};
       cancelAnimationFrame(frame);
       clearTimeout(retryTimer);
       sizes.disconnect();

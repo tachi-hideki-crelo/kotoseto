@@ -57,7 +57,8 @@ export default function ViewGrid({
   // Keyboard moves pick a panel with the arrow keys, not the pointer.
   const [keyboard, setKeyboard] = useState(false);
   const grid = useRef<HTMLElement>(null);
-  useRowFill(grid);
+  // Panels keep their heights while one is dragged.
+  useRowFill(grid, active !== null);
   const [target, setTarget] = useState<Target | null>(null);
   const targetRef = useRef<Target | null>(null);
   const initialGrid = useRef<{ left: number; top: number } | null>(null);
