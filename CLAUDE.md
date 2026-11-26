@@ -7,7 +7,7 @@
 
 ### 基本
 - main へ直接コミット・push しない。作業ブランチを切り、PR を作る（`gh pr create`）。
-- push の前に、Claude でコードレビュー（`/code-review`）を実行し、指摘に対応してから push する。
+- 最初の push の前に、Claude でコードレビュー（`/code-review`）を実行し、指摘に対応してから push する（修正ループの途中の push では使わない。下の「その他」を参照）。
 - シークレットや API キーを、コミット・PR・コメントに含めない。
 
 ### レビュー役
@@ -19,7 +19,7 @@
 2. **Mac のレビュー**（持ち主の Mac の見回り `~/.claude/scripts/pr-review-watcher.py`。2 組。両方が動くときは並列）
    - **汎用の組（どれか 1 つ）**: ふだんは **Gemini**（Antigravity CLI、Gemini 4 Hydrogen Medium）。Gemini が利用上限などで使えないときは **GPT-6 Sol**（Devin CLI、GPT-6 Sol Medium、Devin Pro の利用枠）、それも使えないときは **Codex**（Codex CLI、GPT-6.1 Terra・medium）がレビューする（3 つのサブスクの利用枠を順に使う）。判定は `<!-- gemini-review-verdict: PASS|FAIL -->`・`<!-- sol-review-verdict: … -->`・`<!-- codex-review-verdict: … -->` のどれか 1 つ。PR を作ったときと、`/local-review` のときにレビューする。
    - **SWE-2 の組**: **SWE-2**（Devin CLI、無料の SWE-2 Max）。PR を作ったとき、`/local-review` のとき、`/swe2-review` のときにレビューする（1 回 30 分ほど）。判定は `<!-- swe2-review-verdict: PASS|FAIL -->`。
-   - 持ち主の Mac が、開いている PR を 1 分ごとに見回り、PR を作ったときと `/local-review` のときに、両方の組を自動でレビューして、PR にコメントする。
+   - 持ち主の Mac が、開いている PR を 1 分ごとに見回り、PR を作ったときと `/local-review` のときに両方の組を、`/swe2-review` のときに SWE-2 の組だけを、自動でレビューして、PR にコメントする。
    - クラウドのセッションからは実行できない。Mac が閉じている間は付かないので、付くまで待つ。
    - 下書き・fork・Dependabot の PR はレビューしない。下書きを外すと、レビューが付く。
    - 再レビューの頼み方（持ち主のアカウントで、PR にこれだけをコメントする。ほかのアカウントのコメントでは動かない）:
@@ -42,7 +42,7 @@
    止めて持ち主に相談するのは、同じ指摘が 2 周続けて残るとき、仕様・設計・方針の判断が要るとき、直すと PR の範囲を大きく超えるときだけ。
 3. **最後の確認:** SWE-2 に直す必要がある指摘が無くなったら、`/local-review` を頼む（両方の組が最新コミットを見直す）。PR を作ってから push していなければ、最初の判定がそのまま最新コミットの判定なので、頼まなくてよい。
    直す必要がある指摘が出たら、2 に戻り（`/swe2-review` のループ）、SWE-2 の指摘が無くなったら、もう一度 `/local-review` を頼む。
-   fork や Dependabot の PR のように、持ち主がレビュー役の省略を認めた PR では、そのレビュー役の PASS・指摘への対応・判定を待つことを、この手順の前提から外す。Mac のレビューは fork と Dependabot の PR では動かないので、その PR では `/local-review` を頼まない（認めたことは PR コメントに残す）。
+   fork や Dependabot の PR のように、持ち主がレビュー役の省略を認めた PR では、そのレビュー役の PASS・指摘への対応・判定を待つことを、この手順の前提から外す。Mac のレビューは fork と Dependabot の PR では動かないので、その PR では `/swe2-review`・`/local-review` を頼まない（認めたことは PR コメントに残す）。
 
 ### 合格条件とマージ
 - Claude レビュー（PR を作ったときの 1 回）・Mac のレビュー（Gemini・Sol・Codex のどれか、と SWE-2）に、未対応の重大な指摘が無いこと（直したか、理由を残して棄却した）。
