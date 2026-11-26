@@ -560,11 +560,18 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         ),
       ]).then(([rootRect, sourceRect, measured]) => {
         if (session.current !== current) return;
-        if (!rootRect || !sourceRect) {
+        const measuredTargets = measured.flat();
+        // The page, the dragged item, or (for a reorder) every item of its
+        // list never answered: no place to follow the finger from, so the
+        // drag ends quietly rather than save an order it cannot place.
+        if (
+          !rootRect ||
+          !sourceRect ||
+          (current.live && !measuredTargets.length)
+        ) {
           finish(false);
           return;
         }
-        const measuredTargets = measured.flat();
         // An item that did not answer in time is looked for once more, so
         // the order does not leave out its place for long.
         const missed = measuredTargets.length < registrations.length;

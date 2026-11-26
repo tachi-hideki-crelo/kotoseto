@@ -222,6 +222,9 @@ test("a touch elsewhere does not move a mouse drag, and letting go keeps the mou
 test("panels grown mid-drag for another reason count as over them at once", async ({
   page,
 }) => {
+  // Tall enough for the panels and the grown board to stay on screen: no
+  // auto-scroll near an edge moves them under the pointer.
+  await page.setViewportSize({ width: 1600, height: 2000 });
   await page.goto("/");
   const ids = () =>
     page
@@ -284,40 +287,48 @@ test("letting go while a new order is still being drawn saves the place under th
     .locator(".panel-header h2");
   await origin.scrollIntoViewIfNeeded();
   const from = await origin.boundingBox();
-  const list = await page.locator('[data-view-id="view-list"]').boundingBox();
-  const board = await page.locator('[data-view-id="view-board"]').boundingBox();
-  if (!from || !list || !board) throw new Error("View coordinates are missing");
+  if (!from) throw new Error("View coordinates are missing");
   await page.mouse.move(from.x + 20, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(from.x + 32, from.y + from.height / 2, { steps: 3 });
   await expect(page.locator(".view-drag-preview")).toBeVisible();
-  // Low in the row, clear of the page's auto-scroll near the top edge.
-  const y = Math.min(list.y + list.height, board.y + board.height) - 40;
   // Over the list's left half, the calendar is asked to go first. On the
   // same frame, before that order is drawn, the pointer moves on to the
-  // board's left half and is let go there.
+  // board's left half and is let go there. Both places are read on the page
+  // right then, as the page may have scrolled during the drag.
   await page.evaluate(
-    ({ first, last }) =>
+    () =>
       new Promise<void>((resolve) => {
-        const fire = (type: string, at: { x: number; y: number }) =>
+        const rect = (id: string) => {
+          const panel = document.querySelector(`[data-view-id="${id}"]`);
+          if (!panel) throw new Error(`${id} is missing`);
+          return panel.getBoundingClientRect();
+        };
+        const list = rect("view-list");
+        const board = rect("view-board");
+        // Low in the row, clear of the auto-scroll near the screen's edges.
+        const y = Math.max(
+          Math.max(list.top, board.top, 0) + 80,
+          Math.min(list.bottom, board.bottom, window.innerHeight - 120) - 40,
+        );
+        const fire = (type: string, x: number) =>
           document.dispatchEvent(
             new MouseEvent(type, {
               bubbles: true,
               cancelable: true,
-              clientX: at.x,
-              clientY: at.y,
+              clientX: x,
+              clientY: y,
               buttons: type === "mouseup" ? 0 : 1,
             }),
           );
-        fire("mousemove", first);
+        fire("mousemove", list.left + 30);
         // Runs after the drag's own frame, which asked for the new order.
         requestAnimationFrame(() => {
-          fire("mousemove", last);
-          fire("mouseup", last);
+          fire("mousemove", board.left + 30);
+          fire("mouseup", board.left + 30);
           resolve();
         });
       }),
-    { first: { x: list.x + 30, y }, last: { x: board.x + 30, y } },
   );
   await expect(page.locator(".view-drag-preview")).toHaveCount(0);
   // The calendar takes the place under the pointer as let go (before the
