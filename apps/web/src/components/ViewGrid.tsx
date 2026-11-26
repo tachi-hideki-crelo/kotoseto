@@ -298,6 +298,8 @@ export default function ViewGrid({
       sensors={sensors}
       collisionDetection={collision}
       onDragStart={({ active, activatorEvent }) => {
+        // Nothing from an earlier drag carries over, whatever ended it.
+        live.current = null;
         const byKeyboard = activatorEvent instanceof KeyboardEvent;
         setKeyboard(byKeyboard);
         setActive(views.find((view) => view.id === active.id) ?? null);

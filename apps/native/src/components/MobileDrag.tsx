@@ -565,12 +565,19 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           return;
         }
         const measuredTargets = measured.flat();
+        // An item that did not answer in time is looked for once more, so
+        // the order does not leave out its place for long.
+        const missed = measuredTargets.length < registrations.length;
         current.targets = measuredTargets;
         if (current.live)
           current.live.area = rectAround(
             measuredTargets.map((target) => target.rect),
           );
         current.ready = true;
+        if (missed && current.live) {
+          current.live.measuring = true;
+          measureAgain(current, current.live, ++current.live.move, 0);
+        }
         setPreview({
           label: item.label,
           x: sourceRect.x - rootRect.x,
@@ -580,7 +587,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         updateTarget();
       });
     },
-    [offset, updateTarget, finish],
+    [offset, updateTarget, finish, measureAgain],
   );
   const register = useCallback((target: TargetRegistration) => {
     targets.current.set(target.key, target);
