@@ -72,7 +72,7 @@ import TaskDialog from "./components/TaskDialog";
 import TaskOverview from "./components/TaskOverview";
 import TaskSummaryDetails from "./components/TaskSummaryDetails";
 import ViewDialog from "./components/ViewDialog";
-import ViewGrid from "./components/ViewGrid";
+import ViewGrid, { HALTED_MESSAGE } from "./components/ViewGrid";
 import { VIEW_ICONS, VIEW_LABELS, ViewPanel } from "./components/Views";
 import { api, errorMessage, unauthorized } from "./lib/api";
 import { clearCache } from "./lib/cache";
@@ -1188,9 +1188,11 @@ export default function App() {
                   saving={layoutEditor.saving}
                   onMove={(active, target, side) => {
                     // Editing turned off between letting go and saving: say
-                    // why nothing was kept (the grid passes no error on).
+                    // why nothing was kept (the grid passes no error on), in
+                    // the words the grid uses when it stops a drag for it:
+                    // offline, busy or failing to load alike.
                     if (disabled || !snapshot?.workspace) {
-                      toast.error("オンラインで設定を変更してください");
+                      toast.error(HALTED_MESSAGE);
                       return Promise.resolve();
                     }
                     return saveLayout((layout) => {

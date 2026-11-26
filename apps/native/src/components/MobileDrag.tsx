@@ -894,7 +894,9 @@ export function useDragOrder<T extends string>(
     live.kind === kind &&
     live.scope === scope &&
     sameMembers(live.ids, ids)
-    ? (live.ids as T[])
+    ? // The list's own ids, in the live order (the same ones, so none is
+      // dropped).
+      live.ids.flatMap((id) => ids.filter((item) => item === id))
     : ids;
 }
 

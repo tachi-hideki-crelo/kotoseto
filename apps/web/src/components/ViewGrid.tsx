@@ -65,7 +65,8 @@ interface LiveDrag {
 const CHANGED_MESSAGE =
   "ほかの端末でビューが増えたか減ったため、並び替えを取りやめました。もう一度動かしてください。";
 
-const HALTED_MESSAGE =
+// Also said by the page when editing turns off between letting go and saving.
+export const HALTED_MESSAGE =
   "編集できない状態になったため、元の並びに戻しました。編集できるようになってから、もう一度動かしてください。";
 
 // Out of the panels, with some room around them. The bottom is the lowest
