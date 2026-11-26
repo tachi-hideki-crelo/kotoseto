@@ -647,7 +647,10 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           target.kind === drag.item.kind &&
           target.scope === drag.item.scope,
       );
-    if (sameList(current)) {
+    if (current?.live && sameList(current)) {
+      // Drawn before the first places are in: the first measure did not
+      // ask it, so the items are measured once more as soon as they are.
+      if (!current.ready) current.live.resizedEarly = true;
       // Items added on another device are seen at once, even with the
       // finger held still.
       updateLater.current();
