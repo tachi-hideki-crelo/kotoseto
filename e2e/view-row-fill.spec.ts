@@ -126,12 +126,37 @@ test("views in a row share its height, and a shorter list shows more tasks at th
     .toBeLessThanOrEqual(1);
   // The list grew past its own limit to the row's height: more tasks show,
   // and its bottom meets the panel's.
-  const panel = await box(page, list);
   await expect
     .poll(async () => (await box(page, `${list} .task-table`)).height)
     .toBeGreaterThan(386 + 100);
-  const table = await box(page, `${list} .task-table`);
-  expect(panel.y + panel.height - (table.y + table.height)).toBeLessThan(3);
+  // Both read together, in one go, as the room may still be settling.
+  await expect
+    .poll(() =>
+      page.locator(list).evaluate((node) => {
+        const table = node.querySelector(".task-table");
+        if (!table) return Number.POSITIVE_INFINITY;
+        return Math.abs(
+          node.getBoundingClientRect().bottom -
+            table.getBoundingClientRect().bottom,
+        );
+      }),
+    )
+    .toBeLessThan(3);
+  // The lists of a panel always sit in one row (the room is counted once in
+  // its height): a board's columns share one top.
+  expect(
+    await page.locator(".views-grid > .view-panel").evaluateAll((nodes) =>
+      Math.max(
+        0,
+        ...nodes.map((node) => {
+          const tops = [...node.querySelectorAll("[data-view-fill]")].map(
+            (area) => area.getBoundingClientRect().top,
+          );
+          return tops.length ? Math.max(...tops) - Math.min(...tops) : 0;
+        }),
+      ),
+    ),
+  ).toBeLessThan(1);
   // Every task keeps one height.
   const rows = await page
     .locator(`${list} .task-row`)
