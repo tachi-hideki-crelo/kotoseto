@@ -153,7 +153,9 @@ export function fillFlipGuard() {
     if (next === before && time - at < FILL_FLIP_MS) {
       if (retried) return { write: false };
       retried = true;
-      return { write: false, retryAfter: FILL_FLIP_MS };
+      // Looked at once the time a flip counts in has passed since the
+      // change it would undo.
+      return { write: false, retryAfter: at + FILL_FLIP_MS - time };
     }
     before = now;
     now = next;

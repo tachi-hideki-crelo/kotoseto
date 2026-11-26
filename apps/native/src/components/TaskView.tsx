@@ -87,7 +87,13 @@ export function TaskView({
       view,
     ],
   );
-  const boardStatuses = useMemo(() => statusesForBoard(view), [view]);
+  // Kept while the statuses chosen stay the same (the view itself is made
+  // anew for each render).
+  const statusKey = statusesForBoard(view).join(" ");
+  const boardStatuses = useMemo(
+    () => statusKey.split(" ").filter(Boolean) as Status[],
+    [statusKey],
+  );
   // The room a row gives a board: every column side by side, or, of columns
   // stacked in a view beside others, the one with the most tasks (the first
   // of them on a tie), which has the most to show. Boards only.

@@ -70,10 +70,11 @@ describe("room that would flip back and forth", () => {
     const allowed = fillFlipGuard();
     expect(allowed("a", 0)).toEqual({ write: true });
     expect(allowed("b", 10)).toEqual({ write: true });
-    // Giving "b" changed what it is measured from, and "a" comes back.
+    // Giving "b" changed what it is measured from, and "a" comes back: looked
+    // at again once FILL_FLIP_MS have passed since "b" was given.
     expect(allowed("a", 20)).toEqual({
       write: false,
-      retryAfter: FILL_FLIP_MS,
+      retryAfter: FILL_FLIP_MS - 10,
     });
     // One second look is on its way already.
     expect(allowed("a", 30)).toEqual(noWrite);
@@ -85,7 +86,7 @@ describe("room that would flip back and forth", () => {
     allowed("a", 0);
     allowed("b", 10);
     allowed("a", 20);
-    expect(allowed("a", 20 + FILL_FLIP_MS, true)).toEqual({ write: true });
+    expect(allowed("a", 10 + FILL_FLIP_MS, true)).toEqual({ write: true });
   });
   it("stays put once the second look flips back again", () => {
     const allowed = fillFlipGuard();
@@ -105,7 +106,7 @@ describe("room that would flip back and forth", () => {
     expect(allowed("c", 1000)).toEqual({ write: true });
     expect(allowed("a", 1010)).toEqual({
       write: false,
-      retryAfter: FILL_FLIP_MS,
+      retryAfter: FILL_FLIP_MS - 10,
     });
   });
 });
