@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   FILL_FLIP_MS,
@@ -106,5 +107,24 @@ describe("room that would flip back and forth", () => {
       write: false,
       retryAfter: FILL_FLIP_MS,
     });
+  });
+});
+
+describe("lists that take a row's room", () => {
+  it("add the room in every rule that limits their height", () => {
+    // The room is taken back out of the limit to find a list's own height;
+    // a rule without it would make the room grow on every measure.
+    const css = readFileSync("apps/web/src/index.css", "utf8");
+    const limits = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(
+      ([, selector = "", body = ""]) =>
+        /\.(task-table|board-cards|timeline-scroll)\b/.test(selector)
+          ? [...body.matchAll(/max-height:\s*([^;]+);/g)].map(
+              ([, value = ""]) => value.trim(),
+            )
+          : [],
+    );
+    expect(limits.length).toBeGreaterThanOrEqual(4);
+    for (const limit of limits)
+      expect(limit).toMatch(/^calc\(\d+px \+ var\(--view-fill, 0px\)\)$/);
   });
 });

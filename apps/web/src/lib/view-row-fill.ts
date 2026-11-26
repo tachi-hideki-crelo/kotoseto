@@ -36,7 +36,9 @@ export function rowFills(panels: readonly FillPanel[]): number[] {
 }
 
 // The lists that may grow carry this attribute. Their CSS adds the room as
-// `max-height: calc(<their own limit> + var(--view-fill, 0px))`.
+// `max-height: calc(<their own limit> + var(--view-fill, 0px))`, in every
+// rule that sets their max-height: the room is taken back out of it to find
+// their own limit, so a rule without it would keep adding room.
 const FILL_AREA = "[data-view-fill]";
 const FILL_VAR = "--view-fill";
 
@@ -110,12 +112,12 @@ function plannedFills(grid: HTMLElement) {
     // Room in whole pixels, changed only by 2px or more (a pixel of room is
     // never worth giving or taking): a sub-pixel measure can never flip it
     // back and forth.
-    const value =
-      Math.abs(fill - fillOf(panel)) < 2
+    // No room at all is always taken back, so none is left behind.
+    const value = !fill
+      ? ""
+      : Math.abs(fill - fillOf(panel)) < 2
         ? panel.style.getPropertyValue(FILL_VAR)
-        : fill
-          ? `${fill}px`
-          : "";
+        : `${fill}px`;
     return { panel, value };
   });
 }
