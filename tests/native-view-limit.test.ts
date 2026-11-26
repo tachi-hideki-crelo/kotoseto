@@ -14,6 +14,7 @@ import {
   PEEK_RENDER_STEP,
   peekWindowMeasured,
   remainingCount,
+  roomiestStatus,
   thumbHeight,
   thumbOffset,
 } from "../apps/native/src/lib/view-limit";
@@ -104,5 +105,24 @@ describe("a window that fills its row shows its knob once measured", () => {
     expect(peekWindowMeasured(120, false, undefined)).toBe(120);
     expect(peekWindowMeasured(120, false, 400)).toBe(120);
     expect(peekWindowMeasured(undefined, false, undefined)).toBeUndefined();
+  });
+});
+
+describe("the stacked board column that takes a row's room", () => {
+  const tasks = (statuses: string[]) => statuses.map((status) => ({ status }));
+  it("is the one with the most tasks", () => {
+    expect(
+      roomiestStatus(
+        ["todo", "doing", "done"],
+        tasks(["todo", "doing", "doing", "done"]),
+      ),
+    ).toBe("doing");
+  });
+  it("is the first of them on a tie, and the first with none at all", () => {
+    expect(roomiestStatus(["todo", "doing"], tasks(["todo", "doing"]))).toBe(
+      "todo",
+    );
+    expect(roomiestStatus(["todo", "doing"], [])).toBe("todo");
+    expect(roomiestStatus([], tasks(["todo"]))).toBeUndefined();
   });
 });

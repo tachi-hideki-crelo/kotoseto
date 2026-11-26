@@ -109,3 +109,22 @@ export function nearScrollEnd(
 ) {
   return maxScrollOffset(windowHeight, contentHeight) - offset <= windowHeight;
 }
+
+// 縦に積んだボードの列のうち、行の余った高さを受け取る列。タスクがいちばん多い列
+// （同じ数なら先の列）。見せたいタスクがいちばん多く隠れている列にあたる。
+// カードの高さは件ごとに違うが、描画前に分かるのは件数だけなので、件数で選ぶ。
+export function roomiestStatus<S extends string>(
+  statuses: readonly S[],
+  tasks: readonly { status: string }[],
+): S | undefined {
+  const counts = new Map<string, number>();
+  for (const task of tasks)
+    counts.set(task.status, (counts.get(task.status) ?? 0) + 1);
+  return statuses.reduce<S | undefined>(
+    (best, status) =>
+      best === undefined || (counts.get(status) ?? 0) > (counts.get(best) ?? 0)
+        ? status
+        : best,
+    undefined,
+  );
+}

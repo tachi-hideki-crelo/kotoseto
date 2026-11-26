@@ -61,11 +61,12 @@ export function ScrollPeek({
   const holding = useRef(false);
   // 同じ中身の高さで onNearEnd を何度も呼ばないように、呼んだときの高さを覚える。
   const nearEndFor = useRef(-1);
-  // 窓の、実際の高さ。広げていない間も測るので、広げ直して大きさが変わらない
+  // 窓の、実際の高さ。窓を付けている間はずっと測るので、広げ直して大きさが変わらない
   // （onLayout が来ない）ときも、今の高さを使える。fill だけが切り替わったときは、
   // 新しい高さが届くまでの 1 フレームだけ、広げていない窓の高さ（= height）を使う。
   // これは広げない窓と同じ高さなので、ツマミが誤って出たり消えたりはしない。
   const [frameHeight, setFrameHeight] = useState<number>();
+  const frame = useRef<View>(null);
   const fills = fill && enabled && height !== undefined;
   const windowHeight = enabled
     ? ((fills ? frameHeight : undefined) ?? height ?? 0)
@@ -129,6 +130,14 @@ export function ScrollPeek({
   useEffect(() => {
     if (!enabled) setFrameHeight(undefined);
   }, [enabled]);
+  // 広げる窓の高さがまだ分からないとき（行に余りが無く、大きさが一度も変わらない
+  // ので onLayout が来ない場合など）は、自分で一度測る。以後の変化は onLayout が届ける。
+  useEffect(() => {
+    if (!fills || frameHeight !== undefined) return;
+    frame.current?.measure((_x, _y, _width, measured) => {
+      if (measured > 0) setFrameHeight((known) => known ?? measured);
+    });
+  }, [fills, frameHeight]);
   // 広げた窓に、描画した分がすべて収まったら、続きを描画して窓を埋める。
   useEffect(() => {
     if (
@@ -210,8 +219,10 @@ export function ScrollPeek({
               }
             : { height }),
       ]}
+      ref={frame}
+      // 窓を付けたときから測る（3 件ぶんの高さが決まる前から）。
       onLayout={
-        enabled && height !== undefined
+        enabled
           ? (event) => setFrameHeight(event.nativeEvent.layout.height)
           : undefined
       }
