@@ -174,26 +174,37 @@ export function useRowFill(grid: { current: HTMLElement | null }) {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     // The run is the second look at a change held as a flip.
     let retrying = false;
-    const allowed = fillFlipGuard();
+    // One guard per view: a view flipping holds only its own room, never
+    // a steady view's change.
+    const guards = new Map<string, ReturnType<typeof fillFlipGuard>>();
+    const guardOf = (id: string) => {
+      let guard = guards.get(id);
+      if (!guard) {
+        guard = fillFlipGuard();
+        guards.set(id, guard);
+      }
+      return guard;
+    };
     const fillRows = () => {
-      const planned = plannedFills(section);
-      const key = planned
-        .map(({ panel, value }) => `${panel.dataset.viewId ?? ""}=${value}`)
-        .join(" ");
-      const check = allowed(key, performance.now(), retrying);
+      const now = performance.now();
+      const retry = retrying;
       retrying = false;
-      if (check.retryAfter !== undefined) {
+      let retryAfter: number | undefined;
+      for (const { panel, value } of plannedFills(section)) {
+        const check = guardOf(panel.dataset.viewId ?? "")(value, now, retry);
+        if (check.retryAfter !== undefined)
+          retryAfter = Math.max(retryAfter ?? 0, check.retryAfter);
+        if (!check.write || value === panel.style.getPropertyValue(FILL_VAR))
+          continue;
+        if (value) panel.style.setProperty(FILL_VAR, value);
+        else panel.style.removeProperty(FILL_VAR);
+      }
+      if (retryAfter !== undefined) {
         clearTimeout(retryTimer);
         retryTimer = setTimeout(() => {
           retrying = true;
           schedule();
-        }, check.retryAfter);
-      }
-      if (!check.write) return;
-      for (const { panel, value } of planned) {
-        if (value === panel.style.getPropertyValue(FILL_VAR)) continue;
-        if (value) panel.style.setProperty(FILL_VAR, value);
-        else panel.style.removeProperty(FILL_VAR);
+        }, retryAfter);
       }
     };
     const schedule = () => {
