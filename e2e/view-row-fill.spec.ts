@@ -93,6 +93,8 @@ test.beforeEach(async ({ page }) => {
       (
         await client().tasks.create({
           title: `行の高さの確認 ${index + 1}`,
+          // All in one board column, which makes the board the tallest view.
+          status: "todo",
           projectId: "project-web",
           assigneeId: "demo-owner",
           operationId: crypto.randomUUID(),

@@ -86,20 +86,21 @@ function naturalHeight(panel: HTMLElement) {
   let shown = 0;
   let wanted = 0;
   let firstTop: number | undefined;
+  let stacked = false;
   for (const area of panel.querySelectorAll<HTMLElement>(FILL_AREA)) {
     const box = area.getBoundingClientRect();
     const height = box.height;
     // Lists one above another would each take the room, which is counted
-    // here once: said while developing, before it goes unnoticed. Above or
-    // below the first one, whichever comes first in the page.
+    // here once: such a panel is given none (it keeps its own height), and
+    // it is said while developing, before it goes unnoticed. Above or below
+    // the first one, whichever comes first in the page.
     firstTop ??= box.top;
-    if (
-      import.meta.env.DEV &&
-      !warnedStacked.has(panel) &&
-      Math.abs(box.top - firstTop) >= 2
-    ) {
-      warnedStacked.add(panel);
-      console.warn("view_fill_areas_stacked", panel.dataset.viewId);
+    if (Math.abs(box.top - firstTop) >= 2) {
+      stacked = true;
+      if (import.meta.env.DEV && !warnedStacked.has(panel)) {
+        warnedStacked.add(panel);
+        console.warn("view_fill_areas_stacked", panel.dataset.viewId);
+      }
     }
     const limit = Number.parseFloat(getComputedStyle(area).maxHeight) - fill;
     // Borders and a sideways scrollbar, which the content height leaves out.
@@ -111,7 +112,7 @@ function naturalHeight(panel: HTMLElement) {
       Number.isFinite(limit) ? Math.min(full, limit) : full,
     );
   }
-  return content - Math.max(0, shown - wanted);
+  return { natural: content - Math.max(0, shown - wanted), stacked };
 }
 
 // The room each panel is to have, as its `--view-fill` value ("" for none).
@@ -120,14 +121,15 @@ function plannedFills(grid: HTMLElement) {
     (node): node is HTMLElement =>
       node instanceof HTMLElement && node.matches(".view-panel"),
   );
+  const measured = panels.map(naturalHeight);
   const fills = rowFills(
-    panels.map((panel) => ({
+    panels.map((panel, index) => ({
       top: panel.getBoundingClientRect().top,
-      natural: naturalHeight(panel),
+      natural: measured[index]?.natural ?? 0,
     })),
   );
   return panels.map((panel, index) => {
-    const fill = fills[index] ?? 0;
+    const fill = measured[index]?.stacked ? 0 : (fills[index] ?? 0);
     // Room in whole pixels, changed only by 2px or more (a pixel of room is
     // never worth giving or taking): a sub-pixel measure can never flip it
     // back and forth.

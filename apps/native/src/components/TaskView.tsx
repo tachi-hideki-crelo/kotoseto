@@ -223,7 +223,8 @@ export function TaskView({
           {boardStatuses.map((status) => {
             const columnTasks = tasks.filter((task) => task.status === status);
             const columnLimit = columnLimits[status] ?? COLLAPSED_LIMIT;
-            const takesRoom = sideBySide || (wide && status === roomyStatus);
+            const takesRoom =
+              sideBySide || (besideOthers && status === roomyStatus);
             return (
               <DragTargetView
                 key={status}

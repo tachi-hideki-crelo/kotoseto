@@ -142,9 +142,10 @@ describe("lists that take a row's room", () => {
     const limits = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(
       ([, selector = "", body = ""]) =>
         forList(selector)
-          ? // The last one in a rule may go without its semicolon.
-            [...body.matchAll(/max-height:\s*([^;]+)/g)].map(([, value = ""]) =>
-              value.trim(),
+          ? // The last one in a rule may go without its semicolon. A limit
+            // set as max-block-size is the same height, so held to it too.
+            [...body.matchAll(/max-(?:height|block-size):\s*([^;]+)/g)].map(
+              ([, value = ""]) => value.trim(),
             )
           : [],
     );
