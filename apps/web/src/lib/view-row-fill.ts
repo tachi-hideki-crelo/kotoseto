@@ -46,7 +46,8 @@ function fillOf(panel: HTMLElement) {
   return Number.parseFloat(panel.style.getPropertyValue(FILL_VAR)) || 0;
 }
 
-let warnedStacked = false;
+// Panels already warned of, each once.
+const warnedStacked = new WeakSet<HTMLElement>();
 
 // The panel's height from its own content (a stretched panel is taller), less
 // the room its lists were given.
@@ -91,9 +92,13 @@ function naturalHeight(panel: HTMLElement) {
     // Lists one above another would each take the room, which is counted
     // here once: said while developing, before it goes unnoticed.
     firstTop ??= box.top;
-    if (import.meta.env.DEV && !warnedStacked && box.top - firstTop >= 2) {
-      warnedStacked = true;
-      console.warn("view_fill_areas_stacked");
+    if (
+      import.meta.env.DEV &&
+      !warnedStacked.has(panel) &&
+      box.top - firstTop >= 2
+    ) {
+      warnedStacked.add(panel);
+      console.warn("view_fill_areas_stacked", panel.dataset.viewId);
     }
     const limit = Number.parseFloat(getComputedStyle(area).maxHeight) - fill;
     // Borders and a sideways scrollbar, which the content height leaves out.
@@ -220,13 +225,16 @@ export function useRowFill(
           const now = performance.now();
           // Added to the views still to be looked at again (a drag may hold
           // the run that would): none is lost.
+          let moved = 0;
           for (const [panel, at] of waiting)
             if (at <= now) {
               retrying.add(panel);
               waiting.delete(panel);
+              moved += 1;
             }
-          // A timer fired a hair before its time waits for the rest.
-          if (retrying.size) schedule();
+          // A timer fired a hair before its time waits for the rest; views
+          // held over from before (a drag) are looked at by the next run.
+          if (moved) schedule();
           else lookAgainLater();
         },
         Math.max(0, due - performance.now()),

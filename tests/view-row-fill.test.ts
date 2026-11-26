@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   FILL_FLIP_MS,
@@ -119,10 +120,12 @@ describe("lists that take a row's room", () => {
     // Every stylesheet of the web app, so a rule added in a new one is held
     // to it too. Comments taken out first: a rule written in one is not a
     // rule.
-    const css = readdirSync("apps/web/src", { recursive: true })
+    // Found from this file, wherever the tests are run from.
+    const source = fileURLToPath(new URL("../apps/web/src", import.meta.url));
+    const css = readdirSync(source, { recursive: true })
       .map(String)
       .filter((file) => file.endsWith(".css"))
-      .map((file) => readFileSync(join("apps/web/src", file), "utf8"))
+      .map((file) => readFileSync(join(source, file), "utf8"))
       .join("\n")
       .replace(/\/\*[\s\S]*?\*\//g, "");
     const limits = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(
