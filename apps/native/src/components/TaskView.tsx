@@ -87,20 +87,24 @@ export function TaskView({
       view,
     ],
   );
-  const boardStatuses = statusesForBoard(view);
+  const boardStatuses = useMemo(() => statusesForBoard(view), [view]);
   // The room a row gives a board: every column side by side, or, of columns
   // stacked in a view beside others, the one with the most tasks (the first
-  // of them on a tie), which has the most to show.
-  const counts = new Map<string, number>();
-  for (const task of tasks)
-    counts.set(task.status, (counts.get(task.status) ?? 0) + 1);
-  const roomyStatus = boardStatuses.reduce<string | undefined>(
-    (best, status) =>
-      best === undefined || (counts.get(status) ?? 0) > (counts.get(best) ?? 0)
-        ? status
-        : best,
-    undefined,
-  );
+  // of them on a tie), which has the most to show. Boards only.
+  const roomyStatus = useMemo(() => {
+    if (view.type !== "board") return undefined;
+    const counts = new Map<string, number>();
+    for (const task of tasks)
+      counts.set(task.status, (counts.get(task.status) ?? 0) + 1);
+    return boardStatuses.reduce<string | undefined>(
+      (best, status) =>
+        best === undefined ||
+        (counts.get(status) ?? 0) > (counts.get(best) ?? 0)
+          ? status
+          : best,
+      undefined,
+    );
+  }, [view.type, tasks, boardStatuses]);
   const typeLabel = {
     list: "一覧",
     calendar: "カレンダー",

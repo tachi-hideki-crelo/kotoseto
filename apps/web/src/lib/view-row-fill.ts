@@ -77,7 +77,9 @@ function naturalHeight(panel: HTMLElement) {
     (Number.parseFloat(style.paddingBottom) || 0) +
     (Number.parseFloat(style.borderBottomWidth) || 0);
   const fill = fillOf(panel);
-  // Lists side by side (board columns): the tallest sets the height.
+  // Lists side by side (board columns): the tallest sets the height. The
+  // lists of a panel always sit in one row (a board's columns never wrap),
+  // so the room given shows once in its height.
   let shown = 0;
   let wanted = 0;
   for (const area of panel.querySelectorAll<HTMLElement>(FILL_AREA)) {
@@ -200,14 +202,16 @@ export function useRowFill(
       retryTimer = setTimeout(
         () => {
           const now = performance.now();
-          retrying = new Set(
-            // A timer may fire a hair before its time by this clock.
-            [...waiting]
-              .filter(([, at]) => at <= now + 1)
-              .map(([panel]) => panel),
-          );
-          for (const panel of retrying) waiting.delete(panel);
-          schedule();
+          // Added to the views still to be looked at again (a drag may hold
+          // the run that would): none is lost.
+          for (const [panel, at] of waiting)
+            if (at <= now) {
+              retrying.add(panel);
+              waiting.delete(panel);
+            }
+          // A timer fired a hair before its time waits for the rest.
+          if (retrying.size) schedule();
+          else lookAgainLater();
         },
         Math.max(0, due - performance.now()),
       );
