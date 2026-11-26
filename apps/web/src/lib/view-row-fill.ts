@@ -232,10 +232,10 @@ export function useRowFill(
               waiting.delete(panel);
               moved += 1;
             }
-          // A timer fired a hair before its time waits for the rest; views
-          // held over from before (a drag) are looked at by the next run.
+          // Views held over from before (a drag) are looked at by the next
+          // run. The rest keep their timer, even while a drag holds that run.
           if (moved) schedule();
-          else lookAgainLater();
+          lookAgainLater();
         },
         Math.max(0, due - performance.now()),
       );
@@ -269,6 +269,14 @@ export function useRowFill(
         const check = guardOf(panel)(value, now, retry.has(panel));
         if (check.retryAfter !== undefined)
           waiting.set(panel, now + check.retryAfter);
+        // A hold that is over (a change taken, or the room back to what it
+        // is) has no second look to wait for: one would count a later,
+        // ordinary look as a second.
+        else if (
+          check.write ||
+          value === panel.style.getPropertyValue(FILL_VAR)
+        )
+          waiting.delete(panel);
         if (!check.write || value === panel.style.getPropertyValue(FILL_VAR))
           continue;
         if (value) panel.style.setProperty(FILL_VAR, value);

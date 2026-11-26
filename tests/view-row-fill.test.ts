@@ -128,9 +128,20 @@ describe("lists that take a row's room", () => {
       .map((file) => readFileSync(join(source, file), "utf8"))
       .join("\n")
       .replace(/\/\*[\s\S]*?\*\//g, "");
+    // Rules for the lists themselves: the last part of a selector names one
+    // (not a list's children, nor another class that starts the same).
+    const forList = (selector: string) =>
+      selector.split(",").some((one) =>
+        /\.(task-table|board-cards|timeline-scroll)(?![\w-])/.test(
+          one
+            .trim()
+            .split(/[\s>+~]+/)
+            .at(-1) ?? "",
+        ),
+      );
     const limits = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(
       ([, selector = "", body = ""]) =>
-        /\.(task-table|board-cards|timeline-scroll)\b/.test(selector)
+        forList(selector)
           ? [...body.matchAll(/max-height:\s*([^;]+);/g)].map(
               ([, value = ""]) => value.trim(),
             )
