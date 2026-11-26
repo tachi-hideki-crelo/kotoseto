@@ -49,12 +49,20 @@ test.describe.configure({ mode: "serial" });
 let original: Layout | undefined;
 const taskIds: string[] = [];
 // Deletes the tasks made so far. One that could not be deleted stays listed
-// to be tried again.
+// to be tried again; one already gone (deleted, only the answer lost) counts
+// as deleted.
 async function deleteTasks() {
   const ids = taskIds.splice(0);
   const deleted = await Promise.allSettled(
     ids.map(async (id) => {
-      const { task } = await client().tasks.get({ id });
+      const found = await client()
+        .tasks.get({ id })
+        .catch((cause: unknown) => {
+          if ((cause as { code?: unknown })?.code === "NOT_FOUND") return null;
+          throw cause;
+        });
+      if (!found) return;
+      const { task } = found;
       await client().tasks.delete({
         id,
         version: task.version,
@@ -75,6 +83,9 @@ test.beforeEach(async ({ page }) => {
     (result) => result.status === "rejected",
   );
   if (left?.status === "rejected") throw left.reason;
+  // A layout the last test could not put back is put back first, so this
+  // test never takes its own layout for the original.
+  if (original) await saveLayout(original);
   original = undefined;
   original = (await client().snapshot()).layout;
   for (let index = 0; index < 12; index++)
@@ -110,13 +121,26 @@ test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-10T03:00:00Z") });
 });
 // Every task is deleted and the layout put back, even when one step fails:
-// the other specs share this data. A task that could not be deleted is tried
-// again before the next test.
+// the other specs share this data. A task that could not be deleted, or a
+// layout that could not be put back, is tried again before the next test (or
+// after the last one).
 test.afterEach(async () => {
   const deleted = await deleteTasks();
   const layout = original;
-  original = undefined;
   const restored = await Promise.allSettled(layout ? [saveLayout(layout)] : []);
+  if (restored.every((result) => result.status === "fulfilled"))
+    original = undefined;
+  const failed = [...deleted, ...restored].find(
+    (result) => result.status === "rejected",
+  );
+  if (failed?.status === "rejected") throw failed.reason;
+});
+// What the last test left behind, tried once more for the specs after these.
+test.afterAll(async () => {
+  const deleted = await deleteTasks();
+  const layout = original;
+  const restored = await Promise.allSettled(layout ? [saveLayout(layout)] : []);
+  original = undefined;
   const failed = [...deleted, ...restored].find(
     (result) => result.status === "rejected",
   );
