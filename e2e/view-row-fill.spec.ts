@@ -84,10 +84,12 @@ test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date("2026-11-10T03:00:00Z") });
 });
 // Every task is deleted and the layout put back, even when one step fails:
-// the other specs share this data.
+// the other specs share this data. A task that could not be deleted is tried
+// again after the next test, so it is not left to crowd the next one's list.
 test.afterEach(async () => {
-  const results = await Promise.allSettled([
-    ...taskIds.splice(0).map(async (id) => {
+  const ids = taskIds.splice(0);
+  const deleted = await Promise.allSettled(
+    ids.map(async (id) => {
       const { task } = await client().tasks.get({ id });
       await client().tasks.delete({
         id,
@@ -95,11 +97,15 @@ test.afterEach(async () => {
         operationId: crypto.randomUUID(),
       });
     }),
-  ]);
+  );
+  deleted.forEach((result, index) => {
+    const id = ids[index];
+    if (result.status === "rejected" && id) taskIds.push(id);
+  });
   const layout = original;
   original = undefined;
   const restored = await Promise.allSettled(layout ? [saveLayout(layout)] : []);
-  const failed = [...results, ...restored].find(
+  const failed = [...deleted, ...restored].find(
     (result) => result.status === "rejected",
   );
   if (failed?.status === "rejected") throw failed.reason;

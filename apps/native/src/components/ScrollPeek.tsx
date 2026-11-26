@@ -120,8 +120,8 @@ export function ScrollPeek({
     if (!scrollable) release();
   }, [scrollable, release]);
   // 広げるのをやめたら（fill か窓を外したら）、続きを頼んだ記録を捨てる（次に
-  // 広げたときに、同じ中身の高さでも続きを頼めるように）。3 件ぶんの高さを測り直す
-  // 間（height が一時的に無い間）は、やめたとはみなさない。
+  // 広げたときに、同じ中身の高さでも続きを頼めるように）。3 件ぶんの高さを初めて
+  // 測るまで（height がまだ無い間）は、やめたとはみなさない。
   const fillWanted = fill && enabled;
   useEffect(() => {
     if (!fillWanted) nearEndFor.current = -1;

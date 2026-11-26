@@ -295,12 +295,13 @@ export function useRowFill(
     const sizes = new ResizeObserver(schedule);
     const watched = new Set<Element>();
     // The panels, what they hold (a section opened or a title edited inside
-    // changes its size) and their lists; new ones as they appear.
+    // changes its size) and their lists; new ones as they appear. The resize
+    // handle, laid over the panel's edge, sets no height of its own.
     const watch = () => {
       const now = new Set<Element>([
         section,
         ...section.querySelectorAll(
-          `.view-panel, .view-panel > *, ${FILL_AREA}`,
+          `.view-panel, .view-panel > :not(.view-resize-handle), ${FILL_AREA}`,
         ),
       ]);
       for (const node of watched)
