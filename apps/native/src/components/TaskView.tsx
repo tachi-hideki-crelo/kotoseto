@@ -63,6 +63,9 @@ export function TaskView({
   const { columnsForView, wide } = useColumns();
   // 広い画面で全幅にしたボードは、列を横に並べる。縦長のスマホでは縦に並べる。
   const sideBySide = wide && columnsForView(view.id) === 1;
+  // A half-width view, which may share its row with another: only then is
+  // there a row's height to fill.
+  const besideOthers = wide && columnsForView(view.id) === 2;
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(COLLAPSED_LIMIT);
@@ -89,7 +92,8 @@ export function TaskView({
   );
   // Kept while the statuses chosen stay the same (the view itself is made
   // anew for each render).
-  const statusKey = JSON.stringify(statusesForBoard(view));
+  const statusKey =
+    view.type === "board" ? JSON.stringify(statusesForBoard(view)) : "[]";
   const boardStatuses = useMemo(
     () => JSON.parse(statusKey) as Status[],
     [statusKey],
@@ -197,8 +201,9 @@ export function TaskView({
             items={tasks}
             limit={limit}
             // Only views laid out side by side share a row's height; one
-            // alone on a narrow screen keeps the window it always had.
-            fill={wide}
+            // alone (full width, or on a narrow screen) keeps the window it
+            // always had.
+            fill={besideOthers}
             renderItem={(task) => renderTask(task, false)}
           />
           <ShowMore

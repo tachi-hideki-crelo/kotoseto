@@ -188,12 +188,16 @@ export function ScrollPeek({
           content,
         );
         scrollTo(next);
+        // 続きを頼めるときだけ、頼んだ高さを覚える（広げた窓と同じく、全件を
+        // 描いた後に覚えると、タスクが増えても二度と頼めなくなる）。
+        const ask = latest.current.onNearEnd;
         if (
+          ask &&
           nearScrollEnd(next, window, content) &&
           nearEndFor.current !== content
         ) {
           nearEndFor.current = content;
-          latest.current.onNearEnd?.();
+          ask();
         }
       },
       onPanResponderRelease: release,
