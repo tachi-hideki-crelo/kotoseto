@@ -74,16 +74,25 @@ const HALTED_MESSAGE =
 // taller can still be reached, and one that makes them shorter does not move
 // the edge under a still pointer. Panels that grow for another reason, such
 // as tasks loading mid-drag, widen it as soon as they are seen.
-function outsidePanels(current: LiveDrag, section: HTMLElement) {
-  const { point } = current;
-  const bounds = section.getBoundingClientRect();
-  current.height = Math.max(current.height, bounds.height);
+function outsidePanels(
+  point: { x: number; y: number },
+  bounds: DOMRect,
+  height: number,
+) {
   return (
     point.x < bounds.left - 20 ||
     point.x > bounds.right + 20 ||
     point.y < bounds.top - 20 ||
-    point.y > bounds.top + current.height + 20
+    point.y > bounds.top + height + 20
   );
+}
+
+// Where the panels are now, with the lowest they have reached kept for the
+// drag (see outsidePanels).
+function reachPanels(current: LiveDrag, section: HTMLElement) {
+  const bounds = section.getBoundingClientRect();
+  current.height = Math.max(current.height, bounds.height);
+  return bounds;
 }
 
 export default function ViewGrid({
@@ -191,7 +200,13 @@ export default function ViewGrid({
     const current = live.current;
     const section = grid.current;
     if (!current || current.rendering || current.halted || !section) return;
-    if (outsidePanels(current, section)) {
+    if (
+      outsidePanels(
+        current.point,
+        reachPanels(current, section),
+        current.height,
+      )
+    ) {
       // Outside the panels the drag puts the view back where it was, so
       // letting go there changes nothing.
       if (sameOrder(current.ids, current.base)) return;
@@ -409,7 +424,11 @@ export default function ViewGrid({
           ? null
           : !section || current.halted
             ? current.ids
-            : outsidePanels(current, section)
+            : outsidePanels(
+                  current.point,
+                  reachPanels(current, section),
+                  current.height,
+                )
               ? current.base
               : orderAtPointer(current, section);
         clear();
