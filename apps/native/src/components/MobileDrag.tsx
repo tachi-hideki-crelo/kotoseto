@@ -123,6 +123,9 @@ interface DragSession {
     // grew for another reason (tasks loading). "checking" while the measure
     // runs, "checked" once it answered.
     recheck?: "checking" | "checked";
+    // An item resized before the drag's first places were in: they are
+    // measured once more as soon as they are.
+    resizedEarly?: boolean;
   };
 }
 interface DragContextValue {
@@ -155,7 +158,8 @@ const DragActiveContext = createContext(false);
 const PageScrollHeldContext = createContext(false);
 const PageScrollHoldContext = createContext<(held: boolean) => void>(() => {});
 // A place on screen, or null when it fails to measure or never answers in a
-// short wait (a view taken off screen may never answer).
+// short wait (a view taken off screen may never answer). A measure that never
+// answers is simply left behind: nothing waits on it any more.
 async function measureWithin(node: Parameters<typeof measureDragRect>[0]) {
   let wait: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -611,7 +615,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             measuredTargets.map((target) => target.rect),
           );
         current.ready = true;
-        if (missed && current.live) {
+        if ((missed || current.live?.resizedEarly) && current.live) {
           current.live.measuring = true;
           measureAgain(current, current.live, ++current.live.move, 0);
         }
@@ -698,6 +702,11 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
   const resized = useCallback(
     (key: string) => {
       const current = session.current;
+      // Before the first places are in, any item of the list may be one.
+      if (current?.live && !current.ready) {
+        current.live.resizedEarly = true;
+        return;
+      }
       if (!current?.targets.some((target) => target.key === key)) return;
       remeasure();
     },
