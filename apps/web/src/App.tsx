@@ -72,7 +72,7 @@ import TaskDialog from "./components/TaskDialog";
 import TaskOverview from "./components/TaskOverview";
 import TaskSummaryDetails from "./components/TaskSummaryDetails";
 import ViewDialog from "./components/ViewDialog";
-import ViewGrid from "./components/ViewGrid";
+import ViewGrid, { HALTED_MESSAGE } from "./components/ViewGrid";
 import { VIEW_ICONS, VIEW_LABELS, ViewPanel } from "./components/Views";
 import { api, errorMessage, unauthorized } from "./lib/api";
 import { clearCache } from "./lib/cache";
@@ -1186,8 +1186,16 @@ export default function App() {
                   views={snapshot.layout.views}
                   disabled={disabled}
                   saving={layoutEditor.saving}
-                  onMove={(active, target, side) =>
-                    saveLayout((layout) => {
+                  onMove={(active, target, side) => {
+                    // Editing turned off between letting go and saving: say
+                    // why nothing was kept (the grid passes no error on), in
+                    // the words the grid uses when it stops a drag for it:
+                    // offline, busy or failing to load alike.
+                    if (disabled || !snapshot?.workspace) {
+                      toast.error(HALTED_MESSAGE);
+                      return Promise.resolve();
+                    }
+                    return saveLayout((layout) => {
                       const views = [...layout.views];
                       const from = views.findIndex(
                         (view) => view.id === active,
@@ -1201,10 +1209,10 @@ export default function App() {
                         : to;
                       views.splice(index, 0, moved);
                       return { ...layout, views };
-                    })
-                  }
+                    });
+                  }}
                 >
-                  {(view, dropSide, dropAxis) => {
+                  {(view) => {
                     const effective = {
                       ...viewForScope(view, {
                         projectId: selectedProject,
@@ -1242,8 +1250,6 @@ export default function App() {
                         tasks={tasks}
                         snapshot={snapshot}
                         disabled={disabled}
-                        dropSide={dropSide}
-                        dropAxis={dropAxis}
                         onResize={(width) =>
                           saveLayout((layout) => ({
                             ...layout,

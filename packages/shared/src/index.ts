@@ -42,6 +42,7 @@ export * from "./holidays";
 export * from "./mentions";
 export * from "./notes";
 export * from "./recurrence";
+export * from "./reorder";
 export { formatStorageBytes } from "./storage";
 export { timelineDays, timelineRange, timelineSpan } from "./timeline";
 

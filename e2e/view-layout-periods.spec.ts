@@ -73,7 +73,10 @@ async function dragCalendarToGap(page: Page) {
   await page.mouse.move(grid.x + grid.width - 30, destination.y + 35, {
     steps: 15,
   });
-  await expect(list).toHaveClass(/view-drop-after/);
+  // The calendar takes its new place before the button is let go.
+  await expect
+    .poll(() => order(page))
+    .toEqual(["view-list", "view-calendar", "view-board"]);
   await page.mouse.up();
   await expect
     .poll(() => order(page))
