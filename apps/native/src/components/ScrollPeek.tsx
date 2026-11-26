@@ -68,8 +68,9 @@ export function ScrollPeek({
   const [frameHeight, setFrameHeight] = useState<number>();
   const frame = useRef<View>(null);
   const fills = fill && enabled && height !== undefined;
+  // 窓の高さ。広げる窓を測り終えるまでは、しまった窓の高さ（ツマミは出さない）。
   const windowHeight = enabled
-    ? ((fills ? frameHeight : undefined) ?? height ?? 0)
+    ? (peekWindowMeasured(height, fills, frameHeight) ?? height ?? 0)
     : 0;
   const latest = useRef({ windowHeight, contentHeight, onNearEnd });
   latest.current = { windowHeight, contentHeight, onNearEnd };

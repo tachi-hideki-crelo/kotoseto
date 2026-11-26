@@ -49,6 +49,12 @@ function fillOf(panel: HTMLElement) {
 // Panels already warned of, each once.
 const warnedStacked = new WeakSet<HTMLElement>();
 
+// Laid over the panel rather than in its flow: no part of its height.
+function overlaid(child: Element) {
+  const { position } = getComputedStyle(child);
+  return position === "absolute" || position === "fixed";
+}
+
 // The panel's height from its own content (a stretched panel is taller), less
 // the room its lists were given.
 function naturalHeight(panel: HTMLElement) {
@@ -65,9 +71,8 @@ function naturalHeight(panel: HTMLElement) {
     (Number.parseFloat(style.paddingTop) || 0);
   for (const child of panel.children) {
     if (!(child instanceof HTMLElement)) continue;
+    if (overlaid(child)) continue;
     const childStyle = getComputedStyle(child);
-    if (childStyle.position === "absolute" || childStyle.position === "fixed")
-      continue;
     bottom = Math.max(
       bottom,
       child.getBoundingClientRect().bottom +
@@ -304,13 +309,15 @@ export function useRowFill(
     const sizes = new ResizeObserver(schedule);
     const watched = new Set<Element>();
     // The panels, what they hold (a section opened or a title edited inside
-    // changes its size) and their lists; new ones as they appear. The resize
-    // handle, laid over the panel's edge, sets no height of its own.
+    // changes its size) and their lists; new ones as they appear. What is
+    // laid over a panel (the resize handle) sets no height of its own, as in
+    // naturalHeight.
     const watch = () => {
       const now = new Set<Element>([
         section,
-        ...section.querySelectorAll(
-          `.view-panel, .view-panel > :not(.view-resize-handle), ${FILL_AREA}`,
+        ...section.querySelectorAll(`.view-panel, ${FILL_AREA}`),
+        ...[...section.querySelectorAll(".view-panel > *")].filter(
+          (child) => !overlaid(child),
         ),
       ]);
       for (const node of watched)

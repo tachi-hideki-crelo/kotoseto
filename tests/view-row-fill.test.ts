@@ -130,15 +130,20 @@ describe("lists that take a row's room", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "");
     // Rules for the lists themselves: the last part of a selector names one
     // (not a list's children, nor another class that starts the same).
+    // What is inside :not(…) and the like taken out first, so its commas and
+    // spaces never split a selector.
     const forList = (selector: string) =>
-      selector.split(",").some((one) =>
-        /\.(task-table|board-cards|timeline-scroll)(?![\w-])/.test(
-          one
-            .trim()
-            .split(/[\s>+~]+/)
-            .at(-1) ?? "",
-        ),
-      );
+      selector
+        .replace(/\([^()]*\)/g, "()")
+        .split(",")
+        .some((one) =>
+          /\.(task-table|board-cards|timeline-scroll)(?![\w-])/.test(
+            one
+              .trim()
+              .split(/[\s>+~]+/)
+              .at(-1) ?? "",
+          ),
+        );
     const limits = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(
       ([, selector = "", body = ""]) =>
         forList(selector)
