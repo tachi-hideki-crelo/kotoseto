@@ -434,6 +434,19 @@ export default function ViewGrid({
               : orderAtPointer(current, section);
         clear();
         if (current?.halted) return;
+        // Views added or removed on another device just before it was let go,
+        // before the page could stop the drag for it: nothing is saved, and
+        // it says why, as when they change mid-drag.
+        if (
+          current &&
+          !sameMembers(
+            views.map((view) => view.id),
+            current.base,
+          )
+        ) {
+          toast.error(CHANGED_MESSAGE);
+          return;
+        }
         if (disabled) {
           // Editing turned off as it was let go: a page that was about to
           // keep a new order says why it went back.

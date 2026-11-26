@@ -154,6 +154,22 @@ const DragActiveContext = createContext(false);
 // paired with one hold(false).
 const PageScrollHeldContext = createContext(false);
 const PageScrollHoldContext = createContext<(held: boolean) => void>(() => {});
+// A place on screen, or null when it fails to measure or never answers in a
+// short wait (a view taken off screen may never answer).
+async function measureWithin(node: Parameters<typeof measureDragRect>[0]) {
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      measureDragRect(node).catch(() => null),
+      new Promise<null>((resolve) => {
+        wait = setTimeout(() => resolve(null), LIVE_MOVE_MS * 2);
+      }),
+    ]);
+  } finally {
+    clearTimeout(wait);
+  }
+}
+
 export function MobileDragProvider({ children }: PropsWithChildren) {
   const colors = useAppColors();
   const root = useRef<View>(null);
@@ -240,15 +256,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
             );
             // A view taken off screen may never answer: keep the place it
             // had (already kept in step with scrolling) after a short wait.
-            let wait: ReturnType<typeof setTimeout> | undefined;
-            const rect = await Promise.race([
-              // One that fails to measure is treated like one that never
-              // answered; the others keep their answers.
-              measureDragRect(registration.node).catch(() => null),
-              new Promise<null>((resolve) => {
-                wait = setTimeout(() => resolve(null), LIVE_MOVE_MS * 2);
-              }),
-            ]).finally(() => clearTimeout(wait));
+            const rect = await measureWithin(registration.node);
             // The scroll the answer was measured at: a scroll after it
             // moves the item once more.
             const at = scrollControl.current?.offset ?? 0;
@@ -536,20 +544,27 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
           target.scope === item.scope &&
           target.enabled(),
       );
+      // Each place within a short wait, as when measured again: an item
+      // that never answers takes no place, and the drag ends quietly if the
+      // page or the dragged item itself never does.
       void Promise.all([
-        measureDragRect(root.current),
-        measureDragRect(node),
+        measureWithin(root.current),
+        measureWithin(node),
         Promise.all(
-          registrations.map(async (target) => ({
-            key: target.key,
-            kind: target.kind,
-            scope: target.scope,
-            id: target.id,
-            rect: await measureDragRect(target.node),
-          })),
+          registrations.map(async (target) => {
+            const rect = await measureWithin(target.node);
+            if (!rect) return [];
+            const { key, kind, scope, id } = target;
+            return [{ key, kind, scope, id, rect }];
+          }),
         ),
-      ]).then(([rootRect, sourceRect, measuredTargets]) => {
+      ]).then(([rootRect, sourceRect, measured]) => {
         if (session.current !== current) return;
+        if (!rootRect || !sourceRect) {
+          finish(false);
+          return;
+        }
+        const measuredTargets = measured.flat();
         current.targets = measuredTargets;
         if (current.live)
           current.live.area = rectAround(
@@ -565,7 +580,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
         updateTarget();
       });
     },
-    [offset, updateTarget],
+    [offset, updateTarget, finish],
   );
   const register = useCallback((target: TargetRegistration) => {
     targets.current.set(target.key, target);
