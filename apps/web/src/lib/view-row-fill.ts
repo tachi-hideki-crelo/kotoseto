@@ -88,8 +88,8 @@ function naturalHeight(panel: HTMLElement) {
   const spans: { left: number; right: number }[] = [];
   let stacked = false;
   for (const area of panel.querySelectorAll<HTMLElement>(FILL_AREA)) {
-    const box = area.getBoundingClientRect();
-    const height = box.height;
+    const areaBox = area.getBoundingClientRect();
+    const height = areaBox.height;
     // Lists one above another would each take the room, which is counted
     // here once: such a panel is given none (it keeps its own height), and
     // it is said while developing, before it goes unnoticed. Two lists one
@@ -97,7 +97,8 @@ function naturalHeight(panel: HTMLElement) {
     // however their tops or heights differ (a taller column heading).
     if (
       spans.some(
-        (span) => box.left < span.right - 1 && box.right > span.left + 1,
+        (span) =>
+          areaBox.left < span.right - 1 && areaBox.right > span.left + 1,
       )
     ) {
       stacked = true;
@@ -106,7 +107,7 @@ function naturalHeight(panel: HTMLElement) {
         console.warn("view_fill_areas_stacked", panel.dataset.viewId);
       }
     }
-    spans.push({ left: box.left, right: box.right });
+    spans.push({ left: areaBox.left, right: areaBox.right });
     const limit = Number.parseFloat(getComputedStyle(area).maxHeight) - fill;
     // Borders and a sideways scrollbar, which the content height leaves out.
     const frame = area.offsetHeight - area.clientHeight;

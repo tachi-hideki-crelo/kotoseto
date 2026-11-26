@@ -136,7 +136,8 @@ export function ScrollPeek({
   // ので onLayout が来ない場合など）は、自分で一度測る。以後の変化は onLayout が届ける。
   useEffect(() => {
     if (!fills || frameHeight !== undefined) return;
-    // 答えが届く前に窓が外れたら、何もしない。
+    // 答えが届く前に窓が外れたら、何もしない。窓の ref はエフェクトより先に付くので、
+    // ここで null になることはない（なっても、onLayout が高さを届ける）。
     let live = true;
     frame.current?.measure((_x, _y, _width, measured) => {
       if (live && measured > 0) setFrameHeight((known) => known ?? measured);
