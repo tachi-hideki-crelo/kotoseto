@@ -18,18 +18,31 @@ interface Responder {
   onPanResponderRelease: () => void;
   onPanResponderTerminate: () => void;
 }
-const { responders, hold } = vi.hoisted(() => ({
+const { responders, hold, styles } = vi.hoisted(() => ({
   responders: [] as Responder[],
   hold: vi.fn(),
+  // Every View's style, flattened, in render order (the outermost first).
+  styles: [] as Record<string, unknown>[],
 }));
 vi.mock("react-native", () => {
+  const flatten = (style: unknown): Record<string, unknown> =>
+    Array.isArray(style)
+      ? Object.assign({}, ...style.map(flatten))
+      : style && typeof style === "object"
+        ? (style as Record<string, unknown>)
+        : {};
   const View = ({
     children,
     testID,
+    style,
   }: {
     children?: ReactNode;
     testID?: string;
-  }) => createElement("div", { "data-testid": testID }, children);
+    style?: unknown;
+  }) => {
+    styles.push(flatten(style));
+    return createElement("div", { "data-testid": testID }, children);
+  };
   class Value {
     constructor(public value: number) {}
     setValue(next: number) {
@@ -105,14 +118,22 @@ describe("windows and columns in a row of views (landscape phones)", () => {
   // yet (a row of views being sized): a window that filled its row was then
   // as tall as every task, made the row that tall, and lost its knob.
   it("sizes a filling window by its height, not by flexBasis", () => {
-    const source = readFileSync(
-      "apps/native/src/components/ScrollPeek.tsx",
-      "utf8",
+    styles.length = 0;
+    renderToStaticMarkup(
+      createElement(
+        AppThemeProvider,
+        { mode: "light" },
+        createElement(ScrollPeek, {
+          enabled: true,
+          height: 120,
+          fill: true,
+          children: "tasks",
+        }),
+      ),
     );
-    expect(source).not.toMatch(/flexBasis: height/);
-    expect(source).toMatch(
-      /fills\s*\?\s*\{[^}]*\n\s*height,\n\s*flexGrow: 1,\n\s*minHeight: height,/,
-    );
+    const frame = styles[0];
+    expect(frame).toMatchObject({ height: 120, flexGrow: 1, minHeight: 120 });
+    expect(frame).not.toHaveProperty("flexBasis");
   });
   // `flex: 1` does not shrink in React Native, so a column measured by its
   // content pushed the next columns out of a full-width board.
@@ -121,9 +142,10 @@ describe("windows and columns in a row of views (landscape phones)", () => {
       "apps/native/src/components/TaskView.tsx",
       "utf8",
     );
-    expect(source).toMatch(
-      /columnInRow: \{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 \}/,
-    );
+    const columnInRow = source.match(/columnInRow: \{([^}]*)\}/)?.[1] ?? "";
+    expect(columnInRow).toMatch(/flexShrink: 1/);
+    expect(columnInRow).toMatch(/flexBasis: 0/);
+    expect(columnInRow).not.toMatch(/\bflex: /);
   });
 });
 
