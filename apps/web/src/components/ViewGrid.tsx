@@ -31,6 +31,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useRowFill } from "../lib/view-row-fill";
 import { TaskCalendarDragProvider } from "./TaskCalendarDrag";
 
 // The hint on the dragged panel. While it is dragged with the pointer, the
@@ -125,6 +126,8 @@ export default function ViewGrid({
   // changed them before it was confirmed.
   const keyboardBase = useRef<string[] | null>(null);
   const grid = useRef<HTMLElement>(null);
+  // Panels keep their heights while one is dragged.
+  useRowFill(grid, active !== null);
   const viewsRef = useRef(views);
   viewsRef.current = views;
   const stopTracking = useRef<(() => void) | null>(null);

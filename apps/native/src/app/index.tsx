@@ -961,7 +961,7 @@ function HomeScreen() {
                     タスクの取得上限に達しています。Web版で全件を確認してください。
                   </Text>
                 )}
-                <View style={wide && styles.grid}>
+                <View style={wide && [styles.grid, styles.viewsGrid]}>
                   {viewOrder
                     .flatMap((id) => {
                       const index = snapshot.layout.views.findIndex(
@@ -1299,6 +1299,9 @@ const createStyles = (colors: AppColors) =>
       justifyContent: "space-between",
       alignItems: "flex-start",
     },
+    // Views side by side in a row share its height, so the row has no empty
+    // space under a short one (where a drag would read as past it).
+    viewsGrid: { alignItems: "stretch" },
     gridItem: { width: "48.8%" },
     gridFull: { width: "100%" },
     overviewCard: { borderRadius: 18, padding: 16, gap: 5 },

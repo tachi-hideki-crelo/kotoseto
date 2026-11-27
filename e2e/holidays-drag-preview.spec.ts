@@ -41,7 +41,11 @@ test.beforeEach(async ({ page }) => {
       { ...DEFAULT_LAYOUT.views[1], width: 1 },
     ],
   });
-  await page.setViewportSize({ width: 1600, height: 1000 });
+  // Tall enough for every panel to stay on screen through a drag: views in a
+  // row stretch to its height, and a pointer at the middle of a tall one
+  // would sit where the page scrolls itself near an edge, moving the panels
+  // out from under it.
+  await page.setViewportSize({ width: 1600, height: 2000 });
   await page.context().addCookies([
     {
       name: "taskroom_dev",

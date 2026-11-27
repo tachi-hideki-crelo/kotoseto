@@ -21,7 +21,7 @@ import {
 import { useColumns } from "../lib/columns-context";
 import type { DragItem } from "../lib/mobile-drag";
 import { type AppColors, useThemedStyles } from "../lib/theme";
-import { COLLAPSED_LIMIT, nextLimit } from "../lib/view-limit";
+import { COLLAPSED_LIMIT, nextLimit, roomiestStatus } from "../lib/view-limit";
 import { DragHandle, DragTargetView, useDragActive } from "./MobileDrag";
 import { MonthCalendar } from "./MonthCalendar";
 import { PeekTaskList } from "./ScrollPeek";
@@ -63,6 +63,9 @@ export function TaskView({
   const canMoveDown = editable && !dragging && index < count - 1;
   // 広い画面で全幅にしたボードは、列を横に並べる。縦長のスマホでは縦に並べる。
   const sideBySide = wide && columnsForView(view.id) === 1;
+  // A half-width view, which may share its row with another: only then is
+  // there a row's height to fill.
+  const besideOthers = wide && columnsForView(view.id) === 2;
   const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(COLLAPSED_LIMIT);
@@ -86,6 +89,25 @@ export function TaskView({
       snapshot.layout.completedTaskVisibility,
       view,
     ],
+  );
+  // Kept while the statuses chosen stay the same (the view itself is made
+  // anew for each render).
+  const statusKey =
+    view.type === "board" ? JSON.stringify(statusesForBoard(view)) : "[]";
+  const boardStatuses = useMemo(
+    () => JSON.parse(statusKey) as Status[],
+    [statusKey],
+  );
+  // The room a row gives a board: every column side by side, or, of columns
+  // stacked in a view beside others, the one with the most tasks (the first
+  // of them on a tie), which has the most to show. Boards beside others only
+  // (columns side by side all take it).
+  const roomyStatus = useMemo(
+    () =>
+      view.type === "board" && besideOthers
+        ? roomiestStatus(boardStatuses, tasks)
+        : undefined,
+    [view.type, besideOthers, tasks, boardStatuses],
   );
   const typeLabel = {
     list: "一覧",
@@ -149,13 +171,17 @@ export function TaskView({
         </Pressable>
       </View>
       {view.type === "list" && (
-        <View>
+        <View style={styles.fill}>
           {!tasks.length && (
             <Text style={styles.empty}>表示するタスクはありません。</Text>
           )}
           <PeekTaskList
             items={tasks}
             limit={limit}
+            // Only views laid out side by side share a row's height; one
+            // alone (full width, or on a narrow screen) keeps the window it
+            // always had.
+            fill={besideOthers}
             renderItem={(task) => renderTask(task, false)}
           />
           <ShowMore
@@ -169,16 +195,22 @@ export function TaskView({
       )}
       {view.type === "board" && (
         <View
-          style={[styles.board, sideBySide && styles.boardRow]}
+          style={[styles.board, styles.fill, sideBySide && styles.boardRow]}
           testID={`board:${view.id}`}
         >
-          {statusesForBoard(view).map((status) => {
+          {boardStatuses.map((status) => {
             const columnTasks = tasks.filter((task) => task.status === status);
             const columnLimit = columnLimits[status] ?? COLLAPSED_LIMIT;
+            const takesRoom =
+              sideBySide || (besideOthers && status === roomyStatus);
             return (
               <DragTargetView
                 key={status}
-                style={[styles.column, sideBySide && styles.columnInRow]}
+                style={[
+                  styles.column,
+                  sideBySide && styles.columnInRow,
+                  !sideBySide && takesRoom && styles.fill,
+                ]}
                 testID={`board-column:${view.id}:${status}`}
                 target={{
                   key: `board:${view.id}:${status}`,
@@ -208,6 +240,7 @@ export function TaskView({
                 <PeekTaskList
                   items={columnTasks}
                   limit={columnLimit}
+                  fill={takesRoom}
                   renderItem={(task) =>
                     renderTask(task, true, {
                       key: `board:${view.id}:${task.id}`,
@@ -302,8 +335,13 @@ const createStyles = (colors: AppColors) =>
     action: { color: colors.primary, fontSize: 12, fontWeight: "700" },
     disabled: { opacity: 0.3 },
     empty: { color: colors.mutedForeground, fontSize: 12, paddingVertical: 10 },
+    // A view as tall as its row (side by side with a taller one) shows more of
+    // its tasks there; any height left stays empty at its bottom.
+    fill: { flexGrow: 1 },
     board: { gap: 10 },
-    boardRow: { flexDirection: "row", alignItems: "flex-start" },
+    // Columns side by side share the board's height, so a short one's tasks
+    // can fill it as well.
+    boardRow: { flexDirection: "row", alignItems: "stretch" },
     column: { backgroundColor: colors.muted, borderRadius: 18, padding: 10 },
     columnInRow: { flex: 1, flexBasis: 0, minWidth: 0 },
     columnTitle: {

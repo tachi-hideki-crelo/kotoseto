@@ -245,7 +245,7 @@ function BoardColumn({
           <Plus size={15} />
         </button>
       </div>
-      <div className="board-cards">
+      <div className="board-cards" data-view-fill>
         {tasks.map((task) => (
           <TaskCard
             key={task.id}
@@ -546,7 +546,7 @@ export function ViewPanel(props: Props) {
           disabled={disabled}
           onChange={onChange}
         >
-          <div className="task-table">
+          <div className="task-table" data-view-fill>
             <div className="table-head">
               <span>タスク名</span>
               <span>優先度</span>
