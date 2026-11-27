@@ -40,6 +40,46 @@ Firebaseの `Taskroom` にAndroidアプリ `dev.crelo.kotoseto` を登録し、E
 
 iOSの内部配布にはApple Developer Programと登録端末が必要です。WidgetKitのコード生成とJavaScript書き出しだけでは実機確認になりません。
 
+## iOSのApp Store向けビルド
+
+`apps/native/eas.json` の `production` は、App Store（TestFlightを含む）向けのiOSビルド用です。Androidと同じく、この Mac で `eas build --local` を使ってビルドします。
+
+`app.json` には、App Storeへ出すために次を入れています。
+
+- `ios.buildNumber`: アップロードのたびに1つ上げます。同じ版（`version`）のまま、ビルド番号だけを上げて出し直せます。版を上げたときは `1` に戻せます。
+- `ios.config.usesNonExemptEncryption: false`: 通信にHTTPSなど標準の暗号化だけを使うという申告です。これでアップロードのたびに暗号化の質問に答える必要がなくなります。独自の暗号化を足すときは見直します。
+- `ios.privacyManifests`: ウィジェットとApp Group（`group.dev.crelo.kotoseto`）でデータを共有するUserDefaultsの使用理由（`CA92.1`、`1C8F.1`）。これが無いと、アップロード時に必要な理由の申告が足りないと指摘されます。
+
+ウィジェットの拡張（`dev.crelo.kotoseto.ExpoWidgetsTarget`）の版とビルド番号は、`expo prebuild` がアプリと同じ値を書きます。
+
+### 初回の準備（持ち主）
+
+Apple IDのパスワードと確認コード、証明書の中身はGitやチャットに書きません。入力はターミナルで持ち主が行います。
+
+1. `brew install fastlane` で fastlane を入れます（`eas build --local` のiOSビルドが使います）。CocoaPodsは上の「iOSシミュレーターで動かす」と同じものを使います。
+2. App Store Connect でアプリを登録します（名前「コトセト」、主言語は日本語、バンドルIDは `dev.crelo.kotoseto`）。名前が使われている場合は、別の名前を決めます。
+3. 証明書を用意します。
+
+   ```sh
+   cd apps/native
+   bunx eas-cli@latest login
+   bunx eas-cli@latest credentials --platform ios
+   ```
+
+   `production` を選び、Apple IDでログインすると、EASが配布用の証明書、アプリとウィジェットの拡張のプロビジョニングプロファイル、App Groupの登録、通知用のキー（APNs）を作ってEASに保存します。通知はExpoの配信サービスを通して送るので、APNsのキーをEASに登録すればサーバー側の変更は要りません。
+
+### ビルドと提出
+
+iCloudの外のworktreeで、上の「iOSシミュレーターで動かす」と同じ環境変数（`LANG`、`LC_ALL`、`RUBYOPT`）を付けて実行します。
+
+```sh
+cd apps/native
+bunx eas-cli@latest build --platform ios --profile production --local
+bunx eas-cli@latest submit --platform ios --path <作られた.ipa>
+```
+
+提出したビルドは、App Store Connectの処理が終わるとTestFlightで配れます。
+
 ## iOSシミュレーターで動かす
 
 署名なしでiOSシミュレーター向けにビルドし、ローカルのAPIとテスト用データにつないで確認します。本番のAPIとデータは使いません。

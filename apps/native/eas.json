@@ -11,6 +11,10 @@
         "buildType": "apk",
         "gradleCommand": ":kotoseto-glance:testReleaseUnitTest :app:assembleRelease"
       }
+    },
+    "production": {
+      "distribution": "store",
+      "bun": "1.4.2"
     }
   }
 }
