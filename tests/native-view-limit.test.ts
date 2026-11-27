@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  boardColumnWidth,
   COLLAPSED_LIMIT,
   canPeekScroll,
   EXPANDED_STEP,
@@ -124,5 +125,19 @@ describe("the stacked board column that takes a row's room", () => {
     );
     expect(roomiestStatus(["todo", "doing"], [])).toBe("todo");
     expect(roomiestStatus([], tasks(["todo"]))).toBeUndefined();
+  });
+});
+
+describe("board columns side by side", () => {
+  it("splits the board's width equally between its columns", () => {
+    // 3 columns with 10 between them: (700 - 20) / 3, rounded down.
+    expect(boardColumnWidth(700, 3, 10)).toBe(226);
+    expect(boardColumnWidth(700, 3, 10) * 3 + 20).toBeLessThanOrEqual(700);
+    expect(boardColumnWidth(400, 1, 10)).toBe(400);
+  });
+  it("gives no width until the board is measured", () => {
+    expect(boardColumnWidth(0, 3, 10)).toBe(0);
+    expect(boardColumnWidth(500, 0, 10)).toBe(0);
+    expect(boardColumnWidth(10, 3, 10)).toBe(0);
   });
 });
