@@ -120,9 +120,10 @@ export function TaskView({
     [view.type, besideOthers, tasks, boardStatuses],
   );
   // Columns side by side get equal widths, set outright from the board's
-  // measured width (rounded down; growing shares out the pixels left over). Flex shares alone were not enough: Yoga can size a column
-  // by its content (flexBasis skipped while the row's width is unknown), so a
-  // column with long tasks took most of the board and an empty one was a sliver.
+  // measured width (rounded down; growing shares out the pixels left over).
+  // Flex shares alone were not enough: Yoga can size a column by its content
+  // (flexBasis skipped while the row's width is unknown), so a column with
+  // long tasks took most of the board and an empty one was a sliver.
   const columnWidth = sideBySide
     ? boardColumnWidth(boardWidth, boardStatuses.length, BOARD_GAP)
     : 0;
@@ -369,8 +370,9 @@ const createStyles = (colors: AppColors) =>
     boardRow: { flexDirection: "row", alignItems: "stretch" },
     column: { backgroundColor: colors.muted, borderRadius: 18, padding: 10 },
     // Until the board is measured: equal shares of its width. Shrinkable:
-    // `flex: 1` in React Native does not shrink, so a column measured by its content (its longest task
-    // unwrapped) stayed that wide and pushed the next ones out of the panel.
+    // `flex: 1` in React Native does not shrink, so a column measured by its
+    // content (its longest task unwrapped) stayed that wide and pushed the
+    // next ones out of the panel.
     columnInRow: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
     columnTitle: {
       color: colors.foreground,
