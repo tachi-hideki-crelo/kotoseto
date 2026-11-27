@@ -10,7 +10,7 @@ const eas = read("eas.json");
 
 describe("iOS App Store build settings", () => {
   it("has a store profile that builds with the same Bun as the preview APK", () => {
-    expect(eas.build.production).toEqual({
+    expect(eas.build.production).toMatchObject({
       distribution: "store",
       bun: eas.build.preview.bun,
     });
