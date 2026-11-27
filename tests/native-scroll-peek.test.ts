@@ -132,8 +132,15 @@ describe("windows and columns in a row of views (landscape phones)", () => {
       ),
     );
     const frame = styles.get("scroll-peek-frame");
-    expect(frame).toMatchObject({ height: 120, flexGrow: 1, minHeight: 120 });
+    // Never taller than its tasks (nothing measured yet: the three-task height).
+    expect(frame).toMatchObject({
+      height: 120,
+      flexGrow: 1,
+      minHeight: 120,
+      maxHeight: 120,
+    });
     expect(frame).not.toHaveProperty("flexBasis");
+    expect(frame).not.toHaveProperty("flex");
     // The window beside the knob shrinks to the width left to it, whatever
     // the tasks' own width (`flex: 1` would not shrink).
     const window = styles.get("scroll-peek-window");
@@ -153,7 +160,9 @@ describe("windows and columns in a row of views (landscape phones)", () => {
       "utf8",
     );
     const columnInRow = source.match(/columnInRow: \{([^}]*)\}/)?.[1] ?? "";
+    expect(columnInRow).toMatch(/flexGrow: 1/);
     expect(columnInRow).toMatch(/flexShrink: 1/);
+    expect(columnInRow).toMatch(/minWidth: 0/);
     expect(columnInRow).toMatch(/flexBasis: 0/);
     expect(columnInRow).not.toMatch(/\bflex\s*:/);
   });
