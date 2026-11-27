@@ -10,6 +10,7 @@ const eas = read("eas.json");
 
 describe("iOS App Store build settings", () => {
   it("has a store profile that builds with the same Bun as the preview APK", () => {
+    expect(eas.build.preview?.bun).toBeDefined();
     expect(eas.build.production).toMatchObject({
       distribution: "store",
       bun: eas.build.preview.bun,
@@ -33,5 +34,17 @@ describe("iOS App Store build settings", () => {
         },
       ],
     });
+  });
+});
+
+describe("widget extension privacy manifest", () => {
+  it("runs before expo-widgets so its mod sees the extension target", () => {
+    const names = app.plugins.map((plugin: string | [string, unknown]) =>
+      Array.isArray(plugin) ? plugin[0] : plugin,
+    );
+    expect(names).toContain("./plugins/withWidgetPrivacyManifest.cjs");
+    expect(
+      names.indexOf("./plugins/withWidgetPrivacyManifest.cjs"),
+    ).toBeLessThan(names.indexOf("expo-widgets"));
   });
 });

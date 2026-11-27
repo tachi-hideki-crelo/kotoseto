@@ -5,8 +5,8 @@
 ## iOS の App Store 向けビルドの設定（2026-11-28。設定だけ。署名とビルドは未実施）
 
 - `apps/native/eas.json` に App Store 向けの `production` を足した。`app.json` に `ios.buildNumber`（`1`）、`ios.config.usesNonExemptEncryption: false`、ウィジェットと App Group で共有する UserDefaults の使用理由（`ios.privacyManifests`、`CA92.1` と `1C8F.1`）を足した。手順は `docs/MOBILE.md` の「iOSのApp Store向けビルド」。
-- 確かめたこと: `expo prebuild --platform ios` で、`Info.plist` に `ITSAppUsesNonExemptEncryption=false`、`CFBundleVersion=1`、`CFBundleShortVersionString=0.1.58` が入り、`PrivacyInfo.xcprivacy` に UserDefaults の 2 つの理由が入ること。ウィジェットの拡張の版とビルド番号がアプリと同じこと。アプリの権限に、通知（`aps-environment`）、Sign in with Apple、App Group が入り、拡張に App Group が入ること。
-- 未確認: 署名つきのビルド、App Store Connect へのアップロードと処理（プライバシーの申告の不足の指摘が無いか。理由を書いたのはアプリの本体だけで、同じ UserDefaults を使うウィジェットの拡張には申告のファイルが無い。指摘されたら、拡張にも同じファイルを入れる config plugin を足す）、TestFlight、実機。証明書の用意と App Store Connect でのアプリの登録は持ち主が行う。
+- 確かめたこと: `expo prebuild --platform ios` で、`Info.plist` に `ITSAppUsesNonExemptEncryption=false`、`CFBundleVersion=1`、`CFBundleShortVersionString=0.1.58` が入り、アプリとウィジェットの拡張の両方の `PrivacyInfo.xcprivacy` に UserDefaults の 2 つの理由が入ること（拡張の分は `apps/native/plugins/withWidgetPrivacyManifest.cjs` が入れる）。ウィジェットの拡張の版とビルド番号がアプリと同じこと。アプリの権限に、通知（`aps-environment`）、Sign in with Apple、App Group が入り、拡張に App Group が入ること。
+- 未確認: 署名つきのビルド、App Store Connect へのアップロードと処理（プライバシーの申告の不足の指摘が無いか）、TestFlight、実機。証明書の用意と App Store Connect でのアプリの登録は持ち主が行う。
 
 ## Android 0.1.58: 全幅のボードで列の幅をそろえる（2026-11-27）
 

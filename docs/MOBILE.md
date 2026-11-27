@@ -50,7 +50,7 @@ iOSの内部配布にはApple Developer Programと登録端末が必要です。
 - `ios.config.usesNonExemptEncryption: false`: 通信にHTTPSなど標準の暗号化だけを使うという申告です。これでアップロードのたびに暗号化の質問に答える必要がなくなります。独自の暗号化を足すときは見直します。
 - `ios.privacyManifests`: ウィジェットとApp Group（`group.dev.crelo.kotoseto`）でデータを共有するUserDefaultsの使用理由（`CA92.1`、`1C8F.1`）。これが無いと、アップロード時に必要な理由の申告が足りないと指摘されます。
 
-ウィジェットの拡張（`dev.crelo.kotoseto.ExpoWidgetsTarget`）の版とビルド番号は、`expo prebuild` がアプリと同じ値を書きます。
+ウィジェットの拡張（`dev.crelo.kotoseto.ExpoWidgetsTarget`）の版とビルド番号は、`expo prebuild` がアプリと同じ値を書きます。 `ios.privacyManifests` はアプリの本体にしか入らないため、同じUserDefaultsを使う拡張には `apps/native/plugins/withWidgetPrivacyManifest.cjs` が同じ理由の `PrivacyInfo.xcprivacy` を入れます。このプラグインは `app.json` で `expo-widgets` より前に置きます（Xcodeのプロジェクトを変える処理は逆順に動くため、こうすると拡張ができたあとに動きます）。
 
 ### 初回の準備（持ち主）
 

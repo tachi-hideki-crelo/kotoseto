@@ -39,6 +39,7 @@
     },
     "plugins": [
       "./plugins/withWorkspaceBundleInputs.cjs",
+      "./plugins/withWidgetPrivacyManifest.cjs",
       "expo-router",
       "expo-status-bar",
       "expo-secure-store",
