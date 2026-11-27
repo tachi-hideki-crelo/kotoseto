@@ -22,7 +22,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.57\",\"versionCode\":58,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.57/f6562bd7a22556f4536aca044738792926aa94e7165572518b25971cf79b9c7a.apk\",\"sha256\":\"f6562bd7a22556f4536aca044738792926aa94e7165572518b25971cf79b9c7a\",\"notes\":\"スマホを横向きにしたとき、一覧やボードのビューが伸びてすべてのタスクが表示され、つまみが消える問題を直しました。全幅のボードで列が枠からはみ出す問題も直しました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.58\",\"versionCode\":59,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.58/042b538f8e247516e3dc6465c18b98c03a9f36b3e4b38b4dd0722241c11da502.apk\",\"sha256\":\"042b538f8e247516e3dc6465c18b98c03a9f36b3e4b38b4dd0722241c11da502\",\"notes\":\"全幅のボードで、列の幅がそろわず、空の列が細くなる問題を直しました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },
