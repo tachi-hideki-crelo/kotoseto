@@ -166,6 +166,23 @@ describe("windows and columns in a row of views (landscape phones)", () => {
     expect(columnInRow).toMatch(/flexBasis: 0/);
     expect(columnInRow).not.toMatch(/\bflex\s*:/);
   });
+  // Once the board is measured, every column gets the same width outright, so
+  // a column's tasks never decide how wide it is.
+  it("gives columns side by side the board's width in equal parts", () => {
+    const source = readFileSync(
+      "apps/native/src/components/TaskView.tsx",
+      "utf8",
+    );
+    expect(source).toMatch(
+      /setBoardWidth\(event\.nativeEvent\.layout\.width\)/,
+    );
+    expect(source).toMatch(
+      /boardColumnWidth\(boardWidth, boardStatuses\.length, BOARD_GAP\)/,
+    );
+    expect(source).toMatch(
+      /\{ width: columnWidth, flexGrow: 1, flexShrink: 0 \}/,
+    );
+  });
 });
 
 describe("view scroll knob hold", () => {

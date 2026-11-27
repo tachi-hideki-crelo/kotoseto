@@ -21,12 +21,20 @@ import {
 import { useColumns } from "../lib/columns-context";
 import type { DragItem } from "../lib/mobile-drag";
 import { type AppColors, useThemedStyles } from "../lib/theme";
-import { COLLAPSED_LIMIT, nextLimit, roomiestStatus } from "../lib/view-limit";
+import {
+  boardColumnWidth,
+  COLLAPSED_LIMIT,
+  nextLimit,
+  roomiestStatus,
+} from "../lib/view-limit";
 import { DragHandle, DragTargetView, useDragActive } from "./MobileDrag";
 import { MonthCalendar } from "./MonthCalendar";
 import { PeekTaskList } from "./ScrollPeek";
 import { ShowMore } from "./ShowMore";
 import { TimelineView } from "./TimelineView";
+
+// The space between a board's columns.
+const BOARD_GAP = 10;
 
 export function TaskView({
   view,
@@ -70,6 +78,8 @@ export function TaskView({
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(COLLAPSED_LIMIT);
   const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
+  // The board's measured width, for columns side by side.
+  const [boardWidth, setBoardWidth] = useState(0);
   const tasks = useMemo(
     () =>
       filterTasks(
@@ -109,6 +119,14 @@ export function TaskView({
         : undefined,
     [view.type, besideOthers, tasks, boardStatuses],
   );
+  // Columns side by side get equal widths, set outright from the board's
+  // measured width (rounded down; growing shares out the pixels left over).
+  // Flex shares alone were not enough: Yoga can size a column by its content
+  // (flexBasis skipped while the row's width is unknown), so a column with
+  // long tasks took most of the board and an empty one was a sliver.
+  const columnWidth = sideBySide
+    ? boardColumnWidth(boardWidth, boardStatuses.length, BOARD_GAP)
+    : 0;
   const typeLabel = {
     list: "一覧",
     calendar: "カレンダー",
@@ -197,6 +215,11 @@ export function TaskView({
         <View
           style={[styles.board, styles.fill, sideBySide && styles.boardRow]}
           testID={`board:${view.id}`}
+          onLayout={
+            sideBySide
+              ? (event) => setBoardWidth(event.nativeEvent.layout.width)
+              : undefined
+          }
         >
           {boardStatuses.map((status) => {
             const columnTasks = tasks.filter((task) => task.status === status);
@@ -208,7 +231,10 @@ export function TaskView({
                 key={status}
                 style={[
                   styles.column,
-                  sideBySide && styles.columnInRow,
+                  sideBySide &&
+                    (columnWidth > 0
+                      ? { width: columnWidth, flexGrow: 1, flexShrink: 0 }
+                      : styles.columnInRow),
                   !sideBySide && takesRoom && styles.fill,
                 ]}
                 testID={`board-column:${view.id}:${status}`}
@@ -338,14 +364,15 @@ const createStyles = (colors: AppColors) =>
     // A view as tall as its row (side by side with a taller one) shows more of
     // its tasks there; any height left stays empty at its bottom.
     fill: { flexGrow: 1 },
-    board: { gap: 10 },
+    board: { gap: BOARD_GAP },
     // Columns side by side share the board's height, so a short one's tasks
     // can fill it as well.
     boardRow: { flexDirection: "row", alignItems: "stretch" },
     column: { backgroundColor: colors.muted, borderRadius: 18, padding: 10 },
-    // Equal shares of the board's width. Shrinkable: `flex: 1` in React Native
-    // does not shrink, so a column measured by its content (its longest task
-    // unwrapped) stayed that wide and pushed the next ones out of the panel.
+    // Until the board is measured: equal shares of its width. Shrinkable:
+    // `flex: 1` in React Native does not shrink, so a column measured by its
+    // content (its longest task unwrapped) stayed that wide and pushed the
+    // next ones out of the panel.
     columnInRow: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
     columnTitle: {
       color: colors.foreground,

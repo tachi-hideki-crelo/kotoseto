@@ -128,3 +128,14 @@ export function roomiestStatus<S extends string>(
     undefined,
   );
 }
+
+// 横に並べたボードの列 1 本の幅。ボードの幅を列で等分する（列の間は gap）。
+// 端数は切り捨てて、合計がボードの幅を超えないようにする。測れていないあいだは 0。
+export function boardColumnWidth(
+  boardWidth: number,
+  count: number,
+  gap: number,
+) {
+  if (boardWidth <= 0 || count <= 0) return 0;
+  return Math.max(0, Math.floor((boardWidth - gap * (count - 1)) / count));
+}
