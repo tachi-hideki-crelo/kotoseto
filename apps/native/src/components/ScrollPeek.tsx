@@ -241,6 +241,7 @@ export function ScrollPeek({
             : { height }),
       ]}
       ref={frame}
+      testID="scroll-peek-frame"
       // 窓を付けたときから測る（3 件ぶんの高さが決まる前から）。
       onLayout={
         enabled
@@ -386,7 +387,9 @@ export function PeekTaskList<T extends { id: string }>({
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
     frame: { flexDirection: "row" },
-    window: { flex: 1 },
+    // The width beside the knob, whatever the tasks' own width (`flex: 1`
+    // does not shrink in React Native).
+    window: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
     clip: { overflow: "hidden" },
     gutter: { width: 26, marginLeft: 4, alignItems: "center" },
     track: {

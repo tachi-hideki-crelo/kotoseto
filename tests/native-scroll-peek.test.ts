@@ -21,8 +21,8 @@ interface Responder {
 const { responders, hold, styles } = vi.hoisted(() => ({
   responders: [] as Responder[],
   hold: vi.fn(),
-  // Every View's style, flattened, in render order (the outermost first).
-  styles: [] as Record<string, unknown>[],
+  // Each View's style, flattened, by its testID.
+  styles: new Map<string, Record<string, unknown>>(),
 }));
 vi.mock("react-native", () => {
   const flatten = (style: unknown): Record<string, unknown> =>
@@ -40,7 +40,7 @@ vi.mock("react-native", () => {
     testID?: string;
     style?: unknown;
   }) => {
-    styles.push(flatten(style));
+    if (testID) styles.set(testID, flatten(style));
     return createElement("div", { "data-testid": testID }, children);
   };
   class Value {
@@ -118,7 +118,7 @@ describe("windows and columns in a row of views (landscape phones)", () => {
   // yet (a row of views being sized): a window that filled its row was then
   // as tall as every task, made the row that tall, and lost its knob.
   it("sizes a filling window by its height, not by flexBasis", () => {
-    styles.length = 0;
+    styles.clear();
     renderToStaticMarkup(
       createElement(
         AppThemeProvider,
@@ -131,7 +131,7 @@ describe("windows and columns in a row of views (landscape phones)", () => {
         }),
       ),
     );
-    const frame = styles[0];
+    const frame = styles.get("scroll-peek-frame");
     expect(frame).toMatchObject({ height: 120, flexGrow: 1, minHeight: 120 });
     expect(frame).not.toHaveProperty("flexBasis");
   });
