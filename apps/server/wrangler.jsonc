@@ -22,7 +22,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.55\",\"versionCode\":56,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.55/7c53f7c7c04c241f20b2f52f7571a6fc64a74b788882b90c97f95d2d3cc869a8.apk\",\"sha256\":\"7c53f7c7c04c241f20b2f52f7571a6fc64a74b788882b90c97f95d2d3cc869a8\",\"notes\":\"タスクを下書きに保存して、あとで続きを書けるようにしました（Webと共通です）。作成したタスクのプロジェクトを変更できます。ビューのつまみを大きくし、ドラッグ中はどこへ移動するかを表示します。カレンダーに祝日を表示します。長いメモの入力中に末尾が隠れる問題と、メモの変更がウィジェットにすぐ反映されない問題を直しました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.56\",\"versionCode\":57,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.56/782ce55ef200c2fe81789cfa271786a57ffff1bd2de08cacb7ed24daf8a3e8ad.apk\",\"sha256\":\"782ce55ef200c2fe81789cfa271786a57ffff1bd2de08cacb7ed24daf8a3e8ad\",\"notes\":\"ビューをドラッグすると、ほかのビューがよけて、離す前に並びが入れ替わるようにしました（上部の集計カードも同じです）。横に並んだビューの高さをそろえ、短いビューでは、そのぶん多くのタスクを表示します。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },

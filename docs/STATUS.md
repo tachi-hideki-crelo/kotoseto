@@ -2,6 +2,15 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## Android 0.1.56: ドラッグ中に並びが入れ替わる・横に並んだビューの高さをそろえる（2026-11-27）
+
+- 0.1.55 のあとにマージした、スマホアプリに関わる変更を配布する。
+  - PR #108: ビューと上部の集計カードをドラッグすると、ほかの項目がよけて、離す前に並びが入れ替わる。離すと、その並びで保存する。
+  - PR #109: 横に並んだビューの高さを、その行でいちばん高いビューにそろえる。短いビューの一覧は窓を広げて、そのぶん多くのタスクを表示する（タスク 1 件の高さは変えない）。
+- Android `0.1.56` / versionCode `57` を、PR #109 のマージ後の main（`0063538`）にバージョンの更新を足したコミット（`dc06855`）から `eas build --local`（preview、eas-cli 27.7.2）で作成した。`:kotoseto-glance:testReleaseUnitTest` を含むビルドは成功した。署名証明書は配布中の 0.1.55 と同一（SHA-256 `e74f6219…375d`）、署名は v2 のみ。`aapt2 dump badging` の出力は、バージョンの行以外 0.1.55 と一致した。`verify-native-bundle.py` でバンドル・ソースマップ・同梱ソースの一致を確かめた。同梱ソースの `app/index.tsx`・`MobileDrag.tsx`・`mobile-drag.ts`・`ScrollPeek.tsx`・`TaskView.tsx`・`TimelineView.tsx`・`view-limit.ts` と、shared の `reorder.ts`・`index.ts` がリポジトリと一致し、接続先が本番（`https://kotoseto.com`）で、ローカルの API を含まないことも確かめた。111,481,584 バイト、SHA-256 `782ce55ef200c2fe81789cfa271786a57ffff1bd2de08cacb7ed24daf8a3e8ad`。
+- 非公開 R2 `taskroom-files` の `app-releases/android/kotoseto-0.1.56-<sha256>.apk` へ登録し、取得し直したファイルの SHA-256 とサイズが一致することを確かめた。配布情報は `scripts/create-native-release.mjs` で作った。`ANDROID_RELEASE` の切り替えは、この PR のマージ後の本番公開で行う。
+- 未確認: Android 実機での動き（ビューと集計カードのドラッグ中の並び替え・離したときの保存・2 本指で取りやめ、横に並んだビューの高さそろえと、短い一覧で表示が増えること）、iOS（未配布）。
+
 ## Android 0.1.55: タスクの下書き・作成後のプロジェクト変更・つまみとドラッグの表示・祝日・メモの修正（2026-11-25。配布済み、実機で確認済み）
 
 - 0.1.54 のあとにマージした、スマホアプリに関わる変更を配布する。
