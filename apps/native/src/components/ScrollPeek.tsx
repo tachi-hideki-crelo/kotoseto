@@ -249,7 +249,10 @@ export function ScrollPeek({
           : undefined
       }
     >
-      <View style={[styles.window, enabled && styles.clip]}>
+      <View
+        style={[styles.window, enabled && styles.clip]}
+        testID="scroll-peek-window"
+      >
         <Animated.View
           style={{ transform: [{ translateY: contentShift }] }}
           onLayout={(event) => {

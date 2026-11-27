@@ -134,6 +134,16 @@ describe("windows and columns in a row of views (landscape phones)", () => {
     const frame = styles.get("scroll-peek-frame");
     expect(frame).toMatchObject({ height: 120, flexGrow: 1, minHeight: 120 });
     expect(frame).not.toHaveProperty("flexBasis");
+    // The window beside the knob shrinks to the width left to it, whatever
+    // the tasks' own width (`flex: 1` would not shrink).
+    const window = styles.get("scroll-peek-window");
+    expect(window).toMatchObject({
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: 0,
+      minWidth: 0,
+    });
+    expect(window).not.toHaveProperty("flex");
   });
   // `flex: 1` does not shrink in React Native, so a column measured by its
   // content pushed the next columns out of a full-width board.
@@ -145,7 +155,7 @@ describe("windows and columns in a row of views (landscape phones)", () => {
     const columnInRow = source.match(/columnInRow: \{([^}]*)\}/)?.[1] ?? "";
     expect(columnInRow).toMatch(/flexShrink: 1/);
     expect(columnInRow).toMatch(/flexBasis: 0/);
-    expect(columnInRow).not.toMatch(/\bflex: /);
+    expect(columnInRow).not.toMatch(/\bflex\s*:/);
   });
 });
 
