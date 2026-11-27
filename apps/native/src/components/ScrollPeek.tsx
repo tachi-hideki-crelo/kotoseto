@@ -229,7 +229,11 @@ export function ScrollPeek({
           (fills
             ? {
                 // 3 件ぶんの高さを基準に、余った高さまで伸びる。中身より高くはしない。
-                flexBasis: height,
+                // 基準は flexBasis ではなく height で渡す。行の高さが決まる前に
+                // 測るとき（高さの決まらない親の中）、Yoga は flexBasis を使わず
+                // 中身全体の高さを測るので、窓がすべてのタスクの高さになり、
+                // 行ごと伸びてしまう（隣のビューより高くなり、ツマミも消える）。
+                height,
                 flexGrow: 1,
                 minHeight: height,
                 maxHeight: Math.max(height, contentHeight),
@@ -237,6 +241,7 @@ export function ScrollPeek({
             : { height }),
       ]}
       ref={frame}
+      testID="scroll-peek-frame"
       // 窓を付けたときから測る（3 件ぶんの高さが決まる前から）。
       onLayout={
         enabled
@@ -244,7 +249,10 @@ export function ScrollPeek({
           : undefined
       }
     >
-      <View style={[styles.window, enabled && styles.clip]}>
+      <View
+        style={[styles.window, enabled && styles.clip]}
+        testID="scroll-peek-window"
+      >
         <Animated.View
           style={{ transform: [{ translateY: contentShift }] }}
           onLayout={(event) => {
@@ -382,7 +390,9 @@ export function PeekTaskList<T extends { id: string }>({
 const createStyles = (colors: AppColors) =>
   StyleSheet.create({
     frame: { flexDirection: "row" },
-    window: { flex: 1 },
+    // The width beside the knob, whatever the tasks' own width (`flex: 1`
+    // does not shrink in React Native).
+    window: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
     clip: { overflow: "hidden" },
     gutter: { width: 26, marginLeft: 4, alignItems: "center" },
     track: {
