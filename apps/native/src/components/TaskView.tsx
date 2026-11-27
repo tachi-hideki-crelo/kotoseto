@@ -343,7 +343,10 @@ const createStyles = (colors: AppColors) =>
     // can fill it as well.
     boardRow: { flexDirection: "row", alignItems: "stretch" },
     column: { backgroundColor: colors.muted, borderRadius: 18, padding: 10 },
-    columnInRow: { flex: 1, flexBasis: 0, minWidth: 0 },
+    // Equal shares of the board's width. Shrinkable: `flex: 1` in React Native
+    // does not shrink, so a column measured by its content (its longest task
+    // unwrapped) stayed that wide and pushed the next ones out of the panel.
+    columnInRow: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
     columnTitle: {
       color: colors.foreground,
       fontSize: 12,

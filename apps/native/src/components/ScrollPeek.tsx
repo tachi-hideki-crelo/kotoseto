@@ -229,7 +229,11 @@ export function ScrollPeek({
           (fills
             ? {
                 // 3 件ぶんの高さを基準に、余った高さまで伸びる。中身より高くはしない。
-                flexBasis: height,
+                // 基準は flexBasis ではなく height で渡す。行の高さが決まる前に
+                // 測るとき（高さの決まらない親の中）、Yoga は flexBasis を使わず
+                // 中身全体の高さを測るので、窓がすべてのタスクの高さになり、
+                // 行ごと伸びてしまう（隣のビューより高くなり、ツマミも消える）。
+                height,
                 flexGrow: 1,
                 minHeight: height,
                 maxHeight: Math.max(height, contentHeight),

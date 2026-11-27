@@ -100,6 +100,33 @@ describe("collapsed view task list", () => {
   });
 });
 
+describe("windows and columns in a row of views (landscape phones)", () => {
+  // Yoga skips flexBasis when it measures a view whose parent has no height
+  // yet (a row of views being sized): a window that filled its row was then
+  // as tall as every task, made the row that tall, and lost its knob.
+  it("sizes a filling window by its height, not by flexBasis", () => {
+    const source = readFileSync(
+      "apps/native/src/components/ScrollPeek.tsx",
+      "utf8",
+    );
+    expect(source).not.toMatch(/flexBasis: height/);
+    expect(source).toMatch(
+      /fills\s*\?\s*\{[^}]*\n\s*height,\n\s*flexGrow: 1,\n\s*minHeight: height,/,
+    );
+  });
+  // `flex: 1` does not shrink in React Native, so a column measured by its
+  // content pushed the next columns out of a full-width board.
+  it("lets columns side by side shrink to share the board", () => {
+    const source = readFileSync(
+      "apps/native/src/components/TaskView.tsx",
+      "utf8",
+    );
+    expect(source).toMatch(
+      /columnInRow: \{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 \}/,
+    );
+  });
+});
+
 describe("view scroll knob hold", () => {
   it("holds the page once per touch and lets go exactly once", () => {
     responders.length = 0;
