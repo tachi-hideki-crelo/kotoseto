@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
 
 const read = (path: string) =>
   JSON.parse(
@@ -52,7 +53,9 @@ describe("widget extension privacy manifest", () => {
       }),
     );
     const project = xcode.project(
-      new URL("./fixtures/widget-extension.pbxproj", import.meta.url).pathname,
+      fileURLToPath(
+        new URL("./fixtures/widget-extension.pbxproj", import.meta.url),
+      ),
     );
     project.parseSync();
     return project;
@@ -65,13 +68,24 @@ describe("widget extension privacy manifest", () => {
       .pbxResourcesBuildPhaseObj(project.findTargetKey("ExpoWidgetsTarget"))
       .files.map((entry) => entry.comment);
 
+  const roots: string[] = [];
+  const tempRoot = () => {
+    const root = mkdtempSync(join(tmpdir(), "widget-manifest-"));
+    roots.push(root);
+    return root;
+  };
+  afterEach(() => {
+    for (const root of roots.splice(0))
+      rmSync(root, { recursive: true, force: true });
+  });
+
   it("points at a config plugin that exists", () => {
     expect(typeof plugin).toBe("function");
   });
 
   it("adds the manifest to the extension once and writes the app's reasons", () => {
     const project = fixture();
-    const root = mkdtempSync(join(tmpdir(), "widget-manifest-"));
+    const root = tempRoot();
     plugin.addWidgetPrivacyManifest(project, root, app.ios.privacyManifests);
     plugin.addWidgetPrivacyManifest(project, root, app.ios.privacyManifests);
     expect(extensionResources(project)).toEqual([
@@ -84,6 +98,26 @@ describe("widget extension privacy manifest", () => {
     expect(written).toContain("NSPrivacyAccessedAPICategoryUserDefaults");
     expect(written).toContain("1C8F.1");
     expect(written).toContain("<key>NSPrivacyTracking</key>");
+  });
+
+  it("uses the extension's Resources phase when it already has one", () => {
+    const project = fixture();
+    const key = project.findTargetKey("ExpoWidgetsTarget");
+    project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", key);
+    plugin.addWidgetPrivacyManifest(
+      project,
+      tempRoot(),
+      app.ios.privacyManifests,
+    );
+    const phases = project
+      .pbxNativeTargetSection()
+      [key].buildPhases.filter(
+        (phase: { comment: string }) => phase.comment === "Resources",
+      );
+    expect(phases).toHaveLength(1);
+    expect(extensionResources(project)).toEqual([
+      "PrivacyInfo.xcprivacy in Resources",
+    ]);
   });
 
   it("fails loudly when the extension target is missing", () => {
