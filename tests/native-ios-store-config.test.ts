@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) =>
@@ -38,6 +39,13 @@ describe("iOS App Store build settings", () => {
 });
 
 describe("widget extension privacy manifest", () => {
+  it("points at a config plugin that exists", () => {
+    const plugin = createRequire(import.meta.url)(
+      "../apps/native/plugins/withWidgetPrivacyManifest.cjs",
+    );
+    expect(typeof plugin).toBe("function");
+  });
+
   it("runs before expo-widgets so its mod sees the extension target", () => {
     const names = app.plugins.map((plugin: string | [string, unknown]) =>
       Array.isArray(plugin) ? plugin[0] : plugin,
