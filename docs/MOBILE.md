@@ -50,7 +50,7 @@ iOSの内部配布にはApple Developer Programと登録端末が必要です。
 - `ios.config.usesNonExemptEncryption: false`: 通信にHTTPSなど標準の暗号化だけを使うという申告です。これでアップロードのたびに暗号化の質問に答える必要がなくなります。独自の暗号化を足すときは見直します。
 - `ios.privacyManifests`: ウィジェットとApp Group（`group.dev.crelo.kotoseto`）でデータを共有するUserDefaultsの使用理由（`CA92.1`、`1C8F.1`）。これが無いと、アップロード時に必要な理由の申告が足りないと指摘されます。
 
-ウィジェットの拡張（`dev.crelo.kotoseto.ExpoWidgetsTarget`）の版とビルド番号は、`expo prebuild` がアプリと同じ値を書きます。 `ios.privacyManifests` はアプリの本体にしか入らないため、同じUserDefaultsを使う拡張には `apps/native/plugins/withWidgetPrivacyManifest.cjs` が同じ理由の `PrivacyInfo.xcprivacy` を入れます。このプラグインは `app.json` で `expo-widgets` より前に置きます（Xcodeのプロジェクトを変える処理は逆順に動くため、こうすると拡張ができたあとに動きます）。
+ウィジェットの拡張（`dev.crelo.kotoseto.ExpoWidgetsTarget`）の版とビルド番号は、`expo prebuild` がアプリと同じ値を書きます。 `ios.privacyManifests` はアプリの本体にしか入らないため、同じUserDefaultsを使う拡張には `apps/native/plugins/withWidgetPrivacyManifest.cjs` が同じ内容の `PrivacyInfo.xcprivacy` を入れます。このプラグインは `app.json` で `expo-widgets` より前に置きます（Xcodeのプロジェクトを変える処理は逆順に動くため、こうすると拡張ができたあとに動きます）。
 
 ### 初回の準備（持ち主）
 
@@ -115,7 +115,7 @@ EXPO_PUBLIC_API_ORIGIN=http://127.0.0.1:8787 bunx expo run:ios --device "iPhone 
 Expo・React Native・CocoaPodsを更新したときは、次の3つが今も働くかをシミュレーターで確かめます。どれも型に無い内部の仕組みに頼っているためです。プラグイン以外の2つは、働かなくなっても落ちずに何もしなくなるだけなので、特に気づきにくくなります。
 
 - `apps/native/scripts/cocoapods-utf8.rb`: `Pod::Executable` の読み込みを待って補正を差し込む。日本語のパスで `pod install` が通るか。
-- `apps/native/plugins/withWidgetPrivacyManifest.cjs`: `expo-widgets` が作る拡張のターゲットとグループの名前（`ExpoWidgetsTarget`）と、Xcodeのプロジェクトを変える処理が逆順に動くことに頼る。CIでは `expo prebuild` を動かさないので、`expo prebuild --platform ios` が通り、`ios/ExpoWidgetsTarget/PrivacyInfo.xcprivacy` ができて拡張のResourcesに入るか。
+- `apps/native/plugins/withWidgetPrivacyManifest.cjs`: `expo-widgets` が作る拡張のターゲットとグループの名前（`ExpoWidgetsTarget`）と、Xcodeのプロジェクトを変える処理が逆順に動くことに頼る。CIでは実際の `expo prebuild` を動かさない（テストは生成済みのプロジェクトの写し `tests/fixtures/widget-extension.pbxproj` で確かめる）ので、`expo prebuild --platform ios` が通り、`ios/ExpoWidgetsTarget/PrivacyInfo.xcprivacy` ができて拡張のResourcesに入るか。
 - `apps/native/src/lib/keyboard-safe-area.ts` の `useRevealFocusedInput`: `ScrollView` の `getNativeScrollRef` と `innerViewRef`、`TextInput.State.currentlyFocusedInput` を使う。タスクの編集画面で一番下の入力欄を押したとき、キーボードの上に見えるか。
 
 アプリはWeb版と違い、ローカルでもログインが必要です。ローカルのAPIは初期状態でGoogleとメールのログインが無効なので、確認用に次のローカル専用の設定を加えます。どちらもコミットせず、本番には使いません。
