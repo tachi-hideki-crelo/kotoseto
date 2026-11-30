@@ -64,6 +64,11 @@
 ### その他
 - E2E テスト（Playwright など）は、作業したセッションが自分で動かす。持ち主の Mac のレビュー役は、安全のためネットワークを止めているので、サーバーやブラウザが要る E2E を動かせない。
   画面や動きに関わる変更をしたら、関係する E2E を手元で実行し、実行したテストと結果（成功・失敗）を PR の説明かコメントに書く。クラウドなどで動かせなかったときは、動かせなかったことと理由を書く。
+- 単体テスト（Vitest）の回し方。全体（`bun run test`）は 3 分ほどかかる。
+  - 作業中の確認には、原則として `bun run test`（サーバーのビルドもする）を使う。
+  - `bunx vitest run --since-last-run`（前回の実行から変わったファイルに関係するテストと、前回失敗したテストだけが動く。初回は全部動く。Vitest 5.1 の試験的な機能で、手元の作業中だけに使い、CI では使わない）は、`tests/` のテストファイルだけを直したときに限って使ってよい。`apps/server/dist` が無い環境（clone した直後など）では Miniflare を使うテストが失敗するので、先に `bun run test` を 1 回動かす（`apps/web/dist` も無ければ、その前に `bun run --cwd apps/web build`）。
+    理由: これが見るのは、テストが実行時に `import` したファイルだけ。このリポジトリでは多くのテストが、ファイルを `import` せずに使う。ビルド済みのサーバー（`apps/server/dist/index.js`。`apps/server` と、そこから使う `packages/*` がまとめて入る）を Miniflare で読み、ほかにもマイグレーション、`scripts/seed.sql`、`apps/native`・`apps/web`・`packages/api` のソース、`.github/workflows`、`tests/fixtures` などを `node:fs` で直接読む。これらの変更は検出されず、テストが動かないか、古いビルドに対して動く。新しく足した `__mocks__`・`.env` や、更新日時が古いまま戻したファイルも検出されない。
+  - 作業を終える前と push の前には、必ず `bun run test` で全体を 1 回動かす（先に `apps/web` のビルドが要る。`apps/web/dist` が無ければ、先に `bun run --cwd apps/web build` を動かす）。
 - 修正のループで同じ指摘が 2 周続けて残るときは、止めて持ち主に報告する（レビュアーの誤りか、設計の判断の可能性がある）。
 - push 前の `/code-review` は、最初の push の前に 1 回。修正ループの途中の push では使わず、lint・型チェック・テストだけを動かす。
 - GitHub Actions のワークフローでは、互いに依存しないステップを `parallel:` などで並列にする（2026-06 から使える構文）。
