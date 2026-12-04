@@ -56,7 +56,7 @@ export function PrivacyPolicy() {
         <br />
         所在地：請求があった場合に、遅滞なく開示します。
         <br />
-        連絡先：info@crelo.dev
+        連絡先：{CONTACT_EMAIL}
       </p>
 
       <h2>2. 取得する情報</h2>

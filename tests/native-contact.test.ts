@@ -61,6 +61,15 @@ describe("contactEnvironment", () => {
       "iOS 18.2 / アプリ 不明",
     );
   });
+
+  it("leaves out a version the platform does not report", async () => {
+    state.os = "web";
+    state.version = undefined as unknown as string;
+    await openContactForm();
+    expect(environmentOf(state.openURL.mock.calls[0][0])).toBe(
+      "web / アプリ 0.1.52",
+    );
+  });
 });
 
 describe("openContactForm", () => {

@@ -5,16 +5,19 @@ import { installedAppVersion } from "./app-updates";
 // Only the platform and versions go into the form; nothing names the person.
 export function contactEnvironment(
   os: string,
-  osVersion: string,
+  osVersion: string | null,
   appVersion: string | null,
 ) {
   const name = os === "ios" ? "iOS" : os === "android" ? "Android" : os;
-  return `${name} ${osVersion} / アプリ ${appVersion ?? "不明"}`;
+  const platform = osVersion ? `${name} ${osVersion}` : name;
+  return `${platform} / アプリ ${appVersion ?? "不明"}`;
 }
 
 // Platform.Version is the API level on Android; Release is the OS version
 // people know ("15"), so both go in.
 function osVersion() {
+  // Undefined outside iOS and Android (a web export, for one).
+  if (Platform.Version === undefined) return null;
   if (Platform.OS !== "android") return String(Platform.Version);
   const release = (Platform.constants as { Release?: string }).Release;
   return release
