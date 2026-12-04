@@ -111,6 +111,18 @@ test("the help page's link reopens the guide", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+// Keyboard users paging with Enter must land on the last card, not press its
+// button: focus does not carry from 次へ onto はじめる / プロジェクトを作成.
+test("paging with Enter stops on the last card", async ({ page }) => {
+  await signIn(page, "demo-owner");
+  await page.goto("/?guide=welcome");
+  const dialog = guide(page);
+  await dialog.getByRole("button", { name: "次へ", exact: true }).focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("4 / 4");
+});
+
 test("the help page opens without signing in", async ({ page }) => {
   await page.context().clearCookies();
   await page.goto("/help");

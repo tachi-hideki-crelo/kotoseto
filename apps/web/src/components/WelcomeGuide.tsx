@@ -83,12 +83,18 @@ export function WelcomeGuide({
               戻る
             </Button>
           )}
+          {/* Distinct keys so focus on 次へ is not carried onto the last
+              card's button, which a repeated Enter would then press. */}
           {!last ? (
-            <Button onClick={() => setIndex(index + 1)}>次へ</Button>
+            <Button key="next" onClick={() => setIndex(index + 1)}>
+              次へ
+            </Button>
           ) : hasProjects ? (
-            <Button onClick={() => onClose("done")}>はじめる</Button>
+            <Button key="start" onClick={() => onClose("done")}>
+              はじめる
+            </Button>
           ) : (
-            <Button onClick={() => onClose("create")}>
+            <Button key="create" onClick={() => onClose("create")}>
               プロジェクトを作成
             </Button>
           )}
