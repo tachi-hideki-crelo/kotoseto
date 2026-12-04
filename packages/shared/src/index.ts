@@ -632,6 +632,9 @@ export type CompletedTaskVisibility = z.infer<
 >;
 export const layoutPlatformSchema = z.enum(["web", "mobile"]);
 export type LayoutPlatform = z.infer<typeof layoutPlatformSchema>;
+// First-run guides whose closing is recorded per person and platform.
+export const guideNameSchema = z.literal("welcome");
+export type GuideName = z.infer<typeof guideNameSchema>;
 export const layoutSaveSchema = z
   .object({
     views: z.array(viewSchema).min(1).max(12),
@@ -831,6 +834,9 @@ export interface Snapshot {
   completedTasksTruncated?: boolean;
   taskSummaries?: TaskSummaries;
   chatStates?: Record<string, ChatReadState>;
+  // Whether each first-run guide was closed on the requested platform.
+  // Missing (older server or cache) means the guide is not shown.
+  guides?: { welcome: boolean };
 }
 
 export interface ChatReadState {

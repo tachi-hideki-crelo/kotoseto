@@ -255,6 +255,25 @@ export const taskDrafts = sqliteTable(
     check("task_draft_version", sql`${t.version}>0`),
   ],
 );
+// Which first-run guides a person has closed, per layout platform (web or
+// mobile), so a guide shows once per platform and never again on a new
+// device. The guide name is checked by the API, not here, so new guides need
+// no migration.
+export const userGuides = sqliteTable(
+  "user_guides",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    platform: text().notNull(),
+    guide: text().notNull(),
+    seenAt: text("seen_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.platform, t.guide] }),
+    check("user_guide_platform", sql`${t.platform} IN ('web','mobile')`),
+  ],
+);
 export const projectCompletionPreferences = sqliteTable(
   "project_completion_preferences",
   {

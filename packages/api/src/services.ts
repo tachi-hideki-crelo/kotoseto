@@ -32,6 +32,7 @@ import {
 } from "@taskroom/shared";
 import { and, desc, sql as drizzleSql, inArray, ne } from "drizzle-orm";
 import { completionNotice } from "./completion-notifications";
+import { readGuides } from "./guides";
 import type { Context } from "./context";
 import { queueCalendarProject } from "./google-calendar";
 import {
@@ -347,7 +348,7 @@ export async function snapshot(
   await bootstrapWorkspace(ctx);
   // Started together and awaited together so a failure in one can never leave
   // another query rejecting unhandled.
-  const [blocked, projects, workspace] = await Promise.all([
+  const [blocked, projects, workspace, guides] = await Promise.all([
     rows<{ userId: string }>(
       ctx,
       "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
@@ -363,6 +364,7 @@ export async function snapshot(
       "SELECT w.id,w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.id LIMIT 1",
       ctx.user.id,
     ).first<{ id: string; name: string }>(),
+    readGuides(ctx, platform),
   ]);
   const layoutRecord = workspace
     ? await sql(
@@ -415,6 +417,7 @@ export async function snapshot(
       mine: emptyTaskSummary(),
       projects: {},
     },
+    ...(guides ? { guides } : {}),
   };
   if (!projects.length) return base;
   // Keep the number of D1 parameters fixed even for more than 100 projects.

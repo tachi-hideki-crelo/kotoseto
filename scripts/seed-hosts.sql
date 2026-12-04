@@ -3,3 +3,4 @@
 -- host backfill already ran on an empty projects table.
 UPDATE projects SET host_id='demo-owner' WHERE id IN ('project-web','project-brand','project-team') AND host_id IS NULL;
 UPDATE projects SET host_id='demo-outsider' WHERE id='project-private' AND host_id IS NULL;
+UPDATE projects SET host_id='demo-invitee' WHERE id='project-invitee' AND host_id IS NULL;
