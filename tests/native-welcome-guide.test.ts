@@ -43,6 +43,7 @@ const {
   finishWelcome,
   markWelcomeDismissed,
   shouldShowWelcome,
+  swipeStep,
   welcomeDismissed,
 } = await import("../apps/native/src/lib/welcome-guide");
 const { openHelpPage } = await import("../apps/native/src/lib/help");
@@ -54,6 +55,18 @@ const themed = (node: ReturnType<typeof createElement>) =>
 beforeEach(() => {
   state.buttons.clear();
   vi.clearAllMocks();
+});
+
+describe("swipeStep", () => {
+  it("pages on a long horizontal swipe", () => {
+    expect(swipeStep(-60, 5)).toBe(1);
+    expect(swipeStep(60, -5)).toBe(-1);
+  });
+  it("ignores short or mostly vertical moves", () => {
+    expect(swipeStep(-30, 0)).toBe(0);
+    expect(swipeStep(-60, 90)).toBe(0);
+    expect(swipeStep(60, -61)).toBe(0);
+  });
 });
 
 describe("shouldShowWelcome", () => {

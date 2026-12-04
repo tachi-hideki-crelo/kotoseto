@@ -169,7 +169,10 @@ function HomeScreen() {
     }, []),
   );
   // A new account sees the welcome guide once, on the plain home screen (not
-  // under a widget or notification link) while the app can write.
+  // under a widget or notification link) while the app can write. Unlike the
+  // web, received invitations do not hold it back: they are a notice on this
+  // home screen (InvitationNotice), which the guide returns to when closed,
+  // not a dialog the guide would cover.
   const deepLink = Boolean(
     params.mode || params.widget || params.message || params.note,
   );

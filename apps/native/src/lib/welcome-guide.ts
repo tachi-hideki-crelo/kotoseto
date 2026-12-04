@@ -51,3 +51,15 @@ export async function finishWelcome(input: {
   await input.dismiss({ guide: "welcome", platform: "mobile" }).catch(() => {});
   await input.refresh();
 }
+
+// A horizontal swipe longer than this pages the cards.
+const SWIPE = 48;
+
+/**
+ * Which way a touch pages the cards: 1 (next) for a swipe left, -1 (back) for
+ * a swipe right, 0 for a short or mostly vertical move (a scroll, not a page).
+ */
+export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
+  if (Math.abs(dx) < SWIPE || Math.abs(dx) <= Math.abs(dy)) return 0;
+  return dx < 0 ? 1 : -1;
+}

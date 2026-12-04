@@ -2,6 +2,7 @@ import { type WelcomeCard, welcomeCards } from "@taskroom/shared";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
+import { swipeStep } from "../lib/welcome-guide";
 
 export type WelcomeCloseReason = "skip" | "done" | "create";
 
@@ -11,8 +12,6 @@ const ICONS: Record<WelcomeCard["id"], string> = {
   tasks: "🗂️",
   chat: "💬",
 };
-// A horizontal swipe longer than this pages the cards.
-const SWIPE = 48;
 
 /**
  * The first-run guide's four cards, paged with 次へ / 戻る or a swipe. The
@@ -32,7 +31,7 @@ export function WelcomeGuideScreen({
   const { styles } = useThemedStyles(createStyles);
   const cards = welcomeCards("mobile");
   const [index, setIndex] = useState(initialIndex);
-  const touchX = useRef<number | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const card = cards[index];
   const last = index === cards.length - 1;
   const go = (next: number) =>
@@ -54,14 +53,20 @@ export function WelcomeGuideScreen({
       <View
         style={styles.card}
         onTouchStart={(event) => {
-          touchX.current = event.nativeEvent.pageX;
+          touchStart.current = {
+            x: event.nativeEvent.pageX,
+            y: event.nativeEvent.pageY,
+          };
         }}
         onTouchEnd={(event) => {
-          if (touchX.current === null) return;
-          const dx = event.nativeEvent.pageX - touchX.current;
-          touchX.current = null;
-          if (dx <= -SWIPE) go(index + 1);
-          else if (dx >= SWIPE) go(index - 1);
+          const start = touchStart.current;
+          if (!start) return;
+          touchStart.current = null;
+          const step = swipeStep(
+            event.nativeEvent.pageX - start.x,
+            event.nativeEvent.pageY - start.y,
+          );
+          if (step) go(index + step);
         }}
       >
         <View style={styles.icon}>
