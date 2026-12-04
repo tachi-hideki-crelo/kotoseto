@@ -74,6 +74,7 @@ import { useKeyboardVisible } from "../lib/use-keyboard-visible";
 import { useScrollHeader } from "../lib/use-scroll-header";
 import {
   markWelcomeDismissed,
+  openedByNotification,
   rememberHomeLink,
   shouldShowWelcome,
   welcomeDismissed,
@@ -177,7 +178,7 @@ function HomeScreen() {
   // not a dialog the guide would cover.
   const openedByLink = useRef(false);
   openedByLink.current = rememberHomeLink(openedByLink.current, params);
-  const deepLink = openedByLink.current;
+  const deepLink = openedByLink.current || openedByNotification();
   useEffect(() => {
     const userId = workspace.userId;
     if (!userId || !focused) return;

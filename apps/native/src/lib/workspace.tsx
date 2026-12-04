@@ -39,6 +39,7 @@ import {
   syncScopes,
   syncSocketUrl,
 } from "./sync-socket";
+import { markOpenedByNotification } from "./welcome-guide";
 import {
   clearUserWidgets,
   publishUserWidgets,
@@ -461,6 +462,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           return;
         handledNotification.current = id;
         Notifications.clearLastNotificationResponse();
+        markOpenedByNotification();
         if (notification.taskId)
           router.push({
             pathname: "/task/[id]",

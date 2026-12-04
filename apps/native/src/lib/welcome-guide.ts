@@ -88,3 +88,15 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
   if (Math.abs(dx) < SWIPE || Math.abs(dx) <= Math.abs(dy)) return 0;
   return dx < 0 ? 1 : -1;
 }
+
+// Set when a push notification opened a screen in this app session. A task
+// notification goes straight to /task/[id], so the home never sees link
+// parameters; the guide still waits for the next launch.
+let notificationOpened = false;
+
+export function markOpenedByNotification(): void {
+  notificationOpened = true;
+}
+export function openedByNotification(): boolean {
+  return notificationOpened;
+}

@@ -41,7 +41,9 @@ const { FirstProjectPrompt } = await import(
 );
 const {
   finishWelcome,
+  markOpenedByNotification,
   markWelcomeDismissed,
+  openedByNotification,
   rememberHomeLink,
   shouldShowWelcome,
   swipeStep,
@@ -76,6 +78,16 @@ describe("rememberHomeLink", () => {
   it("keeps remembering the link after its parameters are cleared", () => {
     const seen = rememberHomeLink(false, { mode: "chat", project: "p" });
     expect(rememberHomeLink(seen, {})).toBe(true);
+  });
+});
+
+// A task notification opens /task/[id] directly, so the home sees no link
+// parameters; the notification handler marks the session instead.
+describe("openedByNotification", () => {
+  it("stays marked for the rest of the session once a notification opens", () => {
+    expect(openedByNotification()).toBe(false);
+    markOpenedByNotification();
+    expect(openedByNotification()).toBe(true);
   });
 });
 
