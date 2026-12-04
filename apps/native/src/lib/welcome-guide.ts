@@ -49,7 +49,30 @@ export async function finishWelcome(input: {
   if (input.replay) return;
   markWelcomeDismissed(input.userId);
   await input.dismiss({ guide: "welcome", platform: "mobile" }).catch(() => {});
-  await input.refresh();
+  // A failed refresh leaves the next one to catch up; closing still works.
+  await input.refresh().catch(() => {});
+}
+
+// The home screen's link parameters (widget, notification and app links).
+const HOME_LINK_PARAMS = [
+  "project",
+  "mode",
+  "message",
+  "note",
+  "widget",
+  "month",
+] as const;
+
+/**
+ * Whether the home screen was opened by a link during this visit. The home
+ * clears the parameters once it has opened the link, so the answer is kept
+ * (seen) rather than read again from parameters that are gone.
+ */
+export function rememberHomeLink(
+  seen: boolean,
+  params: Partial<Record<(typeof HOME_LINK_PARAMS)[number], string>>,
+): boolean {
+  return seen || HOME_LINK_PARAMS.some((name) => params[name] !== undefined);
 }
 
 // A horizontal swipe longer than this pages the cards.

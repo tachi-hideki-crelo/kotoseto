@@ -42,6 +42,7 @@ const { FirstProjectPrompt } = await import(
 const {
   finishWelcome,
   markWelcomeDismissed,
+  rememberHomeLink,
   shouldShowWelcome,
   swipeStep,
   welcomeDismissed,
@@ -55,6 +56,27 @@ const themed = (node: ReturnType<typeof createElement>) =>
 beforeEach(() => {
   state.buttons.clear();
   vi.clearAllMocks();
+});
+
+describe("rememberHomeLink", () => {
+  it("notices every parameter a widget or notification link opens", () => {
+    for (const name of [
+      "project",
+      "mode",
+      "message",
+      "note",
+      "widget",
+      "month",
+    ])
+      expect(rememberHomeLink(false, { [name]: "x" }), name).toBe(true);
+    expect(rememberHomeLink(false, {})).toBe(false);
+  });
+  // The home clears the parameters once it has opened the link; the guide
+  // must not then open on top of what the link showed.
+  it("keeps remembering the link after its parameters are cleared", () => {
+    const seen = rememberHomeLink(false, { mode: "chat", project: "p" });
+    expect(rememberHomeLink(seen, {})).toBe(true);
+  });
 });
 
 describe("swipeStep", () => {
@@ -112,6 +134,16 @@ describe("finishWelcome", () => {
     });
     expect(refresh).toHaveBeenCalledOnce();
     expect(welcomeDismissed("closer")).toBe(true);
+  });
+  // The route calls it with void, so a failed refresh must not reject.
+  it("settles even when the refresh fails", async () => {
+    const dismiss = vi.fn(async () => ({ ok: true as const }));
+    const refresh = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    await expect(
+      finishWelcome({ userId: "refresher", replay: false, dismiss, refresh }),
+    ).resolves.toBeUndefined();
   });
   it("records nothing when the guide was reopened from the settings", async () => {
     const dismiss = vi.fn(async () => ({ ok: true as const }));

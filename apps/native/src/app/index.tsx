@@ -74,6 +74,7 @@ import { useKeyboardVisible } from "../lib/use-keyboard-visible";
 import { useScrollHeader } from "../lib/use-scroll-header";
 import {
   markWelcomeDismissed,
+  rememberHomeLink,
   shouldShowWelcome,
   welcomeDismissed,
 } from "../lib/welcome-guide";
@@ -168,14 +169,15 @@ function HomeScreen() {
       return () => setFocused(false);
     }, []),
   );
-  // A new account sees the welcome guide once, on the plain home screen (not
-  // under a widget or notification link) while the app can write. Unlike the
+  // A new account sees the welcome guide once, on the plain home screen while
+  // the app can write. A widget or notification link holds it back until the
+  // app is opened again, even after the home clears the link's parameters. Unlike the
   // web, received invitations do not hold it back: they are a notice on this
   // home screen (InvitationNotice), which the guide returns to when closed,
   // not a dialog the guide would cover.
-  const deepLink = Boolean(
-    params.mode || params.widget || params.message || params.note,
-  );
+  const openedByLink = useRef(false);
+  openedByLink.current = rememberHomeLink(openedByLink.current, params);
+  const deepLink = openedByLink.current;
   useEffect(() => {
     const userId = workspace.userId;
     if (!userId || !focused) return;

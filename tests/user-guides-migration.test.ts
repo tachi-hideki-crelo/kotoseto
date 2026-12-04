@@ -67,43 +67,51 @@ it("creates the same user_guides table in both migration paths", async () => {
   }
 });
 
-it("marks every existing user as having seen welcome on both platforms", async () => {
-  const mf = new Miniflare({
-    modules: true,
-    script: "export default {fetch(){return new Response('migration test')}}",
-    d1Databases: ["DB"],
-  });
-  try {
-    const db = (await mf.getD1Database("DB")) as unknown as D1Database;
-    await seeded(db);
-    const users = await count(db, "SELECT COUNT(*) AS n FROM user");
-    expect(users).toBeGreaterThan(0);
-    await apply(db, "packages/db/migrations/0028_user_guides.sql");
-    expect(
-      await count(
-        db,
-        "SELECT COUNT(*) AS n FROM user_guides WHERE guide='welcome' AND platform IN ('web','mobile')",
-      ),
-    ).toBe(2 * (users ?? 0));
-    expect(
-      await count(
-        db,
-        "SELECT COUNT(DISTINCT user_id) AS n FROM user_guides WHERE platform='mobile'",
-      ),
-    ).toBe(users);
-    // Someone who signs up after the migration has not seen it yet.
-    await db
-      .prepare(
-        "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES('later','later','later@example.test',1,0,0)",
-      )
-      .run();
-    expect(
-      await count(
-        db,
-        "SELECT COUNT(*) AS n FROM user_guides WHERE user_id='later'",
-      ),
-    ).toBe(0);
-  } finally {
-    await mf.dispose();
-  }
-});
+// Both paths backfill, so a database migrated with drizzle-kit does not show
+// the guide to everyone who already uses the app.
+it.each([
+  "packages/db/migrations/0028_user_guides.sql",
+  "packages/db/src/migrations/20261204153552_user_guides/migration.sql",
+])(
+  "marks every existing user as having seen welcome on both platforms (%s)",
+  async (migration) => {
+    const mf = new Miniflare({
+      modules: true,
+      script: "export default {fetch(){return new Response('migration test')}}",
+      d1Databases: ["DB"],
+    });
+    try {
+      const db = (await mf.getD1Database("DB")) as unknown as D1Database;
+      await seeded(db);
+      const users = await count(db, "SELECT COUNT(*) AS n FROM user");
+      expect(users).toBeGreaterThan(0);
+      await apply(db, migration);
+      expect(
+        await count(
+          db,
+          "SELECT COUNT(*) AS n FROM user_guides WHERE guide='welcome' AND platform IN ('web','mobile')",
+        ),
+      ).toBe(2 * (users ?? 0));
+      expect(
+        await count(
+          db,
+          "SELECT COUNT(DISTINCT user_id) AS n FROM user_guides WHERE platform='mobile'",
+        ),
+      ).toBe(users);
+      // Someone who signs up after the migration has not seen it yet.
+      await db
+        .prepare(
+          "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES('later','later','later@example.test',1,0,0)",
+        )
+        .run();
+      expect(
+        await count(
+          db,
+          "SELECT COUNT(*) AS n FROM user_guides WHERE user_id='later'",
+        ),
+      ).toBe(0);
+    } finally {
+      await mf.dispose();
+    }
+  },
+);
