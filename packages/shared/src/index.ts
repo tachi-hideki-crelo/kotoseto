@@ -18,6 +18,7 @@ import {
 } from "./recurrence";
 
 export * from "./account-deletion";
+export * from "./contact";
 
 // Shown when a suspended account tries to sign in or use a leftover session.
 export const SUSPENDED_MESSAGE =
