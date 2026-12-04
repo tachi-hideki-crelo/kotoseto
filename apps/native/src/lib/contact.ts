@@ -19,7 +19,8 @@ function osVersion() {
   // Undefined outside iOS and Android (a web export, for one).
   if (Platform.Version === undefined) return null;
   if (Platform.OS !== "android") return String(Platform.Version);
-  const release = (Platform.constants as { Release?: string }).Release;
+  const release = (Platform.constants as { Release?: string } | undefined)
+    ?.Release;
   return release
     ? `${release} (API ${Platform.Version})`
     : `API ${Platform.Version}`;

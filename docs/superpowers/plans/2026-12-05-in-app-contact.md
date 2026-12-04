@@ -86,7 +86,7 @@ Privacy-policy paragraph (section 6): Google フォーム（Google LLC）でお�
 ### Task 3: Native — settings row and login link
 
 **Files:**
-- Create: `apps/native/src/lib/contact.ts` — `contactEnvironment(os: string, osVersion: string | number, appVersion: string | null): string` and `openContactForm(): Promise<void>`
+- Create: `apps/native/src/lib/contact.ts` — `contactEnvironment(os: string, osVersion: string | null, appVersion: string | null): string` and `openContactForm(): Promise<void>`
 - Modify: `apps/native/src/app/settings.tsx` (one `SettingsRow` right under the `アプリについて` heading, before the version text; `icon` an existing name such as `"summary"`; title `お問い合わせ`; description `不具合の報告やご要望をフォームで送ります`)
 - Modify: `apps/native/src/components/AuthPanel.tsx` (one pressable text `お問い合わせ` next to the terms/privacy links, calling `openContactForm()`)
 - Test: `tests/native-contact.test.ts`

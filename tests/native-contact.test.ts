@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   os: "ios",
   version: "18.2" as string | number,
   release: undefined as string | undefined,
+  noConstants: false,
   openURL: vi.fn(async (_url: string) => true),
   installedAppVersion: vi.fn(async () => ({
     version: "0.1.52",
@@ -21,7 +22,7 @@ vi.mock("react-native", () => ({
       return state.version;
     },
     get constants() {
-      return { Release: state.release };
+      return state.noConstants ? undefined : { Release: state.release };
     },
   },
   Linking: { openURL: state.openURL },
@@ -41,6 +42,7 @@ beforeEach(() => {
   state.os = "ios";
   state.version = "18.2";
   state.release = undefined;
+  state.noConstants = false;
   state.openURL.mockClear();
   state.installedAppVersion.mockReset();
   state.installedAppVersion.mockResolvedValue({
@@ -89,6 +91,16 @@ describe("openContactForm", () => {
     await openContactForm();
     expect(environmentOf(state.openURL.mock.calls[0][0])).toBe(
       "Android 15 (API 35) / アプリ 不明",
+    );
+  });
+
+  it("opens the form when Android reports no constants", async () => {
+    state.os = "android";
+    state.version = 35;
+    state.noConstants = true;
+    await openContactForm();
+    expect(environmentOf(state.openURL.mock.calls[0][0])).toBe(
+      "Android API 35 / アプリ 0.1.52",
     );
   });
 

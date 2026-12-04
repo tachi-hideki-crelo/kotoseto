@@ -13,9 +13,15 @@ export const CONTACT_FORM = {
 export const CONTACT_ENVIRONMENT_MAX = 200;
 
 export function contactFormUrl(environment: string) {
-  // Cut by code point: a half surrogate pair makes encodeURIComponent throw.
+  // Cut by code point and replace lone surrogates: a half surrogate pair
+  // makes encodeURIComponent throw, which would break the page rendering it.
   const value = encodeURIComponent(
-    Array.from(environment).slice(0, CONTACT_ENVIRONMENT_MAX).join(""),
+    Array.from(environment)
+      .slice(0, CONTACT_ENVIRONMENT_MAX)
+      .map((c) =>
+        c.length === 1 && c >= "\uD800" && c <= "\uDFFF" ? "\uFFFD" : c,
+      )
+      .join(""),
   );
   return `https://docs.google.com/forms/d/e/${CONTACT_FORM.formId}/viewform?usp=pp_url&${CONTACT_FORM.environmentEntry}=${value}`;
 }

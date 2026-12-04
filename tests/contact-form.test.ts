@@ -31,6 +31,10 @@ describe("contactFormUrl", () => {
     expect(environmentOf(contactFormUrl("x".repeat(500)))).toHaveLength(200);
   });
 
+  it("survives a lone surrogate in the value", () => {
+    expect(environmentOf(contactFormUrl("a\uD800b"))).toBe("a\uFFFDb");
+  });
+
   it("does not split a character at the limit", () => {
     const value = environmentOf(contactFormUrl(`${"x".repeat(199)}😀😀`));
     expect(value).toBe(`${"x".repeat(199)}😀`);
