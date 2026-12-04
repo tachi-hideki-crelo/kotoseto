@@ -2,9 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "c68f5cab-92cf-4e81-b7a1-c166ca1e3c6b",
-  "prevIds": [
-    "99c2eae7-7790-489f-b7f7-3da140d71ab6"
-  ],
+  "prevIds": ["99c2eae7-7790-489f-b7f7-3da140d71ab6"],
   "ddl": [
     {
       "name": "attachment_links",
@@ -3061,13 +3059,9 @@
       "table": "google_calendar_events"
     },
     {
-      "columns": [
-        "attachment_id"
-      ],
+      "columns": ["attachment_id"],
       "tableTo": "attachments",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3076,13 +3070,9 @@
       "table": "attachment_links"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3091,13 +3081,9 @@
       "table": "attachments"
     },
     {
-      "columns": [
-        "uploader_id"
-      ],
+      "columns": ["uploader_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3106,15 +3092,9 @@
       "table": "attachments"
     },
     {
-      "columns": [
-        "project_id",
-        "user_id"
-      ],
+      "columns": ["project_id", "user_id"],
       "tableTo": "project_members",
-      "columnsTo": [
-        "project_id",
-        "user_id"
-      ],
+      "columnsTo": ["project_id", "user_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3123,13 +3103,9 @@
       "table": "chat_read_states"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3138,13 +3114,9 @@
       "table": "friends"
     },
     {
-      "columns": [
-        "contact_user_id"
-      ],
+      "columns": ["contact_user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3153,13 +3125,9 @@
       "table": "friends"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3168,13 +3136,9 @@
       "table": "invitations"
     },
     {
-      "columns": [
-        "inviter_id"
-      ],
+      "columns": ["inviter_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3183,13 +3147,9 @@
       "table": "invitations"
     },
     {
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "tableTo": "messages",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3198,15 +3158,9 @@
       "table": "message_positions"
     },
     {
-      "columns": [
-        "message_id",
-        "project_id"
-      ],
+      "columns": ["message_id", "project_id"],
       "tableTo": "messages",
-      "columnsTo": [
-        "id",
-        "project_id"
-      ],
+      "columnsTo": ["id", "project_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3215,15 +3169,9 @@
       "table": "message_replies"
     },
     {
-      "columns": [
-        "root_message_id",
-        "project_id"
-      ],
+      "columns": ["root_message_id", "project_id"],
       "tableTo": "messages",
-      "columnsTo": [
-        "id",
-        "project_id"
-      ],
+      "columnsTo": ["id", "project_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3232,13 +3180,9 @@
       "table": "message_replies"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3247,13 +3191,9 @@
       "table": "messages"
     },
     {
-      "columns": [
-        "author_id"
-      ],
+      "columns": ["author_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3262,13 +3202,9 @@
       "table": "messages"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3277,13 +3213,9 @@
       "table": "mobile_page_layouts"
     },
     {
-      "columns": [
-        "workspace_id"
-      ],
+      "columns": ["workspace_id"],
       "tableTo": "workspaces",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3292,13 +3224,9 @@
       "table": "mobile_page_layouts"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3307,13 +3235,9 @@
       "table": "notifications"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3322,13 +3246,9 @@
       "table": "notifications"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3337,13 +3257,9 @@
       "table": "page_layouts"
     },
     {
-      "columns": [
-        "workspace_id"
-      ],
+      "columns": ["workspace_id"],
       "tableTo": "workspaces",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3352,13 +3268,9 @@
       "table": "page_layouts"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3367,13 +3279,9 @@
       "table": "personal_notes"
     },
     {
-      "columns": [
-        "task_id"
-      ],
+      "columns": ["task_id"],
       "tableTo": "tasks",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3382,13 +3290,9 @@
       "table": "personal_notes"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3397,15 +3301,9 @@
       "table": "profile_avatars"
     },
     {
-      "columns": [
-        "project_id",
-        "user_id"
-      ],
+      "columns": ["project_id", "user_id"],
       "tableTo": "project_members",
-      "columnsTo": [
-        "project_id",
-        "user_id"
-      ],
+      "columnsTo": ["project_id", "user_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3414,13 +3312,9 @@
       "table": "project_completion_preferences"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3429,13 +3323,9 @@
       "table": "project_members"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3444,13 +3334,9 @@
       "table": "project_members"
     },
     {
-      "columns": [
-        "workspace_id"
-      ],
+      "columns": ["workspace_id"],
       "tableTo": "workspaces",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3459,13 +3345,9 @@
       "table": "projects"
     },
     {
-      "columns": [
-        "host_id"
-      ],
+      "columns": ["host_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3474,13 +3356,9 @@
       "table": "projects"
     },
     {
-      "columns": [
-        "notification_id"
-      ],
+      "columns": ["notification_id"],
       "tableTo": "notifications",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3489,13 +3367,9 @@
       "table": "push_deliveries"
     },
     {
-      "columns": [
-        "device_id"
-      ],
+      "columns": ["device_id"],
       "tableTo": "push_devices",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3504,13 +3378,9 @@
       "table": "push_deliveries"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3519,13 +3389,9 @@
       "table": "push_devices"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3534,13 +3400,9 @@
       "table": "recurring_tasks"
     },
     {
-      "columns": [
-        "creator_id"
-      ],
+      "columns": ["creator_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3549,13 +3411,9 @@
       "table": "recurring_tasks"
     },
     {
-      "columns": [
-        "reporter_id"
-      ],
+      "columns": ["reporter_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3564,13 +3422,9 @@
       "table": "reports"
     },
     {
-      "columns": [
-        "target_user_id"
-      ],
+      "columns": ["target_user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3579,13 +3433,9 @@
       "table": "reports"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3594,13 +3444,9 @@
       "table": "storage_limits"
     },
     {
-      "columns": [
-        "task_id"
-      ],
+      "columns": ["task_id"],
       "tableTo": "tasks",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3609,15 +3455,9 @@
       "table": "task_completion_preferences"
     },
     {
-      "columns": [
-        "project_id",
-        "user_id"
-      ],
+      "columns": ["project_id", "user_id"],
       "tableTo": "project_members",
-      "columnsTo": [
-        "project_id",
-        "user_id"
-      ],
+      "columnsTo": ["project_id", "user_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3626,13 +3466,9 @@
       "table": "task_completion_preferences"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3641,13 +3477,9 @@
       "table": "task_drafts"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3656,13 +3488,9 @@
       "table": "task_drafts"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3671,13 +3499,9 @@
       "table": "tasks"
     },
     {
-      "columns": [
-        "assignee_id"
-      ],
+      "columns": ["assignee_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3686,13 +3510,9 @@
       "table": "tasks"
     },
     {
-      "columns": [
-        "recurring_task_id"
-      ],
+      "columns": ["recurring_task_id"],
       "tableTo": "recurring_tasks",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3701,13 +3521,9 @@
       "table": "tasks"
     },
     {
-      "columns": [
-        "blocker_id"
-      ],
+      "columns": ["blocker_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3716,13 +3532,9 @@
       "table": "user_blocks"
     },
     {
-      "columns": [
-        "blocked_id"
-      ],
+      "columns": ["blocked_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3731,13 +3543,9 @@
       "table": "user_blocks"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3746,13 +3554,9 @@
       "table": "user_guides"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3761,13 +3565,9 @@
       "table": "user_profiles"
     },
     {
-      "columns": [
-        "avatar_id"
-      ],
+      "columns": ["avatar_id"],
       "tableTo": "profile_avatars",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3776,13 +3576,9 @@
       "table": "user_profiles"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3791,13 +3587,9 @@
       "table": "widget_slots"
     },
     {
-      "columns": [
-        "project_id"
-      ],
+      "columns": ["project_id"],
       "tableTo": "projects",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3806,13 +3598,9 @@
       "table": "widget_slots"
     },
     {
-      "columns": [
-        "workspace_id"
-      ],
+      "columns": ["workspace_id"],
       "tableTo": "workspaces",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3821,13 +3609,9 @@
       "table": "workspace_members"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3836,13 +3620,9 @@
       "table": "workspace_members"
     },
     {
-      "columns": [
-        "owner_id"
-      ],
+      "columns": ["owner_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3851,13 +3631,9 @@
       "table": "workspaces"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3866,13 +3642,9 @@
       "table": "account"
     },
     {
-      "columns": [
-        "session_id"
-      ],
+      "columns": ["session_id"],
       "tableTo": "session",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3881,13 +3653,9 @@
       "table": "login_confirmation_challenges"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3896,13 +3664,9 @@
       "table": "session"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3911,13 +3675,9 @@
       "table": "google_calendar_connections"
     },
     {
-      "columns": [
-        "account_id"
-      ],
+      "columns": ["account_id"],
       "tableTo": "account",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -3926,13 +3686,9 @@
       "table": "google_calendar_connections"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -3941,384 +3697,287 @@
       "table": "google_calendar_events"
     },
     {
-      "columns": [
-        "attachment_id",
-        "target_type",
-        "target_id"
-      ],
+      "columns": ["attachment_id", "target_type", "target_id"],
       "nameExplicit": false,
       "name": "attachment_links_pk",
       "entityType": "pks",
       "table": "attachment_links"
     },
     {
-      "columns": [
-        "user_id",
-        "project_id"
-      ],
+      "columns": ["user_id", "project_id"],
       "nameExplicit": false,
       "name": "chat_read_states_pk",
       "entityType": "pks",
       "table": "chat_read_states"
     },
     {
-      "columns": [
-        "user_id",
-        "workspace_id"
-      ],
+      "columns": ["user_id", "workspace_id"],
       "nameExplicit": false,
       "name": "mobile_page_layouts_pk",
       "entityType": "pks",
       "table": "mobile_page_layouts"
     },
     {
-      "columns": [
-        "user_id",
-        "workspace_id"
-      ],
+      "columns": ["user_id", "workspace_id"],
       "nameExplicit": false,
       "name": "page_layouts_pk",
       "entityType": "pks",
       "table": "page_layouts"
     },
     {
-      "columns": [
-        "user_id",
-        "project_id"
-      ],
+      "columns": ["user_id", "project_id"],
       "nameExplicit": false,
       "name": "project_completion_preferences_pk",
       "entityType": "pks",
       "table": "project_completion_preferences"
     },
     {
-      "columns": [
-        "project_id",
-        "user_id"
-      ],
+      "columns": ["project_id", "user_id"],
       "nameExplicit": false,
       "name": "project_members_pk",
       "entityType": "pks",
       "table": "project_members"
     },
     {
-      "columns": [
-        "notification_id",
-        "device_id"
-      ],
+      "columns": ["notification_id", "device_id"],
       "nameExplicit": false,
       "name": "push_deliveries_pk",
       "entityType": "pks",
       "table": "push_deliveries"
     },
     {
-      "columns": [
-        "user_id",
-        "task_id"
-      ],
+      "columns": ["user_id", "task_id"],
       "nameExplicit": false,
       "name": "task_completion_preferences_pk",
       "entityType": "pks",
       "table": "task_completion_preferences"
     },
     {
-      "columns": [
-        "blocker_id",
-        "blocked_id"
-      ],
+      "columns": ["blocker_id", "blocked_id"],
       "nameExplicit": false,
       "name": "user_blocks_pk",
       "entityType": "pks",
       "table": "user_blocks"
     },
     {
-      "columns": [
-        "user_id",
-        "platform",
-        "guide"
-      ],
+      "columns": ["user_id", "platform", "guide"],
       "nameExplicit": false,
       "name": "user_guides_pk",
       "entityType": "pks",
       "table": "user_guides"
     },
     {
-      "columns": [
-        "user_id",
-        "slot"
-      ],
+      "columns": ["user_id", "slot"],
       "nameExplicit": false,
       "name": "widget_slots_pk",
       "entityType": "pks",
       "table": "widget_slots"
     },
     {
-      "columns": [
-        "workspace_id",
-        "user_id"
-      ],
+      "columns": ["workspace_id", "user_id"],
       "nameExplicit": false,
       "name": "workspace_members_pk",
       "entityType": "pks",
       "table": "workspace_members"
     },
     {
-      "columns": [
-        "user_id",
-        "task_id"
-      ],
+      "columns": ["user_id", "task_id"],
       "nameExplicit": false,
       "name": "google_calendar_events_pk",
       "entityType": "pks",
       "table": "google_calendar_events"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "attachments_pk",
       "table": "attachments",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "object_key"
-      ],
+      "columns": ["object_key"],
       "nameExplicit": false,
       "name": "file_deletions_pk",
       "table": "file_deletions",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "friends_pk",
       "table": "friends",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "invitations_pk",
       "table": "invitations",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "sequence"
-      ],
+      "columns": ["sequence"],
       "nameExplicit": false,
       "name": "message_positions_pk",
       "table": "message_positions",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "nameExplicit": false,
       "name": "message_replies_pk",
       "table": "message_replies",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "messages_pk",
       "table": "messages",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "notifications_pk",
       "table": "notifications",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "operations_pk",
       "table": "operations",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "personal_notes_pk",
       "table": "personal_notes",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "profile_avatars_pk",
       "table": "profile_avatars",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "projects_pk",
       "table": "projects",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "push_devices_pk",
       "table": "push_devices",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "key"
-      ],
+      "columns": ["key"],
       "nameExplicit": false,
       "name": "request_limits_pk",
       "table": "request_limits",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "recurring_tasks_pk",
       "table": "recurring_tasks",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "reports_pk",
       "table": "reports",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "nameExplicit": false,
       "name": "storage_limits_pk",
       "table": "storage_limits",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "task_drafts_pk",
       "table": "task_drafts",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "tasks_pk",
       "table": "tasks",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "nameExplicit": false,
       "name": "user_profiles_pk",
       "table": "user_profiles",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workspaces_pk",
       "table": "workspaces",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "account_pk",
       "table": "account",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "session_id"
-      ],
+      "columns": ["session_id"],
       "nameExplicit": false,
       "name": "login_confirmation_challenges_pk",
       "table": "login_confirmation_challenges",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "rate_limit_pk",
       "table": "rate_limit",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "session_pk",
       "table": "session",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "user_pk",
       "table": "user",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "verification_pk",
       "table": "verification",
       "entityType": "pks"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "nameExplicit": false,
       "name": "google_calendar_connections_pk",
       "table": "google_calendar_connections",
@@ -5029,81 +4688,63 @@
       "table": "google_calendar_connections"
     },
     {
-      "columns": [
-        "token_hash"
-      ],
+      "columns": ["token_hash"],
       "nameExplicit": false,
       "name": "invitations_token_hash_unique",
       "entityType": "uniques",
       "table": "invitations"
     },
     {
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "nameExplicit": false,
       "name": "message_positions_message_id_unique",
       "entityType": "uniques",
       "table": "message_positions"
     },
     {
-      "columns": [
-        "event_key"
-      ],
+      "columns": ["event_key"],
       "nameExplicit": false,
       "name": "notifications_event_key_unique",
       "entityType": "uniques",
       "table": "notifications"
     },
     {
-      "columns": [
-        "object_key"
-      ],
+      "columns": ["object_key"],
       "nameExplicit": false,
       "name": "profile_avatars_object_key_unique",
       "entityType": "uniques",
       "table": "profile_avatars"
     },
     {
-      "columns": [
-        "token"
-      ],
+      "columns": ["token"],
       "nameExplicit": false,
       "name": "push_devices_token_unique",
       "entityType": "uniques",
       "table": "push_devices"
     },
     {
-      "columns": [
-        "key"
-      ],
+      "columns": ["key"],
       "nameExplicit": false,
       "name": "rate_limit_key_unique",
       "entityType": "uniques",
       "table": "rate_limit"
     },
     {
-      "columns": [
-        "token"
-      ],
+      "columns": ["token"],
       "nameExplicit": false,
       "name": "session_token_unique",
       "entityType": "uniques",
       "table": "session"
     },
     {
-      "columns": [
-        "email"
-      ],
+      "columns": ["email"],
       "nameExplicit": false,
       "name": "user_email_unique",
       "entityType": "uniques",
       "table": "user"
     },
     {
-      "columns": [
-        "calendar_tag"
-      ],
+      "columns": ["calendar_tag"],
       "nameExplicit": false,
       "name": "google_calendar_connections_calendar_tag_unique",
       "entityType": "uniques",

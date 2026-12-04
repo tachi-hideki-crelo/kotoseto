@@ -32,9 +32,9 @@ import {
 } from "@taskroom/shared";
 import { and, desc, sql as drizzleSql, inArray, ne } from "drizzle-orm";
 import { completionNotice } from "./completion-notifications";
-import { readGuides } from "./guides";
 import type { Context } from "./context";
 import { queueCalendarProject } from "./google-calendar";
+import { readGuides } from "./guides";
 import {
   MESSAGE_DELETION_SQL,
   messageDeletionValues,

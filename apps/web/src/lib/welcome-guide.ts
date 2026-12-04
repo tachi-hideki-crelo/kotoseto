@@ -8,15 +8,19 @@ const DEEP_LINK_PARAMS = ["task", "project", "settings", "message", "tab"];
 /**
  * Whether the welcome guide opens on its own for this load: only for someone
  * who has not closed it on the web, with live data (not an offline cache),
- * and on a URL that does not already open something else.
+ * on a URL that does not already open something else, and not while an
+ * invitation kept from before signing in (Google or Apple sign-in returns to a
+ * plain "/") is waiting to be accepted.
  */
 export function shouldOpenWelcome(input: {
   snapshot: Snapshot | null;
   online: boolean;
   fromCache: boolean;
   href: string;
+  pendingInvite?: boolean;
 }): boolean {
   if (input.snapshot?.guides?.welcome !== false) return false;
+  if (input.pendingInvite) return false;
   if (!input.online || input.fromCache) return false;
   const url = new URL(input.href);
   if (url.hash.startsWith("#invite=")) return false;

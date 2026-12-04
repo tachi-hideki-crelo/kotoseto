@@ -62,6 +62,11 @@ describe("shouldOpenWelcome", () => {
     ])
       expect(open({ href: `http://127.0.0.1${path}` }), path).toBe(false);
   });
+  // After Google or Apple sign-in the page comes back to a plain "/" and the
+  // invitation is restored from sessionStorage, not the URL.
+  it("leaves the screen to an invitation kept from before signing in", () => {
+    expect(open({ pendingInvite: true })).toBe(false);
+  });
 });
 
 describe("WelcomeGuide", () => {

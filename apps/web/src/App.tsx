@@ -293,6 +293,7 @@ export default function App() {
         online: workspace.online,
         fromCache: workspace.isError,
         href: initialHref,
+        pendingInvite: Boolean(invitation),
       })
     )
       setWelcomeOpen(true);
@@ -301,6 +302,7 @@ export default function App() {
     passwordResetToken,
     liveData,
     initialHref,
+    invitation,
     workspace.online,
     workspace.isError,
   ]);
