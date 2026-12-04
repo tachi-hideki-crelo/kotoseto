@@ -27,3 +27,8 @@ export function shouldOpenWelcome(input: {
   if (url.pathname === "/reset-password") return false;
   return !DEEP_LINK_PARAMS.some((name) => url.searchParams.has(name));
 }
+
+/** The cached snapshot after the welcome guide is closed; other guides stay. */
+export function markWelcomeSeen(data: Snapshot | null): Snapshot | null {
+  return data ? { ...data, guides: { ...data.guides, welcome: true } } : data;
+}

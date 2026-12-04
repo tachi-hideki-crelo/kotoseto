@@ -35,7 +35,8 @@ export function shouldShowWelcome(input: {
 /**
  * Records that the guide was closed. A failed request is ignored: the guide
  * may then open again in a later session, which is the correct outcome while
- * the server has no record. Reopening from the settings records nothing.
+ * the server has no record. Reopening from the settings records nothing on
+ * the server.
  */
 export async function finishWelcome(input: {
   userId: string;
@@ -46,8 +47,9 @@ export async function finishWelcome(input: {
   }) => Promise<unknown>;
   refresh: () => Promise<unknown>;
 }): Promise<void> {
-  if (input.replay) return;
+  // Seen in this session either way, so it does not also open on its own.
   markWelcomeDismissed(input.userId);
+  if (input.replay) return;
   await input.dismiss({ guide: "welcome", platform: "mobile" }).catch(() => {});
   // A failed refresh leaves the next one to catch up; closing still works.
   await input.refresh().catch(() => {});

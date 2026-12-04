@@ -4,7 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WelcomeGuide } from "../apps/web/src/components/WelcomeGuide";
-import { shouldOpenWelcome } from "../apps/web/src/lib/welcome-guide";
+import {
+  markWelcomeSeen,
+  shouldOpenWelcome,
+} from "../apps/web/src/lib/welcome-guide";
 
 describe("welcomeCards", () => {
   it("has the four cards in order on both platforms", () => {
@@ -66,6 +69,19 @@ describe("shouldOpenWelcome", () => {
   // invitation is restored from sessionStorage, not the URL.
   it("leaves the screen to an invitation kept from before signing in", () => {
     expect(open({ pendingInvite: true })).toBe(false);
+  });
+});
+
+describe("markWelcomeSeen", () => {
+  it("marks the welcome guide and keeps any other guide", () => {
+    const data = {
+      guides: { welcome: false, other: false },
+    } as unknown as Snapshot;
+    expect(markWelcomeSeen(data)?.guides).toEqual({
+      welcome: true,
+      other: false,
+    });
+    expect(markWelcomeSeen(null)).toBeNull();
   });
 });
 

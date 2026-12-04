@@ -151,6 +151,8 @@ describe("finishWelcome", () => {
     await finishWelcome({ userId: "replayer", replay: true, dismiss, refresh });
     expect(dismiss).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
+    // Seen once in this session, it does not also open on its own later.
+    expect(welcomeDismissed("replayer")).toBe(true);
   });
 });
 

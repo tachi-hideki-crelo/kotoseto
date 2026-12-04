@@ -84,7 +84,7 @@ import { clearCache } from "./lib/cache";
 import type { LayoutUpdate } from "./lib/layout-writes";
 import { setLoginScreenVisible } from "./lib/login-screen";
 import { useLayoutEditor } from "./lib/use-layout-editor";
-import { shouldOpenWelcome } from "./lib/welcome-guide";
+import { markWelcomeSeen, shouldOpenWelcome } from "./lib/welcome-guide";
 import { useWorkspace } from "./lib/workspace";
 
 export default function App() {
@@ -310,7 +310,7 @@ export default function App() {
     setWelcomeOpen(false);
     if (snapshot?.guides?.welcome === false) {
       queryClient.setQueryData<Snapshot | null>(["workspace"], (data) =>
-        data ? { ...data, guides: { welcome: true } } : data,
+        data ? markWelcomeSeen(data) : data,
       );
       // A lost request only means the guide may open again on a later load.
       void api.guide
