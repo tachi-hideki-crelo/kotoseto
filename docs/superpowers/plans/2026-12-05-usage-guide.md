@@ -53,7 +53,7 @@
 - Produces: `readGuides(ctx: Context, platform: "web" | "mobile"): Promise<{ welcome: boolean } | undefined>` (undefined when the table is missing) and `dismissGuide(ctx: Context, input: { guide: "welcome"; platform: "web" | "mobile" }): Promise<{ ok: true }>` in `packages/api/src/guides.ts`.
 - Produces: RPC `api.guide.dismiss({ guide: "welcome", platform })` → `{ ok: true }`.
 - Produces: `Snapshot.guides?: { welcome: boolean }`, set on the base object before the no-projects early return.
-- Produces: seed users `demo-first` (「はじめての利用者」, `first@example.test`, no projects) and `demo-invitee` (「招待された利用者」, `invitee@example.test`, member of `workspace-main` and `project-team`) in `scripts/seed.sql` and in `DEV_USER_IDS` (`apps/server/src/security.ts`); `scripts/seed-guides.sql` inserts seen rows (both platforms) for every demo user except these two.
+- Produces: seed users `demo-first` (「はじめての利用者」, `first@example.test`, no projects) and `demo-invitee` (「招待された利用者」, `invitee@example.test`, member of `workspace-main` and sole admin of a new project `project-invitee` 「招待テスト」 hosted in `seed-hosts.sql`; do not add them to existing projects, other specs count those members) in `scripts/seed.sql` and in `DEV_USER_IDS` (`apps/server/src/security.ts`); `scripts/seed-guides.sql` inserts seen rows (both platforms) for every demo user except these two.
 
 - [ ] **Step 1: Write the failing migration test** `tests/user-guides-migration.test.ts`, modeled on `tests/task-drafts-migration.test.ts` and `tests/login-confirmed-migration.test.ts`:
   - `"creates the same user_guides table in both migration paths"`: apply migrations `< "0028"` + `scripts/seed.sql`, then CLI vs drizzle path; `sqlite_master` rows for `tbl_name='user_guides'` are equal.
