@@ -2,6 +2,13 @@
 
 2026-09-27。Web初期版を専用Cloudflareアカウントへ公開し、初期管理者と招待メンバーのGoogleログイン・参加を確認しました。名称はTaskroomから「コトセト / Kotoseto」へ変更しました。計画全体の完了ではありません。
 
+## 使い方の案内（2026-12-05。未公開）
+
+- 初ログインのときの説明（カード4枚、Web・iOS・Android）、ヘルプのページ `/help`、設定の「ヘルプ」（「使い方ガイド」「はじめの説明をもう一度見る」）、アプリでプロジェクトが無いときのホームの表示を足した。設計は `docs/superpowers/specs/2026-12-05-usage-guide-design.md`、運用は `docs/OPERATIONS.md` の「使い方の案内」。
+- 見たかどうかは D1 の `user_guides` に、Web とスマホで別に記録する。マイグレーション `0028` は、その時点でいる全員を「見た」扱いにする（マージ前に本番へ当てる）。
+- 確かめたこと: 単体テスト（記録の表と API、カードの文と出す条件、ヘルプのページ、アプリの説明の画面と設定）、Web の E2E（`e2e/welcome-guide.spec.ts` と既存のすべて）。
+- 未確認: 本番への反映、審査用のアカウントでの表示、アプリの実機。
+
 ## iOS の App Store 向けビルドの設定（2026-11-28。設定だけ。署名とビルドは未実施）
 
 - `apps/native/eas.json` に App Store 向けの `production` を足した。`app.json` に `ios.buildNumber`（`1`）、`ios.config.usesNonExemptEncryption: false`、ウィジェットと App Group で共有する UserDefaults の使用理由（`ios.privacyManifests`、`CA92.1` と `1C8F.1`）を足した。手順は `docs/MOBILE.md` の「iOSのApp Store向けビルド」。
