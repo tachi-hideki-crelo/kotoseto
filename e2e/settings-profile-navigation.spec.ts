@@ -31,15 +31,20 @@ test("header and sidebar open the settings menu; profile is a separate dialog", 
     "表示テーマ",
     "完了したタスクの表示",
     "定期タスクの管理",
+    "はじめの説明をもう一度見る",
     "Googleカレンダー連携",
   ];
   for (const label of settings)
     await expect(
       dialog.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
-  // One extra icon belongs to the non-clickable attachment storage row.
+  // 使い方ガイド is a link to /help, not a button.
+  await expect(
+    dialog.getByRole("link", { name: "使い方ガイド", exact: true }),
+  ).toBeVisible();
+  // Two extra icons: the non-clickable attachment storage row and the link.
   await expect(dialog.locator(".settings-menu-icon svg")).toHaveCount(
-    settings.length + 1,
+    settings.length + 2,
   );
   await expect(
     dialog.getByText("名前・アイコンの変更とログアウト", { exact: true }),
