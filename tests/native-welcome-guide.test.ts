@@ -43,6 +43,7 @@ const {
   finishWelcome,
   markOpenedByNotification,
   markWelcomeDismissed,
+  notificationLaunch,
   openedByNotification,
   rememberHomeLink,
   shouldShowWelcome,
@@ -88,6 +89,17 @@ describe("openedByNotification", () => {
     expect(openedByNotification()).toBe(false);
     markOpenedByNotification();
     expect(openedByNotification()).toBe(true);
+  });
+});
+
+describe("notificationLaunch", () => {
+  const response = (data: Record<string, unknown>) =>
+    ({ notification: { request: { content: { data } } } }) as never;
+  it("is a tapped notification that opens a screen", () => {
+    expect(notificationLaunch(response({ notificationId: "n1" }))).toBe(true);
+    expect(notificationLaunch(response({}))).toBe(false);
+    expect(notificationLaunch(null)).toBe(false);
+    expect(notificationLaunch(undefined)).toBe(false);
   });
 });
 

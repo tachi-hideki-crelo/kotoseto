@@ -1,4 +1,5 @@
 import type { GuideName, LayoutPlatform, Snapshot } from "@taskroom/shared";
+import type { NotificationResponse } from "expo-notifications";
 
 // Accounts whose welcome guide was opened or closed during this app session,
 // so a refreshed snapshot (or the home screen remounting) never opens it
@@ -89,9 +90,11 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
   return dx < 0 ? 1 : -1;
 }
 
-// Set when a push notification opened a screen in this app session. A task
-// notification goes straight to /task/[id], so the home never sees link
-// parameters; the guide still waits for the next launch.
+// Set when a push notification opened (or is opening) a screen in this app
+// session. A task notification goes straight to /task/[id], so the home never
+// sees link parameters; the guide waits for the next launch. Kept for the
+// whole app session on purpose, whoever signs in next: the guide then opens
+// on the next launch instead.
 let notificationOpened = false;
 
 export function markOpenedByNotification(): void {
@@ -99,4 +102,12 @@ export function markOpenedByNotification(): void {
 }
 export function openedByNotification(): boolean {
   return notificationOpened;
+}
+
+/** Whether a tapped notification opens a screen (it carries a notification id). */
+export function notificationLaunch(
+  response: NotificationResponse | null | undefined,
+): boolean {
+  const id = response?.notification.request.content.data?.notificationId;
+  return id !== undefined && id !== null;
 }

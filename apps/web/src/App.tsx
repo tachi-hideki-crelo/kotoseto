@@ -276,8 +276,10 @@ export default function App() {
     if (!snapshot || passwordResetToken || !liveData) return;
     if (welcomeCheckedFor.current === snapshot.user.id) return;
     welcomeCheckedFor.current = snapshot.user.id;
-    const url = new URL(initialHref);
-    if (url.searchParams.get("guide") === "welcome") {
+    if (new URL(initialHref).searchParams.get("guide") === "welcome") {
+      // Only drop guide from the URL as it is now: other effects may already
+      // have removed parameters the page was opened with.
+      const url = new URL(location.href);
       url.searchParams.delete("guide");
       history.replaceState(
         history.state,

@@ -111,6 +111,17 @@ test("the help page's link reopens the guide", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+// Dropping ?guide=welcome keeps what the page already removed from the URL
+// (here an unknown project), instead of rebuilding it from the opening URL.
+test("the help link does not bring back a removed project link", async ({
+  page,
+}) => {
+  await signIn(page, "demo-owner");
+  await page.goto("/?project=no-such-project&guide=welcome");
+  await expect(guide(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+});
+
 // Keyboard users paging with Enter must land on the last card, not press its
 // button: focus does not carry from 次へ onto はじめる / プロジェクトを作成.
 test("paging with Enter stops on the last card", async ({ page }) => {

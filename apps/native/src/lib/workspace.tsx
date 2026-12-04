@@ -39,7 +39,7 @@ import {
   syncScopes,
   syncSocketUrl,
 } from "./sync-socket";
-import { markOpenedByNotification } from "./welcome-guide";
+import { markOpenedByNotification, notificationLaunch } from "./welcome-guide";
 import {
   clearUserWidgets,
   publishUserWidgets,
@@ -67,6 +67,9 @@ const WorkspaceContext = createContext<WorkspaceState | null>(null);
 
 export function WorkspaceProvider({ children }: PropsWithChildren) {
   const notificationResponse = Notifications.useLastNotificationResponse();
+  // Marked while rendering, before any screen's effects run, so the home's
+  // welcome guide never opens ahead of the screen this notification opens.
+  if (notificationLaunch(notificationResponse)) markOpenedByNotification();
   const session = authClient.useSession();
   const authUserId = session.data?.user.id ?? null;
   const userId = confirmedSessionUserId(session.data);
@@ -462,7 +465,6 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           return;
         handledNotification.current = id;
         Notifications.clearLastNotificationResponse();
-        markOpenedByNotification();
         if (notification.taskId)
           router.push({
             pathname: "/task/[id]",
