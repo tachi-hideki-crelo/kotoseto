@@ -14,7 +14,7 @@
 
 - All user-facing copy is Japanese; link/row label is exactly `お問い合わせ`.
 - Fallback address is exactly `info@crelo.dev`.
-- The environment value never contains personal data (no email, name, user id). Native: `iOS <ver> / アプリ <ver>` or `Android <ver> / アプリ <ver>`. Web: `Web / <navigator.userAgent>`. Truncate to 200 characters before encoding.
+- The environment value never contains personal data (no email, name, user id). Native: `iOS <ver> / アプリ <ver>` or `Android <release> (API <level>) / アプリ <ver>`. Web: `Web / <navigator.userAgent>`. Truncate to 200 code points (not UTF-16 units) before encoding. Android adds the OS release: `Android 15 (API 35) / アプリ <ver>`.
 - Each entry point is a one-line addition (another session edits the same settings screens).
 - Native opens the form with `Linking.openURL` (same as the terms/privacy links). Web opens it in a new tab with `target="_blank" rel="noreferrer"`.
 - Until the owner sends the pre-filled link, the form id and entry id are placeholders; the PR description must say so and they must be replaced before merge.
@@ -93,7 +93,7 @@ Privacy-policy paragraph (section 6): Google フォーム（Google LLC）でお�
 
 **Interfaces:**
 - Consumes: `contactFormUrl` from `@taskroom/shared`; `installedAppVersion()` from `apps/native/src/lib/app-updates.ts` (returns `{ version, versionCode }`).
-- `contactEnvironment("ios", "18.2", "0.1.52")` → `"iOS 18.2 / アプリ 0.1.52"`; `("android", 35, "0.1.52")` → `"Android 35 / アプリ 0.1.52"`; `appVersion` null → `"… / アプリ 不明"`.
+- `contactEnvironment("ios", "18.2", "0.1.52")` → `"iOS 18.2 / アプリ 0.1.52"`; `("android", "15 (API 35)", "0.1.52")` → `"Android 15 (API 35) / アプリ 0.1.52"` (the OS version comes from `Platform.constants.Release` plus `Platform.Version`); `appVersion` null → `"… / アプリ 不明"`.
 - `openContactForm()`: reads `Platform.OS`/`Platform.Version`, awaits `installedAppVersion()` (catching errors → null), then `Linking.openURL(contactFormUrl(contactEnvironment(...)))`, swallowing open errors like `openLegal`.
 
 - [ ] **Step 1: Write failing tests** in `tests/native-contact.test.ts` (mock `react-native` `Platform`/`Linking` and `../apps/native/src/lib/app-updates` with `vi.mock`, as the other `native-*` tests do):

@@ -36,6 +36,12 @@ describe("contactFormUrl", () => {
     expect(value).toBe(`${"x".repeat(199)}😀`);
   });
 
+  // Blocks a release with the placeholder ids, which open an error page.
+  it("points at the owner's real form", () => {
+    expect(CONTACT_FORM.formId).toMatch(/^1FAIpQL[\w-]{20,}$/);
+    expect(CONTACT_FORM.environmentEntry).toMatch(/^entry\.\d{5,}$/);
+  });
+
   it("names the fallback address", () => {
     expect(CONTACT_EMAIL).toBe("info@crelo.dev");
   });
