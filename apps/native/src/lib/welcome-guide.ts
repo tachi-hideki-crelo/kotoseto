@@ -67,15 +67,15 @@ const HOME_LINK_PARAMS = [
 ] as const;
 
 /**
- * Whether the home screen was opened by a link during this visit. The home
- * clears the parameters once it has opened the link, so the answer is kept
- * (seen) rather than read again from parameters that are gone.
+ * Whether the home screen opened with a link's parameters (a widget, a
+ * notification or an app link). The home judges this once, when it opens:
+ * it clears the parameters after opening the link, and the app's own screens
+ * later return to "/" with mode and project, which are not a link.
  */
-export function rememberHomeLink(
-  seen: boolean,
+export function launchedByLink(
   params: Partial<Record<(typeof HOME_LINK_PARAMS)[number], string>>,
 ): boolean {
-  return seen || HOME_LINK_PARAMS.some((name) => params[name] !== undefined);
+  return HOME_LINK_PARAMS.some((name) => params[name] !== undefined);
 }
 
 // A horizontal swipe longer than this pages the cards.

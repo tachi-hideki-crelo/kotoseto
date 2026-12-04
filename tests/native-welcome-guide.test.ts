@@ -45,7 +45,7 @@ const {
   markWelcomeDismissed,
   notificationLaunch,
   openedByNotification,
-  rememberHomeLink,
+  launchedByLink,
   shouldShowWelcome,
   swipeStep,
   welcomeDismissed,
@@ -61,7 +61,10 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("rememberHomeLink", () => {
+// Judged once, with the parameters the home screen opened with: the home
+// clears them after opening the link, and the app's own screens return to
+// "/" with mode and project, which are not a link from outside.
+describe("launchedByLink", () => {
   it("notices every parameter a widget or notification link opens", () => {
     for (const name of [
       "project",
@@ -71,19 +74,11 @@ describe("rememberHomeLink", () => {
       "widget",
       "month",
     ])
-      expect(rememberHomeLink(false, { [name]: "x" }), name).toBe(true);
-    expect(rememberHomeLink(false, {})).toBe(false);
-  });
-  // The home clears the parameters once it has opened the link; the guide
-  // must not then open on top of what the link showed.
-  it("keeps remembering the link after its parameters are cleared", () => {
-    const seen = rememberHomeLink(false, { mode: "chat", project: "p" });
-    expect(rememberHomeLink(seen, {})).toBe(true);
+      expect(launchedByLink({ [name]: "x" }), name).toBe(true);
+    expect(launchedByLink({})).toBe(false);
   });
 });
 
-// A task notification opens /task/[id] directly, so the home sees no link
-// parameters; the notification handler marks the session instead.
 describe("openedByNotification", () => {
   it("stays marked for the rest of the session once a notification opens", () => {
     expect(openedByNotification()).toBe(false);

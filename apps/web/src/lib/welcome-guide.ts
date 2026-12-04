@@ -32,3 +32,23 @@ export function shouldOpenWelcome(input: {
 export function markWelcomeSeen(data: Snapshot | null): Snapshot | null {
   return data ? { ...data, guides: { ...data.guides, welcome: true } } : data;
 }
+
+type GuideStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const GUIDE_REQUEST_KEY = "taskroom-guide";
+
+/**
+ * Whether the help page's link asked for the welcome guide (/?guide=welcome).
+ * Kept in sessionStorage, like an invitation, because signing in with Google
+ * or Apple returns to a plain "/".
+ */
+export function rememberGuideRequest(
+  href: string,
+  storage: GuideStorage,
+): boolean {
+  if (new URL(href).searchParams.get("guide") === "welcome")
+    storage.setItem(GUIDE_REQUEST_KEY, "welcome");
+  return storage.getItem(GUIDE_REQUEST_KEY) === "welcome";
+}
+export function forgetGuideRequest(storage: GuideStorage): void {
+  storage.removeItem(GUIDE_REQUEST_KEY);
+}

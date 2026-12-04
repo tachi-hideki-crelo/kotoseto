@@ -84,7 +84,12 @@ import { clearCache } from "./lib/cache";
 import type { LayoutUpdate } from "./lib/layout-writes";
 import { setLoginScreenVisible } from "./lib/login-screen";
 import { useLayoutEditor } from "./lib/use-layout-editor";
-import { markWelcomeSeen, shouldOpenWelcome } from "./lib/welcome-guide";
+import {
+  forgetGuideRequest,
+  markWelcomeSeen,
+  rememberGuideRequest,
+  shouldOpenWelcome,
+} from "./lib/welcome-guide";
 import { useWorkspace } from "./lib/workspace";
 
 export default function App() {
@@ -267,8 +272,12 @@ export default function App() {
   const disabled = !workspace.online || workspace.isError || busy;
   // The welcome guide opens once per signed-in person and page load, on live
   // data only, judged against the URL the page was opened with (deep links
-  // win). /?guide=welcome (the help page's link) opens it on request.
+  // win). /?guide=welcome (the help page's link) opens it on request, also
+  // after signing in with Google or Apple (kept in sessionStorage).
   const initialHref = useRef(location.href).current;
+  const [guideRequested] = useState(() =>
+    rememberGuideRequest(location.href, sessionStorage),
+  );
   const welcomeCheckedFor = useRef<string | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const liveData = workspace.online && !workspace.isError;
@@ -276,16 +285,19 @@ export default function App() {
     if (!snapshot || passwordResetToken || !liveData) return;
     if (welcomeCheckedFor.current === snapshot.user.id) return;
     welcomeCheckedFor.current = snapshot.user.id;
-    if (new URL(initialHref).searchParams.get("guide") === "welcome") {
+    if (guideRequested) {
+      forgetGuideRequest(sessionStorage);
       // Only drop guide from the URL as it is now: other effects may already
       // have removed parameters the page was opened with.
       const url = new URL(location.href);
-      url.searchParams.delete("guide");
-      history.replaceState(
-        history.state,
-        "",
-        url.pathname + url.search + url.hash,
-      );
+      if (url.searchParams.has("guide")) {
+        url.searchParams.delete("guide");
+        history.replaceState(
+          history.state,
+          "",
+          url.pathname + url.search + url.hash,
+        );
+      }
       setWelcomeOpen(true);
       return;
     }
@@ -304,6 +316,7 @@ export default function App() {
     passwordResetToken,
     liveData,
     initialHref,
+    guideRequested,
     invitation,
     workspace.online,
     workspace.isError,

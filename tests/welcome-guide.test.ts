@@ -5,7 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WelcomeGuide } from "../apps/web/src/components/WelcomeGuide";
 import {
+  forgetGuideRequest,
   markWelcomeSeen,
+  rememberGuideRequest,
   shouldOpenWelcome,
 } from "../apps/web/src/lib/welcome-guide";
 
@@ -69,6 +71,33 @@ describe("shouldOpenWelcome", () => {
   // invitation is restored from sessionStorage, not the URL.
   it("leaves the screen to an invitation kept from before signing in", () => {
     expect(open({ pendingInvite: true })).toBe(false);
+  });
+});
+
+// The help page's /?guide=welcome link: signing in with Google or Apple
+// returns to a plain "/", so the request is kept in sessionStorage.
+describe("rememberGuideRequest", () => {
+  const storage = () => {
+    const values = new Map<string, string>();
+    return {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    };
+  };
+  it("keeps the request across signing in until it is used", () => {
+    const kept = storage();
+    expect(rememberGuideRequest("http://127.0.0.1/?guide=welcome", kept)).toBe(
+      true,
+    );
+    expect(rememberGuideRequest("http://127.0.0.1/", kept)).toBe(true);
+    forgetGuideRequest(kept);
+    expect(rememberGuideRequest("http://127.0.0.1/", kept)).toBe(false);
+  });
+  it("is not a request on a plain URL", () => {
+    expect(
+      rememberGuideRequest("http://127.0.0.1/?guide=other", storage()),
+    ).toBe(false);
   });
 });
 

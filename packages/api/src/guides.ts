@@ -21,9 +21,16 @@ export async function readGuides(
     ).first<{ seen: number }>();
     return { welcome: Boolean(row) };
   } catch (error) {
-    if (String(error).includes("no such table: user_guides")) return undefined;
+    if (missingTable(error)) return undefined;
     throw error;
   }
+}
+
+// D1 may report the SQLite message itself or wrap it as the error's cause.
+function missingTable(error: unknown): boolean {
+  for (let cause = error; cause; cause = (cause as Error).cause)
+    if (String(cause).includes("no such table: user_guides")) return true;
+  return false;
 }
 
 /** Records that the person closed a guide; repeating it changes nothing. */

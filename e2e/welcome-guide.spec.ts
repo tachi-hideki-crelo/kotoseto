@@ -111,6 +111,24 @@ test("the help page's link reopens the guide", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+// Signing in with Google or Apple comes back to a plain "/": the help link's
+// request still opens the guide after it.
+// The local server always signs in a demo account, so the first visit stands
+// in for the login screen by failing the workspace request.
+test("the help link opens the guide after signing in", async ({ page }) => {
+  await signIn(page, "demo-owner");
+  await page.route("**/api/rpc/**", (route) => route.abort());
+  await page.goto("/?guide=welcome");
+  await expect(guide(page)).toHaveCount(0);
+  await page.unroute("**/api/rpc/**");
+  await page.goto("/");
+  await expect(guide(page)).toBeVisible();
+  await page.reload();
+  await expect(home(page)).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(guide(page)).toHaveCount(0);
+});
+
 // Dropping ?guide=welcome keeps what the page already removed from the URL
 // (here an unknown project), instead of rebuilding it from the opening URL.
 test("the help link does not bring back a removed project link", async ({
