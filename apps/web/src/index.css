@@ -5582,3 +5582,25 @@ a.settings-menu-row {
 .welcome-guide-spacer {
   flex: 1;
 }
+
+/* Usage guide page (/help) */
+.help-toc {
+  margin: 20px 0 8px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: var(--accent);
+}
+.help-toc ol {
+  margin: 0;
+}
+.help-section {
+  scroll-margin-top: 16px;
+}
+.help-faq {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.help-faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
