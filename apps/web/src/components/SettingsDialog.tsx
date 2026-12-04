@@ -4,12 +4,14 @@ import type {
   Snapshot,
 } from "@taskroom/shared";
 import {
+  BookOpen,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
   Palette,
   Repeat2,
+  Sparkles,
   UserMinus,
   UserRound,
   UsersRound,
@@ -30,6 +32,7 @@ export default function SettingsDialog({
   onRecurring,
   onFriends,
   onAccountDeletion,
+  onWelcomeGuide,
   onTheme,
   onCompletedVisibility,
 }: {
@@ -40,6 +43,7 @@ export default function SettingsDialog({
   onRecurring: () => void;
   onFriends: () => void;
   onAccountDeletion: () => void;
+  onWelcomeGuide: () => void;
   onTheme: (theme: Layout["theme"]) => Promise<void>;
   onCompletedVisibility: (value: CompletedTaskVisibility) => Promise<void>;
 }) {
@@ -132,6 +136,19 @@ export default function SettingsDialog({
               title="定期タスクの管理"
               description="繰り返し設定の確認・停止・削除を行います"
               onClick={onRecurring}
+            />
+            <h3>ヘルプ</h3>
+            <SettingsRow
+              icon={BookOpen}
+              title="使い方ガイド"
+              description="機能の使い方とよくある質問"
+              href="/help"
+            />
+            <SettingsRow
+              icon={Sparkles}
+              title="はじめの説明をもう一度見る"
+              description="最初に出る説明を、もう一度表示します"
+              onClick={onWelcomeGuide}
             />
             <h3>外部サービスとの連携</h3>
             <SettingsRow
@@ -238,26 +255,21 @@ export default function SettingsDialog({
     </Modal>
   );
 }
+// A row opens a settings section (onClick) or another page in a new tab
+// (href).
 function SettingsRow({
   icon: Icon,
   title,
   description,
-  onClick,
+  ...target
 }: {
   icon: typeof UserRound;
   title: string;
   description: string;
-  onClick: () => void;
-}) {
+} & ({ onClick: () => void } | { href: string })) {
   const descriptionId = useId();
-  return (
-    <button
-      type="button"
-      className="settings-menu-row"
-      aria-label={title}
-      aria-describedby={descriptionId}
-      onClick={onClick}
-    >
+  const content = (
+    <>
       <span className="settings-menu-icon">
         <Icon size={22} aria-hidden />
       </span>
@@ -266,6 +278,28 @@ function SettingsRow({
         <small id={descriptionId}>{description}</small>
       </span>
       <ChevronRight size={17} aria-hidden className="settings-menu-chevron" />
+    </>
+  );
+  return "href" in target ? (
+    <a
+      className="settings-menu-row"
+      href={target.href}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={title}
+      aria-describedby={descriptionId}
+    >
+      {content}
+    </a>
+  ) : (
+    <button
+      type="button"
+      className="settings-menu-row"
+      aria-label={title}
+      aria-describedby={descriptionId}
+      onClick={target.onClick}
+    >
+      {content}
     </button>
   );
 }

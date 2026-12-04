@@ -7,6 +7,7 @@ import {
   filterTasks,
   isTaskVisible,
   type Message,
+  type Snapshot,
   STATUS_LABELS,
   type Status,
   type SummaryCard,
@@ -74,11 +75,16 @@ import TaskSummaryDetails from "./components/TaskSummaryDetails";
 import ViewDialog from "./components/ViewDialog";
 import ViewGrid, { HALTED_MESSAGE } from "./components/ViewGrid";
 import { VIEW_ICONS, VIEW_LABELS, ViewPanel } from "./components/Views";
+import {
+  type WelcomeCloseReason,
+  WelcomeGuide,
+} from "./components/WelcomeGuide";
 import { api, errorMessage, unauthorized } from "./lib/api";
 import { clearCache } from "./lib/cache";
 import type { LayoutUpdate } from "./lib/layout-writes";
 import { setLoginScreenVisible } from "./lib/login-screen";
 import { useLayoutEditor } from "./lib/use-layout-editor";
+import { shouldOpenWelcome } from "./lib/welcome-guide";
 import { useWorkspace } from "./lib/workspace";
 
 export default function App() {
@@ -259,6 +265,58 @@ export default function App() {
     return () => window.removeEventListener("keydown", keyboard);
   }, []);
   const disabled = !workspace.online || workspace.isError || busy;
+  // The welcome guide opens once per signed-in person and page load, on live
+  // data only, judged against the URL the page was opened with (deep links
+  // win). /?guide=welcome (the help page's link) opens it on request.
+  const initialHref = useRef(location.href).current;
+  const welcomeCheckedFor = useRef<string | null>(null);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const liveData = workspace.online && !workspace.isError;
+  useEffect(() => {
+    if (!snapshot || passwordResetToken || !liveData) return;
+    if (welcomeCheckedFor.current === snapshot.user.id) return;
+    welcomeCheckedFor.current = snapshot.user.id;
+    const url = new URL(initialHref);
+    if (url.searchParams.get("guide") === "welcome") {
+      url.searchParams.delete("guide");
+      history.replaceState(
+        history.state,
+        "",
+        url.pathname + url.search + url.hash,
+      );
+      setWelcomeOpen(true);
+      return;
+    }
+    if (
+      shouldOpenWelcome({
+        snapshot,
+        online: workspace.online,
+        fromCache: workspace.isError,
+        href: initialHref,
+      })
+    )
+      setWelcomeOpen(true);
+  }, [
+    snapshot,
+    passwordResetToken,
+    liveData,
+    initialHref,
+    workspace.online,
+    workspace.isError,
+  ]);
+  function closeWelcome(reason: WelcomeCloseReason) {
+    setWelcomeOpen(false);
+    if (snapshot?.guides?.welcome === false) {
+      queryClient.setQueryData<Snapshot | null>(["workspace"], (data) =>
+        data ? { ...data, guides: { welcome: true } } : data,
+      );
+      // A lost request only means the guide may open again on a later load.
+      void api.guide
+        .dismiss({ guide: "welcome", platform: "web" })
+        .catch(() => {});
+    }
+    if (reason === "create") setProjectDialog("new");
+  }
   const readable = workspace.online && !workspace.isError;
   const summaryQuery = useQuery({
     queryKey: [
@@ -1403,6 +1461,12 @@ export default function App() {
           onClose={() => setSourcePreviewId(null)}
         />
       )}
+      {welcomeOpen && (
+        <WelcomeGuide
+          hasProjects={snapshot.projects.length > 0}
+          onClose={closeWelcome}
+        />
+      )}
       {projectDialog && (
         <ProjectDialog
           key={projectDialog}
@@ -1548,6 +1612,10 @@ export default function App() {
           onAccountDeletion={() => {
             setSettingsOpen(false);
             setAccountDeletionOpen(true);
+          }}
+          onWelcomeGuide={() => {
+            setSettingsOpen(false);
+            setWelcomeOpen(true);
           }}
           onTheme={(theme) => saveLayout((layout) => ({ ...layout, theme }))}
           onCompletedVisibility={(completedTaskVisibility) =>

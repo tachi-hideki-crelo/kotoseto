@@ -5513,3 +5513,72 @@ dialog::backdrop {
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
+
+/* Settings rows that open another page (使い方ガイド). */
+a.settings-menu-row {
+  text-decoration: none;
+}
+
+/* First-run welcome guide */
+.welcome-guide {
+  display: grid;
+  gap: 20px;
+}
+.welcome-guide-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-height: 220px;
+  align-content: start;
+  text-align: center;
+}
+.welcome-guide-title {
+  font-size: 20px;
+  font-weight: 700;
+}
+.welcome-guide-text {
+  max-width: 420px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.welcome-guide-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 6px;
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--primary);
+}
+.welcome-guide-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.welcome-guide-dots {
+  display: flex;
+  gap: 6px;
+}
+.welcome-guide-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+}
+.welcome-guide-dot.active {
+  background: var(--primary);
+}
+.welcome-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.welcome-guide-spacer {
+  flex: 1;
+}
