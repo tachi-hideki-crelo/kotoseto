@@ -295,7 +295,7 @@ export function PrivacyPolicy() {
 
       <h2 id="contact">10. お問い合わせ窓口</h2>
       <p>
-        <a href="mailto:info@crelo.dev">info@crelo.dev</a>
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
         <br />
         お問い合わせフォームは<a href="/support">サポート</a>
         のページから開けます。
