@@ -3,11 +3,10 @@
 // versions); nothing that identifies the person goes into the URL.
 export const CONTACT_EMAIL = "info@crelo.dev";
 
-// From the form's "Get pre-filled link". Placeholders until the owner shares
-// it; they must be replaced before release.
+// From the form's "Get pre-filled link" (the owner's form "コトセト お問い合わせ").
 export const CONTACT_FORM = {
-  formId: "PLACEHOLDER_FORM_ID",
-  environmentEntry: "entry.0",
+  formId: "1FAIpQLSd2o-mI-kojUwFYGxakaw4NtEs17GmSC9og_s-7z_zM54AS7A",
+  environmentEntry: "entry.792321316",
 } as const;
 
 export const CONTACT_ENVIRONMENT_MAX = 200;
