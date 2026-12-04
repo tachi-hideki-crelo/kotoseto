@@ -5,6 +5,7 @@ import { CONTACT_FORM } from "../packages/shared/src/index";
 const state = vi.hoisted(() => ({
   os: "ios",
   version: "18.2" as string | number,
+  release: undefined as string | undefined,
   openURL: vi.fn(async (_url: string) => true),
   installedAppVersion: vi.fn(async () => ({
     version: "0.1.52",
@@ -18,6 +19,9 @@ vi.mock("react-native", () => ({
     },
     get Version() {
       return state.version;
+    },
+    get constants() {
+      return { Release: state.release };
     },
   },
   Linking: { openURL: state.openURL },
@@ -36,6 +40,7 @@ const environmentOf = (url: string) =>
 beforeEach(() => {
   state.os = "ios";
   state.version = "18.2";
+  state.release = undefined;
   state.openURL.mockClear();
   state.installedAppVersion.mockReset();
   state.installedAppVersion.mockResolvedValue({
@@ -49,8 +54,8 @@ describe("contactEnvironment", () => {
     expect(contactEnvironment("ios", "18.2", "0.1.52")).toBe(
       "iOS 18.2 / アプリ 0.1.52",
     );
-    expect(contactEnvironment("android", 35, "0.1.52")).toBe(
-      "Android 35 / アプリ 0.1.52",
+    expect(contactEnvironment("android", "15 (API 35)", "0.1.52")).toBe(
+      "Android 15 (API 35) / アプリ 0.1.52",
     );
     expect(contactEnvironment("ios", "18.2", null)).toBe(
       "iOS 18.2 / アプリ 不明",
@@ -70,10 +75,11 @@ describe("openContactForm", () => {
   it("still opens the form when the app version cannot be read", async () => {
     state.os = "android";
     state.version = 35;
+    state.release = "15";
     state.installedAppVersion.mockRejectedValue(new Error("no module"));
     await openContactForm();
     expect(environmentOf(state.openURL.mock.calls[0][0])).toBe(
-      "Android 35 / アプリ 不明",
+      "Android 15 (API 35) / アプリ 不明",
     );
   });
 

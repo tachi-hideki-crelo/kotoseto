@@ -35,7 +35,7 @@
 - `packages/shared` に、フォームの URL と、利用環境の項目の ID（`entry.<数字>`）を定数で置く。Web とアプリはここから URL を作る。
 - 開く URL: `https://docs.google.com/forms/d/e/<フォームID>/viewform?usp=pp_url&entry.<数字>=<利用環境>`。値は `encodeURIComponent` する。
 - 利用環境の文字列（個人を特定できる値は入れない）:
-  - アプリ: `iOS 18.2 / アプリ 0.1.52`、`Android 15 / アプリ 0.1.52` の形（OS 名、OS の版、アプリの版）。
+  - アプリ: `iOS 18.2 / アプリ 0.1.52`、`Android 15 (API 35) / アプリ 0.1.52` の形（OS 名、OS の版（Android は API レベルも）、アプリの版）。
   - Web: `Web / <ブラウザーの User-Agent>`。長い場合は 200 文字で切る。
 
 ### 入口
