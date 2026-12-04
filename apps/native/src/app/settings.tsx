@@ -6,6 +6,7 @@ import { SettingsHeader, SettingsRow } from "../components/SettingsMenu";
 import { StorageUsageRow } from "../components/StorageUsageRow";
 import { installedAppVersion } from "../lib/app-updates";
 import { useColumns } from "../lib/columns-context";
+import { openHelpPage } from "../lib/help";
 import { ipadContentWidth, onIpad } from "../lib/ipad-layout";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -137,6 +138,23 @@ export default function SettingsRoute() {
               title="プッシュ通知"
               description={`${onIpad() ? "この端末" : "このスマホ"}へのお知らせをオン・オフにします`}
               onPress={() => router.push("/push-settings")}
+            />
+            <Text accessibilityRole="header" style={styles.heading}>
+              ヘルプ
+            </Text>
+            <SettingsRow
+              icon="help"
+              title="使い方ガイド"
+              description="機能の使い方とよくある質問"
+              onPress={openHelpPage}
+            />
+            <SettingsRow
+              icon="help"
+              title="はじめの説明をもう一度見る"
+              description="最初に出る説明を、もう一度表示します"
+              onPress={() =>
+                router.push({ pathname: "/welcome", params: { replay: "1" } })
+              }
             />
             <Text accessibilityRole="header" style={styles.heading}>
               外部サービスとの連携

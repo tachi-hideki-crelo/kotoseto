@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   logout: vi.fn(async () => {}),
   profile: null as { onLogout: () => Promise<void> } | null,
   wide: false,
+  openHelpPage: vi.fn(),
 }));
 vi.mock("expo-router", () => ({
   router: state.router,
@@ -77,6 +78,9 @@ vi.mock("../apps/native/src/lib/columns-context", () => ({
 vi.mock("../apps/native/src/lib/api", () => ({
   errorMessage: (cause: unknown) =>
     cause instanceof Error ? cause.message : "通信できませんでした",
+}));
+vi.mock("../apps/native/src/lib/help", () => ({
+  openHelpPage: state.openHelpPage,
 }));
 vi.mock("../apps/native/src/lib/app-updates", () => ({
   installedAppVersion: async () => ({ version: "0.1.24", versionCode: 25 }),
@@ -160,6 +164,18 @@ describe("native settings and my page navigation", () => {
     expect(html).not.toContain("プロフィールを保存");
     expect(state.buttons.has("ログアウト")).toBe(false);
     expect(html).not.toContain("広い画面のカラム数");
+  });
+  it("opens the usage guide and the welcome guide from the help section", () => {
+    const html = render(SettingsRoute);
+    expect(html).toContain("ヘルプ");
+    expect(html).toContain("機能の使い方とよくある質問");
+    state.buttons.get("使い方ガイド")?.onPress();
+    expect(state.openHelpPage).toHaveBeenCalledOnce();
+    state.buttons.get("はじめの説明をもう一度見る")?.onPress();
+    expect(state.router.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/welcome",
+      params: { replay: "1" },
+    });
   });
   it("shows the attachment storage as an information row that cannot be pressed", () => {
     const html = render(SettingsRoute);

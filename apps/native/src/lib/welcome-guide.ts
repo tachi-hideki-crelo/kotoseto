@@ -1,0 +1,53 @@
+import type { GuideName, LayoutPlatform, Snapshot } from "@taskroom/shared";
+
+// Accounts whose welcome guide was opened or closed during this app session,
+// so a refreshed snapshot (or the home screen remounting) never opens it
+// again before the server has recorded it.
+const handled = new Set<string>();
+
+export function markWelcomeDismissed(userId: string): void {
+  handled.add(userId);
+}
+export function welcomeDismissed(userId: string): boolean {
+  return handled.has(userId);
+}
+
+/**
+ * Whether the home screen opens the welcome guide: only for someone who has
+ * not closed it on mobile, while the app can write (not offline / read-only),
+ * once per session, and not when a widget or notification link opened a
+ * specific screen.
+ */
+export function shouldShowWelcome(input: {
+  snapshot: Snapshot | null;
+  editable: boolean;
+  dismissed: boolean;
+  deepLink: boolean;
+}): boolean {
+  return (
+    input.snapshot?.guides?.welcome === false &&
+    input.editable &&
+    !input.dismissed &&
+    !input.deepLink
+  );
+}
+
+/**
+ * Records that the guide was closed. A failed request is ignored: the guide
+ * may then open again in a later session, which is the correct outcome while
+ * the server has no record. Reopening from the settings records nothing.
+ */
+export async function finishWelcome(input: {
+  userId: string;
+  replay: boolean;
+  dismiss: (input: {
+    guide: GuideName;
+    platform: LayoutPlatform;
+  }) => Promise<unknown>;
+  refresh: () => Promise<unknown>;
+}): Promise<void> {
+  if (input.replay) return;
+  markWelcomeDismissed(input.userId);
+  await input.dismiss({ guide: "welcome", platform: "mobile" }).catch(() => {});
+  await input.refresh();
+}

@@ -33,6 +33,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AuthPanel } from "../components/AuthPanel";
 import { BottomNavigation } from "../components/BottomNavigation";
 import { CompletedTaskHistory } from "../components/CompletedTaskHistory";
+import { FirstProjectPrompt } from "../components/FirstProjectPrompt";
 import { InvitationNotice } from "../components/InvitationNotice";
 import {
   DragHandle,
@@ -71,6 +72,11 @@ import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useKeyboardVisible } from "../lib/use-keyboard-visible";
 import { useScrollHeader } from "../lib/use-scroll-header";
+import {
+  markWelcomeDismissed,
+  shouldShowWelcome,
+  welcomeDismissed,
+} from "../lib/welcome-guide";
 import { fetchWidgetMonth } from "../lib/widget-calendar-api";
 import { useWorkspace } from "../lib/workspace";
 
@@ -162,6 +168,26 @@ function HomeScreen() {
       return () => setFocused(false);
     }, []),
   );
+  // A new account sees the welcome guide once, on the plain home screen (not
+  // under a widget or notification link) while the app can write.
+  const deepLink = Boolean(
+    params.mode || params.widget || params.message || params.note,
+  );
+  useEffect(() => {
+    const userId = workspace.userId;
+    if (!userId || !focused) return;
+    if (
+      !shouldShowWelcome({
+        snapshot: serverSnapshot,
+        editable: workspace.editable,
+        dismissed: welcomeDismissed(userId),
+        deepLink,
+      })
+    )
+      return;
+    markWelcomeDismissed(userId);
+    router.push("/welcome");
+  }, [serverSnapshot, workspace.editable, workspace.userId, focused, deepLink]);
   const [chatMessageTarget, setChatMessageTarget] = useState<{
     projectId: string;
     messageId: string;
@@ -187,6 +213,11 @@ function HomeScreen() {
   }, [snapshot, selectedProject]);
   const visibleProject =
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
+  // With no project yet, the home page asks for the first one instead of
+  // showing empty cards (offline it keeps the read-only page).
+  const noProjects = Boolean(
+    snapshot && !snapshot.projects.length && workspace.editable,
+  );
   const conversationOpen = mode === "chat" && Boolean(visibleProject);
   const showScrollHeader = scrollHeader.show;
   // The header is laid over the list, which keeps this much room above it.
@@ -839,7 +870,8 @@ function HomeScreen() {
                 <Text style={styles.muted}>ウィジェットと同じ条件のタスク</Text>
               </View>
             )}
-            {mode === "page" && (
+            {mode === "page" && noProjects && <FirstProjectPrompt />}
+            {mode === "page" && !noProjects && (
               <>
                 <View style={styles.pageHeading}>
                   <Text style={styles.sectionTitle}>タスクの概要</Text>
@@ -913,7 +945,7 @@ function HomeScreen() {
                 </View>
               </>
             )}
-            {mode === "page" && (
+            {mode === "page" && !noProjects && (
               <>
                 <View style={styles.pageHeading}>
                   <Text style={styles.sectionTitle}>あなたのページ</Text>
