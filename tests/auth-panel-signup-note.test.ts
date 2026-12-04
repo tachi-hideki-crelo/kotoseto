@@ -68,6 +68,9 @@ vi.mock("../apps/native/src/lib/auth", () => ({
   API_ORIGIN: "https://kotoseto.example.test",
   authClient: {},
 }));
+vi.mock("../apps/native/src/lib/contact", () => ({
+  openContactForm: vi.fn(async () => {}),
+}));
 vi.mock("../apps/native/src/lib/ipad-layout", () => ({
   ipadContentWidth: () => ({}),
 }));
