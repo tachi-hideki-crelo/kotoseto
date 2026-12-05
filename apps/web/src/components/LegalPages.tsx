@@ -1,4 +1,6 @@
+import { CONTACT_EMAIL } from "@taskroom/shared";
 import { type ReactNode, useEffect } from "react";
+import { webContactUrl } from "../lib/contact";
 
 // Public pages that must open without signing in (store listings and the
 // Google OAuth consent screen link to them).
@@ -33,6 +35,7 @@ function LegalPage({
         <nav className="legal-links" aria-label="規約とポリシー">
           <a href="/privacy">プライバシーポリシー</a>
           <a href="/terms">利用規約</a>
+          <a href="/support">サポート</a>
         </nav>
       </article>
     </main>
@@ -53,7 +56,7 @@ export function PrivacyPolicy() {
         <br />
         所在地：請求があった場合に、遅滞なく開示します。
         <br />
-        連絡先：info@crelo.dev
+        連絡先：{CONTACT_EMAIL}
       </p>
 
       <h2>2. 取得する情報</h2>
@@ -211,6 +214,12 @@ export function PrivacyPolicy() {
         <li>Google LLC（米国）：Google でのログイン、Google カレンダー連携</li>
         <li>Apple Inc.（米国）：Sign in with Apple（Apple でのサインイン）</li>
         <li>
+          Google LLC（米国）：お問い合わせの受け付け。Google
+          フォームでお問い合わせを受け付けます。送られる内容（種類、内容、返信先のメールアドレス、利用環境（端末の
+          OS とアプリの版、または Web ブラウザーの情報））は、運営者の Google
+          アカウントに保存します。
+        </li>
+        <li>
           Expo（650 Industries, Inc.、米国）、Apple Inc.（米国）、Google
           LLC（米国）：スマートフォンへのプッシュ通知の配信
         </li>
@@ -286,7 +295,10 @@ export function PrivacyPolicy() {
 
       <h2 id="contact">10. お問い合わせ窓口</h2>
       <p>
-        <a href="mailto:info@crelo.dev">info@crelo.dev</a>
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        <br />
+        お問い合わせフォームは<a href="/support">サポート</a>
+        のページから開けます。
       </p>
 
       <h2>11. 改定</h2>
@@ -297,8 +309,52 @@ export function PrivacyPolicy() {
       <p className="legal-date">
         制定日：2026年10月31日
         <br />
-        2026年11月10日改定
+        2026年12月5日改定
       </p>
+    </LegalPage>
+  );
+}
+
+export function SupportPage() {
+  return (
+    <LegalPage title="サポート">
+      <p>
+        コトセトの不具合の報告、ご要望、そのほかのお問い合わせを受け付けています。
+      </p>
+
+      <h2>お問い合わせ</h2>
+      <p>
+        お問い合わせは、Google
+        フォームで受け付けています。種類（不具合の報告・ご要望・その他）と内容、返信先のメールアドレスを入力して送ってください。返信はメールでお送りします。
+      </p>
+      <p>
+        <a href={webContactUrl()} target="_blank" rel="noreferrer">
+          お問い合わせフォームを開く
+        </a>
+      </p>
+      <p>
+        アプリからは、「設定」の「お問い合わせ」か、ログイン画面の「お問い合わせ」から開けます。
+      </p>
+
+      <h2>フォームが使えない場合</h2>
+      <p>
+        次のメールアドレスへご連絡ください。
+        <br />
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+      </p>
+
+      <h2>関連するページ</h2>
+      <ul>
+        <li>
+          <a href="/terms">利用規約</a>
+        </li>
+        <li>
+          <a href="/privacy">プライバシーポリシー</a>
+        </li>
+        <li>
+          <a href="/account-deletion">アカウントの削除（退会）</a>
+        </li>
+      </ul>
     </LegalPage>
   );
 }

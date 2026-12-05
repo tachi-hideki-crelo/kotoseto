@@ -11,7 +11,11 @@ import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import App from "./App";
 import AccountDeletionInfo from "./components/AccountDeletionInfo";
-import { PrivacyPolicy, TermsOfUse } from "./components/LegalPages";
+import {
+  PrivacyPolicy,
+  SupportPage,
+  TermsOfUse,
+} from "./components/LegalPages";
 import UpdateNotice from "./components/UpdateNotice";
 import "./index.css";
 
@@ -44,6 +48,11 @@ const termsRoute = createRoute({
   path: "/terms",
   component: TermsOfUse,
 });
+const supportRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/support",
+  component: SupportPage,
+});
 const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
@@ -51,6 +60,7 @@ const router = createRouter({
     accountDeletionRoute,
     privacyRoute,
     termsRoute,
+    supportRoute,
   ]),
 });
 declare module "@tanstack/react-router" {

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
+import { webContactUrl } from "../lib/contact";
 import BlockedUsersSettings from "./BlockedUsersSettings";
 import { Button, Field, Modal } from "./common";
 import GoogleCalendarSettings from "./GoogleCalendarSettings";
@@ -146,6 +147,9 @@ export default function SettingsDialog({
               </a>
               <a href="/privacy" target="_blank" rel="noreferrer">
                 プライバシーポリシー
+              </a>
+              <a href={webContactUrl()} target="_blank" rel="noreferrer">
+                お問い合わせ
               </a>
             </p>
           </div>

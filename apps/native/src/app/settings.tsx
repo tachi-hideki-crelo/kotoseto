@@ -6,6 +6,7 @@ import { SettingsHeader, SettingsRow } from "../components/SettingsMenu";
 import { StorageUsageRow } from "../components/StorageUsageRow";
 import { installedAppVersion } from "../lib/app-updates";
 import { useColumns } from "../lib/columns-context";
+import { openContactForm } from "../lib/contact";
 import { ipadContentWidth, onIpad } from "../lib/ipad-layout";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -150,6 +151,12 @@ export default function SettingsRoute() {
           </>
         )}
         <Text style={styles.heading}>アプリについて</Text>
+        <SettingsRow
+          icon="summary"
+          title="お問い合わせ"
+          description="不具合の報告やご要望をフォームで送ります"
+          onPress={() => void openContactForm()}
+        />
         <Text accessibilityLabel="現在のバージョン" style={styles.hint}>
           バージョン {version ?? "確認中…"}
         </Text>

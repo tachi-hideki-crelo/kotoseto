@@ -136,7 +136,7 @@ test("the privacy policy covers Sign in with Apple and its revision date", async
       "Google と Apple から受け取るアクセス用と更新用のトークンは暗号化して保存します",
     ),
   ).toBeVisible();
-  await expect(page.getByText("2026年11月10日改定")).toBeVisible();
+  await expect(page.getByText("2026年12月5日改定")).toBeVisible();
 });
 
 test("the login screen states the consent with both links", async ({
