@@ -1,6 +1,6 @@
 import { type ComponentType, createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   screenOptions: [] as Record<string, unknown>[],
@@ -47,6 +47,10 @@ const { AppThemeProvider } = await import("../apps/native/src/lib/theme");
 const { default: WelcomeRoute } = await vi.importActual<{
   default: ComponentType;
 }>("../apps/native/src/app/welcome");
+
+beforeEach(() => {
+  state.screenOptions.length = 0;
+});
 
 // iOS 26 lets a right swipe anywhere on a stack screen go back. On the guide
 // that swipe is meant to page back a card, and going back closes the guide for
