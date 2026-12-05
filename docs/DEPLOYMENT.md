@@ -13,7 +13,7 @@
 ```sh
 bunx wrangler login
 bunx wrangler whoami
-bunx wrangler d1 create taskroom
+CLOUDFLARE_ACCOUNT_ID=<対象アカウントID> bunx wrangler d1 create taskroom --location apac
 CLOUDFLARE_ACCOUNT_ID=<対象アカウントID> bunx wrangler r2 bucket create taskroom-files
 CLOUDFLARE_ACCOUNT_ID=<対象アカウントID> bunx wrangler r2 bucket create taskroom-backups
 ```
@@ -152,7 +152,7 @@ bun run lint
 bun run check-types
 bun run test
 bun run test:e2e
-bun run db:migrate:remote
+(cd apps/server && CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 migrations apply taskroom --remote)
 bun run deploy
 ```
 
@@ -166,7 +166,7 @@ bun run deploy
 
 `ci:build` は本番設定チェック、Lint、型検査、Worker/Webのビルド、統合テストを通します。失敗時は公開しません。ブラウザE2EはGitHub Actionsには含めず、Codexからpushする前にローカルで `bun run test:e2e` を実行します。
 
-Workerに登録済みのGoogle OAuth・Better Auth・バックアップ用Secretは実行時に参照します。値をGitHubへ複製しません。D1マイグレーションは自動実行しません。スキーマ変更を含むコミットは、本番DBをバックアップし、`bun run db:migrate:remote` の結果を確認してから `main` へ反映してください。push後はActionsの成功、対象Worker名とアカウント、`/api/health` とログイン・主要画面を確認します。Preview環境はまだ作らず、別のD1/R2を用意するまで本番以外のブランチは公開しません。
+Workerに登録済みのGoogle OAuth・Better Auth・バックアップ用Secretは実行時に参照します。値をGitHubへ複製しません。D1マイグレーションは自動実行しません。スキーマ変更を含むコミットは、本番DBをバックアップし、`apps/server` で `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 migrations apply taskroom --remote` を実行して結果を確認してから（環境変数が要る理由は `docs/OPERATIONS.md` の手動退避手順の節） `main` へ反映してください。push後はActionsの成功、対象Worker名とアカウント、`/api/health` とログイン・主要画面を確認します。Preview環境はまだ作らず、別のD1/R2を用意するまで本番以外のブランチは公開しません。
 
 ## 5. 公開後の必須確認
 

@@ -92,11 +92,11 @@ App StoreとGoogle Playの審査担当者は確認メールを受け取れない
 
 - **はじめの説明**: ログインした直後に、カード4枚（ようこそ／プロジェクト／タスクとビュー／チャットとメモ）を1回だけ出します。Web（PC）とアプリ（スマホ）で別に数え、閉じたことを D1 の `user_guides`（`user_id`・`platform`（`web`／`mobile`）・`guide`（今は `welcome` だけ）・`seen_at`）に記録します。機種変更やアプリの入れ直しでは、もう一度出ません。設定の「ヘルプ」→「はじめの説明をもう一度見る」から、いつでも見られます（このときは記録を変えません）。文は `packages/shared/src/guide.ts`。
 - **ヘルプのページ**: `https://kotoseto.com/help`（ログイン不要）。Web とアプリの設定の「使い方ガイド」から開きます。文は `apps/web/src/components/HelpPage.tsx` にあり、直してもアプリの配布は要りません（Web の公開だけで変わります）。画面の文言（ボタンの名前など）を変えたときは、ここも合わせて直します。Apple でのログインを有効にしたら（`appleReady`）、「登録とログイン」に Apple を加えます。
-- **マイグレーション `0028_user_guides.sql`**: 表を作り、その時点でいる全員を「見た」扱いにします（すでに使っている人には、説明を自動では出しません）。`main` へのマージで Worker が自動で公開されるので、**マージより前に**、本番 DB のバックアップを取ってから `bun run db:migrate:remote` で当てます。表が無いまま新しい Worker が動くと、スナップショットは失敗せず説明が出ないだけですが、**退会が失敗し**、説明を閉じた記録も残りません（どちらも `0028` を当てると直ります）。
+- **マイグレーション `0028_user_guides.sql`**: 表を作り、その時点でいる全員を「見た」扱いにします（すでに使っている人には、説明を自動では出しません）。`main` へのマージで Worker が自動で公開されるので、**マージより前に**、本番 DB のバックアップを取ってから、`apps/server` で `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 migrations apply taskroom --remote` で当てます（2026-12-05 に本番へ適用済み）。表が無いまま新しい Worker が動くと、スナップショットは失敗せず説明が出ないだけですが、**退会が失敗し**、説明を閉じた記録も残りません（どちらも `0028` を当てると直ります）。
 - **審査用のアカウントに説明を見せる**（2026-12-05 に持ち主が決定）: `0028` を当てたあとに、審査用のアカウントの記録だけを消します。`<審査用のアドレス>` は `REVIEW_ACCOUNT_EMAIL` に登録したアドレスに置き換えます。`apps/server` で実行します。審査のたびに見せ直したいときも、同じコマンドで消し直せます。まだ審査用のアカウントを作っていないときは不要です（`0028` のあとに作れば、記録が無いので説明が出ます）。
 
   ```bash
-  bunx wrangler d1 execute taskroom --remote --command "DELETE FROM user_guides WHERE guide='welcome' AND user_id=(SELECT id FROM user WHERE lower(email)=lower('<審査用のアドレス>'))"
+  CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "DELETE FROM user_guides WHERE guide='welcome' AND user_id=(SELECT id FROM user WHERE lower(email)=lower('<審査用のアドレス>'))"
   ```
 
 ## 同期・競合・障害
@@ -201,10 +201,10 @@ D1のTime Travelは常時有効で、Workers Freeでは直近7日、Workers Paid
 専用アカウントへの `wrangler whoami` の確認後、`apps/server` で次の読み取り専用コマンドにより、対象DBと復元地点を確認します。日時はタイムゾーン付きで指定します。確認時点のブックマークも安全な場所へ控えます。
 
 ```sh
-bunx wrangler d1 info taskroom
-bunx wrangler d1 time-travel info taskroom
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 info taskroom
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 time-travel info taskroom
 # 希望する日時へ置き換える。ここでは復元を実行しない
-bunx wrangler d1 time-travel info taskroom --timestamp="2026-10-09T03:00:00+09:00"
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 time-travel info taskroom --timestamp="2026-10-09T03:00:00+09:00"
 ```
 
 Time Travelでの復元はDB全体を上書きし、復元時点以降の変更も戻します。実行前に対象日時・影響範囲を確認し、アプリへの書き込みを停止します。現在のブックマークと、可能なら現在のSQLを退避してから復元します。復元後にタスク・チャット・参加権限を検証し、書き込みを再開します。特定の行だけを取り戻す場合や別DBへの復元には、下記のSQLコピーを利用します。本番DBを巻き戻す操作は通常の検証では行いません。
@@ -237,7 +237,7 @@ D1のエクスポート中は他のDBリクエストがブロックされます�
 
 2026-09-30の確認はログイン期限切れで未実施でした。2026-10-09には401の継続と、手動保存した `daily/2026-09-27.sql` 1件だけの状態を確認しました。この認証不備は上記2026-10-10に解消しました。R2のキーはUTC日付なので、2026-10-10 02:05 JSTの保存キーは `daily/2026-10-09.sql` です。履歴の詳細は `docs/STATUS.md` を参照し、きねや用アカウントにはアクセスしないでください。
 
-CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。この環境変数はログイン先を切り替えるものではありません。**どのD1/R2コマンドより先に `bunx wrangler whoami` を実行し、コトセト専用アカウントID `3190db9afa5dd4f904afce396da579d8` に認証されていることを確認してください。** 2026-09-28時点のこのMacのWrangler既定ログインは別アカウントを指しており、そのままでは以下のコマンドを実行できません。D1 CLIは逆にこの環境変数を付けると認証エラー7403になったため、設定ファイルの `account_id` を使い、出力の対象DB IDを必ず確認します。
+CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。この環境変数はログイン先を切り替えるものではありません。**どのD1/R2コマンドより先に `bunx wrangler whoami` を実行し、コトセト専用アカウントID `3190db9afa5dd4f904afce396da579d8` に認証されていることを確認してください。** 2026-09-28時点のこのMacのWrangler既定ログインは別アカウントを指しており、そのままでは以下のコマンドを実行できません。D1 CLIは、2026-09-28 にはこの環境変数を付けると認証エラー7403になりました。2026-12-05 には逆に、付けないと `d1 migrations list` が「アカウントが複数あって選べない」で失敗し、付けると `d1 migrations list`・`d1 migrations apply`・`d1 execute`・`d1 export` が動きました（このMacのログインが複数のアカウントにまたがるようになったため）。D1でも同じ環境変数を明示し、出力の対象DB ID（`d3cbf823-65d1-4cff-93aa-b780202774cf`）を必ず確認します。そのため `bun run db:migrate:remote` は使わず、`apps/server` で環境変数を付けた `wrangler d1 migrations apply taskroom --remote` を実行します。`bun run moderation` は、2026-12-05 に環境変数なしで `list` が動くことを確かめました。`wrangler tail`・`wrangler secret put` など、ほかのコマンドが「アカウントが複数あって選べない」で止まったときも、同じ環境変数を付けて実行します。
 
 重要なDB変更前や、週次コピーが失敗している場合の手動退避手順です。`apps/server` で各コマンドの成功を確認してから次へ進み、エクスポート先として表示されるD1 IDが設定値と一致することを確認します。取得確認後にローカルSQLを削除します。
 
@@ -246,7 +246,7 @@ bunx wrangler whoami  # 専用アカウントIDを確認。異なる場合はこ
 umask 077
 mkdir -p .wrangler/backups
 backup_day=$(date -u +%F)
-bunx wrangler d1 export taskroom --remote --skip-confirmation --output ".wrangler/backups/$backup_day.sql"
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 export taskroom --remote --skip-confirmation --output ".wrangler/backups/$backup_day.sql"
 CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object put "taskroom-backups/daily/$backup_day.sql" --remote --file ".wrangler/backups/$backup_day.sql" --content-type application/sql
 CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object get "taskroom-backups/daily/$backup_day.sql" --remote --file /dev/null
 rm ".wrangler/backups/$backup_day.sql"
@@ -261,9 +261,10 @@ rm ".wrangler/backups/$backup_day.sql"
 bunx wrangler whoami  # 専用アカウントIDを確認。異なる場合はここで停止
 mkdir -p .wrangler/backups
 CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object get taskroom-backups/daily/YYYY-MM-DD.sql --remote --file .wrangler/backups/restore.sql
-bunx wrangler d1 create taskroom-restored
-bunx wrangler d1 execute taskroom-restored --remote --file .wrangler/backups/restore.sql
-bunx wrangler d1 execute taskroom-restored --remote --command 'PRAGMA foreign_key_check;'
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 create taskroom-restored --location apac
+# ここで止め、「データの保存地域」の節と同じ方法で running_in_region が APAC であることを確かめてから次へ進む
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom-restored --remote --file .wrangler/backups/restore.sql
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom-restored --remote --command 'PRAGMA foreign_key_check;'
 ```
 
 この段階では稼働中のDBは変更しません。次を確認してから、WranglerのD1 bindingと `D1_DATABASE_ID` を復元先へ変更し、検証・公開します。
@@ -293,7 +294,7 @@ CloudflareダッシュボードでWorker CPU時間・エラー・リクエスト
   VALUES ('<host-user-id>', 10737418240, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   ON CONFLICT(user_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at;
   ```
-  実行は `bunx wrangler d1 execute taskroom --remote --command "..."` で行い、実行前に対象のホストと値を確認します。上限を使用量より小さくしても既存の添付は消えず、新しいアップロードだけが止まります。
+  実行は `apps/server` で `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "..."` で行い、実行前に対象のホストと値を確認します。上限を使用量より小さくしても既存の添付は消えず、新しいアップロードだけが止まります。
 - **ホストが決まっていないプロジェクト:** 管理者が複数いたなどでマイグレーションがホストを決められなかった古いプロジェクトには、添付を追加できません（「このプロジェクトはホストが決まっていないため、添付を追加できません」と出ます）。`SELECT user_id FROM project_members WHERE project_id='<project-id>' AND role='admin'` で管理者を確かめ、ホストにする人を決めてから `UPDATE projects SET host_id='<user-id>' WHERE id='<project-id>'` を実行します。ホストは「プロジェクトの設定」のメンバー一覧から譲れます（下の「退会とホストの譲渡」）。
 - **アプリ全体の上限 `STORAGE_TOTAL_LIMIT_BYTES`:** Worker の環境変数で、添付とアイコンを合わせたサービス全体の上限（バイト）です。未設定、または正の整数でない値のときは、既定の100GiB（107374182400バイト）です。この上限に達すると、ホストの上限に余裕があってもアップロードできなくなり、利用者には「現在アップロードを受け付けられません。時間をおいてお試しください」と出ます。
 - **ログ `storage_total_limit`:** アプリ全体の上限でアップロードを断ったときに、Worker のログへ `{"event":"storage_total_limit"}` が出ます。出たら、R2の実際の容量を確認し、足りるなら `STORAGE_TOTAL_LIMIT_BYTES` を上げて再デプロイします。このログは、ホストごとの上限で断ったときには出ません（その場合は利用者に上限の案内が出ます）。
