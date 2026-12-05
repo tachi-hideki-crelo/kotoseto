@@ -7,7 +7,7 @@
     "build": "wrangler deploy --dry-run --outdir dist",
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply taskroom-local --local --config wrangler.dev.jsonc",
-    "db:seed:local": "wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --file ../../scripts/seed.sql && wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --file ../../scripts/seed-hosts.sql",
+    "db:seed:local": "wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --file ../../scripts/seed.sql && wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --file ../../scripts/seed-hosts.sql && wrangler d1 execute taskroom-local --local --config wrangler.dev.jsonc --file ../../scripts/seed-guides.sql",
     "db:migrate:remote": "wrangler d1 migrations apply taskroom --remote"
   },
   "dependencies": {

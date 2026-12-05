@@ -46,6 +46,8 @@ export const DEV_USER_IDS = [
   "demo-outsider",
   "demo-newcomer",
   "demo-leaver",
+  "demo-first",
+  "demo-invitee",
 ];
 export function isLocal(request: Request, env: Env) {
   return (

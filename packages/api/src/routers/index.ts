@@ -4,6 +4,7 @@ import {
   calendarSettingsSchema,
   completedTaskVisibilitySchema,
   dateOnlySchema,
+  guideNameSchema,
   idSchema,
   layoutPlatformSchema,
   layoutSaveSchema,
@@ -48,6 +49,7 @@ import {
   restartCalendarCreation,
   saveCalendarSettings,
 } from "../google-calendar";
+import { dismissGuide } from "../guides";
 import { protectedProcedure as p, runService } from "../index";
 import {
   pushRegistrationSchema,
@@ -890,6 +892,17 @@ export const appRouter = {
             })),
           );
         }),
+      ),
+  },
+  guide: {
+    dismiss: p
+      .input(
+        z.object({ guide: guideNameSchema, platform: layoutPlatformSchema }),
+      )
+      .handler(({ context, input }) =>
+        runService("guide.dismiss", context, () =>
+          dismissGuide(context, input),
+        ),
       ),
   },
   layout: {

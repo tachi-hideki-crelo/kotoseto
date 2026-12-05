@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import App from "./App";
 import AccountDeletionInfo from "./components/AccountDeletionInfo";
+import { HelpPage } from "./components/HelpPage";
 import {
   PrivacyPolicy,
   SupportPage,
@@ -48,6 +49,11 @@ const termsRoute = createRoute({
   path: "/terms",
   component: TermsOfUse,
 });
+const helpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/help",
+  component: HelpPage,
+});
 const supportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/support",
@@ -60,6 +66,7 @@ const router = createRouter({
     accountDeletionRoute,
     privacyRoute,
     termsRoute,
+    helpRoute,
     supportRoute,
   ]),
 });
