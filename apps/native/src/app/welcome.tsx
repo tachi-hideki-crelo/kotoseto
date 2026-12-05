@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -14,6 +14,8 @@ import { useWorkspace } from "../lib/workspace";
 // The welcome guide as a screen of its own. The home screen opens it once for
 // a new account; the settings reopen it with replay=1. Leaving it any way
 // (its buttons, Android back, the iOS back swipe) counts as closing it.
+// iOS 26 would also go back on a right swipe anywhere on the screen, which
+// is the guide's own swipe to the previous card: only the edge swipe stays.
 export default function WelcomeRoute() {
   const { styles } = useThemedStyles(createStyles);
   const { data, userId, refresh } = useWorkspace();
@@ -44,6 +46,7 @@ export default function WelcomeRoute() {
   }
   return (
     <SafeAreaView style={styles.page}>
+      <Stack.Screen options={{ fullScreenGestureEnabled: false }} />
       <WelcomeGuideScreen
         hasProjects={(data?.projects.length ?? 0) > 0}
         onClose={close}
