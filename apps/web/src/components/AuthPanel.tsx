@@ -7,6 +7,7 @@ import {
   withoutOAuthError,
 } from "../lib/auth-callback";
 import { clearCache } from "../lib/cache";
+import { webContactUrl } from "../lib/contact";
 import { Button } from "./common";
 import { Turnstile } from "./Turnstile";
 
@@ -442,6 +443,13 @@ export function AuthPanel({
           プライバシーポリシー
         </a>
         に同意したことになります。
+      </small>
+      <small className="legal-consent">
+        お困りのときは
+        <a href={webContactUrl()} target="_blank" rel="noreferrer">
+          お問い合わせ
+        </a>
+        からご連絡ください。
       </small>
     </div>
   );

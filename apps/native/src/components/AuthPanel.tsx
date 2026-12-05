@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API_ORIGIN, authClient } from "../lib/auth";
+import { openContactForm } from "../lib/contact";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import {
   useKeyboardSafeEdges,
@@ -617,6 +618,17 @@ export function AuthPanel() {
                 に同意したことになります。
               </Text>
             )}
+            <Text style={styles.note}>
+              お困りのときは
+              <Text
+                accessibilityRole="link"
+                style={styles.linkText}
+                onPress={() => void openContactForm()}
+              >
+                お問い合わせ
+              </Text>
+              からご連絡ください。
+            </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

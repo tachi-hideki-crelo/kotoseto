@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   digest: vi.fn(async (_algorithm: string, raw: string) => `sha256(${raw})`),
   presses: [] as Press[],
   openURL: vi.fn(async (_url: string) => true),
+  openContactForm: vi.fn(async () => {}),
   social: vi.fn(async (_input: unknown) => ({ error: null })),
   fetch: vi.fn(async () => ({ data: { required: false } })),
   os: "ios",
@@ -185,6 +186,9 @@ vi.mock("../apps/native/src/lib/auth", () => ({
   API_ORIGIN: "https://kotoseto.example.test",
   authClient: { signIn: { social: state.social }, $fetch: state.fetch },
 }));
+vi.mock("../apps/native/src/lib/contact", () => ({
+  openContactForm: state.openContactForm,
+}));
 vi.mock("../apps/native/src/lib/ipad-layout", () => ({
   ipadContentWidth: () => ({}),
 }));
@@ -256,6 +260,16 @@ describe("native login screen consent sentence", () => {
     expect(state.openURL).toHaveBeenNthCalledWith(1, `${ORIGIN}/terms`);
     expect(state.openURL).toHaveBeenNthCalledWith(2, `${ORIGIN}/privacy`);
   });
+  it("links to the contact form, also during the code entry", async () => {
+    for (const mode of ["login", "confirm"] as const) {
+      state.openContactForm.mockClear();
+      await render(mode);
+      const contact = link("お問い合わせ");
+      expect(contact?.role).toBe("link");
+      contact?.onPress();
+      expect(state.openContactForm).toHaveBeenCalledTimes(1);
+    }
+  });
   it("does not crash the screen when the browser cannot be opened", async () => {
     await render();
     state.openURL.mockRejectedValueOnce(new Error("no browser"));
@@ -317,7 +331,7 @@ describe("native Google sign-in refusals", () => {
 // The Android screen as it was before Sign in with Apple existed (captured at
 // main 482035c with Google and email ready, password toggle included).
 const ANDROID_BEFORE_APPLE =
-  "<div><div><div><div><span>コトセト</span><span>チームの仕事を、ひとつの場所に。</span><div><span>G　Googleでログイン</span></div><div><div><span>ログイン</span></div><div><span>新規登録</span></div></div><span>メールアドレス</span><span>パスワード</span><div><div><span>表示</span></div></div><div><span>メールアドレスでログイン</span></div><div><span>パスワードを忘れた方</span></div><span>はじめての方は「新規登録」から登録できます。</span><span>登録すると、<span>利用規約</span>と<span>プライバシーポリシー</span>に同意したことになります。</span></div></div></div></div>";
+  "<div><div><div><div><span>コトセト</span><span>チームの仕事を、ひとつの場所に。</span><div><span>G　Googleでログイン</span></div><div><div><span>ログイン</span></div><div><span>新規登録</span></div></div><span>メールアドレス</span><span>パスワード</span><div><div><span>表示</span></div></div><div><span>メールアドレスでログイン</span></div><div><span>パスワードを忘れた方</span></div><span>はじめての方は「新規登録」から登録できます。</span><span>登録すると、<span>利用規約</span>と<span>プライバシーポリシー</span>に同意したことになります。</span><span>お困りのときは<span>お問い合わせ</span>からご連絡ください。</span></div></div></div></div>";
 const APPLE_NOTE =
   "Apple でメールアドレスを非公開にすると、ほかの方法で登録したアカウントとは別のアカウントになります。";
 const READY = { googleReady: true, emailReady: true, appleReady: true };
