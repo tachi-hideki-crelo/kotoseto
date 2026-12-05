@@ -237,7 +237,7 @@ D1のエクスポート中は他のDBリクエストがブロックされます�
 
 2026-09-30の確認はログイン期限切れで未実施でした。2026-10-09には401の継続と、手動保存した `daily/2026-09-27.sql` 1件だけの状態を確認しました。この認証不備は上記2026-10-10に解消しました。R2のキーはUTC日付なので、2026-10-10 02:05 JSTの保存キーは `daily/2026-10-09.sql` です。履歴の詳細は `docs/STATUS.md` を参照し、きねや用アカウントにはアクセスしないでください。
 
-CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。この環境変数はログイン先を切り替えるものではありません。**どのD1/R2コマンドより先に `bunx wrangler whoami` を実行し、コトセト専用アカウントID `3190db9afa5dd4f904afce396da579d8` に認証されていることを確認してください。** 2026-09-28時点のこのMacのWrangler既定ログインは別アカウントを指しており、そのままでは以下のコマンドを実行できません。D1 CLIは、2026-09-28 にはこの環境変数を付けると認証エラー7403になりました。2026-12-05 には逆に、付けないと `d1 migrations list` が「アカウントが複数あって選べない」で失敗し、付けると `d1 migrations list`・`d1 migrations apply`・`d1 execute`・`d1 export` が動きました（このMacのログインが複数のアカウントにまたがるようになったため）。D1でも同じ環境変数を明示し、出力の対象DB ID（`d3cbf823-65d1-4cff-93aa-b780202774cf`）を必ず確認します。そのため `bun run db:migrate:remote` は使わず、`apps/server` で環境変数を付けた `wrangler d1 migrations apply taskroom --remote` を実行します。
+CloudflareのR2 CLIは設定ファイルの `account_id` だけでは別アカウントを選択したため、R2操作時は `CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8` を必ず明示します。この環境変数はログイン先を切り替えるものではありません。**どのD1/R2コマンドより先に `bunx wrangler whoami` を実行し、コトセト専用アカウントID `3190db9afa5dd4f904afce396da579d8` に認証されていることを確認してください。** 2026-09-28時点のこのMacのWrangler既定ログインは別アカウントを指しており、そのままでは以下のコマンドを実行できません。D1 CLIは、2026-09-28 にはこの環境変数を付けると認証エラー7403になりました。2026-12-05 には逆に、付けないと `d1 migrations list` が「アカウントが複数あって選べない」で失敗し、付けると `d1 migrations list`・`d1 migrations apply`・`d1 execute`・`d1 export` が動きました（このMacのログインが複数のアカウントにまたがるようになったため）。D1でも同じ環境変数を明示し、出力の対象DB ID（`d3cbf823-65d1-4cff-93aa-b780202774cf`）を必ず確認します。そのため `bun run db:migrate:remote` は使わず、`apps/server` で環境変数を付けた `wrangler d1 migrations apply taskroom --remote` を実行します。`bun run moderation` は、2026-12-05 に環境変数なしで `list` が動くことを確かめました。`wrangler tail`・`wrangler secret put` など、ほかのコマンドが「アカウントが複数あって選べない」で止まったときも、同じ環境変数を付けて実行します。
 
 重要なDB変更前や、週次コピーが失敗している場合の手動退避手順です。`apps/server` で各コマンドの成功を確認してから次へ進み、エクスポート先として表示されるD1 IDが設定値と一致することを確認します。取得確認後にローカルSQLを削除します。
 
@@ -261,7 +261,8 @@ rm ".wrangler/backups/$backup_day.sql"
 bunx wrangler whoami  # 専用アカウントIDを確認。異なる場合はここで停止
 mkdir -p .wrangler/backups
 CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler r2 object get taskroom-backups/daily/YYYY-MM-DD.sql --remote --file .wrangler/backups/restore.sql
-CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 create taskroom-restored
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 create taskroom-restored --location apac
+# ここで止め、「データの保存地域」の節と同じ方法で running_in_region が APAC であることを確かめてから次へ進む
 CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom-restored --remote --file .wrangler/backups/restore.sql
 CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom-restored --remote --command 'PRAGMA foreign_key_check;'
 ```
