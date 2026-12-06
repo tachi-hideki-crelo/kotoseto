@@ -57,8 +57,7 @@ iOSの内部配布にはApple Developer Programと登録端末が必要です。
 Apple IDのパスワードと確認コード、証明書の中身はGitやチャットに書きません。入力はターミナルで持ち主が行います。
 
 1. `brew install fastlane` で fastlane を入れます（`eas build --local` のiOSビルドが使います）。CocoaPodsは上の「iOSシミュレーターで動かす」と同じものを使います。
-2. App Store Connect でアプリを登録します（名前「コトセト」、主言語は日本語、バンドルIDは `dev.crelo.kotoseto`）。名前が使われている場合は、別の名前を決めます。
-3. 証明書を用意します。
+2. 証明書を用意します。
 
    ```sh
    cd apps/native
@@ -66,7 +65,8 @@ Apple IDのパスワードと確認コード、証明書の中身はGitやチャ
    bunx eas-cli@latest credentials --platform ios
    ```
 
-   `production` を選び、Apple IDでログインすると、EASが配布用の証明書、アプリとウィジェットの拡張のプロビジョニングプロファイル、App Groupの登録、通知用のキー（APNs）を作ってEASに保存します。通知はExpoの配信サービスを通して送るので、APNsのキーをEASに登録すればサーバー側の変更は要りません。
+   `production` を選び、Apple IDでログインすると、EASがApple Developerにアプリとウィジェットの拡張のバンドルID（App ID）を登録し、配布用の証明書、プロビジョニングプロファイル、App Groupの登録、通知用のキー（APNs）を作ってEASに保存します。通知はExpoの配信サービスを通して送るので、APNsのキーをEASに登録すればサーバー側の変更は要りません。
+3. App Store Connect でアプリを登録します（名前「コトセト」、主言語は日本語、バンドルIDは `dev.crelo.kotoseto`）。バンドルIDは2.でApple Developerに登録されたものから選ぶので、2.より先には選べません。名前が使われている場合は、別の名前を決めます。
 
 ### ビルドと提出
 
