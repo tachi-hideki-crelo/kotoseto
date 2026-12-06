@@ -16,7 +16,7 @@
     "@taskroom/db": "workspace:*",
     "@orpc/server": "catalog:",
     "better-auth": "catalog:",
-    "hono": "^4.13.7",
+    "hono": "^4.13.23",
     "zod": "catalog:",
     "@taskroom/shared": "workspace:*",
     "effect": "^3.19.0"
