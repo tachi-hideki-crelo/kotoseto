@@ -18,7 +18,7 @@ Web版は専用Cloudflareアカウントの <https://taskroom.crelo1119.workers.
 
 ## ローカル起動
 
-Bun 1.4.2とNode.js 24以降を用意します。GoogleやCloudflareへのログインなしでローカル機能を確認できます。
+Bun 1.4.5とNode.js 24以降を用意します。GoogleやCloudflareへのログインなしでローカル機能を確認できます。
 
 ```sh
 bun install --frozen-lockfile

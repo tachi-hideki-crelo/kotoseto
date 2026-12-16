@@ -6,7 +6,7 @@
   "build": {
     "preview": {
       "distribution": "internal",
-      "bun": "1.4.2",
+      "bun": "1.4.5",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":kotoseto-glance:testReleaseUnitTest :app:assembleRelease"
@@ -14,7 +14,7 @@
     },
     "production": {
       "distribution": "store",
-      "bun": "1.4.2"
+      "bun": "1.4.5"
     }
   }
 }
