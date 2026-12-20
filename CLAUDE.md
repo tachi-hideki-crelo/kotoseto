@@ -18,7 +18,7 @@
      fork と Dependabot の PR は、Claude レビュー無しで進めてよいか、持ち主に確認する。持ち主が認めたことは PR コメントに残す。
 2. **Mac のレビュー**（持ち主の Mac の見回り `~/.claude/scripts/pr-review-watcher.py`。2 組。両方が動くときは並列）
    - **汎用の組（どれか 1 つ）**: ふだんは **Gemini**（Antigravity CLI、Gemini 4 Hydrogen Medium）。Gemini が利用上限などで使えないときは **GPT-6 Sol**（Devin CLI、GPT-6 Sol Medium、Devin Pro の利用枠）、それも使えないときは **Codex**（Codex CLI、GPT-6.1 Terra・medium）がレビューする（3 つのサブスクの利用枠を順に使う）。判定は `<!-- gemini-review-verdict: PASS|FAIL -->`・`<!-- sol-review-verdict: … -->`・`<!-- codex-review-verdict: … -->` のどれか 1 つ。PR を作ったときと、`/local-review` のときにレビューする。
-   - **SWE-2 の組**: **SWE-2**（Devin CLI、無料の SWE-2 Max）。PR を作ったとき、`/local-review` のとき、`/swe2-review` のときにレビューする（1 回 30 分ほど）。判定は `<!-- swe2-review-verdict: PASS|FAIL -->`。
+   - **SWE-2 の組**: **SWE-2.1**（Devin CLI、無料の SWE-2.1 Max。組の名前・依頼コマンド・判定マーカーは `swe2` のままで、この文書の「SWE-2」はこの組を指す）。PR を作ったとき、`/local-review` のとき、`/swe2-review` のときにレビューする（1 回 30 分ほど）。判定は `<!-- swe2-review-verdict: PASS|FAIL -->`。
    - 持ち主の Mac が、開いている PR を 1 分ごとに見回り、PR を作ったときと `/local-review` のときに両方の組を、`/swe2-review` のときに SWE-2 の組だけを、自動でレビューして、PR にコメントする。
    - クラウドのセッションからは実行できない。Mac が閉じている間は付かないので、付くまで待つ。
    - 下書き・fork・Dependabot の PR はレビューしない。下書きを外すと、レビューが付く。
