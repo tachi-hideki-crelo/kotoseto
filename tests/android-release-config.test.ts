@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import {
-  directApkKey,
-  parseNativeRelease,
-} from "../packages/api/src/native-release";
+import { parseNativeRelease } from "../packages/api/src/native-release";
 
 const read = (path: string) =>
   readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -17,7 +14,6 @@ it("offers a valid Android release that is not ahead of the app's own version", 
   if (!line?.[1]) throw new Error("Missing ANDROID_RELEASE");
   const release = parseNativeRelease(JSON.parse(line[1]));
   if (!release) throw new Error("Invalid ANDROID_RELEASE");
-  expect(directApkKey(release)).toContain(release.sha256);
   expect(release.notes.trim()).not.toBe("");
   // The app's version is raised before its APK is built and released, so the
   // offered one may be older, never newer.

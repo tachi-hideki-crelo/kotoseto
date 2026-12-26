@@ -51,6 +51,14 @@ it("finds a change in any one field, and none once it is typed back", () => {
     expect(taskEditValuesChanged(start, { ...start, ...change })).toBe(true);
 });
 
+it("compares a time still being typed by what it would be saved as", () => {
+  const start = { ...taskEditValues(task), dueTime: "09:00" };
+  expect(taskEditValuesChanged(start, { ...start, dueTime: "9" })).toBe(false);
+  expect(taskEditValuesChanged(start, { ...start, dueTime: "10" })).toBe(true);
+  // Not a time: still input that would be lost.
+  expect(taskEditValuesChanged(start, { ...start, dueTime: "99" })).toBe(true);
+});
+
 it("has nothing to lose before the task is loaded", () => {
   expect(taskEditValuesChanged(null, taskEditValues(task))).toBe(false);
 });

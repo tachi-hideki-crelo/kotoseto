@@ -1,5 +1,6 @@
 import type { Task } from "@taskroom/shared";
 import { deadlineInput, deadlineTimeInput } from "./deadline-input";
+import { normalizeTimeInput } from "./time-input";
 
 // What the edit form shows for a task, field by field.
 export function taskEditValues(task: Task) {
@@ -21,16 +22,23 @@ export function taskEditValues(task: Task) {
 }
 export type TaskEditValues = ReturnType<typeof taskEditValues>;
 
+// A time still being typed ("9") counts as what it would be saved as (09:00).
+const comparable = (values: TaskEditValues): TaskEditValues => ({
+  ...values,
+  startTime: normalizeTimeInput(values.startTime) || values.startTime,
+  dueTime: normalizeTimeInput(values.dueTime) || values.dueTime,
+});
+
 // Compared with what the form started with, not with the task as it is now:
 // a change made elsewhere while typing is not this person's input.
 export function taskEditValuesChanged(
   started: TaskEditValues | null,
   now: TaskEditValues,
 ): boolean {
-  return (
-    started !== null &&
-    (Object.keys(started) as (keyof TaskEditValues)[]).some(
-      (key) => started[key] !== now[key],
-    )
+  if (!started) return false;
+  const before = comparable(started);
+  const after = comparable(now);
+  return (Object.keys(before) as (keyof TaskEditValues)[]).some(
+    (key) => before[key] !== after[key],
   );
 }
