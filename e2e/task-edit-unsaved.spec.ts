@@ -3,13 +3,18 @@ import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 
+// Subscriptions are limited to 60 a minute per person. The suite already runs
+// close to that as demo-owner, so more page loads as them would get the
+// subscriptions of a later, unrelated test refused.
+const userId = "demo-member";
+
 function client(): AppRouterClient {
   return createORPCClient(
     new RPCLink({
       url: `${test.info().project.use.baseURL}/api/rpc`,
       fetch: (request, init) => {
         const input = new Request(request, init);
-        input.headers.set("Cookie", "taskroom_dev=demo-owner");
+        input.headers.set("Cookie", `taskroom_dev=${userId}`);
         return fetch(input);
       },
     }),
@@ -26,7 +31,7 @@ async function openTask(page: Page) {
   await page.context().addCookies([
     {
       name: "taskroom_dev",
-      value: "demo-owner",
+      value: userId,
       url: test.info().project.use.baseURL ?? "http://127.0.0.1:8830",
       httpOnly: true,
       sameSite: "Lax",
