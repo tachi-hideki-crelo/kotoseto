@@ -29,6 +29,16 @@ describe("iOS App Store build settings", () => {
     expect(app.ios.config).toEqual({ usesNonExemptEncryption: false });
   });
 
+  // Apps built with the iOS 27 SDK (Xcode 27) do not launch correctly on iOS 27
+  // without the UIKit scene life cycle. SDK 57 needs this opt-in; SDK 58 has it
+  // built in, so remove the plugin option and this test when upgrading.
+  it("opts in to the scene life cycle that the iOS 27 SDK requires", () => {
+    expect(app.plugins).toContainEqual([
+      "expo-build-properties",
+      { ios: { enableSceneSupport: true } },
+    ]);
+  });
+
   it("gives the reasons for the UserDefaults the widgets share through the App Group", () => {
     expect(app.ios.privacyManifests).toEqual({
       NSPrivacyAccessedAPITypes: [

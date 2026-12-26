@@ -38,6 +38,14 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
+        }
+      ],
       "./plugins/withWorkspaceBundleInputs.cjs",
       "./plugins/withWidgetPrivacyManifest.cjs",
       "expo-router",
