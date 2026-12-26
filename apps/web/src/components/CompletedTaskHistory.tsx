@@ -1,6 +1,8 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   COMPLETED_HISTORY_PAGE_SIZE,
+  retentionLabel,
+  retentionNotice,
   type Snapshot,
   type Task,
 } from "@taskroom/shared";
@@ -109,10 +111,12 @@ export default function CompletedTaskHistory({
       <div className="completed-history-header">
         <Archive size={17} />
         <h2>過去のタスク</h2>
-        <small className="completed-history-retention">1年間保存</small>
+        <small className="completed-history-retention">
+          {retentionLabel(snapshot.plan)}
+        </small>
       </div>
       <div className="completed-history-notice">
-        タスク保存期間は完了から1年間です。1年を過ぎたタスクは、古い順にチーム全員の共有データから削除されます。
+        {retentionNotice(snapshot.plan)}
       </div>
       <div className="completed-history-body">
         <form

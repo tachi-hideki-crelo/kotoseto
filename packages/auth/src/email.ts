@@ -46,10 +46,17 @@ export async function codeDigest(secret: string, value: string) {
 // Count reservations, including uncertain delivery, to stay below Resend Free's
 // daily quota. Recipient keys contain a keyed hash rather than an address.
 // Every pool except login also stops at 70 of the shared 90 (the pool caps
-// 30+15+25 for the anonymous-reachable pools and 20 for operator report
-// notices only bound each pool), so at least 20 of the 90 always remain for
-// verified users' login codes, whatever order the other pools fill in.
-export type MailPool = "login" | "signup" | "reset" | "invitation" | "report";
+// 30+15+25 for the anonymous-reachable pools, 20 for operator report notices
+// and 10 for retention notices only bound each pool), so at least 20 of the 90
+// always remain for verified users' login codes, whatever order the other
+// pools fill in.
+export type MailPool =
+  | "login"
+  | "signup"
+  | "reset"
+  | "invitation"
+  | "report"
+  | "retention";
 const POOL_CAPS: Record<MailPool, number | null> = {
   login: null,
   signup: 30,
@@ -58,6 +65,9 @@ const POOL_CAPS: Record<MailPool, number | null> = {
   // Operator notices for user reports; sent to one fixed address, so callers
   // pass perRecipient:false and only the pool and service caps apply.
   report: 20,
+  // Notices to project hosts from the daily maintenance; callers pass
+  // perRecipient:false.
+  retention: 10,
 };
 // Only login may use the last 20 of the shared daily 90.
 const SERVICE_CAP = 90;
@@ -67,6 +77,7 @@ const SERVICE_CEILING: Record<MailPool, number> = {
   reset: SERVICE_CAP - 20,
   invitation: SERVICE_CAP - 20,
   report: SERVICE_CAP - 20,
+  retention: SERVICE_CAP - 20,
 };
 export async function reserveMail(
   env: EmailConfig,

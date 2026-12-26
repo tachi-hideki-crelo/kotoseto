@@ -1,5 +1,12 @@
 import type { WidgetSlot } from "@taskroom/api/mobile";
-import { deadline, idSchema, type Task, tokyoDate } from "@taskroom/shared";
+import {
+  deadline,
+  idSchema,
+  type Plan,
+  type Task,
+  tokyoDate,
+  widgetLimit,
+} from "@taskroom/shared";
 import { z } from "zod";
 
 export const HOME_MODES = [
@@ -34,6 +41,28 @@ export function parseHomeLink(params: Record<string, unknown>) {
   )
     return null;
   return destination.parse(params);
+}
+// The widget a link names. A slot the plan does not cover still carries its
+// saved filters, so opening it would show the tasks the widget hides.
+export function linkedWidget<
+  T extends WidgetSlot & { accessRevoked: boolean; locked?: boolean },
+>(slots: readonly T[], number: number, projects: readonly { id: string }[]): T {
+  const slot = slots.find((item) => item.slot === number);
+  if (slot?.locked) throw new Error("この表示枠は、今のプランでは使えません");
+  if (
+    !slot ||
+    slot.accessRevoked ||
+    (slot.projectId && !projects.some((item) => item.id === slot.projectId))
+  )
+    throw new Error("ウィジェットのアクセス権を確認してください");
+  return slot;
+}
+// The open widget, or null once the plan no longer covers its slot.
+export function usableWidget(
+  config: WidgetSlot | null,
+  plan: Plan | undefined,
+): WidgetSlot | null {
+  return config && config.slot <= widgetLimit(plan) ? config : null;
 }
 export function tasksForWidget(
   tasks: Task[],

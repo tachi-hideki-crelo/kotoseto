@@ -12,6 +12,7 @@ import {
   tokyoDate,
   type ViewConfig,
   viewForScope,
+  viewLimit,
   viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
@@ -61,7 +62,13 @@ import {
 } from "../components/ThreadChat";
 import { api, errorMessage } from "../lib/api";
 import { useColumns } from "../lib/columns-context";
-import { type HomeMode, parseHomeLink, tasksForWidget } from "../lib/home-link";
+import {
+  type HomeMode,
+  linkedWidget,
+  parseHomeLink,
+  tasksForWidget,
+  usableWidget,
+} from "../lib/home-link";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import {
   applyLayoutMove,
@@ -217,6 +224,11 @@ function HomeScreen() {
       setWidgetConfig(null);
     }
   }, [snapshot, selectedProject]);
+  const plan = snapshot?.plan;
+  // Not on every snapshot: a link just opened may be ahead of the plan in it.
+  useEffect(() => {
+    setWidgetConfig((current) => usableWidget(current, plan));
+  }, [plan]);
   const visibleProject =
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
   // With no project yet, the home page asks for the first one instead of
@@ -323,14 +335,11 @@ function HomeScreen() {
           if (!workspace.online)
             throw new Error("接続してウィジェットのタスクを確認してください");
           const data = await api.widgets.read();
-          const slot = data.slots.find((item) => item.slot === target.widget);
-          if (
-            !slot ||
-            slot.accessRevoked ||
-            (slot.projectId &&
-              !snapshot?.projects.some((item) => item.id === slot.projectId))
-          )
-            throw new Error("ウィジェットのアクセス権を確認してください");
+          const slot = linkedWidget(
+            data.slots,
+            target.widget,
+            snapshot?.projects ?? [],
+          );
           config = slot;
           title = slot.title;
         }
@@ -478,7 +487,10 @@ function HomeScreen() {
       }
     }
     setSelectedProject(item.projectId);
-    if (item.kind !== "host") setMode("chat");
+    if (item.kind === "retention") {
+      setWidgetConfig(null);
+      setMode("page");
+    } else if (item.kind !== "host") setMode("chat");
   }
 
   async function saveLayout(layout: Layout, move: LayoutMove) {
@@ -955,7 +967,7 @@ function HomeScreen() {
               <>
                 <View style={styles.pageHeading}>
                   <Text style={styles.sectionTitle}>あなたのページ</Text>
-                  {snapshot.layout.views.length < 12 && (
+                  {snapshot.layout.views.length < viewLimit(snapshot.plan) && (
                     <Pressable
                       accessibilityRole="button"
                       disabled={!workspace.editable}
@@ -1264,6 +1276,7 @@ function HomeScreen() {
                     due: "期限",
                     completion: "タスクの完了",
                     host: "ホストの引き継ぎ",
+                    retention: "保存期間のお知らせ",
                   }[item.kind]
                 }{" "}
                 · {new Date(item.createdAt).toLocaleString("ja-JP")}

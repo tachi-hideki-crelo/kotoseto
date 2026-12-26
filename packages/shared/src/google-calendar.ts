@@ -50,6 +50,8 @@ export interface GoogleCalendarStatus {
   error: string | null;
   creationUncertain: boolean;
   calendarMissing: boolean;
+  // Whether the user's plan includes the sync.
+  planAllowed: boolean;
 }
 const nextDate = (date: string) => {
   const next = new Date(

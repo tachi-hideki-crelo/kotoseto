@@ -14,6 +14,7 @@ import { ChevronLeft, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { refreshWorkspaceSnapshot } from "../lib/refresh-workspace";
 import { useOperation } from "../lib/workspace";
 import { Avatar, Button, Modal } from "./common";
@@ -68,6 +69,7 @@ export function FriendsDialog({
     [reloadError, setReloadError] = useState(false),
     [error, setError] = useState<string | null>(null),
     [notice, setNotice] = useState<string | null>(null);
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   const lock = useRef(false),
     operation = useOperation(),
     noticeRef = useRef<HTMLParagraphElement>(null);
@@ -102,6 +104,7 @@ export function FriendsDialog({
       await action();
     } catch (cause) {
       setError(errorMessage(cause));
+      reveal(cause);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -150,7 +153,7 @@ export function FriendsDialog({
             </p>
           )}
           {error && (
-            <p className="form-error" role="alert">
+            <p ref={errorRef} className="form-error" role="alert">
               {error}
               {reloadError && (
                 <Button

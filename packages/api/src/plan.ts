@@ -1,0 +1,170 @@
+import { ORPCError } from "@orpc/server";
+import {
+  DEFAULT_LAYOUT,
+  PLAN_LIMITS,
+  type Plan,
+  type PlanLimitErrorData,
+  type PlanLimitKind,
+  type PlanStatus,
+} from "@taskroom/shared";
+import type { Context, Env } from "./context";
+
+// Stands in for "unlimited" so callers can always compare against a number.
+const UNLIMITED = 1000000000;
+// The limits in force while the switch is off.
+export const LIMITS_OFF = {
+  projects: UNLIMITED,
+  members: UNLIMITED,
+  storageBytes: 1073741824,
+  recurring: UNLIMITED,
+  widgets: 4,
+  views: 12,
+} as const;
+
+export type CountedLimit = keyof typeof LIMITS_OFF;
+
+export function planLimitsEnabled(
+  env: Pick<Env, "PLAN_LIMITS_ENABLED">,
+): boolean {
+  return env.PLAN_LIMITS_ENABLED === "true";
+}
+
+/*
+ * The SQL helpers below embed `userExpr` (an SQL expression for a user id, such
+ * as "?" or "p.host_id") exactly once, on or off, so a "?" always takes one
+ * bind. A column in it must not be named like one of subscriptions' own
+ * (user_id) unless it is qualified, or it would refer to the inner table.
+ */
+
+/** SQL that is true for a row of subscriptions (as "sub") giving Plus. */
+export function givesPlusSql(now?: Date): string {
+  const time = now
+    ? `'${now.toISOString()}'`
+    : "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+  return `sub.active=1 AND (sub.expires_at IS NULL OR sub.expires_at>${time})`;
+}
+// The rows that give the user Plus.
+const currentPlusSql = (userExpr: string, now?: Date) =>
+  `sub.user_id=${userExpr} AND ${givesPlusSql(now)}`;
+
+/** SQL returning 'plus' or 'free'. */
+export function planSql(userExpr: string, now?: Date): string {
+  return `CASE WHEN EXISTS(SELECT 1 FROM subscriptions sub WHERE ${currentPlusSql(userExpr, now)}) THEN 'plus' ELSE 'free' END`;
+}
+
+// While the switch is off the SQL must not read subscriptions, but it still has
+// to take the same binds.
+const constantSql = (userExpr: string, value: number) =>
+  `CASE WHEN ${userExpr} IS NULL THEN ${value} ELSE ${value} END`;
+
+const byPlanSql = (userExpr: string, plus: number, free: number) =>
+  `CASE WHEN (${planSql(userExpr)})='plus' THEN ${plus} ELSE ${free} END`;
+
+/** SQL returning the number `limit` allows the user. */
+export function planLimitSql(
+  env: Env,
+  limit: CountedLimit,
+  userExpr: string,
+): string {
+  if (!planLimitsEnabled(env)) return constantSql(userExpr, LIMITS_OFF[limit]);
+  return byPlanSql(
+    userExpr,
+    PLAN_LIMITS.plus[limit] ?? UNLIMITED,
+    PLAN_LIMITS.free[limit] ?? UNLIMITED,
+  );
+}
+
+/** SQL returning 1 when the user may use a Plus-only feature. */
+export function plusOnlySql(env: Env, userExpr: string): string {
+  if (!planLimitsEnabled(env)) return constantSql(userExpr, 1);
+  return byPlanSql(userExpr, 1, 0);
+}
+
+/** The user's actual plan, whether or not the limits are switched on. */
+export async function readPlan(env: Env, userId: string | null): Promise<Plan> {
+  if (!userId) return "free";
+  const row = await env.DB.prepare(`SELECT ${planSql("?")} AS plan`)
+    .bind(userId)
+    .first<{ plan: Plan }>();
+  return row?.plan ?? "free";
+}
+
+/**
+ * `plan` is the plan the limit came from, and `owner` whether that plan is the
+ * current user's own.
+ */
+export function planLimitError(input: {
+  kind: PlanLimitKind;
+  message: string;
+  plan: Plan;
+  owner: boolean;
+  // The limit was set for this user by hand, so Plus would not change it.
+  fixed?: boolean;
+}): ORPCError<"FORBIDDEN", PlanLimitErrorData> {
+  return new ORPCError("FORBIDDEN", {
+    message: input.message,
+    data: {
+      planLimit: input.kind,
+      upgrade:
+        input.plan === "plus" || input.fixed
+          ? "none"
+          : input.owner
+            ? "self"
+            : "host",
+    },
+  });
+}
+
+/**
+ * The current user's plan and usage; null while the switch is off.
+ * `readStorage` is storage.ts' storageUsage, passed in because that file
+ * depends on this one.
+ */
+export async function planStatus(
+  ctx: Context,
+  readStorage: (
+    ctx: Context,
+  ) => Promise<{ usedBytes: number; limitBytes: number }>,
+): Promise<PlanStatus | null> {
+  if (!planLimitsEnabled(ctx.env)) return null;
+  // The layout the snapshot shows: that of the user's first workspace.
+  const views = (table: "page_layouts" | "mobile_page_layouts") =>
+    `(SELECT json_array_length(data,'$.views') FROM ${table} WHERE user_id=?1 AND workspace_id=(SELECT MIN(workspace_id) FROM workspace_members WHERE user_id=?1))`;
+  const [plus, counts, storage] = await Promise.all([
+    // With several sources, the one that lasts longest.
+    ctx.env.DB.prepare(
+      `SELECT expires_at AS expiresAt,trial,will_renew AS willRenew FROM subscriptions sub WHERE ${currentPlusSql("?")} ORDER BY expires_at IS NULL DESC,expires_at DESC LIMIT 1`,
+    )
+      .bind(ctx.user.id)
+      .first<{ expiresAt: string | null; trial: number; willRenew: number }>(),
+    ctx.env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM projects WHERE host_id=?1) AS projects,
+        (SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.host_id=?1) AS recurring,
+        ${views("page_layouts")} AS webViews,
+        ${views("mobile_page_layouts")} AS mobileViews`,
+    )
+      .bind(ctx.user.id)
+      .first<{
+        projects: number;
+        recurring: number;
+        webViews: number | null;
+        mobileViews: number | null;
+      }>(),
+    readStorage(ctx),
+  ]);
+  return {
+    plan: plus ? "plus" : "free",
+    expiresAt: plus?.expiresAt ?? null,
+    trial: plus?.trial === 1,
+    willRenew: plus?.willRenew === 1,
+    usage: {
+      projects: counts?.projects ?? 0,
+      recurring: counts?.recurring ?? 0,
+      storageBytes: storage.usedBytes,
+      storageLimitBytes: storage.limitBytes,
+      // Nothing saved yet: the default layout is on screen.
+      webViews: counts?.webViews ?? DEFAULT_LAYOUT.views.length,
+      mobileViews: counts?.mobileViews ?? DEFAULT_LAYOUT.views.length,
+    },
+  };
+}

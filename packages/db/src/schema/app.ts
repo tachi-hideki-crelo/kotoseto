@@ -90,6 +90,18 @@ export const projects = sqliteTable(
     color: text().notNull(),
     emoji: text(),
     createdAt: text("created_at").notNull(),
+    // How long completed tasks are kept, following the host's plan.
+    retentionTier: text("retention_tier", { enum: ["free", "plus"] })
+      .notNull()
+      .default("free"),
+    retentionGraceUntil: text("retention_grace_until"),
+    // The last stage the host was emailed about.
+    retentionMail: text("retention_mail", { enum: ["start", "soon"] }),
+    // When a mail to the host last failed; those hosts are tried last.
+    retentionMailFailedAt: text("retention_mail_failed_at"),
+    // When the members were told the date in retention_grace_until for the
+    // second time. The grace never ends before that.
+    retentionWarnedAt: text("retention_warned_at"),
   },
   (t) => [index("project_host_idx").on(t.hostId)],
 );
@@ -104,6 +116,29 @@ export const storageLimits = sqliteTable(
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [check("storage_limit_bytes_positive", sql`${t.bytes} > 0`)],
+);
+// Plus purchases and grants. A user is on Plus while any row is active and
+// unexpired.
+export const subscriptions = sqliteTable(
+  "subscriptions",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    source: text({ enum: ["manual", "revenuecat"] }).notNull(),
+    active: integer().notNull(),
+    expiresAt: text("expires_at"),
+    trial: integer({ mode: "boolean" }).notNull().default(false),
+    store: text({ enum: ["stripe", "app_store", "play_store"] }),
+    willRenew: integer("will_renew", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.source] }),
+    check("subscription_source", sql`${t.source} IN ('manual','revenuecat')`),
+  ],
 );
 export const projectMembers = sqliteTable(
   "project_members",
@@ -472,7 +507,7 @@ export const notifications = sqliteTable(
       .notNull()
       .references(() => projects.id),
     kind: text({
-      enum: ["assignment", "mention", "due", "completion", "host"],
+      enum: ["assignment", "mention", "due", "completion", "host", "retention"],
     }).notNull(),
     taskId: text("task_id"),
     messageId: text("message_id"),

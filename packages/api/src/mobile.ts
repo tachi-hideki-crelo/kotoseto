@@ -2,6 +2,13 @@ import { ORPCError } from "@orpc/server";
 import { type Priority, prioritySchema, tokyoDate } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context } from "./context";
+import {
+  LIMITS_OFF,
+  planLimitError,
+  planLimitSql,
+  planLimitsEnabled,
+  readPlan,
+} from "./plan";
 import { member, rows, sql } from "./services";
 
 export const pushRegistrationSchema = z.object({
@@ -123,7 +130,25 @@ export async function unregisterPush(ctx: Context, installationId: string) {
   return { success: true };
 }
 
+// Slots numbered above this are locked on the user's own plan.
+export async function usableWidgetSlots(ctx: Context): Promise<number> {
+  if (!planLimitsEnabled(ctx.env)) return LIMITS_OFF.widgets;
+  const row = await sql(
+    ctx,
+    `SELECT ${planLimitSql(ctx.env, "widgets", "?")} AS slots`,
+    ctx.user.id,
+  ).first<{ slots: number }>();
+  return row?.slots ?? 0;
+}
+
 export async function saveWidgetSlot(ctx: Context, saved: WidgetSlot) {
+  if (saved.slot > (await usableWidgetSlots(ctx)))
+    throw planLimitError({
+      kind: "widgets",
+      message: "この表示枠は、今のプランでは使えません",
+      plan: await readPlan(ctx.env, ctx.user.id),
+      owner: true,
+    });
   // Memos are personal, so a memo widget never keeps a project or task filters.
   const input: WidgetSlot =
     saved.kind === "notes"
@@ -238,8 +263,10 @@ export async function readWidgets(ctx: Context) {
   )
     .toISOString()
     .slice(0, 10);
+  const usable = await usableWidgetSlots(ctx);
   const result = [];
   for (let slot = 1; slot <= 4; slot++) {
+    const locked = slot > usable;
     const config: WidgetSlot = saved.find((item) => item.slot === slot) ?? {
       slot,
       kind: slot === 1 ? "mine" : slot === 2 ? "calendar" : "project",
@@ -251,16 +278,19 @@ export async function readWidgets(ctx: Context) {
       name: null,
       addButton: false,
     };
-    const membership = config.projectId
-      ? await sql(
-          ctx,
-          "SELECT p.name,p.color FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.id=? AND m.user_id=?",
-          config.projectId,
-          ctx.user.id,
-        ).first<{ name: string; color: string }>()
-      : null;
+    // A locked slot reads nothing, so it needs no access to its saved project.
+    const membership =
+      config.projectId && !locked
+        ? await sql(
+            ctx,
+            "SELECT p.name,p.color FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.id=? AND m.user_id=?",
+            config.projectId,
+            ctx.user.id,
+          ).first<{ name: string; color: string }>()
+        : null;
     // A revoked project never contributes tasks or metadata to the widget response.
-    const accessible = !config.projectId || Boolean(membership);
+    const accessible = locked || !config.projectId || Boolean(membership);
+    const readable = accessible && !locked;
     const values: unknown[] = [ctx.user.id];
     // Calendars keep completed tasks on their dates, like the app's calendar views.
     const filters = config.kind === "calendar" ? [] : ["t.status!='done'"];
@@ -304,7 +334,7 @@ export async function readWidgets(ctx: Context) {
     const order = widgetOrder[config.kind === "calendar" ? "due" : config.sort];
     const notesKind = config.kind === "notes";
     const tasks =
-      accessible && !notesKind
+      readable && !notesKind
         ? await rows<WidgetTask>(
             ctx,
             `SELECT t.id,t.title,t.project_id AS projectId,p.name AS projectName,p.color AS projectColor,t.due_date AS dueDate,t.due_at AS dueAt,t.priority FROM tasks t JOIN projects p ON p.id=t.project_id JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} ORDER BY ${order} LIMIT ${config.kind === "calendar" ? calendarTaskLimit : widgetTaskLimit}`,
@@ -312,7 +342,7 @@ export async function readWidgets(ctx: Context) {
           )
         : [];
     const days =
-      accessible && config.kind === "calendar"
+      readable && config.kind === "calendar"
         ? await rows<{ date: string; count: number }>(
             ctx,
             `SELECT ${dueDay} AS date,COUNT(*) AS count FROM tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=? WHERE ${filters.join(" AND ")} AND ${dueDay} BETWEEN ? AND ? GROUP BY ${dueDay}`,
@@ -322,7 +352,7 @@ export async function readWidgets(ctx: Context) {
           )
         : [];
     const ranges =
-      accessible && config.kind === "calendar"
+      readable && config.kind === "calendar"
         ? await readWidgetRanges(
             ctx,
             "tasks t JOIN project_members m ON m.project_id=t.project_id AND m.user_id=?",
@@ -334,13 +364,14 @@ export async function readWidgets(ctx: Context) {
           )
         : [];
     // Personal memos belong to the user alone, never to a project they might lose.
-    const notes = notesKind
-      ? await rows<WidgetNote>(
-          ctx,
-          `SELECT id,title,trim(replace(replace(substr(body,1,120),char(13),' '),char(10),' ')) AS preview,updated_at AS updatedAt FROM personal_notes WHERE user_id=? ORDER BY updated_at DESC,id DESC LIMIT ${widgetNoteLimit}`,
-          ctx.user.id,
-        )
-      : [];
+    const notes =
+      notesKind && !locked
+        ? await rows<WidgetNote>(
+            ctx,
+            `SELECT id,title,trim(replace(replace(substr(body,1,120),char(13),' '),char(10),' ')) AS preview,updated_at AS updatedAt FROM personal_notes WHERE user_id=? ORDER BY updated_at DESC,id DESC LIMIT ${widgetNoteLimit}`,
+            ctx.user.id,
+          )
+        : [];
     result.push({
       slot,
       kind: config.kind,
@@ -350,18 +381,21 @@ export async function readWidgets(ctx: Context) {
       priority: config.priority,
       sort: config.sort,
       name: config.name,
-      addButton: config.addButton,
-      title: config.name
-        ? config.name
-        : config.kind === "project"
-          ? config.projectId
-            ? (membership?.name ?? "プロジェクトを選択")
-            : "すべてのプロジェクト"
-          : config.kind === "calendar"
-            ? "カレンダー"
-            : notesKind
-              ? "メモ"
-              : "自分のタスク",
+      addButton: locked ? false : config.addButton,
+      locked,
+      title: locked
+        ? "プラスで使えます"
+        : config.name
+          ? config.name
+          : config.kind === "project"
+            ? config.projectId
+              ? (membership?.name ?? "プロジェクトを選択")
+              : "すべてのプロジェクト"
+            : config.kind === "calendar"
+              ? "カレンダー"
+              : notesKind
+                ? "メモ"
+                : "自分のタスク",
       color: membership?.color ?? "#62866b",
       accessRevoked: !accessible,
       tasks,

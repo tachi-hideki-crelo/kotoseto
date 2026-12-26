@@ -400,12 +400,27 @@ test("an older task opened from a direct link fetches details and reports a fail
   await dialog
     .getByLabel("タスク名", { exact: true })
     .fill("入力中の下書きを保持");
-  await page.route("**/api/rpc/tasks/get", (route) =>
-    route.fulfill({
-      status: 503,
-      contentType: "application/json",
-      body: '{"message":"Local test failure"}',
-    }),
+  // The app also fetches again by itself, and the button is gone once that
+  // works. So the fetches fail until the button has been pressed.
+  await page.evaluate(() =>
+    document.addEventListener(
+      "click",
+      (event) => {
+        const button = (event.target as Element).closest("button");
+        if (button?.textContent?.trim() === "詳細を再読み込み")
+          document.body.dataset.reloadPressed = "true";
+      },
+      true,
+    ),
+  );
+  await page.route("**/api/rpc/tasks/get", async (route) =>
+    (await page.evaluate(() => document.body.dataset.reloadPressed))
+      ? route.continue()
+      : route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: '{"message":"Local test failure"}',
+        }),
   );
   const { task, attachments } = await api.tasks.get({ id: ids[0] as string });
   await api.tasks.update({
@@ -421,7 +436,6 @@ test("an older task opened from a direct link fetches details and reports a fail
     "入力中の下書きを保持",
   );
   await expect(dialog.getByLabel("タスク名", { exact: true })).toBeDisabled();
-  await page.unroute("**/api/rpc/tasks/get");
   await dialog
     .getByRole("button", { name: "詳細を再読み込み", exact: true })
     .click();

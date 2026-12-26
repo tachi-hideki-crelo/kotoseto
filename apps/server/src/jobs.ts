@@ -4,14 +4,19 @@ import {
   revokeProviderTokens,
 } from "@taskroom/api/account";
 import type { Env } from "@taskroom/api/context";
+import { planLimitsEnabled } from "@taskroom/api/plan";
 import { confirmationEnabled } from "@taskroom/auth/email";
 import { CONFIRMATION_WINDOW } from "@taskroom/auth/login-confirmation";
-import { taskCompletionSql, taskExpirySql } from "@taskroom/db/task-retention";
 import {
   ATTACHMENT_RETENTION_MS,
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
 import { cleanupProfileAvatars } from "./profile-avatars";
+import {
+  expiredTasks,
+  mailRetentionNotices,
+  reconcileRetention,
+} from "./retention";
 
 export async function reminders(env: Env, now = new Date()) {
   // Share one free-tier D1 invocation budget with dispatchPush in the minute Cron.
@@ -56,7 +61,11 @@ export async function reminders(env: Env, now = new Date()) {
 export async function cleanupAttachments(env: Env, now = new Date()) {
   // Sized so the whole daily maintenance (including the unconfirmed-account
   // and closed-report steps) stays within the free plan's 50 D1 statements per
-  // invocation. Each file takes two statements.
+  // invocation. Each file takes two statements. That is with the plan limits
+  // off. Switching them on (Workers Paid only) adds up to 22 D1 queries and 10
+  // mail fetches: the batch of reconcileRetention, then in retention_mail one
+  // read, and a reservation and a batch for each of the 10 hosts. D1 counts a
+  // batch as one query, whatever it holds.
   const cleanupBatchSize = 12;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,
@@ -120,23 +129,24 @@ export async function cleanupCompletedTasks(env: Env, now = new Date()) {
   // invocation budget. Recheck status/anniversary in the transaction so a task
   // reopened or completed again before this batch is never removed accidentally.
   const batchSize = 2000;
-  const expired = `SELECT id FROM tasks WHERE status='done' AND ${taskExpirySql}<=? ORDER BY ${taskCompletionSql},id LIMIT ${batchSize}`;
+  const { matching, oldest, values } = expiredTasks(env, now, batchSize);
   try {
+    // Must succeed first: deleting by yesterday's tiers could remove the
+    // history of a host who has bought Plus since.
+    if (planLimitsEnabled(env)) await reconcileRetention(env, now);
     const results = await env.DB.batch([
       env.DB.prepare(
-        `DELETE FROM notifications WHERE task_id IN (${expired})`,
-      ).bind(now.toISOString()),
+        `DELETE FROM notifications WHERE task_id IN (${oldest})`,
+      ).bind(...values),
       env.DB.prepare(
-        `DELETE FROM attachment_links WHERE target_type='task' AND target_id IN (${expired})`,
-      ).bind(now.toISOString()),
-      env.DB.prepare(`DELETE FROM tasks WHERE id IN (${expired})`).bind(
-        now.toISOString(),
+        `DELETE FROM attachment_links WHERE target_type='task' AND target_id IN (${oldest})`,
+      ).bind(...values),
+      env.DB.prepare(`DELETE FROM tasks WHERE id IN (${oldest})`).bind(
+        ...values,
       ),
     ]);
-    const backlog = await env.DB.prepare(
-      `SELECT 1 FROM tasks WHERE status='done' AND ${taskExpirySql}<=? LIMIT 1`,
-    )
-      .bind(now.toISOString())
+    const backlog = await env.DB.prepare(`SELECT 1 FROM (${matching}) LIMIT 1`)
+      .bind(...values)
       .first();
     const deleted = results[2].meta.changes;
     console.info(
@@ -187,10 +197,11 @@ export const USER_RESTRICT_REFERENCES = [
 // The Workers Free plan allows 50 subrequests per invocation, shared by the
 // whole daily maintenance: the attachment and avatar steps can make up to 17
 // R2 calls before this one. 20 revoke fetches leave room for those and a
-// margin. An account whose worst-case revoke cost no longer fits is not
-// deleted this run; candidates are taken oldest first, so it comes first
-// tomorrow. One whose cost alone exceeds the budget is kept and skipped.
-// Accounts without tokens cost nothing and are always deleted.
+// margin. (retention_mail's subrequests come on top only with the plan limits
+// on, which needs Workers Paid.) An account whose worst-case revoke cost no
+// longer fits is not deleted this run; candidates are taken oldest first, so it
+// comes first tomorrow. One whose cost alone exceeds the budget is kept and
+// skipped. Accounts without tokens cost nothing and are always deleted.
 export const CLEANUP_REVOKE_FETCH_BUDGET = 20;
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   // A suspended account is kept: deleting it would lift the suspension and
@@ -293,6 +304,7 @@ export async function dailyMaintenance(env: Env) {
   const failed: string[] = [];
   for (const step of [
     { name: "completed_tasks", run: cleanupCompletedTasks },
+    { name: "retention_mail", run: mailRetentionNotices },
     { name: "attachments", run: cleanupAttachments },
     { name: "mobile", run: cleanupMobile },
     { name: "profile_avatars", run: cleanupProfileAvatars },
@@ -333,6 +345,7 @@ export function maintenanceErrorCode(error: unknown) {
       "AttachmentCleanupFailed",
       "ProfileAvatarCleanupFailed",
       "TaskCleanupFailed",
+      "RetentionMailFailed",
       "ReportCleanupFailed",
       "BackupConfigurationMissing",
       "BackupEmptyExport",

@@ -13,6 +13,9 @@ import {
   type Notification,
   OPERATION_REUSED_MESSAGE,
   type Person,
+  PLAN_LIMITS,
+  type Plan,
+  type PlanLimitKind,
   type Project,
   type RecurrenceRule,
   recurrenceRegistrationPlan,
@@ -39,6 +42,12 @@ import {
   MESSAGE_DELETION_SQL,
   messageDeletionValues,
 } from "./message-deletion";
+import {
+  planLimitError,
+  planLimitSql,
+  planLimitsEnabled,
+  readPlan,
+} from "./plan";
 import {
   profilePersonColumns,
   profilePersonJoins,
@@ -224,6 +233,37 @@ export async function replayOperation<T>(
     throw new ORPCError("CONFLICT", { message: OPERATION_REUSED });
   return JSON.parse(previous.result) as T;
 }
+// A plan limit is held by a condition in atomic's guard. This check runs the
+// same condition first only to explain a refusal. It can fail because this very
+// operation already succeeded, so a retry is let through to its stored result.
+export async function explainPlanLimit(
+  ctx: Context,
+  operation: { kind: string; input: { operationId: string } },
+  condition: { query: string; values: unknown[] },
+  limit: {
+    kind: PlanLimitKind;
+    ownerId: string | null;
+    message: (plan: Plan) => string;
+  },
+) {
+  if (!planLimitsEnabled(ctx.env)) return;
+  const row = await sql(
+    ctx,
+    `SELECT ${condition.query} AS allowed`,
+    ...condition.values,
+  ).first<{ allowed: number }>();
+  if (row?.allowed) return;
+  // Looked up after counting, so an identical request that committed in
+  // between is still recognised.
+  if (await replayOperation(ctx, operation.kind, operation.input)) return;
+  const plan = await readPlan(ctx.env, limit.ownerId);
+  throw planLimitError({
+    kind: limit.kind,
+    message: limit.message(plan),
+    plan,
+    owner: limit.ownerId === ctx.user.id,
+  });
+}
 export async function atomic<T>(
   ctx: Context,
   kind: string,
@@ -348,7 +388,7 @@ export async function snapshot(
   await bootstrapWorkspace(ctx);
   // Started together and awaited together so a failure in one can never leave
   // another query rejecting unhandled.
-  const [blocked, projects, workspace, guides] = await Promise.all([
+  const [blocked, projects, workspace, guides, plan] = await Promise.all([
     rows<{ userId: string }>(
       ctx,
       "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
@@ -365,6 +405,7 @@ export async function snapshot(
       ctx.user.id,
     ).first<{ id: string; name: string }>(),
     readGuides(ctx, platform),
+    planLimitsEnabled(ctx.env) ? readPlan(ctx.env, ctx.user.id) : null,
   ]);
   const layoutRecord = workspace
     ? await sql(
@@ -418,6 +459,7 @@ export async function snapshot(
       projects: {},
     },
     ...(guides ? { guides } : {}),
+    ...(plan ? { plan } : {}),
   };
   if (!projects.length) return base;
   // Keep the number of D1 parameters fixed even for more than 100 projects.
@@ -1076,6 +1118,33 @@ export async function createTask(
       throw new ORPCError("BAD_REQUEST", {
         message: "定期タスクは1プロジェクトにつき100件までです",
       });
+    if (planLimitsEnabled(ctx.env)) {
+      // The host's series across all their projects, stopped ones included. A
+      // project with no host counts only its own, against the free limit.
+      const hostOfProject = "(SELECT host_id FROM projects WHERE id=?)";
+      const room = {
+        query: `(SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.id=? OR p.host_id=${hostOfProject}) < ${planLimitSql(ctx.env, "recurring", hostOfProject)}`,
+        values: [input.projectId, input.projectId, input.projectId],
+      };
+      const project = await sql(
+        ctx,
+        "SELECT host_id AS hostId FROM projects WHERE id=?",
+        input.projectId,
+      ).first<{ hostId: string | null }>();
+      await explainPlanLimit(
+        ctx,
+        { kind: input.sourceNoteId ? "note.convert" : "task.create", input },
+        room,
+        {
+          kind: "recurring",
+          ownerId: project?.hostId ?? null,
+          message: () =>
+            `定期タスクは${PLAN_LIMITS.free.recurring}件までです（ホストのプロジェクトの合計）`,
+        },
+      );
+      guard.query += ` AND ${room.query}`;
+      guard.values.push(...room.values);
+    }
   }
   try {
     const result = await atomic(
@@ -1333,7 +1402,13 @@ export async function updateTask(
   );
   if (moving && plan) {
     // Also a member of the new project, and so is the person assigned.
-    const extra = moveGuard(input.id, previous.projectId, projectId, plan);
+    const extra = moveGuard(
+      ctx.env,
+      input.id,
+      previous.projectId,
+      projectId,
+      plan,
+    );
     guard.query += ` AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)${
       input.assigneeId
         ? " AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)"
