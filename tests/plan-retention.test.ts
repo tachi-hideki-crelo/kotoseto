@@ -647,6 +647,43 @@ describe("30 日の猶予", () => {
     }
   });
 
+  it("猶予の終わりにプラスの人へ譲り、次の整理の前にその人のプラスが切れても、新しく 30 日の猶予が付く", async () => {
+    await addTask("old", "2025-07-15T18:00:00.000Z");
+    await db
+      .prepare(
+        "UPDATE projects SET retention_tier='plus',retention_grace_until=?,retention_mail='soon',retention_warned_at=? WHERE id='project-web'",
+      )
+      .bind(day(1).toISOString(), day(-7).toISOString())
+      .run();
+    await setPlus(db, "demo-member");
+    await worker.client("demo-owner").projects.transferHost({
+      projectId: "project-web",
+      userId: "demo-member",
+      operationId: op(),
+    });
+    try {
+      expect(await retention()).toEqual({
+        tier: "plus",
+        until: null,
+        mail: null,
+        warned: null,
+      });
+      await clearPlus(db, "demo-member");
+      expect(await clean(day(1))).toBe(0);
+      expect(await retention()).toMatchObject({
+        tier: "plus",
+        until: day(31).toISOString(),
+      });
+      expect(await taskIds()).toEqual(["old"]);
+    } finally {
+      await db
+        .prepare(
+          "UPDATE projects SET host_id='demo-owner' WHERE id='project-web'",
+        )
+        .run();
+    }
+  });
+
   it("ホストがいないプロジェクトはフリーとして扱い、猶予も付ける", async () => {
     await setPlus(db, "demo-owner");
     await db
@@ -1017,6 +1054,41 @@ describe("端末への通知", () => {
     expect(await dispatch("2027-07-16T03:00:00.000Z")).toEqual(["due-push"]);
     expect(await delivery("queued")).toMatchObject({ state: "pending" });
     expect(await delivery("not-queued")).toBeNull();
+  });
+
+  it("送るものを選んだあとにホストがプラスに戻っても、送らない", async () => {
+    await notify("retention-push", "retention", "2027-07-15T18:00:00.000Z");
+    await notify("due-push", "due", "2027-07-15T18:00:00.000Z");
+    let claims = 0;
+    const racing = {
+      prepare: (query: string) =>
+        query.includes("SET state='sending'")
+          ? {
+              bind: (...values: unknown[]) => ({
+                first: async () => {
+                  if (!claims++) await setPlus(db, "demo-owner");
+                  return db
+                    .prepare(query)
+                    .bind(...values)
+                    .first();
+                },
+              }),
+            }
+          : db.prepare(query),
+    } as unknown as D1Database;
+    sent = [];
+    await dispatchPush(
+      { ...env(), DB: racing },
+      new Date("2027-07-16T00:00:00.000Z"),
+    );
+    expect(claims).toBe(2);
+    expect(sent.map((message) => message.data.notificationId)).toEqual([
+      "due-push",
+    ]);
+    expect(await delivery("retention-push")).toEqual({
+      state: "pending",
+      attempts: 0,
+    });
   });
 
   it("送り直しも、夜には送らない", async () => {

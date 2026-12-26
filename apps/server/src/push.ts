@@ -197,7 +197,7 @@ export async function dispatchPush(env: Env, now = new Date()) {
     // Registration can rotate after selection. Leave that delivery pending so
     // the next invocation reads its current token instead of sending to the old one.
     const updated = await env.DB.prepare(
-      `UPDATE push_deliveries SET state='sending',attempts=attempts+1,next_attempt_at=?,updated_at=? WHERE notification_id=? AND device_id=? AND state='pending' AND next_attempt_at<=? AND EXISTS(SELECT 1 FROM notifications n JOIN push_devices p ON p.id=? AND p.token=? AND p.user_id=n.user_id JOIN project_members m ON m.project_id=n.project_id AND m.user_id=n.user_id WHERE n.id=? AND n.read_at IS NULL AND n.created_at>=? AND ${sessionGuard("p")}) RETURNING attempts`,
+      `UPDATE push_deliveries SET state='sending',attempts=attempts+1,next_attempt_at=?,updated_at=? WHERE notification_id=? AND device_id=? AND state='pending' AND next_attempt_at<=? AND EXISTS(SELECT 1 FROM notifications n JOIN push_devices p ON p.id=? AND p.token=? AND p.user_id=n.user_id JOIN project_members m ON m.project_id=n.project_id AND m.user_id=n.user_id WHERE n.id=? AND n.read_at IS NULL${retentionGuard} AND n.created_at>=? AND ${sessionGuard("p")}) RETURNING attempts`,
     )
       .bind(
         new Date(now.getTime() + 10 * 60_000).toISOString(),
