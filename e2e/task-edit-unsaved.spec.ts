@@ -3,9 +3,8 @@ import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 
-// Subscriptions are limited to 60 a minute per person. The suite already runs
-// close to that as demo-owner, so more page loads as them would get the
-// subscriptions of a later, unrelated test refused.
+// Subscriptions are limited to 60 a minute per person, and the suite already
+// runs close to that as demo-owner.
 const userId = "demo-member";
 
 function client(): AppRouterClient {
