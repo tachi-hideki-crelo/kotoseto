@@ -734,6 +734,13 @@ describe("ホストへのメール", () => {
   const mail = (now: Date, value = env()) => mailRetentionNotices(value, now);
   const grace = (project: string, until: Date) =>
     plusTier(project, until.toISOString());
+  const keyFor = async (host: string, text: string) =>
+    `retention:${host}:${Array.from(
+      new Uint8Array(
+        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+      ),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("")}`;
   const stored = async (project: string) =>
     (await retention(project))?.mail ?? null;
   const count = async (key: string) =>
@@ -824,7 +831,7 @@ describe("ホストへのメール", () => {
 
 残しておきたい内容は、その日までに控えてください。
 https://app.example.test`,
-        key: `retention:demo-owner:start:${day(20).toISOString()}`,
+        key: await keyFor("demo-owner", sent[0]?.text),
       },
     ]);
     for (const project of ["project-web", "project-brand", "project-team"])
@@ -860,11 +867,9 @@ https://app.example.test`,
       await reconcileRetention(env(), day(n));
       await mail(day(n));
     }
-    const until = day(30).toISOString();
-    expect(sent.map((m) => m.key)).toEqual([
-      `retention:demo-owner:start:${until}`,
-      `retention:demo-owner:soon:${until}`,
-    ]);
+    // The same words three weeks apart, far outside Resend's 24 hours.
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
   });
 
   it("残りが 8 日半になったら 7 日前の段階にする", async () => {
@@ -882,10 +887,9 @@ https://app.example.test`,
     expect(await mail(day(1))).toBe(1);
     expect(sent[1].text).toContain("・Webサイト制作（");
     expect(sent[1].text).toContain("・ブランドデザイン（");
-    // One project in the last week makes the whole mail 'soon'.
-    expect(sent[1].key).toBe(
-      `retention:demo-owner:soon:${day(5).toISOString()}`,
-    );
+    // The same host and earliest deadline, but not the mail Resend has seen.
+    expect(sent[1].key).toBe(await keyFor("demo-owner", sent[1].text));
+    expect(sent[1].key).not.toBe(sent[0].key);
     expect(await stored("project-web")).toBe("soon");
     expect(await stored("project-brand")).toBe("start");
   });
@@ -908,6 +912,10 @@ https://app.example.test`,
     respond = () => Response.json({ id: "sent" });
     expect(await mail(day(1))).toBe(1);
     expect(sent.at(-1)?.to).toEqual(["owner@example.test"]);
+    // The same mail again, so Resend can drop it if the first one got through.
+    expect(sent.at(-1)).toEqual(
+      sent.find((m) => m.to[0] === "owner@example.test"),
+    );
     expect(await stored("project-web")).toBe("start");
   });
 
@@ -983,6 +991,17 @@ https://app.example.test`,
     await grace("project-web", day(20));
     expect(await mail(day(0))).toBe(1);
     expect(sent.map((m) => m.to)).toEqual([["owner@example.test"]]);
+  });
+
+  it("プラスに戻ったホストには、保存の区分が古いままでも送らない", async () => {
+    await grace("project-web", day(20));
+    await grace("project-private", day(20));
+    await setPlus(db, "demo-owner");
+    // An ended purchase is no longer Plus.
+    await setPlus(db, "demo-outsider", { expiresAt: day(-1).toISOString() });
+    expect(await mail(day(0))).toBe(1);
+    expect(sent.map((m) => m.to)).toEqual([["outsider@example.test"]]);
+    expect(await stored("project-web")).toBeNull();
   });
 
   it("猶予がないプロジェクトと、期限が過ぎた猶予は送らない", async () => {

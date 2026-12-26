@@ -1,5 +1,6 @@
 import type { Env } from "@taskroom/api/context";
 import { planLimitsEnabled, planSql } from "@taskroom/api/plan";
+import { digest } from "@taskroom/api/services";
 import { deliverEmail, emailReady, reserveMail } from "@taskroom/auth/email";
 import { taskExpirySql } from "@taskroom/db/task-retention";
 import { PLAN_LIMITS, retentionCutoff } from "@taskroom/shared";
@@ -116,13 +117,14 @@ ${env.APP_ORIGIN}`;
 
 async function sendRetentionMails(env: Env, now: Date): Promise<number> {
   // A host is due when any project has not been mailed at its current stage.
-  // The mail then covers all of that host's projects in a grace period.
+  // The mail then covers all of that host's projects in a grace period. A host
+  // back on Plus is left out even if reconcileRetention has not run since.
   const { results } = await env.DB.prepare(
     `WITH graced AS (
       SELECT p.id,p.name,p.host_id AS hostId,u.email,p.retention_grace_until AS until,p.retention_mail AS mailed,
         CASE WHEN p.retention_grace_until<=? THEN 'soon' ELSE 'start' END AS stage
       FROM projects p JOIN user u ON u.id=p.host_id
-      WHERE p.retention_grace_until>? AND u.suspended_at IS NULL AND u.deleted_at IS NULL
+      WHERE p.retention_grace_until>? AND u.suspended_at IS NULL AND u.deleted_at IS NULL AND (${planSql("p.host_id", now)})='free'
     ), due AS (
       SELECT hostId,MIN(until) AS first FROM graced WHERE mailed IS NOT stage
       GROUP BY hostId ORDER BY first,hostId LIMIT ${MAIL_HOSTS_PER_RUN}
@@ -146,7 +148,7 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
   }
   let sent = 0;
   for (const [hostId, projects] of hosts) {
-    const { email, until } = projects[0];
+    const { email } = projects[0];
     try {
       await reserveMail(env, email, now.getTime(), "retention", {
         perRecipient: false,
@@ -156,13 +158,16 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
       console.warn(JSON.stringify({ event: "retention_mail_deferred" }));
       break;
     }
-    const stage = projects.some((p) => p.stage === "soon") ? "soon" : "start";
+    const text = retentionMail(env, projects);
+    // Resend refuses a key reused with other content, so the key follows the
+    // content: only the same mail again is dropped as a duplicate.
+    const id = `retention:${hostId}:${await digest(text)}`;
     try {
       await deliverEmail(env, {
         email,
-        id: `retention:${hostId}:${stage}:${until}`,
+        id,
         subject: "【コトセト】完了したタスクの保存期間が変わります",
-        text: retentionMail(env, projects),
+        text,
       });
     } catch {
       console.warn(JSON.stringify({ event: "retention_mail_send_failed" }));
