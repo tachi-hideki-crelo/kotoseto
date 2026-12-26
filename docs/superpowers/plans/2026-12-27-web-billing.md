@@ -175,7 +175,7 @@ it("sandbox の設定では environment=sandbox で問い合わせる", …)
 - `REVENUECAT_WEBHOOK_SECRET` か `billingReady` が欠けていれば 404。`Authorization` の値が Secret と違えば 401（SHA-256 にしてから、長さによらず同じ時間で比べる）。認証の前に D1 と RevenueCat に触らない。
 - `webhookUserIds` は `app_user_id`、`original_app_user_id`、`aliases`、`transferred_from`、`transferred_to` を集め、重複と `$RCAnonymousID:` で始まるものを除き、先頭 20 件まで。
 - `event.environment` があって今の設定と違えば、何もせず 200。`TEST` も 200。
-- `user` の表にある ID だけ `syncBilling` する。1 つでも失敗したら 500（RevenueCat がやり直す）。ログは `revenuecat_webhook_failed` と `reason`。
+- `user` の表にある ID だけ `syncBilling` する。1 つでも失敗したら 500（RevenueCat がやり直す）。知らせに出てきた利用者を RevenueCat が知らない（404）のも失敗とする（プロジェクト ID の間違いで、買った人を黙って見落とさないため）。ログは `revenuecat_webhook_failed` と `reason`。
 
 - [ ] **Step 1: 失敗するテストを書く**
   - 値が違う／無い → 401 で、RevenueCat への呼び出しが 0 回
@@ -201,7 +201,7 @@ it("sandbox の設定では environment=sandbox で問い合わせる", …)
 **Interfaces:**
 - Produces: `export async function resyncBilling(env: Env, waitUntil, now = new Date()): Promise<number>`（確かめた人数）
 
-対象は `source='revenuecat' AND active=1 AND expires_at<=now AND updated_at<=now-1時間`、`updated_at` の古い順に 10 人。1 人の失敗でほかを止めず、最後にまとめて投げる。失敗した人は `updated_at` を変えず、余裕の 16 日を過ぎた行は対象から外す（同じ人で枠を使い続けないため）。`billingReady` でなければ何もしない。
+対象は `source='revenuecat' AND active=1 AND expires_at<=now AND updated_at<=now-1時間`、無作為に 10 人（古い順だと、失敗し続ける人が枠を埋め、ほかの人に順番が回らない）。1 人の失敗でほかを止めず、最後にまとめて投げる。失敗した人は `updated_at` を変えず、余裕の 16 日を過ぎた行は対象から外す。`billingReady` でなければ何もしない。
 
 - [ ] **Step 1: 失敗するテストを書く** — 更新済みの人は新しい期限になる／終わった人は `active=0` になる／1 時間以内に確かめた人は呼ばない／期限が 16 日より前の行は呼ばない／1 人が 500 でも次の人は直り、関数は投げる／鍵が無ければ呼び出し 0 回
 - [ ] **Step 2: 失敗を確かめる** — `bunx vitest run tests/billing.test.ts`
@@ -238,6 +238,7 @@ export type PlusCheckout = { userId: string; email: string; key: string; plan: P
 
 決めたこと:
 - `plan.refresh` は `syncBilling` のあと、今のプランを返す。RevenueCat の枠（1 分 480 回）を 1 人で使い切らないよう、`request_limits` に `billing:<利用者 ID>` で 1 分 10 回まで。超えたら `TOO_MANY_REQUESTS`。
+- `plan.status` の `store` は、手で付けたプラスの行があっても、有効な `revenuecat` の行から読む（手のプラスと Web の契約が両方ある人にも、解約の入り口を出すため）。`subscriptions.store` の `'stripe'` は、RevenueCat の Web の契約（`rc_billing`）を指す。
 - `plan.manage` は、有効な Web の契約（`rc_billing`）の URL を返す。無ければ `NOT_FOUND`「Web で購入した契約が見つかりません」。URL は 1 回だけ・5 分だけ有効なので、保存も記録もしない。`https:` 以外なら投げる。
 - `preflight`: `REVENUECAT_WEB_KEY` が `rcb_sb_` で始まる、または `REVENUECAT_ENVIRONMENT` が `"sandbox"` なら公開を止める。
 
@@ -334,6 +335,8 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
 
 ### Task 8: 退会の画面の案内（Web とアプリ）
 
+`prepareDeletion` の `billing` も、手で付けたプラスの有無によらず、有効な `revenuecat` の行から読む。
+
 **Files:**
 - Modify: `packages/shared/src/index.ts`（`AccountDeletionPlan` に `billing?: BillingStore`）、`packages/shared/src/account-deletion.ts`、`packages/api/src/account.ts`（`prepareDeletion`）、`apps/web/src/components/AccountDeletionDialog.tsx`、`apps/web/src/components/AccountDeletionInfo.tsx`、`apps/native/src/app/account-deletion.tsx`、`docs/STATUS.md`
 - Test: `tests/account-deletion-steps.test.ts`、`tests/native-account-deletion.test.ts`、`e2e/account-deletion.spec.ts`
@@ -393,7 +396,7 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
 - [ ] **Step 5: コミットし、`/code-review` → PR D** — `feat: start selling Plus on the web`
 - [ ] **Step 6: 知らせた日のあとに、`docs/OPERATIONS.md` の手順でマージする** — 持ち主のアカウントに手でプラスを付ける → バックアップ → Step 1 の SQL → マージ
-- [ ] **Step 7: 公開のあとを、すぐに確かめる** — RevenueCat の「テストを送る」で Webhook が 200 を返す（プロジェクト ID が本番に入るのがこの PR なので、マージの前には確かめられない）／持ち主の画面がプラス／別のアカウントで購入のページが開く／次の朝の整理のログ。Webhook が 200 でなければ、`PLAN_LIMITS_ENABLED` を `"false"` に戻して公開し、原因を直す
+- [ ] **Step 7: 公開のあとを、すぐに確かめる** — RevenueCat の「テストを送る」で Webhook が 200 を返す（プロジェクト ID が本番に入るのがこの PR なので、マージの前には確かめられない）／持ち主の画面がプラス／別のアカウントで購入のページが開く／次の朝の整理のログ。「テストを送る」は RevenueCat への問い合わせをしないので、プロジェクト ID と鍵は、これだけでは確かめられない。`plan.refresh` か実際の購入で、本番の RevenueCat から 1 回読めることも確かめる。どちらかが失敗したら、`PLAN_LIMITS_ENABLED` を `"false"` に戻して公開し、原因を直す
 
 ---
 
