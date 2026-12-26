@@ -1,3 +1,4 @@
+import { givesPlusSql } from "../packages/api/src/plan";
 import {
   ABORTED_MESSAGE,
   CONFIRM_QUESTION,
@@ -9,6 +10,7 @@ import {
   safeText,
   terminalConfirm,
   UNREADABLE_CHECK_MESSAGE,
+  type WranglerExec,
   wranglerRunner,
 } from "./moderation";
 
@@ -39,6 +41,8 @@ export const MANY_USERS_MESSAGE =
 export const NO_MANUAL_MESSAGE = "手で付けたプラスはありません";
 export const PAST_UNTIL_MESSAGE =
   "--until が過去の日付です。何も変更していません";
+export const UNCONFIRMED_WRITE_MESSAGE =
+  "書き込みが反映されたことを確かめられませんでした。show で状態を確かめてから、もう一度実行してください";
 
 function parseEmail(value: string | undefined): string {
   if (
@@ -82,20 +86,27 @@ export function parsePlanCommand(argv: string[]): PlanCommand {
 
 const MATCH = "lower(email)=lower(?) AND deleted_at IS NULL";
 const COUNT_SQL = `SELECT COUNT(*) AS n FROM user WHERE ${MATCH}`;
-const READ_SQL =
-  "SELECT u.id,u.name,u.email,s.source,s.active,s.expires_at,s.updated_at " +
-  "FROM user u LEFT JOIN subscriptions s ON s.user_id=u.id " +
-  "WHERE lower(u.email)=lower(?) AND u.deleted_at IS NULL ORDER BY s.source";
+const readSql = (now: Date) =>
+  `SELECT u.id,u.name,u.email,sub.source,sub.active,${givesPlusSql(now)} AS gives_plus,sub.expires_at,sub.updated_at ` +
+  "FROM user u LEFT JOIN subscriptions sub ON sub.user_id=u.id " +
+  "WHERE lower(u.email)=lower(?) AND u.deleted_at IS NULL ORDER BY sub.source";
 const GRANT_SQL =
   "INSERT INTO subscriptions(user_id,source,active,expires_at,updated_at) " +
   "SELECT id,'manual',1,?,? FROM user WHERE id=? AND deleted_at IS NULL " +
   "ON CONFLICT(user_id,source) DO UPDATE SET active=1,expires_at=excluded.expires_at,updated_at=excluded.updated_at";
 const REVOKE_SQL =
   "DELETE FROM subscriptions WHERE user_id=? AND source='manual'";
+const MANUAL_COUNT_SQL =
+  "SELECT COUNT(*) AS n FROM subscriptions WHERE user_id=? AND source='manual'";
+const GRANTED_COUNT_SQL = `${MANUAL_COUNT_SQL} AND active=1 AND expires_at IS ? AND updated_at=?`;
 
 const text = (value: unknown) => oneLineText(String(value ?? "（不明）"));
 const expiry = (value: unknown) =>
   value === null || value === undefined ? "期限なし" : text(value);
+
+// gives_plus is the server's own answer; the rest only says why not.
+const state = (row: Record<string, unknown>) =>
+  row.gives_plus ? "有効" : row.active ? "無効（期限切れ）" : "無効";
 
 const who = (row: Record<string, unknown>) =>
   `対象の名前: ${text(row.name)}  メールアドレス: ${text(row.email)}`;
@@ -107,10 +118,16 @@ function formatPlan(rows: Record<string, unknown>[]): string {
     ...(subscriptions.length
       ? subscriptions.map(
           (row) =>
-            `${text(row.source)}: ${row.active ? "有効" : "無効"}  期限: ${expiry(row.expires_at)}  更新: ${text(row.updated_at)}`,
+            `${text(row.source)}: ${state(row)}  期限: ${expiry(row.expires_at)}  更新: ${text(row.updated_at)}`,
         )
       : ["subscriptions の行はありません"]),
   ].join("\n");
+}
+
+// The first count in the runner's answer, or null when there is none to read.
+function countIn(answer: unknown): number | null {
+  const n = Array.isArray(answer) ? answer[0]?.results?.[0]?.n : undefined;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
 }
 
 export async function runPlanCommand(
@@ -129,14 +146,12 @@ export async function runPlanCommand(
     return { code: 1, out: PAST_UNTIL_MESSAGE };
 
   // Fail closed: go on only when the count is readable and exactly one.
-  const checked: unknown = await run([inlineSql(COUNT_SQL, [command.email])]);
-  const n = Array.isArray(checked) ? checked[0]?.results?.[0]?.n : undefined;
-  if (typeof n !== "number" || !Number.isFinite(n))
-    return { code: 1, out: UNREADABLE_CHECK_MESSAGE };
+  const n = countIn(await run([inlineSql(COUNT_SQL, [command.email])]));
+  if (n === null) return { code: 1, out: UNREADABLE_CHECK_MESSAGE };
   if (n < 1) return { code: 1, out: NO_USER_MESSAGE };
   if (n > 1) return { code: 1, out: MANY_USERS_MESSAGE };
 
-  const [read] = await run([inlineSql(READ_SQL, [command.email])]);
+  const [read] = await run([inlineSql(readSql(now), [command.email])]);
   const rows = read?.results ?? [];
   const id = rows[0]?.id;
   if (typeof id !== "string") return { code: 1, out: UNREADABLE_CHECK_MESSAGE };
@@ -160,12 +175,30 @@ export async function runPlanCommand(
     ],
     "write",
   );
+  // The account may be gone since the question was asked, and the write then
+  // changes nothing without failing. Claim only what can be read back.
+  const [check, expected] =
+    command.name === "grant"
+      ? [
+          inlineSql(GRANTED_COUNT_SQL, [
+            id,
+            command.expiresAt,
+            now.toISOString(),
+          ]),
+          1,
+        ]
+      : [inlineSql(MANUAL_COUNT_SQL, [id]), 0];
+  const found = await run([check]).then(countIn, () => null);
+  if (found !== expected) return { code: 1, out: UNCONFIRMED_WRITE_MESSAGE };
   const done =
     command.name === "grant"
       ? "手でプラスを付けました"
       : "手で付けたプラスを外しました";
   return { code: 0, out: `${done}\n${who(rows[0])}${until}` };
 }
+
+export const planRunner = (local: boolean, exec?: WranglerExec) =>
+  wranglerRunner(local, exec, "show");
 
 function parseOrExit(argv: string[]): PlanCommand {
   try {
@@ -188,7 +221,7 @@ if (import.meta.main) {
     const { code, out } = await runPlanCommand(
       command,
       new Date(),
-      wranglerRunner(command.local),
+      planRunner(command.local),
       terminalConfirm,
     );
     (code === 0 ? console.log : console.error)(out);

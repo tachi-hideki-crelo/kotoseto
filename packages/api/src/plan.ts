@@ -12,7 +12,7 @@ import type { Context, Env } from "./context";
 // Stands in for "unlimited" so callers can always compare against a number.
 const UNLIMITED = 1000000000;
 // The limits in force while the switch is off.
-const LIMITS_OFF = {
+export const LIMITS_OFF = {
   projects: UNLIMITED,
   members: UNLIMITED,
   storageBytes: 1073741824,
@@ -36,13 +36,16 @@ export function planLimitsEnabled(
  * (user_id) unless it is qualified, or it would refer to the inner table.
  */
 
-// The rows of subscriptions (as "sub") that give the user Plus.
-const currentPlusSql = (userExpr: string, now?: Date) => {
+/** SQL that is true for a row of subscriptions (as "sub") giving Plus. */
+export function givesPlusSql(now?: Date): string {
   const time = now
     ? `'${now.toISOString()}'`
     : "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-  return `sub.user_id=${userExpr} AND sub.active=1 AND (sub.expires_at IS NULL OR sub.expires_at>${time})`;
-};
+  return `sub.active=1 AND (sub.expires_at IS NULL OR sub.expires_at>${time})`;
+}
+// The rows that give the user Plus.
+const currentPlusSql = (userExpr: string, now?: Date) =>
+  `sub.user_id=${userExpr} AND ${givesPlusSql(now)}`;
 
 /** SQL returning 'plus' or 'free'. */
 export function planSql(userExpr: string, now?: Date): string {

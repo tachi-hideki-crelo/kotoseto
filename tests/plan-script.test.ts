@@ -6,8 +6,14 @@ import {
   type Confirm,
   type SqlRunner,
   UNREADABLE_CHECK_MESSAGE,
+  type WranglerExec,
 } from "../scripts/moderation";
-import { parsePlanCommand, runPlanCommand } from "../scripts/plan";
+import {
+  parsePlanCommand,
+  planRunner,
+  runPlanCommand,
+  UNCONFIRMED_WRITE_MESSAGE,
+} from "../scripts/plan";
 
 const NOW = new Date("2026-12-26T03:04:05.678Z");
 const EMAIL = "member@example.test";
@@ -18,12 +24,22 @@ const run = (query: string, ...values: unknown[]) =>
     .prepare(query)
     .bind(...values)
     .run();
-const runner: SqlRunner = async (statements) =>
-  (await db.batch(statements.map((s) => db.prepare(s)))) as never;
+// As strict as wranglerRunner: a write returns nothing, and only a write may
+// change anything.
+const runner: SqlRunner = async (statements, mode = "read") => {
+  for (const statement of statements)
+    expect(/^SELECT /.test(statement) ? "read" : "write").toBe(mode);
+  const results = await db.batch(statements.map((s) => db.prepare(s)));
+  return mode === "read" ? (results as never) : [];
+};
 const parse = (...argv: string[]) => parsePlanCommand(argv);
 const yes: Confirm = async () => true;
-const plan = (argv: string[], now = NOW, confirm: Confirm | undefined = yes) =>
-  runPlanCommand(parsePlanCommand(argv), now, runner, confirm);
+const plan = (
+  argv: string[],
+  now = NOW,
+  confirm: Confirm | undefined = yes,
+  run = runner,
+) => runPlanCommand(parsePlanCommand(argv), now, run, confirm);
 const rows = async () =>
   (
     await db
@@ -193,6 +209,90 @@ describe("plan commands against D1", () => {
       "期限なし",
     ])
       expect(some.out).toContain(text);
+  });
+
+  it("show は、期限を過ぎた行を有効と出さない", async () => {
+    await run(
+      "INSERT INTO subscriptions(user_id,source,active,expires_at,updated_at) VALUES('demo-member','manual',1,?,?)",
+      NOW.toISOString(),
+      NOW.toISOString(),
+    );
+    const at = async (ms: number) =>
+      (await plan(["show", EMAIL], new Date(NOW.getTime() + ms))).out;
+    expect(await at(-1)).toContain("manual: 有効  期限: 2026-12-26T03:04:05");
+    // The end itself is no longer Plus, as in packages/api/src/plan.ts.
+    for (const ms of [0, 1])
+      expect(await at(ms)).toContain("manual: 無効（期限切れ）  期限:");
+    await run("UPDATE subscriptions SET active=0");
+    expect(await at(-1)).toContain("manual: 無効  期限:");
+  });
+
+  it("書き込みが反映されていなければ、成功と言わない", async () => {
+    const lost: SqlRunner = async (statements, mode) =>
+      mode === "write" ? [] : runner(statements, mode);
+    const failed = { code: 1, out: UNCONFIRMED_WRITE_MESSAGE };
+    expect(await plan(["grant", EMAIL], NOW, yes, lost)).toEqual(failed);
+    // The account was deleted while the question was on screen.
+    const leave: Confirm = async () => {
+      await run("UPDATE user SET deleted_at=1 WHERE id='demo-member'");
+      return true;
+    };
+    try {
+      expect(await plan(["grant", EMAIL], NOW, leave)).toEqual(failed);
+    } finally {
+      await run("UPDATE user SET deleted_at=NULL WHERE id='demo-member'");
+    }
+    expect(await rows()).toEqual([]);
+
+    // An earlier grant is still there: not the one asked for now.
+    await plan(["grant", EMAIL, "--until", "2027-03-31"]);
+    const later = new Date(NOW.getTime() + 1000);
+    for (const until of [
+      ["--until", "2027-04-30"],
+      ["--until", "2027-03-31"],
+    ])
+      expect(await plan(["grant", EMAIL, ...until], later, yes, lost)).toEqual(
+        failed,
+      );
+    expect(await plan(["revoke", EMAIL], later, yes, lost)).toEqual(failed);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it("書いたあとの確認を読めなければ、成功と言わない", async () => {
+    const unreadableAnswer = () => undefined as never;
+    const failure = () => {
+      throw new Error("wrangler failed");
+    };
+    for (const [name, answer] of [
+      ["grant", unreadableAnswer],
+      ["grant", failure],
+      ["revoke", unreadableAnswer],
+    ] as const) {
+      let written = false;
+      const unreadable: SqlRunner = async (statements, mode) => {
+        if (written) return answer();
+        written = mode === "write";
+        return runner(statements, mode);
+      };
+      expect(await plan([name, EMAIL], NOW, yes, unreadable)).toEqual({
+        code: 1,
+        out: UNCONFIRMED_WRITE_MESSAGE,
+      });
+    }
+  });
+
+  it("書き込みの失敗の案内は、この道具にある命令だけを挙げる", async () => {
+    const exec: WranglerExec = async () => ({ code: 1, stdout: "" });
+    const error: Error = await planRunner(true, exec)(
+      ["DELETE FROM subscriptions"],
+      "write",
+    ).then(
+      () => new Error("no failure"),
+      (error) => error,
+    );
+    expect(error.message).toContain("show で状態を確かめてから");
+    expect(error.message).not.toContain("list");
+    expect(UNCONFIRMED_WRITE_MESSAGE).toContain("show で");
   });
 
   it("知らないメール・退会済み（deleted_at あり）では code 1 で、何も書かない", async () => {

@@ -531,8 +531,10 @@ const execWrangler: WranglerExec = (args) =>
     child.on("close", (code) => resolve({ code, stdout }));
   });
 
-export const WRITE_FAILED_MESSAGE =
-  "書き込みの途中で止まりました。変更は反映されていない可能性が高いですが、確実ではありません。show か list で状態を確かめてから、もう一度実行してください";
+// `reads` names the script's commands that show the state.
+const writeFailedMessage = (reads: string) =>
+  `書き込みの途中で止まりました。変更は反映されていない可能性が高いですが、確実ではありません。${reads} で状態を確かめてから、もう一度実行してください`;
+export const WRITE_FAILED_MESSAGE = writeFailedMessage("show か list");
 
 // Reads (list, show, the pre-check) go through `--command --json`. Writes go
 // through `--file`: wrangler runs a remote SQL file as one unit and rolls the
@@ -542,6 +544,7 @@ export const WRITE_FAILED_MESSAGE =
 export function wranglerRunner(
   local: boolean,
   exec: WranglerExec = execWrangler,
+  reads = "show か list",
 ): SqlRunner {
   const target = local ? "--local" : "--remote";
   const db = database(local);
@@ -565,7 +568,7 @@ export function wranglerRunner(
         ]);
         if (code !== 0)
           throw new Error(
-            `wrangler が失敗しました (終了コード ${code})\n${WRITE_FAILED_MESSAGE}${stdout.trim() ? `\n${safeText(stdout.trim())}` : ""}`,
+            `wrangler が失敗しました (終了コード ${code})\n${writeFailedMessage(reads)}${stdout.trim() ? `\n${safeText(stdout.trim())}` : ""}`,
           );
         return [];
       } finally {
