@@ -4,9 +4,10 @@ import { taskExpirySql } from "@taskroom/db/task-retention";
 import { PLAN_LIMITS, retentionCutoff } from "@taskroom/shared";
 
 export const RETENTION_GRACE_DAYS = 30;
-// A day more than the 7 promised: a run that comes a moment too early for the
-// warning leaves the next one still in time.
-export const RETENTION_WARNING_DAYS = 8;
+// Members are warned at least 7 days ahead. The daily run drifts by a little, so
+// the threshold lies halfway between two runs: the one 8 days before the end
+// always warns, and the one 9 days before never does.
+export const RETENTION_WARNING_DAYS = 8.5;
 
 const completion = "COALESCE(t.completed_at,t.updated_at)";
 // The cutoffs are compared as text, which would put '' or '0000' before any
@@ -68,9 +69,8 @@ export async function reconcileRetention(env: Env, now: Date): Promise<void> {
     ).bind(inDays(RETENTION_GRACE_DAYS)),
     env.DB.prepare(
       `INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,title,event_key,created_at)
-      SELECT lower(hex(randomblob(16))),m.user_id,p.id,'retention','「'||p.name||'」で、完了から半年を過ぎたタスクは、'||${japanDate("%m")}||'月'||${japanDate("%d")}||'日から削除されます','retention:'||s.stage||':'||p.id||':'||p.retention_grace_until||':'||m.user_id,?
-      FROM projects p JOIN project_members m ON m.project_id=p.id CROSS JOIN (SELECT 'start' AS stage UNION ALL SELECT 'soon') s
-      WHERE p.retention_grace_until IS NOT NULL AND (s.stage='start' OR p.retention_grace_until<=?)`,
-    ).bind(now.toISOString(), inDays(RETENTION_WARNING_DAYS)),
+      SELECT lower(hex(randomblob(16))),m.user_id,p.id,'retention','「'||p.name||'」で、完了から半年を過ぎたタスクは、'||${japanDate("%m")}||'月'||${japanDate("%d")}||'日から削除されます','retention:'||CASE WHEN p.retention_grace_until<=? THEN 'soon' ELSE 'start' END||':'||p.id||':'||p.retention_grace_until||':'||m.user_id,?
+      FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.retention_grace_until IS NOT NULL`,
+    ).bind(inDays(RETENTION_WARNING_DAYS), now.toISOString()),
   ]);
 }

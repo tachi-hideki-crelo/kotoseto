@@ -287,7 +287,11 @@ describe("プランごとの保存期間", () => {
         .join("\n");
     };
     const enabled = await plan(on());
-    expect(enabled).toMatch(/SEARCH t USING .*task_history_idx/);
+    // "<expr><?" is the date range: without it, every completed task of the
+    // project would be read.
+    expect(enabled).toMatch(
+      /SEARCH t USING .*task_history_idx \(project_id=\? AND status=\? AND <expr><\?\)/,
+    );
     expect(enabled).not.toContain("SCAN t");
     const disabled = await plan(off());
     expect(disabled).toMatch(/SEARCH t USING .*task_retention_idx/);
@@ -332,9 +336,10 @@ describe("30 日の猶予", () => {
     const [extra] = await addUsers(db, "project-web", 1);
     const members = ["demo-member", "demo-owner", extra].sort();
     try {
-      // Runs a little earlier than the first one, so day 22 is not yet
-      // within 8 days and the warning comes on day 23.
-      for (let n = 0; n <= 30; n++) await clean(day(n, n === 0 ? 0 : -9_000));
+      // The Cron drifts by seconds. Early on day 22 and late on day 23 is the
+      // worst case: waiting for day 23 would leave less than 7 days.
+      for (let n = 0; n <= 30; n++)
+        await clean(day(n, n === 0 ? 0 : n % 2 ? 9_000 : -9_000));
       const list = await notices();
       expect(
         stage(list, "start")
@@ -366,13 +371,37 @@ describe("30 日の猶予", () => {
     }
   });
 
-  it("残りの日数がちょうど 8 日のときに、2 回目を知らせる", async () => {
+  it("残りがちょうど 8 日半になったら、2 回目を知らせる", async () => {
     const until = day(RETENTION_WARNING_DAYS).toISOString();
+    expect(until).toBe("2027-07-24T06:00:00.000Z");
     await plusTier("project-web", until);
     await reconcileRetention(on(), day(0, -1));
     expect(stage(await notices(), "soon")).toEqual([]);
     await reconcileRetention(on(), day(0));
     expect(stage(await notices(), "soon")).toHaveLength(2);
+  });
+
+  it("猶予の途中で参加した人には、その時点の通知を 1 件だけ送る", async () => {
+    await plusTier();
+    for (let n = 0; n <= 22; n++) await clean(day(n));
+    const [late] = await addUsers(db, "project-web", 1);
+    try {
+      for (let n = 23; n < 30; n++) await clean(day(n));
+      const list = await notices();
+      expect(list.filter((n) => n.user === late)).toMatchObject([
+        {
+          key: `retention:soon:project-web:${day(30).toISOString()}:${late}`,
+          createdAt: day(23).toISOString(),
+        },
+      ]);
+      // The others still have one of each.
+      expect(list).toHaveLength(5);
+    } finally {
+      await db
+        .prepare("DELETE FROM project_members WHERE user_id=?")
+        .bind(late)
+        .run();
+    }
   });
 
   it("保存期間の通知は、アプリの通知の一覧と 1 件の取得で読める", async () => {
