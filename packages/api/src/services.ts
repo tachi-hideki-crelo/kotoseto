@@ -207,7 +207,13 @@ export function publish(
         if (!response.ok) throw new Error("SyncUnavailable");
       })
       .catch(() => {
-        console.warn(JSON.stringify({ event: "sync_delivery_failed", scope }));
+        console.warn(
+          JSON.stringify({
+            event: "sync_delivery_failed",
+            // Logs must not hold a user id.
+            scope: scope.startsWith("user:") ? "user" : scope,
+          }),
+        );
       }),
   );
 }

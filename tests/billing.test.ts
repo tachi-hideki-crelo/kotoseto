@@ -107,6 +107,20 @@ describe("購入の状態の書き込み", () => {
     expect(published).toEqual([`user:${USER}`]);
   });
 
+  it("画面への知らせが届かなくても書き、ログに利用者 ID を残さない", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    revenueCat.set(USER, [rcSubscription()]);
+    const SYNC = {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: async () => new Response(null, { status: 503 }) }),
+    } as unknown as DurableObjectNamespace;
+    expect(await sync(USER, { SYNC })).toBe(true);
+    expect(await row()).toMatchObject({ active: 1 });
+    expect(warn.mock.calls).toEqual([
+      [JSON.stringify({ event: "sync_delivery_failed", scope: "user" })],
+    ]);
+  });
+
   it("支払いの猶予中はプラスのまま", async () => {
     revenueCat.set(USER, [
       rcSubscription({
