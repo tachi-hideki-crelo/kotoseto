@@ -76,6 +76,32 @@ function cycle<T>(options: readonly T[], current: T): T {
   return options[(options.indexOf(current) + 1) % options.length];
 }
 
+// The saved settings of every slot, except those with unsaved edits.
+function draftsFrom(
+  data: WidgetData,
+  current: Record<number, WidgetSlot>,
+  edited: ReadonlyMap<number, number>,
+): Record<number, WidgetSlot> {
+  return Object.fromEntries(
+    data.slots.map((slot) => [
+      slot.slot,
+      edited.has(slot.slot) && current[slot.slot]
+        ? current[slot.slot]
+        : {
+            slot: slot.slot,
+            kind: slot.kind,
+            projectId: slot.projectId,
+            assignee: slot.assignee,
+            period: slot.period,
+            priority: slot.priority,
+            sort: slot.sort,
+            name: slot.name,
+            addButton: slot.addButton ?? false,
+          },
+    ]),
+  );
+}
+
 // Pressable reports `disabled` to screen readers by itself.
 function Option({
   locked,
@@ -148,26 +174,7 @@ function WidgetSettings() {
       const next = await read.promise;
       if (read.generation !== loadGeneration.current) return;
       setData(next);
-      setDraft((current) =>
-        Object.fromEntries(
-          next.slots.map((slot) => [
-            slot.slot,
-            dirty.current.has(slot.slot) && current[slot.slot]
-              ? current[slot.slot]
-              : {
-                  slot: slot.slot,
-                  kind: slot.kind,
-                  projectId: slot.projectId,
-                  assignee: slot.assignee,
-                  period: slot.period,
-                  priority: slot.priority,
-                  sort: slot.sort,
-                  name: slot.name,
-                  addButton: slot.addButton ?? false,
-                },
-          ]),
-        ),
-      );
+      setDraft((current) => draftsFrom(next, current, dirty.current));
       setError(null);
     } catch (cause) {
       if (read.generation === loadGeneration.current)
@@ -214,6 +221,8 @@ function WidgetSettings() {
       }
       if (!outcome.ok) throw outcome.cause;
       setData(outcome.next);
+      // A slot unlocked since the last read had no true addButton until now.
+      setDraft((current) => draftsFrom(outcome.next, current, dirty.current));
       await publishUserWidgets(
         userId,
         widgetDisplayData(
@@ -383,42 +392,48 @@ function WidgetSettings() {
                     種類: {labels[value.kind]} ›
                   </Text>
                 </Option>
-                {/* Only the Android widget can hold a button of its own. */}
-                {value.kind === "notes" && Platform.OS === "android" && (
-                  <Option
-                    locked={locked}
-                    onPress={() =>
-                      change(slot.slot, { addButton: !value.addButton })
-                    }
-                  >
-                    <Text style={styles.optionText}>
-                      「メモを追加」ボタン:{" "}
-                      {value.addButton ? "表示する" : "表示しない"} ›
-                    </Text>
-                  </Option>
-                )}
+                {/* Only the Android widget can hold a button of its own. A
+                    locked slot is always read with it off, whatever is saved. */}
+                {value.kind === "notes" &&
+                  Platform.OS === "android" &&
+                  !locked && (
+                    <Option
+                      locked={false}
+                      onPress={() =>
+                        change(slot.slot, { addButton: !value.addButton })
+                      }
+                    >
+                      <Text style={styles.optionText}>
+                        「メモを追加」ボタン:{" "}
+                        {value.addButton ? "表示する" : "表示しない"} ›
+                      </Text>
+                    </Option>
+                  )}
                 {/* Memos are personal, so the task filters do not apply to them. */}
                 {value.kind !== "notes" && (
                   <>
-                    <Option
-                      locked={locked}
-                      onPress={() => {
-                        change(slot.slot, {
-                          projectId:
-                            projectIds[
-                              (projectIndex + 1) % projectIds.length
-                            ] ?? null,
-                        });
-                      }}
-                    >
-                      <Text style={styles.optionText}>
-                        プロジェクト:{" "}
-                        {projectChoices.find(
-                          (item) => item.id === value.projectId,
-                        )?.name ?? "すべて"}{" "}
-                        ›
-                      </Text>
-                    </Option>
+                    {/* A locked slot can keep a project the user has left. */}
+                    {(!locked || projectIndex >= 0) && (
+                      <Option
+                        locked={locked}
+                        onPress={() => {
+                          change(slot.slot, {
+                            projectId:
+                              projectIds[
+                                (projectIndex + 1) % projectIds.length
+                              ] ?? null,
+                          });
+                        }}
+                      >
+                        <Text style={styles.optionText}>
+                          プロジェクト:{" "}
+                          {projectChoices.find(
+                            (item) => item.id === value.projectId,
+                          )?.name ?? "すべて"}{" "}
+                          ›
+                        </Text>
+                      </Option>
+                    )}
                     {value.kind !== "mine" && (
                       <Option
                         locked={locked}

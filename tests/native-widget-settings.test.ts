@@ -235,6 +235,11 @@ it("ignores a background read that finishes after newer widget settings were sav
     await waiting;
     return data;
   });
+  // Reads after the save return what was saved; only the older one is stale.
+  state.read.mockResolvedValue({
+    ...data,
+    slots: [{ ...slot, kind: "project" }],
+  });
   render();
   state.buttons.get("更新")?.onPress?.();
   await vi.waitFor(() => expect(state.read).toHaveBeenCalledTimes(1));
@@ -243,8 +248,8 @@ it("ignores a background read that finishes after newer widget settings were sav
   state.buttons.get("保存して反映")?.onPress?.();
   await vi.waitFor(() => expect(state.values[2]).toBe(false));
   release();
-  await Promise.resolve();
-  await Promise.resolve();
+  // Long enough for the older read to be handled.
+  await new Promise((resolve) => setTimeout(resolve));
   expect(render()).toContain("種類: プロジェクト");
 });
 
@@ -469,3 +474,72 @@ it.each([false, undefined])(
       expect(state.buttons.get(label)?.disabled, label).toBe(false);
   },
 );
+
+it.each([true, undefined])(
+  "hides the rows a locked slot has no true value for (locked: %s)",
+  (locked) => {
+    state.platform.OS = "android";
+    const show = (saved: object) => {
+      const value = { ...slot, name: null, addButton: false, ...saved };
+      state.values = [
+        { ...data, slots: [{ ...value, locked }] },
+        { 1: value },
+        false,
+        null,
+      ];
+      return render();
+    };
+    // The server answers addButton false for a locked slot, whatever is saved.
+    expect(show({ kind: "notes" }).includes("「メモを追加」ボタン")).toBe(
+      !locked,
+    );
+    // A lost project has no name to show.
+    expect(show({ projectId: "project-lost" }).includes("プロジェクト: ")).toBe(
+      !locked,
+    );
+    expect(show({ projectId: "project-web" })).toContain("プロジェクト: 制作");
+    expect(show({ projectId: null })).toContain("プロジェクト: すべて");
+  },
+);
+
+it("refreshes the drafts of unedited slots after saving another one, and keeps unsaved edits", async () => {
+  state.platform.OS = "android";
+  const memo = {
+    ...slot,
+    kind: "notes",
+    sort: "updated",
+    name: "保存した名前",
+    addButton: true,
+    locked: false,
+  };
+  const edited = { ...memo, slot: 3 };
+  // Locked when the screen opened, unlocked by the time slot 1 is saved.
+  const unlocked = { ...memo, slot: 4 };
+  const lockedMemo = { ...unlocked, locked: true, addButton: false };
+  // Slot 1 comes last, so its save button is the one the harness keeps.
+  state.values = [
+    { ...data, slots: [edited, lockedMemo, slot] },
+    { 1: { ...slot }, 3: { ...edited }, 4: { ...lockedMemo } },
+    false,
+    null,
+  ];
+  state.read.mockResolvedValue({
+    ...data,
+    slots: [
+      { ...edited, name: "別の端末の名前", addButton: false },
+      unlocked,
+      slot,
+    ],
+  });
+  render();
+  state.inputs.get("表示枠3の名前")?.onChangeText?.("未保存の名前");
+  render();
+  state.buttons.get("保存して反映")?.onPress?.();
+  await vi.waitFor(() => expect(state.publish).toHaveBeenCalled());
+  expect(state.configure).toHaveBeenCalledWith(
+    expect.objectContaining({ slot: 1 }),
+  );
+  const drafts = state.values[1] as Record<number, object>;
+  expect(drafts[4]).toMatchObject({ slot: 4, addButton: true });
+  expect(drafts[3]).toMatchObject({ name: "未保存の名前", addButton: true });
+});
