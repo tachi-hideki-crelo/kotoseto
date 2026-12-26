@@ -39,6 +39,7 @@ import { downloadNativeApk } from "./native-apk";
 import { downloadAvatar, uploadAvatar } from "./profile-avatars";
 import { dispatchPush } from "./push";
 import { generateRecurringTasks } from "./recurring";
+import { revenueCatWebhook } from "./revenuecat-webhook";
 import {
   contextFor,
   DEV_USER_IDS,
@@ -68,6 +69,13 @@ function appleFormPost(request: Request, path: string, env: Env) {
   );
 }
 
+// RevenueCat posts from its own servers, all from a few addresses. Only that
+// one POST skips the origin check and the rate limit; it reads nothing before
+// its Authorization header matches, and caps its own body.
+function revenueCatPost(request: Request, path: string) {
+  return request.method === "POST" && path === "/api/webhooks/revenuecat";
+}
+
 let appleSecretFailureLoggedAt = Number.NEGATIVE_INFINITY;
 
 const app = new Hono<{ Bindings: Env }>();
@@ -87,8 +95,9 @@ app.use("/api/*", async (c, next) => {
   const publicApkHead =
     c.req.method === "HEAD" && c.req.path.startsWith("/api/native/apk/");
   const protectedRequest =
-    (c.req.method !== "GET" && !publicApkHead) ||
-    Boolean(c.req.header("Upgrade"));
+    ((c.req.method !== "GET" && !publicApkHead) ||
+      Boolean(c.req.header("Upgrade"))) &&
+    !revenueCatPost(c.req.raw, c.req.path);
   if (
     protectedRequest &&
     !appleFormPost(c.req.raw, c.req.path, c.env) &&
@@ -137,6 +146,13 @@ app.get("/api/config", (c) =>
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
   }),
 );
+app.post("/api/webhooks/revenuecat", async (c) => {
+  const response = await revenueCatWebhook(c.req.raw, c.env, (p) =>
+    c.executionCtx.waitUntil(p),
+  );
+  // Returned as it is, the response would lose the headers set above.
+  return c.newResponse(response.body, response);
+});
 app.post("/api/dev/session", async (c) => {
   if (!isLocal(c.req.raw, c.env)) return c.json({ message: "Not found" }, 404);
   const body = await c.req.json<{ userId: string }>();

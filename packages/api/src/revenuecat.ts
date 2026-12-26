@@ -55,6 +55,10 @@ export function billingReady(env: BillingEnv): boolean {
   return !!env.REVENUECAT_PROJECT_ID && !!env.REVENUECAT_SECRET_KEY;
 }
 
+export function revenueCatEnvironment(env: BillingEnv) {
+  return env.REVENUECAT_ENVIRONMENT === "sandbox" ? "sandbox" : "production";
+}
+
 async function request(env: BillingEnv, path: string) {
   // Without the project id the answer would be 404, as for an unknown user.
   if (!env.REVENUECAT_PROJECT_ID || !env.REVENUECAT_SECRET_KEY)
@@ -109,26 +113,25 @@ export async function listSubscriptions(
   userId: string,
   environment: "current" | "all" = "current",
 ): Promise<RevenueCatSubscription[] | null> {
-  const current =
-    env.REVENUECAT_ENVIRONMENT === "sandbox" ? "sandbox" : "production";
   const lists = await Promise.all(
-    (environment === "all" ? ["production", "sandbox"] : [current]).map(
-      async (name) => {
-        const { status, body } = await request(
-          env,
-          `/customers/${encodeURIComponent(userId)}/subscriptions?limit=100&environment=${name}`,
-        );
-        if (status === 200) return parse(body);
-        if (status === 404) return null;
-        throw new RevenueCatError(
-          status === 401 || status === 403
-            ? "unauthorized"
-            : status === 429
-              ? "rate_limited"
-              : "unexpected",
-        );
-      },
-    ),
+    (environment === "all"
+      ? ["production", "sandbox"]
+      : [revenueCatEnvironment(env)]
+    ).map(async (name) => {
+      const { status, body } = await request(
+        env,
+        `/customers/${encodeURIComponent(userId)}/subscriptions?limit=100&environment=${name}`,
+      );
+      if (status === 200) return parse(body);
+      if (status === 404) return null;
+      throw new RevenueCatError(
+        status === 401 || status === 403
+          ? "unauthorized"
+          : status === 429
+            ? "rate_limited"
+            : "unexpected",
+      );
+    }),
   );
   const known = lists.filter((list) => list !== null);
   return known.length ? known.flat() : null;
