@@ -199,8 +199,8 @@ export default function App() {
   const [planPrompt, setPlanPrompt] = useState<PlanPrompt | null>(null);
   useEffect(
     () =>
-      onPlanLimit(({ upgrade }) => {
-        if (upgrade !== "none") showPlanPrompt(upgrade);
+      onPlanLimit(({ upgrade, reason }) => {
+        if (reason || upgrade !== "none") showPlanPrompt(upgrade, reason);
       }),
     [],
   );
@@ -209,8 +209,12 @@ export default function App() {
       userId: string;
       candidate: FriendCandidate;
     } | null>(null);
-  function showPlanPrompt(upgrade: PlanPrompt["upgrade"]) {
-    setPlanPrompt({ upgrade, container: frontModal() ?? document.body });
+  function showPlanPrompt(upgrade: PlanPrompt["upgrade"], reason?: string) {
+    setPlanPrompt({
+      upgrade,
+      reason,
+      container: frontModal() ?? document.body,
+    });
   }
   const friendsAccount = useRef(snapshot?.user.id);
   useEffect(() => {

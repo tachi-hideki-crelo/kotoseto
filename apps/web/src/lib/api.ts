@@ -7,7 +7,7 @@ export const api: AppRouterClient = createORPCClient(
     url: () => `${window.location.origin}/api/rpc`,
     fetch: (request, init) =>
       fetch(request, { ...init, credentials: "same-origin" }),
-    interceptors: [onError(reportPlanLimit)],
+    interceptors: [onError((error) => reportPlanLimit(error))],
   }),
 );
 // fetch rejects with a TypeError whose text depends on the browser.

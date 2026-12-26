@@ -25,9 +25,12 @@ it("上限の情報があるエラーだけを伝え、解除すると伝えな�
   // An upload answers without oRPC; its error carries the same data.
   reportPlanLimit(Object.assign(new Error("上限です"), { data }));
   expect(listener.mock.calls).toEqual([[data], [data]]);
+  // Only a caller with no other place for it passes the reason along.
+  reportPlanLimit(new ORPCError("FORBIDDEN", { data }), "上限です");
+  expect(listener).toHaveBeenLastCalledWith({ ...data, reason: "上限です" });
   stop();
   reportPlanLimit(new ORPCError("FORBIDDEN", { data }));
-  expect(listener).toHaveBeenCalledTimes(2);
+  expect(listener).toHaveBeenCalledTimes(3);
 });
 
 it("ビューの上限は、切っている間は 12", () => {

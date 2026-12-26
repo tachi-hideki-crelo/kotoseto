@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   formatStorageBytes,
   PLAN_LIMITS,
+  PLUS_PRICE,
   type Plan,
   type PlanStatus,
   type Snapshot,
@@ -14,6 +15,7 @@ type Limits = (typeof PLAN_LIMITS)[Plan];
 
 const amount = (limit: number | null, unit: string) =>
   limit === null ? "無制限" : `${limit}${unit}`;
+const yen = (price: number) => `¥${price.toLocaleString("ja-JP")}`;
 const period = (months: number) =>
   months === 6 ? "半年" : months % 12 ? `${months}か月` : `${months / 12}年`;
 
@@ -157,7 +159,9 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
         </table>
         <p className="plan-price">
           <span>プラスの値段</span>
-          <strong>月 ¥480 ／ 年 ¥4,800（税込）</strong>
+          <strong>
+            {`月 ${yen(PLUS_PRICE.month)} ／ 年 ${yen(PLUS_PRICE.year)}（税込）`}
+          </strong>
         </p>
         <p className="form-hint">
           人数・添付の容量・定期タスク・完了したタスクの保存期間は、プロジェクトのホストのプランで決まります。

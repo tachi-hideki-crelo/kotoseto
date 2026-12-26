@@ -9,6 +9,16 @@ import { toast } from "sonner";
 import { frontModal } from "../components/common";
 import { api, errorMessage } from "./api";
 import { type LayoutUpdate, LayoutWrites } from "./layout-writes";
+import { reportPlanLimit } from "./plan-limit";
+
+// A dialog that is open by now covers the app's toasts, so the reason goes with
+// the prompt, which is drawn inside that dialog.
+function showRefusal(error: unknown) {
+  const message = errorMessage(error);
+  if (frontModal()) reportPlanLimit(error, message);
+  // One toast, however many queued changes the refusal cancelled.
+  else toast.error(message, { id: "layout-refusal" });
+}
 
 export function useLayoutEditor(
   source: Snapshot | null | undefined,
@@ -84,9 +94,8 @@ export function useLayoutEditor(
           );
         },
         error: (error) => {
-          // An open dialog covers this toast and shows a refusal itself.
-          if (planLimitErrorData(error) && frontModal()) return;
-          toast.error(errorMessage(error));
+          // save() finds a place for a plan limit's refusal.
+          if (!planLimitErrorData(error)) toast.error(errorMessage(error));
         },
       }),
     [client, key],
@@ -96,8 +105,16 @@ export function useLayoutEditor(
     setSaving(false);
   }, [key]);
   const save = (update: LayoutUpdate) => {
+    // Everything outside the front dialog is inert, so the change was made in
+    // that dialog, and the dialog shows a refusal itself while it is open.
+    const origin = frontModal();
     try {
-      return writes.save(update);
+      const saved = writes.save(update);
+      saved.catch((error) => {
+        if (planLimitErrorData(error) && !origin?.isConnected)
+          showRefusal(error);
+      });
+      return saved;
     } catch (error) {
       toast.error(errorMessage(error));
       return Promise.reject(error);

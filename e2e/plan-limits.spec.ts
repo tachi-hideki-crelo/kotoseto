@@ -101,13 +101,12 @@ async function refuse(
 // toBeVisible also passes for a covered element, so this asks the page what is
 // drawn over the message. A page behind a modal dialog never answers with its
 // own elements, so it also proves that the message is in the front dialog.
-async function expectReasonOnTop(scope: Locator, reason = REASON) {
-  const alert = scope.getByRole("alert").filter({ hasText: reason });
-  await expect(alert).toHaveCount(1);
-  await expect(alert).toBeInViewport({ ratio: 1 });
+async function expectOnTop(message: Locator) {
+  await expect(message).toHaveCount(1);
+  await expect(message).toBeInViewport({ ratio: 1 });
   await expect
     .poll(() =>
-      alert.evaluate((el) => {
+      message.evaluate((el) => {
         const { left, right, top, bottom } = el.getBoundingClientRect();
         const x = [left + 14, (left + right) / 2, right - 14];
         const y = [top + 6, (top + bottom) / 2, bottom - 6];
@@ -118,6 +117,8 @@ async function expectReasonOnTop(scope: Locator, reason = REASON) {
     )
     .toBe(true);
 }
+const expectReasonOnTop = (scope: Locator, reason = REASON) =>
+  expectOnTop(scope.getByRole("alert").filter({ hasText: reason }));
 const appToast = (page: Page) =>
   page.locator("[data-sonner-toast]").filter({ hasText: REASON });
 // Asked at once, because a toast goes away by itself.
@@ -157,8 +158,9 @@ test("a fourth project is refused, and the prompt opens the plan screen", async 
   ).toBeVisible();
   await expect(settings.locator(".plan-current")).toContainText("フリー");
   await expect(settings.getByText("3 / 3", { exact: true })).toBeVisible();
-  await expect(settings).toContainText("月 ¥480");
-  await expect(settings).toContainText("年 ¥4,800");
+  await expect(
+    settings.getByText("月 ¥480 ／ 年 ¥4,800（税込）", { exact: true }),
+  ).toBeVisible();
   await expect(settings.getByRole("link")).toHaveCount(0);
   await expect(settings.getByRole("button")).toHaveText(["", "設定に戻る"]);
   await expect(page.getByText(SELF, { exact: true })).toHaveCount(0);
@@ -383,6 +385,78 @@ test("a refusal that arrives after its dialog closed is still shown", async ({
   answer();
   await expect(appToast(page)).toHaveCount(1);
 });
+
+// Refuses the next save of the layout, but only once `answer` is called.
+async function holdLayoutRefusal(
+  page: Page,
+  upgrade: PlanLimitErrorData["upgrade"],
+) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await refuse(page, "layout/save", upgrade);
+  await page.route("**/api/rpc/layout/save", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return answer;
+}
+const LAYOUT_CHANGES: Record<string, (page: Page) => Promise<unknown>> = {
+  "outside any dialog": (page) =>
+    page.locator(".view-resize-handle.resize-right").first().press("ArrowLeft"),
+  "in a dialog closed since": async (page) => {
+    const settings = await openSettings(page, "completed");
+    await settings.getByRole("combobox").selectOption("immediate");
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+  },
+};
+for (const [place, change] of Object.entries(LAYOUT_CHANGES)) {
+  for (const upgrade of ["self", "none"] as const)
+    test(`a layout change made ${place} shows its refusal in the dialog open by then, for ${upgrade}`, async ({
+      page,
+    }) => {
+      const answer = await holdLayoutRefusal(page, upgrade);
+      await login(page);
+      const sent = page.waitForRequest("**/api/rpc/layout/save");
+      await change(page);
+      await sent;
+      await page
+        .getByRole("button", { name: "タスクを追加", exact: true })
+        .first()
+        .click();
+      const dialog = page.locator("dialog.task-dialog");
+      await expect(dialog).toBeVisible();
+      answer();
+      // The dialog itself knows nothing of the layout.
+      await expectOnTop(dialog.locator("[data-sonner-toast] [data-title]"));
+      await expect(appToast(page)).toHaveCount(1);
+      await expect(dialog.getByText(REASON, { exact: true })).toBeVisible();
+      await expect(dialog.getByText(SELF, { exact: true })).toHaveCount(
+        upgrade === "self" ? 1 : 0,
+      );
+      await expect(planButton(dialog)).toHaveCount(upgrade === "self" ? 1 : 0);
+      await shot(
+        page,
+        `reason-layout-${place.replaceAll(" ", "-")}-${upgrade}-1440-light`,
+      );
+    });
+
+  test(`a layout change made ${place} shows its refusal on the page`, async ({
+    page,
+  }) => {
+    const answer = await holdLayoutRefusal(page, "none");
+    await login(page);
+    const sent = page.waitForRequest("**/api/rpc/layout/save");
+    await change(page);
+    await sent;
+    answer();
+    await expect(
+      page.locator('[data-sonner-toast][data-type="error"]'),
+    ).toHaveText(REASON);
+  });
+}
 
 // Every other action on the Web that a plan limit can refuse. Each returns
 // where its message has to be; the tests above cover the remaining ones.

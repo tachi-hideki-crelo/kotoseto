@@ -26,6 +26,9 @@ export const PLAN_LIMITS = {
   },
 } as const;
 
+// Plus, in yen with tax. The same wherever it is sold.
+export const PLUS_PRICE = { month: 480, year: 4800 } as const;
+
 // The most views any layout may hold, whatever the plan.
 export const MAX_VIEWS = 12;
 

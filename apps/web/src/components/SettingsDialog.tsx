@@ -22,6 +22,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
 import { webContactUrl } from "../lib/contact";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import BlockedUsersSettings from "./BlockedUsersSettings";
 import { Button, Field, Modal } from "./common";
 import GoogleCalendarSettings from "./GoogleCalendarSettings";
@@ -65,6 +66,7 @@ export default function SettingsDialog({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   const locked = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -86,7 +88,10 @@ export default function SettingsDialog({
     try {
       await action();
     } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
+      if (mounted.current) {
+        setError(errorMessage(cause));
+        reveal(cause);
+      }
     } finally {
       locked.current = false;
       if (mounted.current) setSaving(false);
@@ -264,7 +269,7 @@ export default function SettingsDialog({
               </>
             )}
             {error && (
-              <p className="form-error" role="alert">
+              <p ref={errorRef} className="form-error" role="alert">
                 保存できませんでした。{error}
               </p>
             )}
