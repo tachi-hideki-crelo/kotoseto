@@ -1,0 +1,144 @@
+import { createORPCClient } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import { expect, type Page, test } from "@playwright/test";
+import type { AppRouterClient } from "../packages/api/src/routers/index";
+
+function client(): AppRouterClient {
+  return createORPCClient(
+    new RPCLink({
+      url: `${test.info().project.use.baseURL}/api/rpc`,
+      fetch: (request, init) => {
+        const input = new Request(request, init);
+        input.headers.set("Cookie", "taskroom_dev=demo-owner");
+        return fetch(input);
+      },
+    }),
+  );
+}
+
+async function openTask(page: Page) {
+  const title = `編集の確認 ${crypto.randomUUID().slice(0, 6)}`;
+  const { id } = await client().tasks.create({
+    title,
+    projectId: "project-web",
+    operationId: crypto.randomUUID(),
+  });
+  await page.context().addCookies([
+    {
+      name: "taskroom_dev",
+      value: "demo-owner",
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8830",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.goto("/?project=project-web");
+  const row = page
+    .getByRole("button", { name: `${title} Webサイト制作`, exact: true })
+    .first();
+  await row.click();
+  const form = page.getByRole("dialog", { name: "タスクの詳細", exact: true });
+  await expect(form.getByLabel("タスク名", { exact: true })).toBeEnabled();
+  return { id, title, row, form };
+}
+const question = (page: Page) =>
+  page.getByRole("dialog", { name: "未保存の変更", exact: true });
+
+test("closing an edited task asks first; an untouched one closes at once", async ({
+  page,
+}) => {
+  const { id, title, row, form } = await openTask(page);
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+  await expect(question(page)).toHaveCount(0);
+
+  await row.click();
+  const name = form.getByLabel("タスク名", { exact: true });
+  await expect(name).toBeEnabled();
+  await name.fill(`${title} 変更`);
+  await page.keyboard.press("Escape");
+  await expect(question(page)).toContainText("変更を保存せずに閉じますか？");
+  // A draft holds a new task only.
+  await expect(
+    question(page).getByRole("button", { name: "下書きに保存", exact: true }),
+  ).toHaveCount(0);
+  await question(page)
+    .getByRole("button", { name: "編集を続ける", exact: true })
+    .click();
+  await expect(name).toHaveValue(`${title} 変更`);
+
+  // Typed back to what it was: nothing to lose.
+  await name.fill(title);
+  await form.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(question(page)).toHaveCount(0);
+
+  await row.click();
+  await expect(name).toBeEnabled();
+  await name.fill(`${title} 変更`);
+  await form.getByRole("button", { name: "閉じる", exact: true }).click();
+  await question(page)
+    .getByRole("button", { name: "保存せずに閉じる", exact: true })
+    .click();
+  await expect(form).toBeHidden();
+  expect((await client().tasks.get({ id })).task.title).toBe(title);
+});
+
+test("completing from the dialog is already saved, but other edits still ask", async ({
+  page,
+}) => {
+  const { id, title, form } = await openTask(page);
+  await form
+    .getByRole("button", { name: "このタスクを完了する", exact: true })
+    .click();
+  await expect(
+    form.getByRole("button", { name: "完了済み · 未着手に戻す", exact: true }),
+  ).toBeEnabled();
+  await form.getByLabel("タスク名", { exact: true }).fill(`${title} 変更`);
+  await form
+    .getByRole("button", { name: "完了済み · 未着手に戻す", exact: true })
+    .click();
+  await expect(
+    form.getByRole("button", { name: "このタスクを完了する", exact: true }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(question(page)).toBeVisible();
+  await question(page)
+    .getByRole("button", { name: "編集を続ける", exact: true })
+    .click();
+  await form.getByLabel("タスク名", { exact: true }).fill(title);
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+  await expect(question(page)).toHaveCount(0);
+  expect((await client().tasks.get({ id })).task.status).toBe("todo");
+});
+
+test("loading the latest content after a conflict leaves nothing unsaved", async ({
+  page,
+}) => {
+  const { id, title, form } = await openTask(page);
+  await form.getByLabel("タスク名", { exact: true }).fill(`${title} 自分`);
+  const { task } = await client().tasks.get({ id });
+  await client().tasks.setStatus({
+    id,
+    version: task.version,
+    status: "in_progress",
+    operationId: crypto.randomUUID(),
+  });
+  await form.getByRole("button", { name: "変更を保存", exact: true }).click();
+  const reload = form.getByRole("button", {
+    name: "最新の内容を読み込む",
+    exact: false,
+  });
+  await expect(reload).toBeEnabled();
+  // The refused save keeps the input, so closing still asks.
+  await page.keyboard.press("Escape");
+  await question(page)
+    .getByRole("button", { name: "編集を続ける", exact: true })
+    .click();
+  await reload.click();
+  await expect(form.getByLabel("タスク名", { exact: true })).toHaveValue(title);
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+  await expect(question(page)).toHaveCount(0);
+});

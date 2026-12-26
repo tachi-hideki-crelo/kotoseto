@@ -15,7 +15,7 @@ import {
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -56,6 +56,10 @@ import {
   isRetryableFetchError,
   type LoadedDraft,
 } from "../../lib/task-draft-route";
+import {
+  taskEditValues,
+  taskEditValuesChanged,
+} from "../../lib/task-edit-values";
 import { editorProjectId, projectChoices } from "../../lib/task-project";
 import {
   type FetchedMessage,
@@ -380,6 +384,10 @@ function TaskEditor({
       : initialStartTime,
   );
   const [baseVersion, setBaseVersion] = useState(task?.version ?? 0);
+  // What editing a task started with; null until the task is loaded.
+  const [startedValues, setStartedValues] = useState(
+    task ? taskEditValues(task) : null,
+  );
   const [recurrence, setRecurrence] = useState<RecurrenceRule | null>(
     kept?.recurrence ?? null,
   );
@@ -409,8 +417,8 @@ function TaskEditor({
       task || (!editing && snapshot && (!params.sourceMessageId || source)),
     ),
   );
-  // Leaving a new task with input asks first: the back button, the swipe
-  // and the Android back key all go through this. A finished save skips it.
+  // Leaving with unsaved input asks first: the back button, the swipe and
+  // the Android back key all go through this. A finished save skips it.
   const [leaving, setLeaving] = useState(false);
   // A file still uploading counts as input: it is not in addedFiles until done.
   const unsavedNewTask =
@@ -431,14 +439,45 @@ function TaskEditor({
       addedFiles.length > 0 ||
       removedIds.length > 0 ||
       chosenProjectId !== startingProjectId);
+  const unsavedEdit =
+    editing &&
+    (uploading ||
+      moving ||
+      addedFiles.length > 0 ||
+      removedIds.length > 0 ||
+      taskEditValuesChanged(startedValues, {
+        title,
+        description,
+        status,
+        priority,
+        assigneeId,
+        startDate,
+        startTime,
+        dueDate,
+        dueTime,
+      }));
   // Leaving is held while a save runs too, even with nothing unsaved: the
   // save closes this screen when it finishes and must not close another.
   // The guard has to be off before the held action is repeated.
-  const holding = (unsavedNewTask || busy) && !leaving;
+  const holding = (unsavedNewTask || unsavedEdit || busy) && !leaving;
   const releaseHold = usePreventRemove(holding, ({ repeat }) => {
     // A save still running would finish after leaving "without saving".
     if (busy) {
       Alert.alert("保存中です", "保存が終わるまでお待ちください。");
+      return;
+    }
+    if (editing) {
+      Alert.alert("未保存の変更", "変更を保存せずに閉じますか？", [
+        { text: "編集を続ける", style: "cancel" },
+        {
+          text: "保存せずに閉じる",
+          style: "destructive",
+          onPress: () => {
+            setLeaving(true);
+            repeat();
+          },
+        },
+      ]);
       return;
     }
     // A file still uploading cannot go into a draft; finish or cancel it first.
@@ -612,28 +651,24 @@ function TaskEditor({
     workspace.online,
   ]);
 
+  const showTask = useCallback((shown: Task) => {
+    const values = taskEditValues(shown);
+    setTitle(values.title);
+    setDescription(values.description);
+    setStatus(values.status);
+    setPriority(values.priority);
+    setAssigneeId(values.assigneeId);
+    setStartDate(values.startDate);
+    setStartTime(values.startTime);
+    setDueDate(values.dueDate);
+    setDueTime(values.dueTime);
+    setBaseVersion(shown.version);
+    setStartedValues(values);
+  }, []);
+
   function loadLatest() {
     if (!task) return;
-    setTitle(task.title);
-    setDescription(task.description);
-    setStatus(task.status);
-    setPriority(task.priority);
-    setAssigneeId(task.assigneeId);
-    setStartDate(
-      deadlineInput({
-        dueDate: task.startDate ?? null,
-        dueAt: task.startAt ?? null,
-      }),
-    );
-    setStartTime(
-      deadlineTimeInput({
-        dueDate: task.startDate ?? null,
-        dueAt: task.startAt ?? null,
-      }),
-    );
-    setDueDate(deadlineInput(task));
-    setDueTime(deadlineTimeInput(task));
-    setBaseVersion(task.version);
+    showTask(task);
     setAddedFiles([]);
     setRemovedIds([]);
     setMoveTo(null);
@@ -644,26 +679,7 @@ function TaskEditor({
   useEffect(() => {
     if (initialized.current) return;
     if (editing && task) {
-      setTitle(task.title);
-      setDescription(task.description);
-      setStatus(task.status);
-      setPriority(task.priority);
-      setAssigneeId(task.assigneeId);
-      setStartDate(
-        deadlineInput({
-          dueDate: task.startDate ?? null,
-          dueAt: task.startAt ?? null,
-        }),
-      );
-      setStartTime(
-        deadlineTimeInput({
-          dueDate: task.startDate ?? null,
-          dueAt: task.startAt ?? null,
-        }),
-      );
-      setDueDate(deadlineInput(task));
-      setDueTime(deadlineTimeInput(task));
-      setBaseVersion(task.version);
+      showTask(task);
       initialized.current = true;
     } else if (!editing && snapshot && (!params.sourceMessageId || source)) {
       // The whole post becomes the description; the title is written by the user.
@@ -671,7 +687,15 @@ function TaskEditor({
         setDescription(taskDraftFromSource(source).description);
       initialized.current = true;
     }
-  }, [editing, params.sourceMessageId, savedDraft, snapshot, source, task]);
+  }, [
+    editing,
+    params.sourceMessageId,
+    savedDraft,
+    showTask,
+    snapshot,
+    source,
+    task,
+  ]);
 
   async function toggleCompleted() {
     if (!task || !workspace.editable || busy || uploading || conflict) return;
@@ -691,6 +715,8 @@ function TaskEditor({
       });
       setBaseVersion(result.version);
       setStatus(next);
+      // Already saved, so it is not a change to lose; the other fields are.
+      setStartedValues((values) => values && { ...values, status: next });
       pendingStatus.current = null;
       await workspace.refresh(true);
       if (!cachedTask) setFetchedTask(await api.tasks.get({ id: task.id }));

@@ -145,7 +145,6 @@ export default function TaskDialog({
   // save runs, its buttons wait instead of disappearing.
   const canDraft = draftable && !disabled && !uploading;
   const deleteButton = useRef<HTMLButtonElement>(null);
-  // What a new task starts with, to tell whether closing would lose input.
   // The form's values in a comparable form, to tell whether closing loses input.
   const formState = (values: {
     project: string;
@@ -192,10 +191,11 @@ export default function TaskDialog({
     completionNotificationOverride,
     files: files.map((file) => file.id),
   });
-  // What the form started with; a loaded draft becomes the new start.
+  // What the form started with; a loaded draft or the reloaded latest
+  // content becomes the new start.
   const [initialDraft, setInitialDraft] = useState(draft);
   // A file still uploading counts as input: it is not in `files` until done.
-  const unsaved = !task && (draft !== initialDraft || uploading);
+  const unsaved = draft !== initialDraft || uploading;
   function close() {
     // A running save closes the dialog when it finishes; closing now would
     // let it close another one later. Say why the dialog stays.
@@ -471,37 +471,44 @@ export default function TaskDialog({
   function reload() {
     if (!task || busy || disabled || retryingRead) return;
     // The latest content includes the task's project: a chosen move is undone.
-    setProject(task.projectId);
-    setTitle(task.title);
-    setDescription(task.description);
-    setStatus(task.status);
+    const values = {
+      project: task.projectId,
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      assignee: task.assigneeId ?? "",
+      dueMode: task.dueAt ? "time" : task.dueDate ? "date" : "none",
+      date: task.dueDate ?? "",
+      time: dateTimeInput(task.dueAt),
+      startMode: task.startAt ? "time" : task.startDate ? "date" : "none",
+      startDate: task.startDate ?? "",
+      startTime: dateTimeInput(task.startAt),
+      recurrence,
+      completionNotificationOverride,
+    };
+    const latestFiles = snapshot.attachments.filter(
+      (a) => a.targetType === "task" && a.targetId === task.id,
+    );
+    setProject(values.project);
+    setTitle(values.title);
+    setDescription(values.description);
+    setStatus(values.status);
     setPriority(task.priority);
-    setAssignee(task.assigneeId ?? "");
-    setDueMode(task.dueAt ? "time" : task.dueDate ? "date" : "none");
-    setDate(task.dueDate ?? "");
-    setTime(
-      task.dueAt
-        ? new Date(new Date(task.dueAt).getTime() + 9 * 3600000)
-            .toISOString()
-            .slice(0, 16)
-        : "",
-    );
-    setFiles(
-      snapshot.attachments.filter(
-        (a) => a.targetType === "task" && a.targetId === task.id,
-      ),
-    );
-    setStartMode(task.startAt ? "time" : task.startDate ? "date" : "none");
-    setStartDate(task.startDate ?? "");
-    setStartTime(
-      task.startAt
-        ? new Date(new Date(task.startAt).getTime() + 9 * 3600000)
-            .toISOString()
-            .slice(0, 16)
-        : "",
-    );
+    setAssignee(values.assignee);
+    setDueMode(values.dueMode);
+    setDate(values.date);
+    setTime(values.time);
+    setFiles(latestFiles);
+    setStartMode(values.startMode);
+    setStartDate(values.startDate);
+    setStartTime(values.startTime);
     setVersion(task.version);
     setError("");
+    // The latest content is the new starting point: closing asks nothing.
+    setInitialDraft(
+      formState({ ...values, files: latestFiles.map((file) => file.id) }),
+    );
   }
   async function remove() {
     if (!task || !confirmDelete || disabled || busy || uploading) return;
@@ -543,6 +550,10 @@ export default function TaskDialog({
       });
       setVersion(result.version);
       setStatus(target);
+      // Already saved, so it is not a change to lose; the other fields are.
+      setInitialDraft((start) =>
+        JSON.stringify({ ...JSON.parse(start), status: target }),
+      );
       toast.success(
         target === "done"
           ? "タスクを完了しました"
@@ -1001,7 +1012,9 @@ export default function TaskDialog({
               </p>
             )}
             <p>
-              入力した内容を保存せずにタスクの作成をやめますか？
+              {task
+                ? "変更を保存せずに閉じますか？"
+                : "入力した内容を保存せずにタスクの作成をやめますか？"}
               {canDraft ? "下書きに保存すると、あとで続きを書けます。" : ""}
               {canDraft && files.length
                 ? "添付ファイルは下書きに保存されません。"
