@@ -189,6 +189,19 @@ export function widgetDisplayData(
         ? data.hideCompleted
         : completedTaskVisibility === "immediate",
     slots: data.slots.map((slot) => {
+      // The server names a slot the plan does not cover. That comes before a
+      // lost project, which choosing another one would not solve.
+      if (slot.locked)
+        return {
+          ...slot,
+          name: null,
+          accessRevoked: false,
+          addButton: false,
+          tasks: [],
+          days: [],
+          ranges: [],
+          notes: [],
+        };
       if (
         slot.accessRevoked ||
         (slot.projectId && !allowedProjects.has(slot.projectId))
@@ -241,54 +254,59 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
       hour12: false,
     }),
     expiresAt: Date.now() + 24 * 3600_000,
-    slots: data.slots.map((slot) => ({
-      slot: slot.slot,
-      title: slot.title,
-      name: slot.name ?? "",
-      configLabel: slot.accessRevoked
-        ? "プロジェクトを選び直してください"
-        : widgetConfigLabel(slot),
-      kind: slot.kind,
-      available: !slot.accessRevoked,
-      config: {
-        kind: slot.kind,
-        projectId: slot.projectId,
-        assignee: slot.assignee,
-        period: slot.period,
-        priority: slot.priority,
-        sort: slot.sort,
-      },
-      tasks: (slot.kind === "calendar" || slot.kind === "notes"
-        ? []
-        : slot.tasks.slice(0, widgetTaskLimit)
-      ).map((task) => ({
-        id: task.id,
-        title: task.title,
-        dueDate: task.dueDate ?? (task.dueAt ? tokyoDate(task.dueAt) : null),
-        dueLabel: widgetDueLabel(task.dueDate, task.dueAt),
-        priority: task.priority,
-        priorityLabel: widgetPriorityLabel(task.priority),
-      })),
-      monthLabel,
-      days: slot.kind === "calendar" ? widgetMonthDays(slot.days, today) : [],
-      ranges:
-        slot.kind === "calendar"
-          ? (slot.ranges ?? []).map(({ start, end, done }) => ({
-              start,
-              end,
-              done,
-            }))
-          : [],
-      addButton: slot.kind === "notes" && (slot.addButton ?? false),
-      notes:
-        slot.kind === "notes"
-          ? (slot.notes ?? []).map(({ id, title, preview }) => ({
-              id,
-              title: title || UNTITLED_NOTE,
-              preview,
-            }))
-          : [],
-    })),
+    slots: data.slots.map((slot) => {
+      // The placed widgets head a calendar with its month, never its title, so
+      // a locked one is drawn as a list to show why it is empty.
+      const kind = slot.locked && slot.kind === "calendar" ? "mine" : slot.kind;
+      return {
+        slot: slot.slot,
+        title: slot.title,
+        name: slot.name ?? "",
+        configLabel: slot.accessRevoked
+          ? "プロジェクトを選び直してください"
+          : widgetConfigLabel(slot),
+        kind,
+        available: !slot.accessRevoked,
+        config: {
+          kind: slot.kind,
+          projectId: slot.projectId,
+          assignee: slot.assignee,
+          period: slot.period,
+          priority: slot.priority,
+          sort: slot.sort,
+        },
+        tasks: (kind === "calendar" || kind === "notes"
+          ? []
+          : slot.tasks.slice(0, widgetTaskLimit)
+        ).map((task) => ({
+          id: task.id,
+          title: task.title,
+          dueDate: task.dueDate ?? (task.dueAt ? tokyoDate(task.dueAt) : null),
+          dueLabel: widgetDueLabel(task.dueDate, task.dueAt),
+          priority: task.priority,
+          priorityLabel: widgetPriorityLabel(task.priority),
+        })),
+        monthLabel,
+        days: kind === "calendar" ? widgetMonthDays(slot.days, today) : [],
+        ranges:
+          kind === "calendar"
+            ? (slot.ranges ?? []).map(({ start, end, done }) => ({
+                start,
+                end,
+                done,
+              }))
+            : [],
+        addButton: kind === "notes" && (slot.addButton ?? false),
+        notes:
+          kind === "notes"
+            ? (slot.notes ?? []).map(({ id, title, preview }) => ({
+                id,
+                title: title || UNTITLED_NOTE,
+                preview,
+              }))
+            : [],
+      };
+    }),
   };
 }
 export function emptyWidgetPayload(): WidgetPayload {

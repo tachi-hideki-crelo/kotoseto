@@ -12,6 +12,7 @@ import {
   tokyoDate,
   type ViewConfig,
   viewForScope,
+  viewLimit,
   viewSelections,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
@@ -478,7 +479,10 @@ function HomeScreen() {
       }
     }
     setSelectedProject(item.projectId);
-    if (item.kind !== "host") setMode("chat");
+    if (item.kind === "retention") {
+      setWidgetConfig(null);
+      setMode("page");
+    } else if (item.kind !== "host") setMode("chat");
   }
 
   async function saveLayout(layout: Layout, move: LayoutMove) {
@@ -955,7 +959,7 @@ function HomeScreen() {
               <>
                 <View style={styles.pageHeading}>
                   <Text style={styles.sectionTitle}>あなたのページ</Text>
-                  {snapshot.layout.views.length < 12 && (
+                  {snapshot.layout.views.length < viewLimit(snapshot.plan) && (
                     <Pressable
                       accessibilityRole="button"
                       disabled={!workspace.editable}

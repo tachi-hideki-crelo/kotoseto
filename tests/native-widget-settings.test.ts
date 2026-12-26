@@ -8,8 +8,12 @@ type Props = {
   onChangeText?: (text: string) => void;
   value?: string;
   accessibilityLabel?: string;
+  accessibilityState?: { disabled?: boolean };
+  disabled?: boolean;
+  editable?: boolean;
 };
 const state = vi.hoisted(() => ({
+  platform: { OS: "ios" },
   index: 0,
   refIndex: 0,
   values: [] as unknown[],
@@ -67,7 +71,7 @@ vi.mock("react-native", () => ({
   },
   ActivityIndicator: () => null,
   Alert: { alert: vi.fn() },
-  Platform: { OS: "ios" },
+  Platform: state.platform,
   StyleSheet: { create: <T>(styles: T) => styles },
   Pressable: (props: Props) => {
     state.buttons.set(
@@ -163,6 +167,7 @@ function render() {
   return renderToStaticMarkup(element);
 }
 beforeEach(() => {
+  state.platform.OS = "ios";
   state.user = "owner";
   state.online = true;
   state.key = "owner";
@@ -397,3 +402,70 @@ it("lets each widget be named and sends the name with the saved settings", async
     ),
   );
 });
+
+const lockedNotice = "この表示枠は、今のプランでは使えません";
+
+it("keeps a locked slot's settings on screen but stops editing, saving and adding it", () => {
+  state.platform.OS = "android";
+  const saved = {
+    ...slot,
+    kind: "project",
+    // Lost since: still a matter of the plan, not of choosing a project.
+    projectId: "project-lost",
+    sort: "due",
+    name: "締切",
+  };
+  state.values = [
+    {
+      ...data,
+      slots: [{ ...saved, title: "プラスで使えます", locked: true, tasks: [] }],
+    },
+    { 1: saved },
+    false,
+    null,
+  ];
+  const html = render();
+  expect(html).toContain(lockedNotice);
+  expect(html).toContain("プラスで使えます");
+  expect(html).not.toContain("参加権限はありません");
+  expect(html).not.toContain("プロジェクトを選択");
+  expect(state.inputs.get("表示枠1の名前")).toMatchObject({
+    value: "締切",
+    editable: false,
+    accessibilityState: { disabled: true },
+  });
+  for (const label of [
+    "種類: プロジェクト ›",
+    "担当: すべて ›",
+    "期間: すべて ›",
+    "優先度: すべて ›",
+    "並び順: 期限が近い順 ›",
+    "保存して反映",
+    "保存してホーム画面に追加",
+  ])
+    expect(state.buttons.get(label)?.disabled, label).toBe(true);
+  // Reading again and leaving still work.
+  expect(state.buttons.get("更新")?.disabled).toBeFalsy();
+  expect(state.buttons.get("‹ 戻る")?.disabled).toBeFalsy();
+});
+
+it.each([false, undefined])(
+  "leaves a slot as it was when locked is %s",
+  (locked) => {
+    state.platform.OS = "android";
+    state.values = [
+      { ...data, slots: [{ ...slot, locked }] },
+      { 1: { ...slot } },
+      false,
+      null,
+    ];
+    expect(render()).not.toContain(lockedNotice);
+    expect(state.inputs.get("表示枠1の名前")?.editable).toBe(true);
+    for (const label of [
+      "種類: カレンダー ›",
+      "保存して反映",
+      "保存してホーム画面に追加",
+    ])
+      expect(state.buttons.get(label)?.disabled, label).toBe(false);
+  },
+);

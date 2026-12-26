@@ -422,3 +422,75 @@ it("cuts start-to-deadline bars per week and stacks overlapping ones in lanes", 
       .slots[0].ranges,
   ).toEqual([]);
 });
+
+const lockedTitle = "プラスで使えます";
+const savedContent = {
+  ...slot,
+  title: lockedTitle,
+  name: "請求の締切",
+  addButton: true,
+  locked: true,
+  days: [{ date: "2026-10-11", count: 2 }],
+  ranges: [
+    { id: "range", start: "2026-10-12", end: "2026-10-14", done: false },
+  ],
+  notes: [
+    {
+      id: "note-1",
+      title: "買い物",
+      preview: "牛乳",
+      updatedAt: "2026-10-10T09:00:00Z",
+    },
+  ],
+};
+
+it.each(["mine", "calendar", "project", "notes"] as const)(
+  "locked の表示枠（%s）は、名前やプロジェクト名を付けず「プラスで使えます」と出す",
+  (kind) => {
+    const locked = { ...data, slots: [{ ...savedContent, kind }] };
+    // The project may be joined, or lost since the slot was saved.
+    for (const projects of [[{ id: "project-one", name: "Web制作" }], []]) {
+      const shown = widgetPayload(widgetDisplayData(locked, projects)).slots[0];
+      expect(shown).toMatchObject({
+        slot: 1,
+        title: lockedTitle,
+        name: "",
+        available: true,
+        addButton: false,
+        tasks: [],
+        days: [],
+        ranges: [],
+        notes: [],
+      });
+      // The placed widgets head a calendar with its month instead of the title.
+      expect(shown.kind).toBe(kind === "calendar" ? "mine" : kind);
+      expect(shown.config).toMatchObject({ kind, projectId: "project-one" });
+      expect(shown.configLabel).not.toContain("選び直して");
+      expect(JSON.stringify(shown)).not.toMatch(
+        /Web制作|請求の締切|原稿を確認|買い物/,
+      );
+    }
+  },
+);
+
+it("古いサーバーの応答（locked が無い）でも、今までどおり表示する", () => {
+  const { locked: _locked, ...older } = slot;
+  const read = {
+    ...data,
+    slots: [older, { ...older, slot: 2, kind: "calendar" }],
+  } as unknown as WidgetRead;
+  const shown = widgetPayload(
+    widgetDisplayData(read, [{ id: "project-one", name: "Web制作" }]),
+  ).slots;
+  expect(shown[0]).toMatchObject({
+    kind: "mine",
+    title: "自分のタスク · Web制作",
+    tasks: [{ id: "task-one" }],
+  });
+  expect(shown[1].kind).toBe("calendar");
+  expect(shown[1].days.length).toBeGreaterThan(0);
+  expect(widgetPayload(widgetDisplayData(read, [])).slots[0]).toMatchObject({
+    available: false,
+    configLabel: "プロジェクトを選び直してください",
+  });
+});

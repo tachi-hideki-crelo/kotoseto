@@ -475,7 +475,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
             pathname: "/",
             params: {
               project: notification.projectId,
-              mode: "chat",
+              mode: notification.kind === "retention" ? "page" : "chat",
               ...(notification.messageId
                 ? { message: notification.messageId }
                 : {}),

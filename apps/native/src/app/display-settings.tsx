@@ -12,8 +12,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
-  SUMMARY_DESCRIPTIONS,
   SUMMARY_LABELS,
+  summaryDescription,
 } from "../components/TaskCollectionSheet";
 import { api, errorMessage } from "../lib/api";
 import { useColumns } from "../lib/columns-context";
@@ -367,7 +367,7 @@ function DisplaySettings({
                       {selected ? "☑" : "□"} {SUMMARY_LABELS[card]}
                     </Text>
                     <Text style={styles.hint}>
-                      {SUMMARY_DESCRIPTIONS[card]}
+                      {summaryDescription(card, snapshot?.plan)}
                     </Text>
                   </Pressable>
                   {selected && (
