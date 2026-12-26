@@ -1,8 +1,16 @@
+import { ORPCError } from "@orpc/server";
 import {
   MAX_FILE_SIZE,
+  type Plan,
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
 import type { Context, Env } from "./context";
+import {
+  planLimitError,
+  planLimitSql,
+  planLimitsEnabled,
+  readPlan,
+} from "./plan";
 import { sql } from "./services";
 
 export const DEFAULT_STORAGE_LIMIT_BYTES = 1073741824;
@@ -34,9 +42,12 @@ export function hostUsageSql(host: string): string {
 export function hostUsageCutoff(now = new Date()): string {
   return new Date(now.getTime() - UNUSED_ATTACHMENT_RETENTION_MS).toISOString();
 }
-/** The limit of `host` (an SQL expression), defaulting to 1GiB with no row. */
-export function hostLimitSql(host: string): string {
-  return `COALESCE((SELECT bytes FROM storage_limits WHERE user_id=${host}),${DEFAULT_STORAGE_LIMIT_BYTES})`;
+/**
+ * The limit of `host` (an SQL expression, embedded exactly once): its
+ * storage_limits row, or else what its plan allows.
+ */
+export function hostLimitSql(env: Env, host: string): string {
+  return `(SELECT COALESCE(l.bytes,${planLimitSql(env, "storageBytes", "h.id")}) FROM (SELECT ${host} AS id) h LEFT JOIN storage_limits l ON l.user_id=h.id)`;
 }
 /**
  * Bytes used across the whole service (attachments and avatars), counting
@@ -55,7 +66,7 @@ export async function storageUsage(
 ): Promise<{ usedBytes: number; limitBytes: number }> {
   const row = await sql(
     ctx,
-    `SELECT ${hostUsageSql("?")} AS usedBytes, ${hostLimitSql("?")} AS limitBytes`,
+    `SELECT ${hostUsageSql("?")} AS usedBytes, ${hostLimitSql(ctx.env, "?")} AS limitBytes`,
     ctx.user.id,
     hostUsageCutoff(),
     ctx.user.id,
@@ -70,7 +81,27 @@ export type UploadBlock = {
   reason: "no_host" | "host_limit" | "total_limit";
   isHost: boolean;
   limitBytes: number;
+  // The host's plan; read only while the switch is on.
+  plan: Plan;
 };
+
+/**
+ * The refusal when a host's storage is full. It carries plan data only while
+ * the switch is on: the 1GiB limit is in force without it too.
+ */
+export function hostStorageError(
+  env: Env,
+  block: UploadBlock,
+  message: string,
+) {
+  if (!planLimitsEnabled(env)) return new ORPCError("FORBIDDEN", { message });
+  return planLimitError({
+    kind: "storage",
+    message,
+    plan: block.plan,
+    owner: block.isHost,
+  });
+}
 
 /** Explains why an upload reservation failed; null when no limit applies. */
 export async function uploadBlock(
@@ -85,20 +116,24 @@ export async function uploadBlock(
   ).first<{ hostId: string | null }>();
   if (!project) return null;
   if (!project.hostId)
-    return { reason: "no_host", isHost: false, limitBytes: 0 };
+    return { reason: "no_host", isHost: false, limitBytes: 0, plan: "free" };
   const isHost = project.hostId === ctx.user.id;
+  // Off, the subscriptions table is never read.
+  const plan = planLimitsEnabled(ctx.env)
+    ? await readPlan(ctx.env, project.hostId)
+    : "free";
   const usage = await sql(
     ctx,
-    `SELECT ${hostUsageSql("?")} AS hostUsed, ${hostLimitSql("?")} AS hostLimit, ${totalUsageSql} AS totalUsed`,
+    `SELECT ${hostUsageSql("?")} AS hostUsed, ${hostLimitSql(ctx.env, "?")} AS hostLimit, ${totalUsageSql} AS totalUsed`,
     project.hostId,
     hostUsageCutoff(),
     project.hostId,
   ).first<{ hostUsed: number; hostLimit: number; totalUsed: number }>();
   const hostLimit = Number(usage?.hostLimit ?? DEFAULT_STORAGE_LIMIT_BYTES);
   if (Number(usage?.hostUsed ?? 0) + size > hostLimit)
-    return { reason: "host_limit", isHost, limitBytes: hostLimit };
+    return { reason: "host_limit", isHost, limitBytes: hostLimit, plan };
   const total = storageTotalLimit(ctx.env);
   if (Number(usage?.totalUsed ?? 0) + size > total)
-    return { reason: "total_limit", isHost, limitBytes: total };
+    return { reason: "total_limit", isHost, limitBytes: total, plan };
   return null;
 }

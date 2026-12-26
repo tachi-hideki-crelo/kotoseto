@@ -8,6 +8,7 @@ import {
 } from "@taskroom/api/services";
 import {
   hostLimitSql,
+  hostStorageError,
   hostUsageCutoff,
   hostUsageSql,
   storageTotalLimit,
@@ -122,7 +123,7 @@ export async function upload(
   const hostOfProject = "(SELECT host_id FROM projects WHERE id=?)";
   const reserved = await sql(
     ctx,
-    `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT host_id FROM projects WHERE id=?) IS NOT NULL AND ${hostUsageSql(hostOfProject)}+?<=${hostLimitSql(hostOfProject)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?) ON CONFLICT(id) DO NOTHING`,
+    `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE (SELECT host_id FROM projects WHERE id=?) IS NOT NULL AND ${hostUsageSql(hostOfProject)}+?<=${hostLimitSql(ctx.env, hostOfProject)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) AND NOT EXISTS(SELECT 1 FROM file_deletions WHERE object_key=?) ON CONFLICT(id) DO NOTHING`,
     id,
     projectId,
     ctx.user.id,
@@ -154,9 +155,13 @@ export async function upload(
       message =
         "このプロジェクトはホストが決まっていないため、添付を追加できません";
     else if (block?.reason === "host_limit")
-      message = block.isHost
-        ? `添付の容量が上限（${formatStorageBytes(block.limitBytes)}）に達しています。不要な添付を削除してください`
-        : "このプロジェクトのホストの添付の容量が上限に達しています";
+      throw hostStorageError(
+        ctx.env,
+        block,
+        block.isHost
+          ? `添付の容量が上限（${formatStorageBytes(block.limitBytes)}）に達しています。不要な添付を削除してください`
+          : "このプロジェクトのホストの添付の容量が上限に達しています",
+      );
     else if (block?.reason === "total_limit") {
       console.error(JSON.stringify({ event: "storage_total_limit" }));
       message =

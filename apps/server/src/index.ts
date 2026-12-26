@@ -27,7 +27,7 @@ import {
   verifyLoginConfirmation,
 } from "@taskroom/auth/login-confirmation";
 import { createDb } from "@taskroom/db";
-import { idSchema } from "@taskroom/shared";
+import { idSchema, planLimitErrorData } from "@taskroom/shared";
 import { APIError } from "better-auth/api";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -369,11 +369,14 @@ app.onError((error, c) => {
     );
   if (error instanceof ZodError || error instanceof SyntaxError)
     return c.json({ message: "入力形式を確認してください" }, 400);
-  if (error instanceof ORPCError)
+  if (error instanceof ORPCError) {
+    // Only the plan limit's data is for the client; other errors keep theirs.
+    const data = planLimitErrorData(error);
     return Response.json(
-      { code: error.code, message: error.message },
+      { code: error.code, message: error.message, ...(data && { data }) },
       { status: error.status, headers: { "Cache-Control": "no-store" } },
     );
+  }
   console.error(JSON.stringify({ event: "request_failed", type: error.name }));
   return c.json(
     { message: "処理を完了できませんでした。再試行してください。" },

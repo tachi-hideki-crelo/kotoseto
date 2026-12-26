@@ -7,23 +7,17 @@ import {
   mergeLegacySummaryCards,
   normalizeSummaryCards,
   PLAN_LIMITS,
-  type Plan,
-  type PlanLimitKind,
   type Project,
 } from "@taskroom/shared";
 import { emailBlocksUser } from "./blocks";
 import type { Context } from "./context";
 import { invitationFriend } from "./friends";
 import { deliverInvitation } from "./invitation-mail";
-import {
-  planLimitError,
-  planLimitSql,
-  planLimitsEnabled,
-  readPlan,
-} from "./plan";
+import { planLimitSql } from "./plan";
 import {
   atomic,
   digest,
+  explainPlanLimit,
   member,
   notify,
   projectGuard,
@@ -35,38 +29,6 @@ import {
   sql,
 } from "./services";
 
-// The conditions below go into atomic's guard, which is what holds a limit.
-// This check runs the same condition first only to explain a refusal. It can
-// fail because this very operation already succeeded, so a retry is let
-// through to its stored result.
-async function explainPlanLimit(
-  ctx: Context,
-  operation: { kind: string; input: { operationId: string } },
-  condition: { query: string; values: unknown[] },
-  limit: {
-    kind: PlanLimitKind;
-    ownerId: string | null;
-    message: (plan: Plan) => string;
-  },
-) {
-  if (!planLimitsEnabled(ctx.env)) return;
-  const row = await sql(
-    ctx,
-    `SELECT ${condition.query} AS allowed`,
-    ...condition.values,
-  ).first<{ allowed: number }>();
-  if (row?.allowed) return;
-  // Looked up after counting, so an identical request that committed in
-  // between is still recognised.
-  if (await replayOperation(ctx, operation.kind, operation.input)) return;
-  const plan = await readPlan(ctx.env, limit.ownerId);
-  throw planLimitError({
-    kind: limit.kind,
-    message: limit.message(plan),
-    plan,
-    owner: limit.ownerId === ctx.user.id,
-  });
-}
 const memberCountSql =
   "(SELECT COUNT(*) FROM project_members WHERE project_id=?)";
 const memberLimitSql = (ctx: Context) =>
