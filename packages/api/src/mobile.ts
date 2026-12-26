@@ -2,7 +2,13 @@ import { ORPCError } from "@orpc/server";
 import { type Priority, prioritySchema, tokyoDate } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context } from "./context";
-import { planLimitError, planLimitSql, readPlan } from "./plan";
+import {
+  LIMITS_OFF,
+  planLimitError,
+  planLimitSql,
+  planLimitsEnabled,
+  readPlan,
+} from "./plan";
 import { member, rows, sql } from "./services";
 
 export const pushRegistrationSchema = z.object({
@@ -126,6 +132,7 @@ export async function unregisterPush(ctx: Context, installationId: string) {
 
 // Slots numbered above this are locked on the user's own plan.
 export async function usableWidgetSlots(ctx: Context): Promise<number> {
+  if (!planLimitsEnabled(ctx.env)) return LIMITS_OFF.widgets;
   const row = await sql(
     ctx,
     `SELECT ${planLimitSql(ctx.env, "widgets", "?")} AS slots`,

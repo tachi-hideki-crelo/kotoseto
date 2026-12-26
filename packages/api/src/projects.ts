@@ -31,6 +31,9 @@ import {
 
 const memberCountSql =
   "(SELECT COUNT(*) FROM project_members WHERE project_id=?)";
+// Waiting for an answer in the project (first bind) at a time (second bind).
+const liveInvitationSql =
+  "project_id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?";
 const memberLimitSql = (ctx: Context) =>
   planLimitSql(ctx.env, "members", "(SELECT host_id FROM projects WHERE id=?)");
 
@@ -189,15 +192,18 @@ export async function createInvitation(
       " AND EXISTS(SELECT 1 FROM friends WHERE id=? AND user_id=?)";
     guard.values.push(input.friendId, ctx.user.id);
   }
-  // Members plus unanswered invitations. Another invitation to the same
-  // address takes no extra seat.
+  // Members plus unanswered invitations. An address that already has one takes
+  // no extra seat, so it may be invited again even in a full project.
+  const time = new Date().toISOString();
   const seat = {
-    query: `${memberCountSql} + (SELECT COUNT(DISTINCT lower(email)) FROM invitations WHERE project_id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)<>?) < ${memberLimitSql(ctx)}`,
+    query: `(EXISTS(SELECT 1 FROM invitations WHERE ${liveInvitationSql} AND lower(email)=?) OR ${memberCountSql} + (SELECT COUNT(DISTINCT lower(email)) FROM invitations WHERE ${liveInvitationSql}) < ${memberLimitSql(ctx)})`,
     values: [
       input.projectId,
-      input.projectId,
-      new Date().toISOString(),
+      time,
       email,
+      input.projectId,
+      input.projectId,
+      time,
       input.projectId,
     ],
   };

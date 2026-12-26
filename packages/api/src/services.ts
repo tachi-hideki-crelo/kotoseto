@@ -1118,31 +1118,33 @@ export async function createTask(
       throw new ORPCError("BAD_REQUEST", {
         message: "定期タスクは1プロジェクトにつき100件までです",
       });
-    // The host's series across all their projects, stopped ones included. A
-    // project with no host counts only its own, against the free limit.
-    const hostOfProject = "(SELECT host_id FROM projects WHERE id=?)";
-    const room = {
-      query: `(SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.id=? OR p.host_id=${hostOfProject}) < ${planLimitSql(ctx.env, "recurring", hostOfProject)}`,
-      values: [input.projectId, input.projectId, input.projectId],
-    };
-    const project = await sql(
-      ctx,
-      "SELECT host_id AS hostId FROM projects WHERE id=?",
-      input.projectId,
-    ).first<{ hostId: string | null }>();
-    await explainPlanLimit(
-      ctx,
-      { kind: input.sourceNoteId ? "note.convert" : "task.create", input },
-      room,
-      {
-        kind: "recurring",
-        ownerId: project?.hostId ?? null,
-        message: () =>
-          `定期タスクは${PLAN_LIMITS.free.recurring}件までです（ホストのプロジェクトの合計）`,
-      },
-    );
-    guard.query += ` AND ${room.query}`;
-    guard.values.push(...room.values);
+    if (planLimitsEnabled(ctx.env)) {
+      // The host's series across all their projects, stopped ones included. A
+      // project with no host counts only its own, against the free limit.
+      const hostOfProject = "(SELECT host_id FROM projects WHERE id=?)";
+      const room = {
+        query: `(SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.id=? OR p.host_id=${hostOfProject}) < ${planLimitSql(ctx.env, "recurring", hostOfProject)}`,
+        values: [input.projectId, input.projectId, input.projectId],
+      };
+      const project = await sql(
+        ctx,
+        "SELECT host_id AS hostId FROM projects WHERE id=?",
+        input.projectId,
+      ).first<{ hostId: string | null }>();
+      await explainPlanLimit(
+        ctx,
+        { kind: input.sourceNoteId ? "note.convert" : "task.create", input },
+        room,
+        {
+          kind: "recurring",
+          ownerId: project?.hostId ?? null,
+          message: () =>
+            `定期タスクは${PLAN_LIMITS.free.recurring}件までです（ホストのプロジェクトの合計）`,
+        },
+      );
+      guard.query += ` AND ${room.query}`;
+      guard.values.push(...room.values);
+    }
   }
   try {
     const result = await atomic(

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateRecurringTasks } from "../apps/server/src/recurring";
 import type { Context, Env } from "../packages/api/src/context";
+import { usableWidgetSlots } from "../packages/api/src/mobile";
 import {
   acceptInvitation,
   createInvitation,
@@ -98,6 +99,31 @@ const insertInvitation = (
     )
     .run();
 
+// The context of a service called directly, on a database of the test's choice.
+async function serviceContext(
+  id: string,
+  database: D1Database,
+  background: Promise<unknown>[],
+): Promise<Context> {
+  const user = await db
+    .prepare("SELECT id,name,email FROM user WHERE id=?")
+    .bind(id)
+    .first<{ id: string; name: string; email: string }>();
+  if (!user) throw new Error(`Unknown user ${id}`);
+  return {
+    env: {
+      ...(await worker.mf.getBindings()),
+      DB: database,
+    } as unknown as Env,
+    db: {} as Context["db"],
+    user: { ...user, image: null },
+    request: new Request("http://localhost"),
+    local: true,
+    sessionId: "direct",
+    waitUntil: (promise) => background.push(promise),
+  };
+}
+
 // Miniflare answers the client's requests one after another, so they never
 // race. The services are called directly instead, and no batch runs until both
 // calls have passed the check made before it: only the guard can refuse one.
@@ -110,6 +136,8 @@ async function race<T>(
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  // A call refused before its batch would leave the other one waiting for ever.
+  const timer = setTimeout(release, 5000);
   const held = new Proxy(db, {
     get(target, key) {
       if (key === "batch")
@@ -122,32 +150,17 @@ async function race<T>(
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const env = {
-    ...(await worker.mf.getBindings()),
-    DB: held,
-  } as unknown as Env;
   const background: Promise<unknown>[] = [];
   const results = await Promise.allSettled(
-    users.map(async (id, index) => {
-      const user = await db
-        .prepare("SELECT id,name,email FROM user WHERE id=?")
-        .bind(id)
-        .first<{ id: string; name: string; email: string }>();
-      if (!user) throw new Error(`Unknown user ${id}`);
-      return call(
-        {
-          env,
-          db: {} as Context["db"],
-          user: { ...user, image: null },
-          request: new Request("http://localhost"),
-          local: true,
-          sessionId: "race",
-          waitUntil: (promise) => background.push(promise),
-        },
-        index,
-      );
-    }),
+    users.map(async (id, index) =>
+      call(await serviceContext(id, held, background), index),
+    ),
   );
+  clearTimeout(timer);
+  if (waiting > 0)
+    throw new Error(
+      `${waiting} of the ${users.length} racing calls never reached the batch: ${results.map((r) => (r.status === "rejected" ? r.reason : r.status)).join(" / ")}`,
+    );
   await Promise.all(background);
   expect(results.map((r) => r.status).sort()).toEqual([
     "fulfilled",
@@ -226,6 +239,57 @@ describe("member limit", () => {
     expect(await invitations("a@example.test")).toBe(2);
     await expectLimit(invite("b@example.test"), "members", "self");
     expect(await invitations("b@example.test")).toBe(0);
+  });
+
+  it("満員や上限を超えたプロジェクトでも、返事待ちの相手には招待し直せる", async () => {
+    await addUsers(db, "project-web", 2);
+    await invite("a@example.test");
+    await addUsers(db, "project-web", 1);
+    // Five members and one invitation: already over the limit.
+    await invite("A@example.test");
+    expect(await invitations("a@example.test")).toBe(2);
+    await expectLimit(invite("b@example.test"), "members", "self");
+    // Once it no longer waits for an answer, it holds no place.
+    await db.prepare("UPDATE invitations SET revoked=1").run();
+    await expectLimit(invite("a@example.test"), "members", "self");
+  });
+
+  it.each([
+    ["期限切れ", "expires_at='2020-01-01T00:00:00.000Z'"],
+    ["使用済み", "accepted_by='demo-newcomer'"],
+    ["取り消し済み", "revoked=1"],
+    ["別のプロジェクト", "project_id='project-brand'"],
+  ])("%s の招待しかない相手は、満員なら招待し直せない", async (_, change) => {
+    await addUsers(db, "project-web", 3);
+    await insertInvitation("a@example.test");
+    await invite("a@example.test");
+    await db.prepare(`UPDATE invitations SET ${change}`).run();
+    await expectLimit(invite("a@example.test"), "members", "self");
+    expect(await invitations("a@example.test")).toBe(2);
+  });
+
+  it("招待し直す間に前の招待が取り消されたら、満員のプロジェクトには作らない", async () => {
+    await addUsers(db, "project-web", 3);
+    await insertInvitation("a@example.test");
+    const revoking = new Proxy(db, {
+      get(target, key) {
+        if (key === "batch")
+          return async (statements: D1PreparedStatement[]) => {
+            await target.prepare("UPDATE invitations SET revoked=1").run();
+            return target.batch(statements);
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await expect(
+      createInvitation(await serviceContext("demo-owner", revoking, []), {
+        projectId: "project-web",
+        email: "a@example.test",
+        operationId: op(),
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await invitations("a@example.test")).toBe(1);
   });
 
   it("最後の 1 枠に 2 通を同時に招待しても、1 通しか作らない", async () => {
@@ -864,6 +928,29 @@ describe("limits switched off", () => {
   it("切っている間は、定期タスクの 4 件目も作れる", async () => {
     for (let i = 0; i < 4; i++) await repeat("project-web");
     expect(await series()).toBe(4);
+  });
+
+  it("切っている間は、上限のためだけの読み込みをしない", async () => {
+    const prepared: string[] = [];
+    const recorded = new Proxy(db, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (key === "prepare") prepared.push(String(args[0]));
+          return value.apply(target, args);
+        };
+      },
+    });
+    const background: Promise<unknown>[] = [];
+    const ctx = await serviceContext("demo-owner", recorded, background);
+    expect(await usableWidgetSlots(ctx)).toBe(4);
+    expect(prepared).toEqual([]);
+    await createTask(ctx, { ...fields("project-web"), operationId: op() });
+    await Promise.all(background);
+    expect(await series()).toBe(1);
+    expect(prepared.length).toBeGreaterThan(0);
+    expect(prepared.filter((query) => query.includes("host_id"))).toEqual([]);
   });
 
   it("切っている間は、ビューは 12 件まで、表示枠は 4 つとも使える", async () => {
