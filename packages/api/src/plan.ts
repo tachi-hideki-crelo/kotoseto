@@ -37,8 +37,8 @@ export function planLimitsEnabled(
  */
 
 // A renewal notice that is late must not drop a paying user to Free: the
-// store's 14 days of payment grace, plus 2. A cancellation arrives as active=0,
-// so it does not get to use this.
+// store's 14 days of payment grace, plus 2. The end of a contract arrives as
+// active=0, so it does not get to use this.
 export const RENEWAL_SLACK_DAYS = 16;
 
 /** SQL that is true for a row of subscriptions (as "sub") giving Plus. */

@@ -39,17 +39,21 @@ function longestPlus(subscriptions: RevenueCatSubscription[]) {
  * Reads the user's subscriptions from RevenueCat again and writes the result.
  * Returns whether the user has Plus after that, from any source. Throws a
  * RevenueCatError, leaving the row as it was, when they cannot be read.
+ * expectCustomer: the caller knows RevenueCat has this user, so not being
+ * found is such an error too.
  */
 export async function syncBilling(
   env: Env,
   userId: string,
   waitUntil: (promise: Promise<unknown>) => void,
+  { expectCustomer = false }: { expectCustomer?: boolean } = {},
 ): Promise<boolean> {
   // Of two syncs at once, the one that asked later knows better, whichever is
   // answered first. So a row is as old as its question.
   const asked = new Date().toISOString();
   const subscriptions = await listSubscriptions(env, userId);
   if (!subscriptions) {
+    if (expectCustomer) throw new RevenueCatError("unexpected");
     // A wrong project id also answers 404, and must not end everyone's Plus.
     const active = await env.DB.prepare(
       "SELECT 1 FROM subscriptions WHERE user_id=? AND source='revenuecat' AND active=1",
@@ -111,8 +115,10 @@ export async function resyncBilling(
   const before = (ms: number) => new Date(now.getTime() - ms).toISOString();
   // Past the slack a row gives no Plus, so it is left alone: a person who
   // keeps failing does not hold a place for ever.
+  // At random: a failure leaves updated_at as it was, so by age the same ten
+  // could fill every run.
   const { results } = await env.DB.prepare(
-    "SELECT s.user_id AS id FROM subscriptions s JOIN user u ON u.id=s.user_id WHERE u.deleted_at IS NULL AND s.source='revenuecat' AND s.active=1 AND s.expires_at<=? AND s.expires_at>? AND s.updated_at<=? ORDER BY s.updated_at LIMIT ?",
+    "SELECT s.user_id AS id FROM subscriptions s JOIN user u ON u.id=s.user_id WHERE u.deleted_at IS NULL AND s.source='revenuecat' AND s.active=1 AND s.expires_at<=? AND s.expires_at>? AND s.updated_at<=? ORDER BY random() LIMIT ?",
   )
     .bind(
       now.toISOString(),

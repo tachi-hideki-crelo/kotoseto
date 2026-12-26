@@ -32,6 +32,8 @@ export class RevenueCatError extends Error {
 // Past the year 9999, toISOString() adds a sign and no longer sorts as text.
 const timestamp = z.number().min(0).max(253402300799999).nullable();
 // There is no paging: a second page fails the check instead of being missed.
+// The last page has next_page null or, as the docs also say, no such field.
+const noNextPage = z.null().optional();
 const responseSchema = z.object({
   items: z.array(
     z.object({
@@ -44,11 +46,11 @@ const responseSchema = z.object({
       ends_at: timestamp,
       entitlements: z.object({
         items: z.array(z.object({ lookup_key: z.string() })),
-        next_page: z.null(),
+        next_page: noNextPage,
       }),
     }),
   ),
-  next_page: z.null(),
+  next_page: noNextPage,
 });
 
 export function billingReady(env: BillingEnv): boolean {

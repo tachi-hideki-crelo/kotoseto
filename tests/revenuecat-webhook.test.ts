@@ -275,6 +275,17 @@ describe("revenueCatWebhook", () => {
     } as RequestInit);
   const call = (input: Request, over: Partial<Env> = {}) =>
     revenueCatWebhook(input, env(over), () => {});
+  /** With the Worker's D1, for a call that gets as far as writing. */
+  const stored = () => ({
+    DB: db,
+    SYNC: {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: async () => new Response() }),
+    } as unknown as DurableObjectNamespace,
+  });
+  const failureLog = (reason: string) => [
+    [JSON.stringify({ event: "revenuecat_webhook_failed", reason })],
+  ];
 
   it.each([
     "REVENUECAT_WEBHOOK_SECRET",
@@ -319,14 +330,34 @@ describe("revenueCatWebhook", () => {
       request(JSON.stringify(payload({ aliases: [OTHER] }))),
     );
     expect(response.status).toBe(500);
-    expect(error.mock.calls).toEqual([
-      [
-        JSON.stringify({
-          event: "revenuecat_webhook_failed",
-          reason: "unexpected",
-        }),
-      ],
-    ]);
+    expect(error.mock.calls).toEqual(failureLog("unexpected"));
+  });
+
+  it("RevenueCat が知らない利用者の知らせは、500 にして記録する", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await call(request(JSON.stringify(payload())), stored());
+    expect(response.status).toBe(500);
+    expect(revenueCat.calls).toHaveLength(1);
+    expect(error.mock.calls).toEqual(failureLog("unexpected"));
+    expect(await rows()).toEqual([]);
+  });
+
+  it("RevenueCat が 401 なら、unauthorized を記録して 500", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    revenueCat.fail(401);
+    const response = await call(request(JSON.stringify(payload())), stored());
+    expect(response.status).toBe(500);
+    expect(error.mock.calls).toEqual(failureLog("unauthorized"));
+  });
+
+  it("sandbox の設定では、SANDBOX の知らせを反映する", async () => {
+    revenueCat.set(USER, [rcSubscription({ environment: "sandbox" })]);
+    const response = await call(
+      request(JSON.stringify(payload({ environment: "SANDBOX" }))),
+      { ...stored(), REVENUECAT_ENVIRONMENT: "sandbox" },
+    );
+    expect(response.status).toBe(200);
+    expect(await rows()).toMatchObject([{ user_id: USER, active: 1 }]);
   });
 
   it("1 人が失敗しても、残りの人は取り直して 500", async () => {
@@ -335,13 +366,7 @@ describe("revenueCatWebhook", () => {
     revenueCat.set(OTHER, [rcSubscription()]);
     const response = await call(
       request(JSON.stringify(payload({ aliases: [USER, OTHER] }))),
-      {
-        DB: db,
-        SYNC: {
-          idFromName: (name: string) => name,
-          get: () => ({ fetch: async () => new Response() }),
-        } as unknown as DurableObjectNamespace,
-      },
+      stored(),
     );
     expect(response.status).toBe(500);
     expect(await rows()).toMatchObject([{ user_id: OTHER, active: 1 }]);

@@ -91,7 +91,9 @@ async function syncUsers(
     .bind(JSON.stringify(ids))
     .all<{ id: string }>();
   const synced = await Promise.allSettled(
-    results.map(({ id }) => syncBilling(env, id, waitUntil)),
+    results.map(({ id }) =>
+      syncBilling(env, id, waitUntil, { expectCustomer: true }),
+    ),
   );
   const failed = synced.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;

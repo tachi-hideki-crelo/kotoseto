@@ -281,6 +281,16 @@ describe("購入の状態の書き込み", () => {
     expect(await row()).toEqual(before);
   });
 
+  it("expectCustomer を付けると、行が無くても 404 を投げる", async () => {
+    revenueCat.set(USER, null);
+    expect(await sync()).toBe(false);
+    const expecting = syncBilling(env(), USER, () => {}, {
+      expectCustomer: true,
+    });
+    expect(await reasonOf(expecting)).toBe("unexpected");
+    expect(await row()).toBeNull();
+  });
+
   // Starts a sync whose answer is held back, runs another one to its end after
   // RevenueCat has changed, and only then lets the first one finish.
   async function overtaken(
@@ -468,6 +478,21 @@ describe("RevenueCat への問い合わせ", () => {
     expect(await reasonOf(listSubscriptions(env(), USER))).toBe("unexpected");
   });
 
+  it("next_page の欄が無くても読める", async () => {
+    revenueCat.fail({
+      body: {
+        items: [
+          rcSubscription({
+            entitlements: { items: rcEntitlements("plus").items },
+          }),
+        ],
+      },
+    });
+    expect(await listSubscriptions(env(), USER)).toMatchObject([
+      { plus: true },
+    ]);
+  });
+
   it("JSON でない応答は unexpected、つながらないときは network にする", async () => {
     const fetching = vi.spyOn(globalThis, "fetch");
     fetching.mockResolvedValueOnce(new Response("<html>"));
@@ -602,16 +627,37 @@ describe("期限を過ぎた契約の見直し", () => {
     expect(revenueCat.calls).toHaveLength(0);
   });
 
-  it("確かめたのが古い順に 10 人まで", async () => {
+  it("1 回に見直すのは 10 人まで", async () => {
     const ids = await addUsers(db, "project-web", 11);
-    for (const [i, id] of ids.entries()) {
-      // The last one added is the one checked longest ago.
-      await seed(id, { updatedAt: NOW - (2 + i) * HOUR });
+    for (const id of ids) {
+      await seed(id);
       revenueCat.set(id, []);
     }
     expect(await resync()).toBe(10);
-    expect(asked().sort()).toEqual(ids.slice(1).sort());
-    expect(await row(ids[0])).toMatchObject({ active: 1 });
+    expect(new Set(asked()).size).toBe(10);
+    const left = await Promise.all(ids.map((id) => row(id)));
+    expect(left.filter((r) => r?.active === 1)).toHaveLength(1);
+  });
+
+  it("失敗し続ける 10 人がいても、ほかの人の番が来る", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const [healthy, ...failing] = await addUsers(db, "project-web", 11);
+    // Checked more recently than the others: an order by age never gets here.
+    await seed(healthy);
+    for (const id of failing) await seed(id, { updatedAt: NOW - 3 * HOUR });
+    revenueCat.set(healthy, []);
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      new Request(input, init).url.includes(`/customers/${healthy}/`)
+        ? real(input, init)
+        : Promise.resolve(new Response(null, { status: 500 })),
+    );
+    // Missed by chance all 200 times: (10/11)^200, about 5e-9.
+    for (let run = 0; run < 200; run++) {
+      await resync().catch(() => {});
+      if ((await row(healthy))?.active === 0) break;
+    }
+    expect(await row(healthy)).toMatchObject({ active: 0 });
   });
 
   it("1 人が失敗しても次の人は直し、原因だけを記録して投げる", async () => {
