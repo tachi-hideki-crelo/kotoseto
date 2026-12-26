@@ -1,7 +1,8 @@
-import type {
-  CompletedTaskVisibility,
-  Layout,
-  Snapshot,
+import {
+  type CompletedTaskVisibility,
+  type Layout,
+  retentionNotice,
+  type Snapshot,
 } from "@taskroom/shared";
 import {
   BookOpen,
@@ -9,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
+  CreditCard,
   Palette,
   Repeat2,
   Sparkles,
@@ -23,11 +25,15 @@ import { webContactUrl } from "../lib/contact";
 import BlockedUsersSettings from "./BlockedUsersSettings";
 import { Button, Field, Modal } from "./common";
 import GoogleCalendarSettings from "./GoogleCalendarSettings";
+import PlanSettings from "./PlanSettings";
 import StorageUsageRow from "./StorageUsageRow";
+
+type Section = "theme" | "completed" | "calendar" | "blocked" | "plan";
 
 export default function SettingsDialog({
   snapshot,
   disabled,
+  initialSection,
   onClose,
   onProfile,
   onRecurring,
@@ -39,6 +45,7 @@ export default function SettingsDialog({
 }: {
   snapshot: Snapshot;
   disabled: boolean;
+  initialSection?: "plan";
   onClose: () => void;
   onProfile: () => void;
   onRecurring: () => void;
@@ -48,12 +55,13 @@ export default function SettingsDialog({
   onTheme: (theme: Layout["theme"]) => Promise<void>;
   onCompletedVisibility: (value: CompletedTaskVisibility) => Promise<void>;
 }) {
-  const [section, setSection] = useState<
-    "index" | "theme" | "completed" | "calendar" | "blocked"
-  >(() =>
-    new URLSearchParams(location.search).get("settings") === "google-calendar"
-      ? "calendar"
-      : "index",
+  const [section, setSection] = useState<"index" | Section>(
+    () =>
+      initialSection ??
+      (new URLSearchParams(location.search).get("settings") ===
+      "google-calendar"
+        ? "calendar"
+        : "index"),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +92,7 @@ export default function SettingsDialog({
       if (mounted.current) setSaving(false);
     }
   }
-  function open(next: "theme" | "completed" | "calendar" | "blocked") {
+  function open(next: Section) {
     setSection(next);
     setError(null);
   }
@@ -100,6 +108,14 @@ export default function SettingsDialog({
               description="名前・アイコンの変更とログアウト"
               onClick={onProfile}
             />
+            {snapshot.plan && (
+              <SettingsRow
+                icon={CreditCard}
+                title="プラン"
+                description="今のプランと、使っている量の確認"
+                onClick={() => open("plan")}
+              />
+            )}
             <StorageUsageRow />
             <SettingsRow
               icon={UserX}
@@ -190,6 +206,8 @@ export default function SettingsDialog({
                 snapshot={snapshot}
                 disabled={disabled}
               />
+            ) : section === "plan" ? (
+              <PlanSettings key={snapshot.user.id} snapshot={snapshot} />
             ) : section === "calendar" ? (
               <GoogleCalendarSettings
                 key={snapshot.user.id}
@@ -238,7 +256,10 @@ export default function SettingsDialog({
                 <p id="completed-task-visibility-hint" className="form-hint">
                   自分の一覧・ボード・タイムライン・カードだけに適用され、カレンダーには適用されません。非表示のタスクは「過去のタスク」で確認できます。通常の一覧には直近50件の完了タスクを表示します。
                   <br />
-                  完了日時からの経過で判定します。TOPは履歴内のタスクも含めて集計します。完了から1年を過ぎたタスクは、チーム全員の共有データから自動削除されます。
+                  完了日時からの経過で判定します。TOPは履歴内のタスクも含めて集計します。
+                  {snapshot.plan
+                    ? retentionNotice(snapshot.plan)
+                    : "完了から1年を過ぎたタスクは、チーム全員の共有データから自動削除されます。"}
                 </p>
               </>
             )}

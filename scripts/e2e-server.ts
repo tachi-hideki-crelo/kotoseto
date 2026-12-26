@@ -97,6 +97,9 @@ try {
     "0",
     "--var",
     `APP_ORIGIN:http://127.0.0.1:${port}`,
+    ...(process.env.E2E_PLAN_LIMITS === "1"
+      ? ["--var", "PLAN_LIMITS_ENABLED:true"]
+      : []),
     "--env-file",
     noLocalVars,
     "--persist-to",

@@ -5514,6 +5514,78 @@ dialog::backdrop {
   border-top: 1px solid var(--border);
 }
 
+/* Plan screen in the settings */
+.plan-settings,
+.plan-settings section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.plan-settings {
+  gap: 24px;
+}
+.plan-settings h4 {
+  font-size: 13px;
+  font-weight: 650;
+}
+.plan-current,
+.plan-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  font-size: 12px;
+}
+.plan-current strong {
+  font-size: 18px;
+}
+.plan-price strong {
+  font-size: 14px;
+}
+.plan-usage > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.plan-usage dd {
+  font-weight: 650;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.plan-comparison {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.plan-comparison th,
+.plan-comparison td {
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+.plan-comparison th:first-child {
+  text-align: left;
+  white-space: normal;
+}
+.plan-comparison thead th {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.plan-comparison tbody th {
+  font-weight: 400;
+}
+.plan-comparison td:last-child {
+  font-weight: 650;
+}
+
 /* Settings rows that open another page (使い方ガイド). */
 a.settings-menu-row {
   text-decoration: none;

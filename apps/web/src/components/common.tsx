@@ -43,6 +43,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { reportPlanLimit } from "../lib/plan-limit";
 
 export { Button };
 export function WorkspaceSprout() {
@@ -231,6 +232,11 @@ export function DueBadge({ task }: { task: Task }) {
     </span>
   );
 }
+const openModals: HTMLDialogElement[] = [];
+/** The dialog in front, or null. Everything outside it is inert. */
+export function frontModal(): HTMLDialogElement | null {
+  return openModals.at(-1) ?? null;
+}
 export function Modal({
   title,
   children,
@@ -275,7 +281,9 @@ export function Modal({
         ? document.activeElement
         : null;
     dialog?.showModal();
+    if (dialog) openModals.push(dialog);
     return () => {
+      if (dialog) openModals.splice(openModals.indexOf(dialog), 1);
       dialog?.close();
       if (previousFocus?.isConnected)
         previousFocus.focus({ preventScroll: true });
@@ -425,11 +433,20 @@ export function UploadField({
           },
         );
         const json = await response.json();
-        if (!response.ok)
-          throw new Error(
-            z.object({ message: z.string().optional() }).parse(json).message ??
-              "アップロードできませんでした",
+        if (!response.ok) {
+          const { message, data } = z
+            .object({
+              message: z.string().optional(),
+              data: z.unknown().optional(),
+            })
+            .parse(json);
+          const refused = Object.assign(
+            new Error(message ?? "アップロードできませんでした"),
+            { data },
           );
+          reportPlanLimit(refused);
+          throw refused;
+        }
         result.push(
           z
             .object({

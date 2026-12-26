@@ -1,11 +1,13 @@
-import { createORPCClient } from "@orpc/client";
+import { createORPCClient, onError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { AppRouterClient } from "@taskroom/api/routers/index";
+import { reportPlanLimit } from "./plan-limit";
 export const api: AppRouterClient = createORPCClient(
   new RPCLink({
     url: () => `${window.location.origin}/api/rpc`,
     fetch: (request, init) =>
       fetch(request, { ...init, credentials: "same-origin" }),
+    interceptors: [onError(reportPlanLimit)],
   }),
 );
 // fetch rejects with a TypeError whose text depends on the browser.

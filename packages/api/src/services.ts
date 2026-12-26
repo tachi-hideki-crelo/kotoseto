@@ -388,7 +388,7 @@ export async function snapshot(
   await bootstrapWorkspace(ctx);
   // Started together and awaited together so a failure in one can never leave
   // another query rejecting unhandled.
-  const [blocked, projects, workspace, guides] = await Promise.all([
+  const [blocked, projects, workspace, guides, plan] = await Promise.all([
     rows<{ userId: string }>(
       ctx,
       "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
@@ -405,6 +405,7 @@ export async function snapshot(
       ctx.user.id,
     ).first<{ id: string; name: string }>(),
     readGuides(ctx, platform),
+    planLimitsEnabled(ctx.env) ? readPlan(ctx.env, ctx.user.id) : null,
   ]);
   const layoutRecord = workspace
     ? await sql(
@@ -458,6 +459,7 @@ export async function snapshot(
       projects: {},
     },
     ...(guides ? { guides } : {}),
+    ...(plan ? { plan } : {}),
   };
   if (!projects.length) return base;
   // Keep the number of D1 parameters fixed even for more than 100 projects.

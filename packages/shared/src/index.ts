@@ -575,8 +575,6 @@ export const DEFAULT_SUMMARY_CARDS: SummaryCard[] = [
   "todo",
   "in_progress",
 ];
-export const COMPLETED_TASK_RETENTION_DESCRIPTION =
-  "完了したタスクの保存期間は1年間です";
 export function normalizeSummaryCards(cards: readonly SummaryCard[]) {
   return [
     ...new Set(
@@ -840,6 +838,9 @@ export interface Snapshot {
   // Whether each first-run guide was closed on the requested platform.
   // Missing (older server or cache) means the guide is not shown.
   guides?: { welcome: boolean };
+  // The user's own plan. Missing while the plan limits are switched off (and
+  // from an older server or cache).
+  plan?: import("./plans").Plan;
 }
 
 export interface ChatReadState {

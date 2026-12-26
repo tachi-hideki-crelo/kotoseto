@@ -10,6 +10,7 @@ import {
   plusOnlySql,
   readPlan,
 } from "../packages/api/src/plan";
+import { DEFAULT_LAYOUT } from "../packages/shared/src/index";
 import {
   PLAN_LIMITS,
   planLimitErrorData,
@@ -217,6 +218,122 @@ it.each([
   ["2027-08-30T15:00:00.000Z", 6, "2027-02-27T15:00:00.000Z"],
 ])("retentionCutoff(%s, %i)", (now, months, expected) => {
   expect(retentionCutoff(new Date(now), months)).toBe(expected);
+});
+
+describe("plan.status", () => {
+  it("フリーは、使っている量と上限を返す", async () => {
+    const api = worker.client();
+    expect(await api.plan.status()).toEqual({
+      plan: "free",
+      expiresAt: null,
+      trial: false,
+      willRenew: false,
+      usage: {
+        projects: 3,
+        recurring: 0,
+        storageBytes: 0,
+        storageLimitBytes: PLAN_LIMITS.free.storageBytes,
+        webViews: DEFAULT_LAYOUT.views.length,
+        mobileViews: DEFAULT_LAYOUT.views.length,
+      },
+    });
+    expect((await api.snapshot({})).plan).toBe("free");
+  });
+
+  it("ビューは、保存した Web とスマホの数を別々に返す", async () => {
+    const api = worker.client("demo-member");
+    const loaded = await api.snapshot({});
+    const [view] = loaded.layout.views;
+    await api.layout.save({
+      workspaceId: loaded.workspace?.id ?? "",
+      platform: "mobile",
+      layout: { ...loaded.layout, views: [view] },
+      version: 0,
+      operationId: crypto.randomUUID(),
+    });
+    const status = await api.plan.status();
+    expect(status?.usage.webViews).toBe(DEFAULT_LAYOUT.views.length);
+    expect(status?.usage.mobileViews).toBe(1);
+  });
+
+  it("定期タスクは、ホストのプロジェクトの分だけを、止めたものも数える", async () => {
+    const insert = (id: string, project: string, active: 0 | 1) =>
+      db
+        .prepare(
+          "INSERT INTO recurring_tasks(id,project_id,creator_id,template_json,unit,interval,advance_days,active,next_occurrence,next_add_date,version,created_at,updated_at) VALUES(?,?,'demo-owner','{}','day',1,0,?,1,'2999-01-01',1,'2026-01-01','2026-01-01')",
+        )
+        .bind(id, project, active)
+        .run();
+    await insert("plan-status-1", "project-web", 1);
+    await insert("plan-status-2", "project-web", 0);
+    await insert("plan-status-3", "project-private", 1);
+    expect((await worker.client().plan.status())?.usage.recurring).toBe(2);
+    await db
+      .prepare("DELETE FROM recurring_tasks WHERE id LIKE 'plan-status-%'")
+      .run();
+  });
+
+  it("プラスは、期限と更新の状態を返す", async () => {
+    const expiresAt = "2999-01-01T00:00:00.000Z";
+    await setPlus(db, "demo-owner", { source: "revenuecat", expiresAt });
+    await db
+      .prepare(
+        "UPDATE subscriptions SET trial=1,will_renew=1 WHERE user_id='demo-owner'",
+      )
+      .run();
+    const api = worker.client();
+    expect(await api.plan.status()).toMatchObject({
+      plan: "plus",
+      expiresAt,
+      trial: true,
+      willRenew: true,
+      usage: { storageLimitBytes: PLAN_LIMITS.plus.storageBytes },
+    });
+    expect((await api.snapshot({})).plan).toBe("plus");
+    await clearPlus(db, "demo-owner");
+  });
+
+  it.each([
+    [
+      "期限が遅い方",
+      "2998-01-01T00:00:00.000Z",
+      "2999-01-01T00:00:00.000Z",
+      "2999-01-01T00:00:00.000Z",
+    ],
+    ["期限なし", null, "2999-01-01T00:00:00.000Z", null],
+    ["期限なし（逆）", "2999-01-01T00:00:00.000Z", null, null],
+  ])(
+    "2 つの出どころが有効なら、%sを返す",
+    async (_name, manual, store, expected) => {
+      await setPlus(db, "demo-owner", { source: "manual", expiresAt: manual });
+      await setPlus(db, "demo-owner", {
+        source: "revenuecat",
+        expiresAt: store,
+      });
+      expect((await worker.client().plan.status())?.expiresAt).toBe(expected);
+      await clearPlus(db, "demo-owner");
+    },
+  );
+
+  it("期限なしでも、無効な行は選ばない", async () => {
+    const expiresAt = "2999-01-01T00:00:00.000Z";
+    await setPlus(db, "demo-owner", { source: "manual", active: 0 });
+    await setPlus(db, "demo-owner", { source: "revenuecat", expiresAt });
+    expect((await worker.client().plan.status())?.expiresAt).toBe(expiresAt);
+    await clearPlus(db, "demo-owner");
+  });
+
+  it("切っている間は null で、snapshot に plan が無く、subscriptions を読まない", async () => {
+    const offWorker = await startPlanWorker({ enabled: false });
+    try {
+      await offWorker.db.prepare("DROP TABLE subscriptions").run();
+      const api = offWorker.client();
+      expect(await api.plan.status()).toBeNull();
+      expect(await api.snapshot({})).not.toHaveProperty("plan");
+    } finally {
+      await offWorker.dispose();
+    }
+  });
 });
 
 it("テストの補助は、メンバーの追加とアップロードができる", async () => {

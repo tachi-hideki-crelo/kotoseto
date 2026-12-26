@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { api, errorMessage } from "../lib/api";
 import { Button, Modal, StatusBadge } from "./common";
 import TaskDetailRow from "./TaskDetailRow";
-import { SUMMARY_CARDS } from "./TaskOverview";
+import { SUMMARY_CARDS, summaryCardDescription } from "./TaskOverview";
 
 type Cursor = { updatedAt: string; id: string };
 
@@ -123,7 +123,7 @@ export default function TaskSummaryDetails({
   const progress = totals?.total
     ? Math.round((totals.statusCounts.done / totals.total) * 100)
     : 0;
-  const { label, description, icon: Icon } = SUMMARY_CARDS[card];
+  const { label, icon: Icon } = SUMMARY_CARDS[card];
   return (
     <Modal title={label} wide closeOnBackdrop onClose={onClose}>
       <div className="summary-detail-heading">
@@ -135,7 +135,7 @@ export default function TaskSummaryDetails({
             {projects.get(projectId ?? "")?.name ?? "すべてのプロジェクト"}
             {mine ? " ・ 自分の担当" : ""}
           </p>
-          <p>{description}</p>
+          <p>{summaryCardDescription(card, snapshot.plan)}</p>
         </div>
         {totals && (
           <strong className="summary-detail-total">{totals.total}件</strong>

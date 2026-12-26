@@ -26,6 +26,50 @@ export const PLAN_LIMITS = {
   },
 } as const;
 
+// The most views any layout may hold, whatever the plan.
+export const MAX_VIEWS = 12;
+
+export interface PlanStatus {
+  plan: Plan;
+  // null: no end date, or on Free.
+  expiresAt: string | null;
+  trial: boolean;
+  willRenew: boolean;
+  usage: {
+    projects: number;
+    recurring: number;
+    storageBytes: number;
+    storageLimitBytes: number;
+    webViews: number;
+    mobileViews: number;
+  };
+}
+
+/*
+ * `plan` below is Snapshot.plan: undefined means the plan limits are switched
+ * off, and everything stays as it was before plans.
+ */
+
+export function viewLimit(plan: Plan | undefined): number {
+  return plan ? PLAN_LIMITS[plan].views : MAX_VIEWS;
+}
+
+export const COMPLETED_TASK_RETENTION_DESCRIPTION =
+  "完了したタスクの保存期間は1年間です";
+
+// Each project follows its host's plan, so the text covers both periods.
+export function retentionDescription(plan: Plan | undefined): string {
+  return plan
+    ? "完了したタスクの保存期間は、プロジェクトにより半年または3年です"
+    : COMPLETED_TASK_RETENTION_DESCRIPTION;
+}
+
+export function retentionNotice(plan: Plan | undefined): string {
+  return plan
+    ? "タスク保存期間は、プロジェクトにより完了から半年または3年です。期間を過ぎたタスクは、古い順にチーム全員の共有データから削除されます。"
+    : "タスク保存期間は完了から1年間です。1年を過ぎたタスクは、古い順にチーム全員の共有データから削除されます。";
+}
+
 const planLimitErrorDataSchema = z.object({
   planLimit: z.enum([
     "projects",
