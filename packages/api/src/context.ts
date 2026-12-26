@@ -34,6 +34,11 @@ export interface Env {
   GOOGLE_CALENDAR_ENABLED?: string;
   STORAGE_TOTAL_LIMIT_BYTES?: string;
   PLAN_LIMITS_ENABLED?: string;
+  REVENUECAT_PROJECT_ID?: string;
+  REVENUECAT_WEB_KEY?: string;
+  REVENUECAT_ENVIRONMENT?: string;
+  REVENUECAT_SECRET_KEY?: string;
+  REVENUECAT_WEBHOOK_SECRET?: string;
 }
 export interface Context {
   env: Env;

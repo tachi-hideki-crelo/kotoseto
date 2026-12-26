@@ -1,0 +1,135 @@
+import { z } from "zod";
+import type { Env } from "./context";
+
+export type BillingEnv = Pick<
+  Env,
+  "REVENUECAT_PROJECT_ID" | "REVENUECAT_SECRET_KEY" | "REVENUECAT_ENVIRONMENT"
+>;
+export type RevenueCatSubscription = {
+  id: string;
+  // "rc_billing", "stripe", "app_store", "play_store", "promotional" or others.
+  store: string;
+  givesAccess: boolean;
+  plus: boolean;
+  status: string;
+  autoRenewal: string;
+  // In milliseconds; null when it has no end.
+  endsAt: number | null;
+};
+type FailureReason =
+  | "timeout"
+  | "network"
+  | "unauthorized"
+  | "rate_limited"
+  | "unexpected";
+/** Carries the reason only: the rest could hold a user id or a response. */
+export class RevenueCatError extends Error {
+  constructor(readonly reason: FailureReason) {
+    super(reason);
+  }
+}
+
+// Past the year 9999, toISOString() adds a sign and no longer sorts as text.
+const timestamp = z.number().min(0).max(253402300799999).nullable();
+// There is no paging: a second page fails the check instead of being missed.
+const responseSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      store: z.string(),
+      gives_access: z.boolean(),
+      status: z.string(),
+      auto_renewal_status: z.string(),
+      current_period_ends_at: timestamp,
+      ends_at: timestamp,
+      entitlements: z.object({
+        items: z.array(z.object({ lookup_key: z.string() })),
+        next_page: z.null(),
+      }),
+    }),
+  ),
+  next_page: z.null(),
+});
+
+export function billingReady(env: BillingEnv): boolean {
+  return !!env.REVENUECAT_PROJECT_ID && !!env.REVENUECAT_SECRET_KEY;
+}
+
+async function request(env: BillingEnv, path: string) {
+  // Without the project id the answer would be 404, as for an unknown user.
+  if (!env.REVENUECAT_PROJECT_ID || !env.REVENUECAT_SECRET_KEY)
+    throw new RevenueCatError("unauthorized");
+  try {
+    const response = await fetch(
+      `https://api.revenuecat.com/v2/projects/${encodeURIComponent(env.REVENUECAT_PROJECT_ID)}${path}`,
+      {
+        headers: { Authorization: `Bearer ${env.REVENUECAT_SECRET_KEY}` },
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    return { status: response.status, body: await response.text() };
+  } catch (error) {
+    throw new RevenueCatError(
+      error instanceof Error && error.name === "TimeoutError"
+        ? "timeout"
+        : "network",
+    );
+  }
+}
+
+function parse(body: string): RevenueCatSubscription[] {
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    throw new RevenueCatError("unexpected");
+  }
+  const parsed = responseSchema.safeParse(json);
+  if (!parsed.success) throw new RevenueCatError("unexpected");
+  return parsed.data.items.map((item) => ({
+    id: item.id,
+    store: item.store,
+    givesAccess: item.gives_access,
+    plus: item.entitlements.items.some(
+      ({ lookup_key }) => lookup_key === "plus",
+    ),
+    status: item.status,
+    autoRenewal: item.auto_renewal_status,
+    endsAt: item.ends_at ?? item.current_period_ends_at,
+  }));
+}
+
+/**
+ * The user's subscriptions, or null when RevenueCat does not know the user.
+ * "all" asks for sandbox and production, whatever the setting.
+ */
+export async function listSubscriptions(
+  env: BillingEnv,
+  userId: string,
+  environment: "current" | "all" = "current",
+): Promise<RevenueCatSubscription[] | null> {
+  const current =
+    env.REVENUECAT_ENVIRONMENT === "sandbox" ? "sandbox" : "production";
+  const lists = await Promise.all(
+    (environment === "all" ? ["production", "sandbox"] : [current]).map(
+      async (name) => {
+        const { status, body } = await request(
+          env,
+          `/customers/${encodeURIComponent(userId)}/subscriptions?limit=100&environment=${name}`,
+        );
+        if (status === 200) return parse(body);
+        if (status === 404) return null;
+        throw new RevenueCatError(
+          status === 401 || status === 403
+            ? "unauthorized"
+            : status === 429
+              ? "rate_limited"
+              : "unexpected",
+        );
+      },
+    ),
+  );
+  const known = lists.filter((list) => list !== null);
+  return known.length ? known.flat() : null;
+}
