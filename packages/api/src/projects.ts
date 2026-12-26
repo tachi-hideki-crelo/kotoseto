@@ -6,12 +6,21 @@ import {
   layoutSchema,
   mergeLegacySummaryCards,
   normalizeSummaryCards,
+  PLAN_LIMITS,
+  type Plan,
+  type PlanLimitKind,
   type Project,
 } from "@taskroom/shared";
 import { emailBlocksUser } from "./blocks";
 import type { Context } from "./context";
 import { invitationFriend } from "./friends";
 import { deliverInvitation } from "./invitation-mail";
+import {
+  planLimitError,
+  planLimitSql,
+  planLimitsEnabled,
+  readPlan,
+} from "./plan";
 import {
   atomic,
   digest,
@@ -25,6 +34,43 @@ import {
   rows,
   sql,
 } from "./services";
+
+// The conditions below go into atomic's guard, which is what holds a limit.
+// This check runs the same condition first only to explain a refusal. It can
+// fail because this very operation already succeeded, so a retry is let
+// through to its stored result.
+async function explainPlanLimit(
+  ctx: Context,
+  operation: { kind: string; input: { operationId: string } },
+  condition: { query: string; values: unknown[] },
+  limit: {
+    kind: PlanLimitKind;
+    ownerId: string | null;
+    message: (plan: Plan) => string;
+  },
+) {
+  if (!planLimitsEnabled(ctx.env)) return;
+  const row = await sql(
+    ctx,
+    `SELECT ${condition.query} AS allowed`,
+    ...condition.values,
+  ).first<{ allowed: number }>();
+  if (row?.allowed) return;
+  // Looked up after counting, so an identical request that committed in
+  // between is still recognised.
+  if (await replayOperation(ctx, operation.kind, operation.input)) return;
+  const plan = await readPlan(ctx.env, limit.ownerId);
+  throw planLimitError({
+    kind: limit.kind,
+    message: limit.message(plan),
+    plan,
+    owner: limit.ownerId === ctx.user.id,
+  });
+}
+const memberCountSql =
+  "(SELECT COUNT(*) FROM project_members WHERE project_id=?)";
+const memberLimitSql = (ctx: Context) =>
+  planLimitSql(ctx.env, "members", "(SELECT host_id FROM projects WHERE id=?)");
 
 export async function createProject(
   ctx: Context,
@@ -46,15 +92,24 @@ export async function createProject(
     ).first())
   )
     throw new ORPCError("FORBIDDEN");
+  const room = {
+    query: `(SELECT COUNT(*) FROM projects WHERE host_id=?) < ${planLimitSql(ctx.env, "projects", "?")}`,
+    values: [ctx.user.id, ctx.user.id],
+  };
+  await explainPlanLimit(ctx, { kind: "project.create", input }, room, {
+    kind: "projects",
+    ownerId: ctx.user.id,
+    message: () =>
+      `ホストになれるプロジェクトは${PLAN_LIMITS.free.projects}つまでです`,
+  });
   const id = crypto.randomUUID();
   const result = await atomic(
     ctx,
     "project.create",
     input,
     {
-      query:
-        "EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?)",
-      values: [input.workspaceId, ctx.user.id],
+      query: `EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?) AND ${room.query}`,
+      values: [input.workspaceId, ctx.user.id, ...room.values],
     },
     { id },
     [
@@ -163,15 +218,35 @@ export async function createInvitation(
     });
   const project = await sql(
     ctx,
-    "SELECT name FROM projects WHERE id=?",
+    "SELECT name,host_id AS hostId FROM projects WHERE id=?",
     input.projectId,
-  ).first<{ name: string }>();
+  ).first<{ name: string; hostId: string | null }>();
   const guard = projectGuard(ctx, input.projectId, true);
   if (input.friendId) {
     guard.query +=
       " AND EXISTS(SELECT 1 FROM friends WHERE id=? AND user_id=?)";
     guard.values.push(input.friendId, ctx.user.id);
   }
+  // Members plus unanswered invitations. Another invitation to the same
+  // address takes no extra seat.
+  const seat = {
+    query: `${memberCountSql} + (SELECT COUNT(DISTINCT lower(email)) FROM invitations WHERE project_id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)<>?) < ${memberLimitSql(ctx)}`,
+    values: [
+      input.projectId,
+      input.projectId,
+      new Date().toISOString(),
+      email,
+      input.projectId,
+    ],
+  };
+  await explainPlanLimit(ctx, { kind: "invitation.create", input }, seat, {
+    kind: "members",
+    ownerId: project?.hostId ?? null,
+    message: (plan) =>
+      `このプロジェクトの人数は${PLAN_LIMITS[plan].members}人までです（返事待ちの招待も数えます）`,
+  });
+  guard.query += ` AND ${seat.query}`;
+  guard.values.push(...seat.values);
   const id = crypto.randomUUID(),
     token = await invitationToken(ctx, id),
     now = new Date(),
@@ -249,7 +324,7 @@ async function acceptInvitationRecord(
 ) {
   const invite = await sql(
     ctx,
-    `SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,i.mail_status AS mailStatus,p.workspace_id AS workspaceId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE ${"token" in input ? "i.token_hash=?" : "i.id=?"}`,
+    `SELECT i.id,i.project_id AS projectId,i.email,i.expires_at AS expiresAt,i.accepted_by AS acceptedBy,i.revoked,i.mail_status AS mailStatus,p.workspace_id AS workspaceId,p.host_id AS hostId FROM invitations i JOIN projects p ON p.id=i.project_id WHERE ${"token" in input ? "i.token_hash=?" : "i.id=?"}`,
     "token" in input ? await digest(input.token) : input.id,
   ).first<{
     id: string;
@@ -260,6 +335,7 @@ async function acceptInvitationRecord(
     revoked: number;
     mailStatus: string;
     workspaceId: string;
+    hostId: string | null;
   }>();
   const byId = "id" in input;
   // Invitations from before 0015 record the host rather than the real creator
@@ -300,17 +376,32 @@ async function acceptInvitationRecord(
     await member(ctx, invite.projectId);
     return invitationResult(ctx, invite.id, invite.projectId);
   }
+  // Someone already in the project takes no new seat.
+  const seat = {
+    query: `(EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?) OR ${memberCountSql} < ${memberLimitSql(ctx)})`,
+    values: [invite.projectId, ctx.user.id, invite.projectId, invite.projectId],
+  };
+  await explainPlanLimit(ctx, { kind: "invitation.accept", input }, seat, {
+    kind: "members",
+    ownerId: invite.hostId,
+    message: () =>
+      "このプロジェクトは人数の上限に達しています。ホストに確認してください",
+  });
+  const usable = emailBound
+    ? "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)"
+    : "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?)";
   const result = await atomic(
     ctx,
     "invitation.accept",
     input,
     {
-      query: emailBound
-        ? "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>? AND lower(email)=?)"
-        : "EXISTS(SELECT 1 FROM invitations WHERE id=? AND revoked=0 AND accepted_by IS NULL AND expires_at>?)",
-      values: emailBound
-        ? [invite.id, new Date().toISOString(), ctx.user.email.toLowerCase()]
-        : [invite.id, new Date().toISOString()],
+      query: `${usable} AND ${seat.query}`,
+      values: [
+        invite.id,
+        new Date().toISOString(),
+        ...(emailBound ? [ctx.user.email.toLowerCase()] : []),
+        ...seat.values,
+      ],
     },
     { projectId: invite.projectId },
     [
