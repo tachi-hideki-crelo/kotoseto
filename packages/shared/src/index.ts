@@ -43,6 +43,7 @@ export * from "./guide";
 export * from "./holidays";
 export * from "./mentions";
 export * from "./notes";
+export * from "./plans";
 export * from "./recurrence";
 export * from "./reorder";
 export { formatStorageBytes } from "./storage";

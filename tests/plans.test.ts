@@ -1,0 +1,232 @@
+import { ORPCError } from "@orpc/server";
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  type CountedLimit,
+  planLimitError,
+  planLimitSql,
+  planLimitsEnabled,
+  planSql,
+  plusOnlySql,
+  readPlan,
+} from "../packages/api/src/plan";
+import {
+  PLAN_LIMITS,
+  planLimitErrorData,
+  retentionCutoff,
+} from "../packages/shared/src/plans";
+import {
+  addUsers,
+  clearPlus,
+  setPlus,
+  startPlanWorker,
+} from "./helpers/plan-worker";
+
+const on = { PLAN_LIMITS_ENABLED: "true" } as never;
+const off = {} as never;
+const limits: CountedLimit[] = [
+  "projects",
+  "members",
+  "storageBytes",
+  "recurring",
+  "widgets",
+  "views",
+];
+
+let worker: Awaited<ReturnType<typeof startPlanWorker>>;
+let db: D1Database;
+beforeAll(async () => {
+  worker = await startPlanWorker();
+  db = worker.db;
+});
+afterAll(async () => {
+  await worker?.dispose();
+});
+
+const planOf = (user: string | null, now?: Date) =>
+  db
+    .prepare(`SELECT ${planSql("?", now)} AS plan`)
+    .bind(user)
+    .first<{ plan: string }>();
+const numberOf = async (query: string, user: string | null) =>
+  (await db.prepare(`SELECT ${query} AS n`).bind(user).first<{ n: number }>())
+    ?.n;
+
+describe("planSql", () => {
+  it.each([
+    ["行が無い", null, "free"],
+    ["有効・期限なし", { active: 1, expiresAt: null }, "plus"],
+    ["期限が先", { active: 1, expiresAt: "2999-01-01T00:00:00.000Z" }, "plus"],
+    [
+      "期限が過ぎた",
+      { active: 1, expiresAt: "2020-01-01T00:00:00.000Z" },
+      "free",
+    ],
+    ["無効", { active: 0, expiresAt: null }, "free"],
+  ] as const)("%s", async (_name, row, expected) => {
+    if (row) await setPlus(db, "demo-owner", row);
+    expect((await planOf("demo-owner"))?.plan).toBe(expected);
+    expect(await readPlan({ DB: db } as never, "demo-owner")).toBe(expected);
+    await clearPlus(db, "demo-owner");
+  });
+
+  it("他の人の購入は影響せず、利用者が無ければフリー", async () => {
+    await setPlus(db, "demo-member");
+    expect((await planOf("demo-owner"))?.plan).toBe("free");
+    expect((await planOf(null))?.plan).toBe("free");
+    expect(await readPlan({ DB: db } as never, null)).toBe("free");
+    await clearPlus(db, "demo-member");
+  });
+
+  it("手で付けたプラスは、revenuecat の行が無効でも残る", async () => {
+    await setPlus(db, "demo-owner", { source: "manual" });
+    await setPlus(db, "demo-owner", { source: "revenuecat", active: 0 });
+    expect((await planOf("demo-owner"))?.plan).toBe("plus");
+    await clearPlus(db, "demo-owner");
+  });
+
+  it("now を渡すと、その時刻で期限を判定する", async () => {
+    await setPlus(db, "demo-owner", { expiresAt: "2027-01-01T00:00:00.000Z" });
+    const at = (now: string) => planOf("demo-owner", new Date(now));
+    expect((await at("2026-12-31T23:59:59.999Z"))?.plan).toBe("plus");
+    expect((await at("2027-01-01T00:00:00.000Z"))?.plan).toBe("free");
+    await clearPlus(db, "demo-owner");
+  });
+
+  it("列を指定した式は、外側の行の利用者を見る", async () => {
+    await setPlus(db, "demo-owner");
+    const { results } = await db
+      .prepare(
+        `SELECT id, ${planSql("projects.host_id")} AS plan FROM projects WHERE id IN ('project-web','project-private') ORDER BY id`,
+      )
+      .all();
+    expect(results).toEqual([
+      { id: "project-private", plan: "free" },
+      { id: "project-web", plan: "plus" },
+    ]);
+    await clearPlus(db, "demo-owner");
+  });
+});
+
+describe("上限の SQL", () => {
+  it.each(limits)("%s はプランの値を返す", async (limit) => {
+    const query = planLimitSql(on, limit, "?");
+    const value = (plan: "free" | "plus") =>
+      PLAN_LIMITS[plan][limit] ?? 1000000000;
+    expect(await numberOf(query, "demo-owner")).toBe(value("free"));
+    await setPlus(db, "demo-owner");
+    expect(await numberOf(query, "demo-owner")).toBe(value("plus"));
+    await clearPlus(db, "demo-owner");
+  });
+
+  it("カレンダー連携はプラスだけ", async () => {
+    const query = plusOnlySql(on, "?");
+    expect(await numberOf(query, "demo-owner")).toBe(0);
+    await setPlus(db, "demo-owner");
+    expect(await numberOf(query, "demo-owner")).toBe(1);
+    await clearPlus(db, "demo-owner");
+  });
+
+  // A second "?" (or none) would shift every later bind of the caller.
+  it.each([
+    ["入", on],
+    ["切", off],
+  ])("利用者の式をちょうど 1 回だけ埋め込む（%s）", (_name, env) => {
+    const count = (query: string) => query.split("?").length - 1;
+    for (const limit of limits)
+      expect(count(planLimitSql(env, limit, "?"))).toBe(1);
+    expect(count(plusOnlySql(env, "?"))).toBe(1);
+    expect(count(planSql("?"))).toBe(1);
+    expect(count(planSql("?", new Date()))).toBe(1);
+  });
+
+  it("切っている間は subscriptions の表が無くても動き、今の上限を返す", async () => {
+    const mf = new Miniflare({
+      modules: true,
+      script: "export default {fetch(){return new Response('plan test')}}",
+      d1Databases: ["DB"],
+    });
+    try {
+      const bare = (await mf.getD1Database("DB")) as unknown as D1Database;
+      const row = await bare
+        .prepare(
+          `SELECT ${limits.map((limit) => `${planLimitSql(off, limit, "?")} AS ${limit}`).join(",")}, ${plusOnlySql(off, "?")} AS calendar`,
+        )
+        .bind(...limits.map(() => "x"), null)
+        .first();
+      expect(row).toEqual({
+        projects: 1000000000,
+        members: 1000000000,
+        storageBytes: 1073741824,
+        recurring: 1000000000,
+        widgets: 4,
+        views: 12,
+        calendar: 1,
+      });
+    } finally {
+      await mf.dispose();
+    }
+  });
+});
+
+it("切り替えは文字列の true だけで入る", () => {
+  expect(planLimitsEnabled({ PLAN_LIMITS_ENABLED: "true" })).toBe(true);
+  for (const value of [undefined, "", "false", "1", "TRUE"])
+    expect(planLimitsEnabled({ PLAN_LIMITS_ENABLED: value })).toBe(false);
+});
+
+it.each([
+  ["free", true, "self"],
+  ["free", false, "host"],
+  ["plus", true, "none"],
+  ["plus", false, "none"],
+] as const)("planLimitError(%s, %s) は %s を案内する", (plan, owner, up) => {
+  const error = planLimitError({
+    kind: "projects",
+    message: "上限です",
+    plan,
+    owner,
+  });
+  expect(error).toBeInstanceOf(ORPCError);
+  expect(error.code).toBe("FORBIDDEN");
+  expect(error.message).toBe("上限です");
+  expect(planLimitErrorData(error)).toEqual({
+    planLimit: "projects",
+    upgrade: up,
+  });
+});
+
+it("planLimitErrorData は別のエラーを無視する", () => {
+  for (const error of [
+    null,
+    undefined,
+    "x",
+    new Error("x"),
+    { data: { planLimit: "unknown", upgrade: "self" } },
+    { data: { planLimit: "views" } },
+  ])
+    expect(planLimitErrorData(error)).toBeNull();
+});
+
+it.each([
+  ["2027-08-31T03:00:00.000Z", 6, "2027-02-28T03:00:00.000Z"],
+  ["2028-08-31T03:00:00.000Z", 6, "2028-02-29T03:00:00.000Z"],
+  ["2027-07-15T18:00:00.000Z", 6, "2027-01-15T18:00:00.000Z"],
+  ["2027-07-15T18:00:00.000Z", 36, "2024-07-15T18:00:00.000Z"],
+])("retentionCutoff(%s, %i)", (now, months, expected) => {
+  expect(retentionCutoff(new Date(now), months)).toBe(expected);
+});
+
+it("テストの補助は、メンバーの追加とアップロードができる", async () => {
+  const ids = await addUsers(db, "project-web", 2);
+  const members = await db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM project_members WHERE project_id='project-web' AND user_id IN (?,?)",
+    )
+    .bind(...ids)
+    .first<{ n: number }>();
+  expect(members?.n).toBe(2);
+  expect((await worker.upload("project-web", 1000, "demo-member")).status).toBe(
+    200,
+  );
+});
