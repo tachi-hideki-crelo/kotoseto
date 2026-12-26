@@ -49,7 +49,10 @@ export async function syncBilling(
   { expectCustomer = false }: { expectCustomer?: boolean } = {},
 ): Promise<boolean> {
   // Of two syncs at once, the one that asked later knows better, whichever is
-  // answered first. So a row is as old as its question.
+  // answered first. So a row is as old as its question, and "nothing" is
+  // written too, or an older answer would find no trace of it. When both asked
+  // in the same millisecond Plus stays: the recheck ends it if that was wrong,
+  // while nothing would give a lost one back.
   const asked = new Date().toISOString();
   const subscriptions = await listSubscriptions(env, userId);
   if (!subscriptions) {
@@ -84,8 +87,11 @@ export async function syncBilling(
       ]
     : [
         env.DB.prepare(
-          "UPDATE subscriptions SET active=0,updated_at=? WHERE user_id=? AND source='revenuecat' AND updated_at<=?",
-        ).bind(asked, userId, asked),
+          `INSERT INTO subscriptions(user_id,source,active,updated_at)
+          SELECT id,'revenuecat',0,? FROM user WHERE id=? AND deleted_at IS NULL
+          ON CONFLICT(user_id,source) DO UPDATE SET active=0,updated_at=excluded.updated_at
+          WHERE excluded.updated_at>subscriptions.updated_at`,
+        ).bind(asked, userId),
       ];
   // Without this, a Plus that ends before the nightly cleanup has seen it would
   // leave the projects without their grace period. The plan is read in SQL, as

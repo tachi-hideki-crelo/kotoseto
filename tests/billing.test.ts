@@ -186,13 +186,14 @@ describe("購入の状態の書き込み", () => {
     expect(published).toHaveLength(2);
   });
 
-  it("契約の無い利用者の行は作らない", async () => {
-    revenueCat.set(USER, []);
-    expect(await sync()).toBe(false);
+  it("契約が無ければ active=0 と書き、RevenueCat が知らない人の行は作らない", async () => {
     revenueCat.set(USER, null);
     expect(await sync()).toBe(false);
     expect(await row()).toBeNull();
     expect(published).toEqual([]);
+    revenueCat.set(USER, []);
+    expect(await sync()).toBe(false);
+    expect(await row()).toMatchObject({ active: 0, expires_at: null });
   });
 
   it("2 つの契約があれば、長く続くほうを書く", async () => {
@@ -224,7 +225,7 @@ describe("購入の状態の書き込み", () => {
       rcSubscription({ entitlements: rcEntitlements() }),
     ]);
     expect(await sync()).toBe(false);
-    expect(await row()).toBeNull();
+    expect(await row()).toMatchObject({ active: 0 });
   });
 
   it("手で付けたプラスは変えない", async () => {
@@ -246,11 +247,12 @@ describe("購入の状態の書き込み", () => {
       .prepare("UPDATE user SET deleted_at=? WHERE id=?")
       .bind(Date.now(), gone)
       .run();
-    for (const id of [gone, "unknown/../user?x=1"]) {
-      revenueCat.set(id, [rcSubscription()]);
-      expect(await sync(id)).toBe(false);
-      expect(await row(id)).toBeNull();
-    }
+    for (const id of [gone, "unknown/../user?x=1"])
+      for (const subscriptions of [[rcSubscription()], []]) {
+        revenueCat.set(id, subscriptions);
+        expect(await sync(id)).toBe(false);
+        expect(await row(id)).toBeNull();
+      }
     expect(published).toEqual([]);
   });
 
@@ -332,17 +334,44 @@ describe("購入の状態の書き込み", () => {
     expect(await row()).toEqual(after);
   });
 
-  it("古い「契約あり」は、終わった契約もプロジェクトの保存も戻さない", async () => {
-    await setPlus(db, USER, { source: "revenuecat" });
-    const { after, plus } = await overtaken([rcSubscription()], []);
-    expect(plus).toBe(false);
-    expect(after).toMatchObject({ active: 0 });
-    expect(await row()).toEqual(after);
-    const plusProjects = await db
-      .prepare("SELECT id FROM projects WHERE retention_tier='plus'")
-      .all();
-    expect(plusProjects.results).toEqual([]);
-  });
+  it.each([
+    ["行があるとき", true],
+    ["まだ行が無いとき", false],
+  ])(
+    "古い「契約あり」は、終わった契約もプロジェクトの保存も戻さない（%s）",
+    async (_name, exists) => {
+      if (exists) await setPlus(db, USER, { source: "revenuecat" });
+      const { after, plus } = await overtaken([rcSubscription()], []);
+      expect(plus).toBe(false);
+      expect(after).toMatchObject({ active: 0 });
+      expect(await row()).toEqual(after);
+      const plusProjects = await db
+        .prepare("SELECT id FROM projects WHERE retention_tier='plus'")
+        .all();
+      expect(plusProjects.results).toEqual([]);
+    },
+  );
+
+  // Which of the two is newer cannot be told. A Plus lost by mistake would not
+  // come back by itself; one kept by mistake ends with the next check.
+  it.each([
+    ["契約なしがあと", [[rcSubscription()], []]],
+    ["契約ありがあと", [[], [rcSubscription()]]],
+  ])(
+    "同じミリ秒に始めた問い合わせでは、プラスが残る（%s）",
+    async (_name, answers) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        for (const subscriptions of answers) {
+          revenueCat.set(USER, subscriptions);
+          await sync();
+        }
+        expect(await row()).toMatchObject({ active: 1 });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe("プロジェクトの保存", () => {

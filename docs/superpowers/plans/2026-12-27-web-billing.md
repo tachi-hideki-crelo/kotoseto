@@ -130,7 +130,7 @@ export async function syncBilling(env: Env, userId: string, waitUntil: (p: Promi
 - 選ぶのは `givesAccess && plus` のうち、`endsAt` が最も遅いもの（`null` は最も遅い）。
 - 書く値: `active` 1／0、`trial = status === "trialing"`、`will_renew = ["will_renew","will_change_product","has_already_renewed"].includes(autoRenewal)`、`store` は `rc_billing` と `stripe` → `'stripe'`、`app_store`・`play_store` はそのまま、ほかは NULL。
 - `updated_at` は**問い合わせを始めた時刻**。`ON CONFLICT … WHERE excluded.updated_at >= subscriptions.updated_at` で、古い結果では上書きしない。
-- 有効な契約が無いときは、今ある行の `active` を 0 にするだけ（`expires_at` は残す）。行が無ければ作らない。
+- 有効な契約が無いときは `active` を 0 にする（`expires_at` は残す）。行が無くても `active=0` の行を作る（あとから届いた古い「契約あり」に上書きされないため）。同じミリ秒に始めた問い合わせどうしでは、プラスを残す（間違って残っても見直しで終わるが、間違って外れると戻らないため）。
 - 404（`null`）で、手元の行が `active=1` のときは投げる（プロジェクト ID の間違いで全員のプラスを外さないため）。
 - `INSERT … SELECT … FROM user WHERE id=? AND deleted_at IS NULL` で、退会済み・知らない ID では作らない。
 - `PLAN_LIMITS_ENABLED` が入っていて有効なら、同じバッチで、その人がホストのプロジェクトを `retention_tier='plus'` にし、猶予の 4 列を NULL にする（買ってすぐ切れても 30 日の猶予が付くように）。
@@ -173,9 +173,9 @@ it("sandbox の設定では environment=sandbox で問い合わせる", …)
 決めたこと:
 - このパスの POST だけ、Origin の確認と回数制限を外す。代わりに本文 64KB の上限と認証を付ける。
 - `REVENUECAT_WEBHOOK_SECRET` か `billingReady` が欠けていれば 404。`Authorization` の値が Secret と違えば 401（SHA-256 にしてから、長さによらず同じ時間で比べる）。認証の前に D1 と RevenueCat に触らない。
-- `webhookUserIds` は `app_user_id`、`original_app_user_id`、`aliases`、`transferred_from`、`transferred_to` を集め、重複と `$RCAnonymousID:` で始まるものを除き、先頭 20 件まで。
+- `webhookUserIds` は `app_user_id`、`original_app_user_id`、`aliases`、`transferred_from`、`transferred_to` を集め、重複と `$RCAnonymousID:` で始まるものを除く。件数では切り捨てない（本文の上限 64KB だけ）。
 - `event.environment` があって今の設定と違えば、何もせず 200。`TEST` も 200。
-- `user` の表にある ID だけ `syncBilling` する。1 つでも失敗したら 500（RevenueCat がやり直す）。知らせに出てきた利用者を RevenueCat が知らない（404）のも失敗とする（プロジェクト ID の間違いで、買った人を黙って見落とさないため）。ログは `revenuecat_webhook_failed` と `reason`。
+- `user` の表にある ID だけ、10 人ずつ `syncBilling` する。1 つでも失敗したら 500（RevenueCat がやり直す）。知らせに出てきた利用者を RevenueCat が知らない（404）のも失敗とする（プロジェクト ID の間違いで、買った人を黙って見落とさないため）。ログは `revenuecat_webhook_failed` と `reason`。
 
 - [ ] **Step 1: 失敗するテストを書く**
   - 値が違う／無い → 401 で、RevenueCat への呼び出しが 0 回
@@ -206,7 +206,7 @@ it("sandbox の設定では environment=sandbox で問い合わせる", …)
 - [ ] **Step 1: 失敗するテストを書く** — 更新済みの人は新しい期限になる／終わった人は `active=0` になる／1 時間以内に確かめた人は呼ばない／期限が 16 日より前の行は呼ばない／1 人が 500 でも次の人は直り、関数は投げる／鍵が無ければ呼び出し 0 回
 - [ ] **Step 2: 失敗を確かめる** — `bunx vitest run tests/billing.test.ts`
 - [ ] **Step 3: 実装する**
-- [ ] **Step 4: PR #127 から持ち越したテストを `tests/storage-limits.test.ts` に足す** — 容量の上限を超えているホストが、添付のあるタスクを自分の別のプロジェクトへ移しても、断られず、添付が残る（今の動きを固定するだけ。失敗したら、直す前に持ち主に報告する）
+- [ ] **Step 4: PR #127 から持ち越したテストを `tests/storage-limits.test.ts` に足す** — 容量の上限を超えているホストが、添付のあるタスクを自分の別のプロジェクトへ移しても、断られず、添付が残る（今の動きを固定するだけ。失敗したら、直す前に持ち主に報告する）。**結果: 前からある不具合で断られた。PR A には入れず、直すかどうかを持ち主に確認中**
 - [ ] **Step 5: `docs/OPERATIONS.md` に「RevenueCat の知らせと見直し」（設定する値の名前、ログの読み方、手で直す方法）を書き、`docs/STATUS.md` を直す**（「プランの土台と上限」の節の「本番は未反映」も、2026-12-27 に公開済みと直す）
 - [ ] **Step 6: 全体を確かめる** — `bun run check-types && bunx biome check apps packages tests scripts e2e && bun run test` → 成功
 - [ ] **Step 7: コミットし、`/code-review` → PR A** — `feat(server): recheck overdue subscriptions`
@@ -393,6 +393,7 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
   - 管理の画面での解約 → 期限まではプラス → 期限のあとフリー
   - 支払いの失敗 → 猶予の間はプラス
   - 退会 → 契約が解約され、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
+- [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
 - [ ] **Step 5: コミットし、`/code-review` → PR D** — `feat: start selling Plus on the web`
 - [ ] **Step 6: 知らせた日のあとに、`docs/OPERATIONS.md` の手順でマージする** — 持ち主のアカウントに手でプラスを付ける → バックアップ → Step 1 の SQL → マージ

@@ -13,7 +13,7 @@ import {
   revenueCatWebhook,
   webhookUserIds,
 } from "../apps/server/src/revenuecat-webhook";
-import { startPlanWorker } from "./helpers/plan-worker";
+import { addUsers, startPlanWorker } from "./helpers/plan-worker";
 import { fakeRevenueCat, rcSubscription } from "./helpers/revenuecat";
 
 const DAY = 86_400_000;
@@ -216,6 +216,32 @@ describe("RevenueCat の Webhook の反映", () => {
     ]);
   });
 
+  it("知らない ID が先に何件あっても、受けた人を取り直す", async () => {
+    revenueCat.set(OTHER, [rcSubscription()]);
+    const response = await send(
+      payload({
+        type: "TRANSFER",
+        app_user_id: undefined,
+        original_app_user_id: undefined,
+        aliases: undefined,
+        transferred_from: Array.from({ length: 30 }, (_, i) => `gone-${i}`),
+        transferred_to: [OTHER],
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(revenueCat.calls).toHaveLength(1);
+    expect(await rows()).toMatchObject([{ user_id: OTHER, active: 1 }]);
+  });
+
+  it("1 つの知らせに 25 人いても、全員を取り直す", async () => {
+    const ids = await addUsers(db, "project-web", 25);
+    for (const id of ids) revenueCat.set(id, [rcSubscription()]);
+    revenueCat.set(USER, []);
+    expect((await send(payload({ aliases: ids }))).status).toBe(200);
+    const active = (await rows()).filter((row) => row.active === 1);
+    expect(active.map((row) => row.user_id).sort()).toEqual([...ids].sort());
+  });
+
   it.each([
     ["環境が違う", { environment: "SANDBOX" }],
     ["テスト送信", { type: "TEST" }],
@@ -413,8 +439,8 @@ describe("webhookUserIds", () => {
     expect(webhookUserIds(null)).toEqual([]);
   });
 
-  it("20 件まで", () => {
-    const aliases = Array.from({ length: 30 }, (_, i) => `u${i}`);
-    expect(webhookUserIds({ aliases })).toEqual(aliases.slice(0, 20));
+  it("多くても切り捨てない", () => {
+    const aliases = Array.from({ length: 300 }, (_, i) => `u${i}`);
+    expect(webhookUserIds({ aliases })).toEqual(aliases);
   });
 });

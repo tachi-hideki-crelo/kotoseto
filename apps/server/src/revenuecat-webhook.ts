@@ -7,7 +7,7 @@ import {
 } from "@taskroom/api/revenuecat";
 
 const MAX_BODY = 64 * 1024;
-const MAX_USERS = 20;
+const SYNCS_AT_ONCE = 10;
 
 const reply = (status: number, message: string) =>
   Response.json({ message }, { status });
@@ -75,7 +75,7 @@ export function webhookUserIds(event: unknown): string[] {
     (id): id is string =>
       typeof id === "string" && id !== "" && !id.startsWith("$RCAnonymousID:"),
   );
-  return [...new Set(ids)].slice(0, MAX_USERS);
+  return [...new Set(ids)];
 }
 
 // The event only says whose subscriptions changed. It may be late or repeated,
@@ -90,11 +90,17 @@ async function syncUsers(
   )
     .bind(JSON.stringify(ids))
     .all<{ id: string }>();
-  const synced = await Promise.allSettled(
-    results.map(({ id }) =>
-      syncBilling(env, id, waitUntil, { expectCustomer: true }),
-    ),
-  );
+  const synced: PromiseSettledResult<boolean>[] = [];
+  for (let i = 0; i < results.length; i += SYNCS_AT_ONCE)
+    synced.push(
+      ...(await Promise.allSettled(
+        results
+          .slice(i, i + SYNCS_AT_ONCE)
+          .map(({ id }) =>
+            syncBilling(env, id, waitUntil, { expectCustomer: true }),
+          ),
+      )),
+    );
   const failed = synced.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;
 }
