@@ -22,6 +22,7 @@ import {
   type LayoutChangeEvent,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -287,7 +288,7 @@ export function Notes({
                 ? "一致するメモはありません。"
                 : "メモを追加して、必要になったらタスクに変換できます。"}
             </Text>
-          ) : null
+          ) : undefined
         }
         ListFooterComponent={
           <View style={styles.footer}>
@@ -358,7 +359,7 @@ function NoteEditor({
   // of a long memo is never trapped inside a box under the keyboard or the
   // save button. The sheet follows the caret wherever it is: an invisible copy
   // of the text up to the caret, laid out the same way, gives its height.
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const viewport = useRef({ height: 0, offset: 0 });
   const bodyTop = useRef(0);
   const caretBottom = useRef(0);
@@ -512,7 +513,7 @@ function NoteEditor({
         format,
       );
       file = new File(Paths.cache, `${Crypto.randomUUID()}-${exported.name}`);
-      file.write(exported.contents);
+      await file.write(exported.contents);
       await Sharing.shareAsync(file.uri, {
         mimeType: exported.mime.split(";")[0],
         dialogTitle: "メモを出力",

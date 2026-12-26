@@ -184,7 +184,7 @@ export function CompletedTaskHistory({
               ? "完了したタスクはありません。"
               : "過去の履歴はオンラインで確認できます。"}
           </Text>
-        ) : null
+        ) : undefined
       }
       ListFooterComponent={
         <View style={styles.footer}>

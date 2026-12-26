@@ -22,10 +22,12 @@ import {
   Pressable,
   type PressableProps,
   ScrollView,
+  type ScrollViewInstance,
   type ScrollViewProps,
   StyleSheet,
   Text,
   View,
+  type ViewInstance,
   type ViewProps,
 } from "react-native";
 import {
@@ -76,7 +78,7 @@ interface LiveOrder {
   ids: string[];
 }
 interface TargetRegistration extends Omit<DragTarget, "rect"> {
-  node: View;
+  node: ViewInstance;
   label?: string;
   reorder?: DragReorder;
   // False when dropping this item here would change nothing.
@@ -93,7 +95,7 @@ interface DragHover {
   live?: boolean;
 }
 interface ScrollControl {
-  node: ScrollView;
+  node: ScrollViewInstance;
   rect: DragRect;
   offset: number;
   max: number;
@@ -138,7 +140,7 @@ interface DragContextValue {
     group: OrderGroup,
   ) => () => void;
   isActive: (key: string) => boolean;
-  start: (item: DragItem, point: DragPoint, node: View) => void;
+  start: (item: DragItem, point: DragPoint, node: ViewInstance) => void;
   // The dragged item's handle went away.
   lose: () => void;
   abandon: () => void;
@@ -176,7 +178,7 @@ async function measureWithin(node: Parameters<typeof measureDragRect>[0]) {
 
 export function MobileDragProvider({ children }: PropsWithChildren) {
   const colors = useAppColors();
-  const root = useRef<View>(null);
+  const root = useRef<ViewInstance>(null);
   const targets = useRef(new Map<string, TargetRegistration>());
   const groups = useRef(new Map<string, OrderGroup>());
   const scrollControl = useRef<ScrollControl | null>(null);
@@ -562,7 +564,7 @@ export function MobileDragProvider({ children }: PropsWithChildren) {
     [offset, updateTarget],
   );
   const start = useCallback(
-    (item: DragItem, point: DragPoint, node: View) => {
+    (item: DragItem, point: DragPoint, node: ViewInstance) => {
       if (session.current || !root.current) return;
       const current: DragSession = {
         item,
@@ -919,7 +921,7 @@ export function DragHandle({
   ...props
 }: PressableProps & { item: DragItem; enabled: boolean }) {
   const drag = useContext(DragContext);
-  const node = useRef<View>(null);
+  const node = useRef<ViewInstance>(null);
   const longPressed = useRef(false);
   const isDragging = drag?.sourceKey === item.key;
   const isActive = drag?.isActive;
@@ -996,7 +998,7 @@ export function DragTargetView({
 }) {
   const drag = useContext(DragContext);
   const colors = useAppColors();
-  const node = useRef<View>(null);
+  const node = useRef<ViewInstance>(null);
   const latest = useRef({ enabled, onDrop, accepts });
   latest.current = { enabled, onDrop, accepts };
   const register = drag?.register;
@@ -1081,7 +1083,7 @@ export function DragScrollView({
   const pageScrollHeld = useContext(PageScrollHeldContext);
   const inset = useRef(insetTop);
   inset.current = insetTop;
-  const node = useRef<ScrollView>(null);
+  const node = useRef<ScrollViewInstance>(null);
   const control = useRef<ScrollControl | null>(null);
   const contentHeight = useRef(0);
   const offset = useRef(0);

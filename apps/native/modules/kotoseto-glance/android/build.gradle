@@ -20,6 +20,9 @@ version = '0.1.0'
 
 android {
   namespace 'dev.crelo.kotoseto.glance'
+  // AGP 9 creates unit test tasks only for this build type. The release build
+  // (eas.json) runs testReleaseUnitTest.
+  testBuildType 'release'
   defaultConfig {
     versionCode 1
     versionName '0.1.0'
