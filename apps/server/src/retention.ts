@@ -82,10 +82,10 @@ export async function reconcileRetention(env: Env, now: Date): Promise<void> {
   // compared again: another run at about the same time adds none.
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE projects SET retention_tier='plus',retention_grace_until=NULL,retention_mail=NULL,retention_warned_at=NULL WHERE (${plan})='plus' AND (retention_tier<>'plus' OR retention_grace_until IS NOT NULL OR retention_mail IS NOT NULL OR retention_warned_at IS NOT NULL)`,
+      `UPDATE projects SET retention_tier='plus',retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL WHERE (${plan})='plus' AND (retention_tier<>'plus' OR retention_grace_until IS NOT NULL OR retention_mail IS NOT NULL OR retention_warned_at IS NOT NULL)`,
     ),
     env.DB.prepare(
-      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_warned_at=NULL WHERE retention_grace_until<=? AND retention_warned_at IS NOT NULL",
+      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL WHERE retention_grace_until<=? AND retention_warned_at IS NOT NULL",
     ).bind(now.toISOString()),
     env.DB.prepare(
       "UPDATE projects SET retention_grace_until=? WHERE retention_grace_until<? AND retention_warned_at IS NULL",
@@ -213,13 +213,17 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
     }
     sent++;
     // A project whose deadline or host changed meanwhile was not told this.
-    await env.DB.batch(
-      projects.map((project) =>
+    // The host can be reached again, so an earlier failure no longer counts.
+    await env.DB.batch([
+      ...projects.map((project) =>
         env.DB.prepare(
           "UPDATE projects SET retention_mail=? WHERE id=? AND retention_grace_until=? AND host_id=?",
         ).bind(project.stage, project.id, project.until, hostId),
       ),
-    );
+      env.DB.prepare(
+        "UPDATE projects SET retention_mail_failed_at=NULL WHERE host_id=? AND retention_mail_failed_at IS NOT NULL",
+      ).bind(hostId),
+    ]);
   }
   return sent;
 }

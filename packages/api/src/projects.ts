@@ -525,7 +525,7 @@ export function transferStatements(
   return [
     sql(
       ctx,
-      `UPDATE projects SET host_id=?,retention_mail=NULL${
+      `UPDATE projects SET host_id=?,retention_mail=NULL,retention_mail_failed_at=NULL${
         kept
           ? `,retention_tier=${kept} 'plus' ELSE retention_tier END,retention_grace_until=${kept} NULL ELSE retention_grace_until END,retention_warned_at=${kept} NULL ELSE retention_warned_at END`
           : ""

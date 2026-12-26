@@ -53,7 +53,7 @@ beforeEach(async () => {
     db.prepare("DELETE FROM subscriptions"),
     db.prepare("DELETE FROM push_devices"),
     db.prepare(
-      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_warned_at=NULL",
+      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL",
     ),
   ]);
   return () => vi.restoreAllMocks();
@@ -1348,6 +1348,68 @@ https://app.example.test`,
     expect(sent[0].to).toEqual(["mail-host-9@example.test"]);
     expect(sent).toHaveLength(10);
   });
+
+  const failed = async (project: string) =>
+    (
+      await db
+        .prepare(
+          "SELECT retention_mail_failed_at AS failed FROM projects WHERE id=?",
+        )
+        .bind(project)
+        .first<{ failed: string | null }>()
+    )?.failed;
+  const refuse = async (now: Date) => {
+    respond = () => new Response("refused", { status: 422 });
+    expect(await mail(now)).toBe(0);
+    respond = () => Response.json({ id: "sent" });
+    sent = [];
+  };
+
+  it("送れたら、前の失敗は次の順番に響かない", async () => {
+    const project = await addHost(day(20));
+    await refuse(day(0));
+    expect(await failed(project)).toBe(day(0).toISOString());
+    expect(await mail(day(1))).toBe(1);
+    expect(await failed(project)).toBeNull();
+    // The second notice is due, next to a host with a later deadline.
+    await warn(project);
+    const later = await addHost(day(30));
+    sent = [];
+    expect(await mail(day(2))).toBe(2);
+    expect(sent.map((m) => m.to[0])).toEqual([
+      `${project}@example.test`,
+      `${later}@example.test`,
+    ]);
+  });
+
+  it.each(["猶予の終わり", "プラスへの復帰", "ホストの交代"])(
+    "%sで、送信に失敗した印を消す",
+    async (how) => {
+      await grace("project-web", day(20));
+      await refuse(day(0));
+      expect(await failed("project-web")).toBe(day(0).toISOString());
+      try {
+        if (how === "ホストの交代")
+          await worker.client("demo-owner").projects.transferHost({
+            projectId: "project-web",
+            userId: "demo-member",
+            operationId: op(),
+          });
+        else {
+          if (how === "プラスへの復帰") await setPlus(db, "demo-owner");
+          else await warn("project-web");
+          await reconcileRetention(on(), day(20));
+        }
+        expect(await failed("project-web")).toBeNull();
+      } finally {
+        await db
+          .prepare(
+            "UPDATE projects SET host_id='demo-owner' WHERE id='project-web'",
+          )
+          .run();
+      }
+    },
+  );
 
   it("全体の 70 通を超えては送らず、ログインの確認コードは送れる", async () => {
     await grace("project-web", day(20));
