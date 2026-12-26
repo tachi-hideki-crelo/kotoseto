@@ -9,7 +9,14 @@ import {
 } from "@taskroom/shared";
 import { router } from "expo-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { COLLAPSED_LIMIT, canPeekScroll, nextLimit } from "../lib/view-limit";
 import { DescriptionMark } from "./DescriptionMark";
@@ -57,7 +64,7 @@ export function TimelineView({
   const hiddenRow = (index: number) =>
     peek && index >= COLLAPSED_LIMIT ? hiddenFromScreenReader : {};
   const today = tokyoDate();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const initialOffset = Math.max(0, days.indexOf(today) - 1) * dayWidth;
   useEffect(() => {
     scroll.current?.scrollTo({

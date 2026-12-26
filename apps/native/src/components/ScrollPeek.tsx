@@ -6,7 +6,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, PanResponder, StyleSheet, View } from "react-native";
+import {
+  Animated,
+  PanResponder,
+  StyleSheet,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import {
   COLLAPSED_LIMIT,
@@ -66,7 +72,7 @@ export function ScrollPeek({
   // 新しい高さが届くまでの 1 フレームだけ、広げていない窓の高さ（= height）を使う。
   // これは広げない窓と同じ高さなので、ツマミが誤って出たり消えたりはしない。
   const [frameHeight, setFrameHeight] = useState<number>();
-  const frame = useRef<View>(null);
+  const frame = useRef<ViewInstance>(null);
   const fills = fill && enabled && height !== undefined;
   // 窓の高さ。広げる窓を測り終えるまでは、しまった窓の高さ（ツマミは出さない）。
   const windowHeight = enabled

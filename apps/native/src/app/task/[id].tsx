@@ -14,14 +14,14 @@ import {
   taskDraftFields,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { usePreventRemove } from "expo-router/react-navigation";
+import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -401,7 +401,7 @@ function TaskEditor({
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
   const pendingStatus = useRef<PendingOperation | null>(null);
-  const form = useRef<ScrollView>(null);
+  const form = useRef<ScrollViewInstance>(null);
   const safeEdges = useKeyboardSafeEdges();
   const formContent = useRevealFocusedInput(form);
   const initialized = useRef(
@@ -411,8 +411,7 @@ function TaskEditor({
   );
   // Leaving a new task with input asks first: the back button, the swipe
   // and the Android back key all go through this. A finished save skips it.
-  const navigation = useNavigation();
-  const leaving = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   // A file still uploading counts as input: it is not in addedFiles until done.
   const unsavedNewTask =
     !editing &&
@@ -434,11 +433,9 @@ function TaskEditor({
       chosenProjectId !== startingProjectId);
   // Leaving is held while a save runs too, even with nothing unsaved: the
   // save closes this screen when it finishes and must not close another.
-  usePreventRemove(unsavedNewTask || busy, ({ data }) => {
-    if (leaving.current) {
-      navigation.dispatch(data.action);
-      return;
-    }
+  // The guard has to be off before the held action is repeated.
+  const holding = (unsavedNewTask || busy) && !leaving;
+  const releaseHold = usePreventRemove(holding, ({ repeat }) => {
     // A save still running would finish after leaving "without saving".
     if (busy) {
       Alert.alert("保存中です", "保存が終わるまでお待ちください。");
@@ -469,8 +466,8 @@ function TaskEditor({
                 onPress: () =>
                   void saveAsDraft().then((saved) => {
                     if (!saved) return;
-                    leaving.current = true;
-                    navigation.dispatch(data.action);
+                    setLeaving(true);
+                    repeat();
                     if (saved === "separate") noticeSeparateDraft();
                   }),
               },
@@ -479,7 +476,10 @@ function TaskEditor({
         {
           text: "保存せずに閉じる",
           style: "destructive",
-          onPress: () => navigation.dispatch(data.action),
+          onPress: () => {
+            setLeaving(true);
+            repeat();
+          },
         },
       ],
     );
@@ -788,7 +788,8 @@ function TaskEditor({
       }
       pendingSave.current = null;
       await workspace.refresh(true);
-      leaving.current = true;
+      setLeaving(true);
+      releaseHold();
       router.back();
     } catch (cause) {
       if (
@@ -1308,7 +1309,8 @@ function TaskEditor({
               onPress={() =>
                 void saveAsDraft().then((saved) => {
                   if (!saved) return;
-                  leaving.current = true;
+                  setLeaving(true);
+                  releaseHold();
                   router.back();
                   if (saved === "separate") noticeSeparateDraft();
                 })

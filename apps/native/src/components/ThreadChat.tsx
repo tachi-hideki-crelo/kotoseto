@@ -35,9 +35,11 @@ import {
   Keyboard,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
+  type TextInputInstance,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -182,8 +184,8 @@ export function ThreadChat({
     refresh = useRef(onRefresh),
     target = useRef(threadId);
   const list = useRef<FlatList<ThreadMessage>>(null),
-    composerScroll = useRef<ScrollView>(null),
-    composer = useRef<TextInput>(null),
+    composerScroll = useRef<ScrollViewInstance>(null),
+    composer = useRef<TextInputInstance>(null),
     currentThread = useRef(thread),
     currentFeed = useRef(feed),
     scrollTarget = useRef<string | null>(null),
@@ -1014,7 +1016,7 @@ export function ThreadChat({
                 ? "一致する投稿はありません。"
                 : "まだメッセージはありません。"}
             </Text>
-          ) : null
+          ) : undefined
         }
         ListHeaderComponent={
           <>

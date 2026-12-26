@@ -2,9 +2,9 @@ import { type RefObject, useEffect, useRef } from "react";
 import {
   Keyboard,
   Platform,
-  type ScrollView,
+  type ScrollViewInstance,
   TextInput,
-  type View,
+  type ViewInstance,
 } from "react-native";
 import type { Edge } from "react-native-safe-area-context";
 import { useKeyboardVisible } from "./use-keyboard-visible";
@@ -74,11 +74,11 @@ export function revealOffset(
 // keyboard, so a low field ends up under it the first time. Check again once
 // the keyboard is up. Pass the returned ref to the ScrollView's innerViewRef.
 export function useRevealFocusedInput(
-  scroll: RefObject<ScrollView | null>,
-  follow?: RefObject<View | null>,
+  scroll: RefObject<ScrollViewInstance | null>,
+  follow?: RefObject<ViewInstance | null>,
 ) {
   // ScrollView's innerViewRef type leaves out null, which an unmounted ref holds.
-  const contentRef = useRef<View>(null) as RefObject<View>;
+  const contentRef = useRef<ViewInstance>(null) as RefObject<ViewInstance>;
   useEffect(() => {
     let pending: ReturnType<typeof setTimeout> | undefined;
     const check = () => {

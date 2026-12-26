@@ -19,6 +19,7 @@ import {
   Alert,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -247,7 +248,7 @@ function ViewEditor({
   }, []);
   const pending = useRef<PendingOperation | null>(null);
   const pendingDelete = useRef<PendingOperation | null>(null);
-  const form = useRef<ScrollView>(null);
+  const form = useRef<ScrollViewInstance>(null);
   const safeEdges = useKeyboardSafeEdges();
   const formContent = useRevealFocusedInput(form);
 

@@ -80,7 +80,9 @@ export function AppThemeProvider({
 export function useAppColors() {
   return useContext(ThemeContext);
 }
-export function useThemedStyles<T extends StyleSheet.NamedStyles<T>>(
+type NamedStyles = Parameters<typeof StyleSheet.create>[0];
+
+export function useThemedStyles<T extends NamedStyles>(
   factory: (colors: AppColors) => T,
 ) {
   const colors = useAppColors();
