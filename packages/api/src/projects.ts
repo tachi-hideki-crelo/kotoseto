@@ -193,10 +193,11 @@ export async function createInvitation(
     guard.values.push(input.friendId, ctx.user.id);
   }
   // Members plus unanswered invitations. An address that already has one takes
-  // no extra seat, so it may be invited again even in a full project.
+  // no extra seat, so it may be invited again even in a full project. One left
+  // over after its addressee joined by another holds no seat either.
   const time = new Date().toISOString();
   const seat = {
-    query: `(EXISTS(SELECT 1 FROM invitations WHERE ${liveInvitationSql} AND lower(email)=?) OR ${memberCountSql} + (SELECT COUNT(DISTINCT lower(email)) FROM invitations WHERE ${liveInvitationSql}) < ${memberLimitSql(ctx)})`,
+    query: `(EXISTS(SELECT 1 FROM invitations WHERE ${liveInvitationSql} AND lower(email)=?) OR ${memberCountSql} + (SELECT COUNT(DISTINCT lower(email)) FROM invitations WHERE ${liveInvitationSql} AND NOT EXISTS(SELECT 1 FROM project_members m JOIN user u ON u.id=m.user_id WHERE m.project_id=invitations.project_id AND lower(u.email)=lower(invitations.email))) < ${memberLimitSql(ctx)})`,
     values: [
       input.projectId,
       time,

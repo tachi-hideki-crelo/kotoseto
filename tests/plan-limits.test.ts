@@ -241,6 +241,17 @@ describe("member limit", () => {
     expect(await invitations("b@example.test")).toBe(0);
   });
 
+  it("2 通もらった人が 1 通で参加したら、残りの 1 通は席を取らない", async () => {
+    await addUsers(db, "project-web", 1);
+    const first = await invite("newcomer@example.test");
+    await invite("Newcomer@example.test");
+    await accept("demo-newcomer", first);
+    expect(await seats()).toBe(4);
+    await invite("a@example.test");
+    expect(await invitations("a@example.test")).toBe(1);
+    await expectLimit(invite("b@example.test"), "members", "self");
+  });
+
   it("満員や上限を超えたプロジェクトでも、返事待ちの相手には招待し直せる", async () => {
     await addUsers(db, "project-web", 2);
     await invite("a@example.test");
