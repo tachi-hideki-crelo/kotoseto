@@ -1,7 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { Layout, Snapshot } from "@taskroom/shared";
+import {
+  type Layout,
+  planLimitErrorData,
+  type Snapshot,
+} from "@taskroom/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { frontModal } from "../components/common";
 import { api, errorMessage } from "./api";
 import { type LayoutUpdate, LayoutWrites } from "./layout-writes";
 
@@ -78,7 +83,11 @@ export function useLayoutEditor(
               : current,
           );
         },
-        error: (error) => toast.error(errorMessage(error)),
+        error: (error) => {
+          // An open dialog covers this toast and shows a refusal itself.
+          if (planLimitErrorData(error) && frontModal()) return;
+          toast.error(errorMessage(error));
+        },
       }),
     [client, key],
   );

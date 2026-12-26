@@ -8,6 +8,7 @@ import {
   isTaskVisible,
   MAX_VIEWS,
   type Message,
+  planLimitErrorData,
   type Snapshot,
   STATUS_LABELS,
   type Status,
@@ -234,12 +235,16 @@ export default function App() {
     if (token) sessionStorage.setItem("taskroom-invite", token);
     return token;
   });
+  // Why a plan limit refused the invitation, shown in its dialog.
+  const [invitationRefusal, setInvitationRefusal] = useState("");
+  const invitationBody = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onHashChange = () => {
       if (!location.hash.startsWith("#invite=")) return;
       const token = location.hash.slice(8);
       if (!token) return;
       sessionStorage.setItem("taskroom-invite", token);
+      setInvitationRefusal("");
       setInvitation(token);
     };
     window.addEventListener("hashchange", onHashChange);
@@ -1768,11 +1773,12 @@ export default function App() {
           title="プロジェクトへの招待"
           onClose={() => {
             setInvitation("");
+            setInvitationRefusal("");
             sessionStorage.removeItem("taskroom-invite");
             history.replaceState(null, "", location.pathname + location.search);
           }}
         >
-          <div className="modal-body stack-form">
+          <div ref={invitationBody} className="modal-body stack-form">
             <Users size={30} />
             <p>
               {snapshot.user.email} で、招待されたプロジェクトに参加します。
@@ -1782,6 +1788,7 @@ export default function App() {
               disabled={busy || disabled}
               onClick={() => {
                 setBusy(true);
+                setInvitationRefusal("");
                 void api.invitations
                   .accept({
                     token: invitation,
@@ -1807,13 +1814,23 @@ export default function App() {
                     selectProject(result.projectId);
                     toast.success("プロジェクトに参加しました");
                   })
-                  .catch((err) => toast.error(errorMessage(err)))
+                  .catch((err) => {
+                    // The app's toasts are behind the dialog while it is open.
+                    if (planLimitErrorData(err) && invitationBody.current)
+                      setInvitationRefusal(errorMessage(err));
+                    else toast.error(errorMessage(err));
+                  })
                   .finally(() => setBusy(false));
               }}
             >
               プロジェクトに参加
               <ArrowRight size={15} />
             </Button>
+            {invitationRefusal && (
+              <p className="form-error" role="alert">
+                {invitationRefusal}
+              </p>
+            )}
           </div>
         </Modal>
       )}

@@ -5,6 +5,7 @@ import type {
   PlanLimitErrorData,
   PlanStatus,
 } from "../packages/shared/src/plans";
+import { openChatComposer } from "./chat-helper";
 import { openSettings } from "./settings-helper";
 
 // Needs a server with the plan limits switched on:
@@ -16,6 +17,7 @@ test.skip(
 
 const SELF = "プラスにすると、上限を増やせます";
 const HOST = "ホストがプラスにすると、上限が増えます";
+const REASON = "容量の上限に達しています";
 const shots = process.env.E2E_SHOTS;
 async function shot(page: Page, name: string) {
   if (shots)
@@ -65,22 +67,74 @@ async function refuseUploads(
       status: 403,
       json: {
         code: "FORBIDDEN",
-        message: "容量の上限に達しています",
+        message: REASON,
         data: { planLimit: "storage", upgrade },
       },
     }),
   );
+}
+// Answers a procedure as the server does when a plan limit refuses it.
+async function refuse(
+  page: Page,
+  procedure: string,
+  upgrade: PlanLimitErrorData["upgrade"] = "self",
+) {
+  await page.route(`**/api/rpc/${procedure}`, (route) =>
+    route.fulfill({
+      status: 403,
+      json: {
+        json: {
+          defined: false,
+          code: "FORBIDDEN",
+          status: 403,
+          message: REASON,
+          data: { planLimit: "projects", upgrade },
+        },
+      },
+    }),
+  );
+}
+// toBeVisible also passes for a covered element, so this asks the page what is
+// drawn over the message. A page behind a modal dialog never answers with its
+// own elements, so it also proves that the message is in the front dialog.
+async function expectReasonOnTop(scope: Locator, reason = REASON) {
+  const alert = scope.getByRole("alert").filter({ hasText: reason });
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() =>
+      alert.evaluate((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        const x = [left + 14, (left + right) / 2, right - 14];
+        const y = [top + 6, (top + bottom) / 2, bottom - 6];
+        return x.every((a) =>
+          y.every((b) => el.contains(document.elementFromPoint(a, b))),
+        );
+      }),
+    )
+    .toBe(true);
+}
+const appToast = (page: Page) =>
+  page.locator("[data-sonner-toast]").filter({ hasText: REASON });
+// Asked at once, because a toast goes away by itself.
+async function expectNoAppToast(page: Page) {
+  expect(await appToast(page).count()).toBe(0);
+}
+async function attach(page: Page) {
+  await page
+    .locator(".task-dialog input[type=file], .composer input[type=file]")
+    .setInputFiles({
+      name: "sample.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.7"),
+    });
 }
 async function attachToNewTask(page: Page) {
   await page
     .getByRole("button", { name: "タスクを追加", exact: true })
     .first()
     .click();
-  await page.locator(".task-dialog input[type=file]").setInputFiles({
-    name: "sample.pdf",
-    mimeType: "application/pdf",
-    buffer: Buffer.from("%PDF-1.7"),
-  });
+  await attach(page);
 }
 
 test("a fourth project is refused, and the prompt opens the plan screen", async ({
@@ -110,6 +164,7 @@ test("a fourth project is refused, and the prompt opens the plan screen", async 
   await expect(
     project.getByLabel("プロジェクト名", { exact: true }),
   ).toHaveValue("4つ目のプロジェクト");
+  await expect(project.locator(":focus")).toHaveCount(1);
 });
 
 test("a repeated refusal keeps a single prompt, also after closing it", async ({
@@ -193,6 +248,28 @@ test("the plan screen offers a retry when it cannot be read", async ({
   await expect(dialog.getByText("3 / 3", { exact: true })).toBeVisible();
 });
 
+test("offline the plan screen shows the error, and the retry works later", async ({
+  page,
+}) => {
+  await login(page);
+  const dialog = await openSettings(page);
+  await page.context().setOffline(true);
+  await dialog.getByRole("button", { name: "プラン", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "プランを読み込めませんでした。",
+  );
+  await expect(dialog.getByText("読み込み中…", { exact: true })).toHaveCount(0);
+  const retry = dialog.getByRole("button", {
+    name: "再読み込み",
+    exact: true,
+  });
+  await retry.click();
+  await expect(retry).toBeEnabled();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(dialog.getByText("3 / 3", { exact: true })).toBeVisible();
+});
+
 test("the fifth view shows the prompt instead of the menu", async ({
   page,
 }) => {
@@ -229,16 +306,276 @@ for (const [upgrade, text] of [
     await refuseUploads(page, upgrade);
     await login(page, "/?project=project-web");
     await attachToNewTask(page);
-    await expect(
-      page.getByText("容量の上限に達しています", { exact: true }),
-    ).toBeVisible();
+    const dialog = page.locator("dialog.task-dialog");
+    await expectReasonOnTop(dialog);
+    await expectNoAppToast(page);
     for (const option of [SELF, HOST])
       await expect(page.getByText(option, { exact: true })).toHaveCount(
         option === text ? 1 : 0,
       );
     await expect(planButton(page)).toHaveCount(upgrade === "self" ? 1 : 0);
     await shot(page, `prompt-upload-${upgrade}-1440-light`);
+    // The next attempt clears the message, whatever comes of it.
+    await page.unroute("**/api/files/project-*");
+    await page.route("**/api/files/project-*", (route) =>
+      route.fulfill({ status: 500, json: { message: "別のエラー" } }),
+    );
+    await attach(page);
+    await expect(
+      page.locator("[data-sonner-toast]").filter({ hasText: "別のエラー" }),
+    ).toHaveCount(1);
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
   });
+
+for (const upgrade of ["self", "host", "none"] as const)
+  test(`a refused invitation link shows its message for ${upgrade}`, async ({
+    page,
+  }) => {
+    await refuse(page, "invitations/accept", upgrade);
+    await login(page, "/#invite=fixture-token");
+    const dialog = page.getByRole("dialog", {
+      name: "プロジェクトへの招待",
+      exact: true,
+    });
+    const join = dialog.getByRole("button", {
+      name: "プロジェクトに参加",
+      exact: true,
+    });
+    await join.click();
+    await expectReasonOnTop(dialog);
+    await expectNoAppToast(page);
+    await shot(page, `prompt-invitation-${upgrade}-1440-light`);
+    await page.unroute("**/api/rpc/invitations/accept");
+    await join.click();
+    // The made-up token is refused for another reason: today's toast.
+    await expect(
+      page.locator('[data-sonner-toast][data-type="error"]'),
+    ).toHaveCount(1);
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+  });
+
+test("a refusal that arrives after its dialog closed is still shown", async ({
+  page,
+}) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await refuse(page, "invitations/accept", "none");
+  await page.route("**/api/rpc/invitations/accept", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await login(page, "/#invite=fixture-token");
+  const dialog = page.getByRole("dialog", {
+    name: "プロジェクトへの招待",
+    exact: true,
+  });
+  await dialog
+    .getByRole("button", { name: "プロジェクトに参加", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  answer();
+  await expect(appToast(page)).toHaveCount(1);
+});
+
+// Every other action on the Web that a plan limit can refuse. Each returns
+// where its message has to be; the tests above cover the remaining ones.
+const REFUSALS: Record<string, (page: Page) => Promise<Locator>> = {
+  "sending an invitation": async (page) => {
+    await refuse(page, "invitations/create");
+    await login(page, "/?project=project-web");
+    await page
+      .getByRole("button", { name: "プロジェクトの設定", exact: true })
+      .click();
+    const dialog = page.locator("dialog[open]");
+    await dialog
+      .getByLabel("招待するメールアドレス", { exact: true })
+      .fill("new@example.test");
+    await dialog
+      .getByRole("button", { name: "招待メールを送信", exact: true })
+      .click();
+    return dialog;
+  },
+  "accepting a received invitation": async (page) => {
+    await refuse(page, "invitations/acceptReceived");
+    await page.route("**/api/rpc/invitations/received", (route) =>
+      route.fulfill({
+        json: {
+          json: {
+            invitations: Array.from({ length: 12 }, (_, index) => ({
+              id: `invitation-${index}`,
+              projectName: `招待 ${index}`,
+              inviter: null,
+            })),
+          },
+        },
+      }),
+    );
+    await login(page);
+    const settings = await openSettings(page);
+    await settings
+      .getByRole("button", { name: "ともだちリスト", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "ともだちリスト",
+      exact: true,
+    });
+    // The last one is far below the place of the message.
+    await dialog
+      .getByRole("button", { name: "参加する", exact: true })
+      .last()
+      .click();
+    return dialog;
+  },
+  "a recurring task": async (page) => {
+    await refuse(page, "tasks/create");
+    await login(page, "/?project=project-web");
+    await page
+      .getByRole("button", { name: "タスクを追加", exact: true })
+      .first()
+      .click();
+    const dialog = page.locator("dialog.task-dialog");
+    await dialog.getByLabel("タスク名", { exact: true }).fill("毎週の確認");
+    await dialog
+      .getByRole("button", { name: "タスクを作成", exact: true })
+      .click();
+    return dialog;
+  },
+  "turning a memo into a task": async (page) => {
+    await refuse(page, "notes/convert");
+    await login(page, "/?tab=notes");
+    await page.getByRole("button", { name: "メモを追加", exact: true }).click();
+    await page
+      .getByLabel("メモのタイトル", { exact: true })
+      .fill(`上限のメモ ${crypto.randomUUID()}`);
+    await page.getByRole("button", { name: "メモを保存", exact: true }).click();
+    await expect(
+      page.getByLabel("メモのタイトル", { exact: true }),
+    ).toHaveCount(0);
+    await page
+      .getByText(/^上限のメモ/)
+      .first()
+      .click();
+    await page
+      .getByRole("button", { name: "タスクに変換", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "メモからタスクを作成",
+      exact: true,
+    });
+    await dialog
+      .getByRole("button", { name: "タスクを作成", exact: true })
+      .click();
+    return dialog;
+  },
+  "moving a task to another project": async (page) => {
+    await refuse(page, "tasks/update");
+    await login(page, "/?project=project-web");
+    await page.locator(".task-open-surface").first().click();
+    const dialog = page.locator("dialog.task-dialog");
+    const project = dialog.getByLabel("プロジェクト", { exact: true });
+    await project.selectOption({ index: 1 });
+    await expect(dialog.locator(".task-move-note")).toBeVisible();
+    await dialog
+      .getByRole("button", { name: "変更を保存", exact: true })
+      .click();
+    return dialog;
+  },
+  "an upload in the chat": async (page) => {
+    await refuseUploads(page, "self");
+    await login(page, "/?project=project-web&tab=chat");
+    await openChatComposer(page);
+    await attach(page);
+    return page.locator(".composer");
+  },
+  "adding a view": async (page) => {
+    await refuse(page, "layout/save");
+    // Room for one more here, while another device has just used it.
+    await page.route("**/api/rpc/snapshot", async (route) => {
+      const body = (await (await route.fetch()).json()) as { json: Snapshot };
+      body.json.layout.views = body.json.layout.views.slice(0, 3);
+      await route.fulfill({ json: body });
+    });
+    await login(page);
+    await page
+      .getByRole("button", { name: "ビューを追加", exact: true })
+      .click();
+    await page
+      .locator(".view-add-menu")
+      .getByRole("button", { name: "一覧", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "ビューの設定",
+      exact: true,
+    });
+    await dialog
+      .getByRole("button", { name: "設定を保存", exact: true })
+      .click();
+    return dialog;
+  },
+  // Saving any part of a layout sends its views, so these can be refused when
+  // another device has just removed one from a layout over the limit.
+  "saving the summary cards": async (page) => {
+    await refuse(page, "layout/save");
+    await login(page);
+    await page
+      .getByRole("button", { name: "表示するカード", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "表示するカード",
+      exact: true,
+    });
+    await dialog.getByRole("button", { name: "保存する", exact: true }).click();
+    return dialog;
+  },
+  "saving a display setting": async (page) => {
+    await refuse(page, "layout/save");
+    await login(page);
+    const dialog = await openSettings(page, "completed");
+    await dialog.getByRole("combobox").selectOption("immediate");
+    return dialog;
+  },
+  // The plan ran out after the screen was read.
+  "turning the calendar sync on": async (page) => {
+    await page.route("**/api/rpc/googleCalendar/status", async (route) => {
+      const answer = await route.fetch();
+      const { json } = (await answer.json()) as { json: GoogleCalendarStatus };
+      await route.fulfill({
+        json: {
+          json: {
+            ...json,
+            available: true,
+            authorized: true,
+            planAllowed: true,
+          },
+        },
+      });
+    });
+    await refuse(page, "googleCalendar/save");
+    await login(page);
+    const dialog = await openSettings(page);
+    await dialog
+      .getByRole("button", { name: "Googleカレンダー連携", exact: true })
+      .click();
+    await dialog.getByLabel("自動同期をONにする").check();
+    await dialog
+      .getByRole("button", { name: "設定を保存", exact: true })
+      .click();
+    return dialog;
+  },
+};
+for (const [action, run] of Object.entries(REFUSALS))
+  for (const width of [1440, 390])
+    test(`${action}: the reason is on top at ${width}`, async ({ page }) => {
+      if (width === 390) await page.setViewportSize({ width, height: 844 });
+      const scope = await run(page);
+      await expect(page.getByText(SELF, { exact: true })).toHaveCount(1);
+      await expectReasonOnTop(scope);
+      await expectNoAppToast(page);
+      await shot(page, `reason-${action.replaceAll(" ", "-")}-${width}-light`);
+    });
 
 test("the calendar sync cannot be turned on, only off", async ({ page }) => {
   let enabled = false;
@@ -373,7 +710,11 @@ for (const width of [1280, 390])
         await page
           .getByRole("button", { name: "メニューを開く", exact: true })
           .click();
-      await createProject(page);
+      const project = await createProject(page);
       await expect(planButton(page)).toBeInViewport({ ratio: 1 });
+      await expectReasonOnTop(
+        project,
+        "ホストになれるプロジェクトは3つまでです",
+      );
       await shot(page, `prompt-${width}-${theme}`);
     });

@@ -2185,6 +2185,10 @@ dialog::backdrop {
   border-radius: 12px;
   font-size: 13px;
 }
+/* Room for a sticky dialog header or action row when scrolled into view. */
+.form-error {
+  scroll-margin-block: 96px;
+}
 .form-error button {
   display: block;
   margin-top: 12px;
@@ -5523,6 +5527,10 @@ dialog::backdrop {
 }
 .plan-settings {
   gap: 24px;
+}
+.plan-heading {
+  font-size: 17px;
+  font-weight: 700;
 }
 .plan-settings h4 {
   font-size: 13px;

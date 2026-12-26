@@ -42,6 +42,12 @@ export default function PlanLimitPrompt({
             ? {
                 label: "プランを見る",
                 onClick: () => {
+                  // This button goes away with the toast. Leave the focus in
+                  // the dialog, so closing the plan screen returns there.
+                  if (prompt.container instanceof HTMLDialogElement)
+                    prompt.container
+                      .querySelector("button")
+                      ?.focus({ preventScroll: true });
                   close();
                   actions.current.onOpenPlan();
                 },

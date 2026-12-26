@@ -6,6 +6,7 @@ import {
 } from "@taskroom/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { Button, Field } from "./common";
 export default function GoogleCalendarSettings({
   snapshot,
@@ -21,6 +22,7 @@ export default function GoogleCalendarSettings({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState<string | null>(null);
   const [resetReady, setResetReady] = useState(false);
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   const mounted = useRef(true),
     lock = useRef(false);
   const projectsRef = useRef(snapshot.projects);
@@ -73,7 +75,10 @@ export default function GoogleCalendarSettings({
     try {
       await action();
     } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
+      if (mounted.current) {
+        setError(errorMessage(cause));
+        reveal(cause);
+      }
     } finally {
       lock.current = false;
       if (mounted.current) setBusy(false);
@@ -306,7 +311,7 @@ export default function GoogleCalendarSettings({
       )}
       {message && (
         <>
-          <p className="form-error" role="alert">
+          <p ref={errorRef} className="form-error" role="alert">
             {message}
           </p>
           <Button disabled={busy} onClick={() => void load(true)}>

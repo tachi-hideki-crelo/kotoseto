@@ -10,6 +10,7 @@ import { Check, LoaderCircle, Smile, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { refreshWorkspaceSnapshot } from "../lib/refresh-workspace";
 import { useOperation } from "../lib/workspace";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
@@ -39,6 +40,7 @@ export default function ProjectDialog({
   const emojiTrigger = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   const operation = useOperation();
   const queryClient = useQueryClient();
   const lock = useRef(false);
@@ -84,6 +86,7 @@ export default function ProjectDialog({
       await onSaved();
     } catch (err) {
       setError(errorMessage(err));
+      reveal(err);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -439,7 +442,7 @@ export default function ProjectDialog({
             </section>
           )}
           {error && (
-            <p className="form-error" role="alert">
+            <p ref={errorRef} className="form-error" role="alert">
               {error}
             </p>
           )}

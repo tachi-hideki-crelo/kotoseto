@@ -9,6 +9,7 @@ import {
   PRIORITY_LABELS,
   type Priority,
   type Project,
+  planLimitErrorData,
   STATUS_LABELS,
   type Status,
   safeAvatarSource,
@@ -43,7 +44,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { reportPlanLimit } from "../lib/plan-limit";
+import { reportPlanLimit, useRevealPlanLimit } from "../lib/plan-limit";
 
 export { Button };
 export function WorkspaceSprout() {
@@ -401,9 +402,16 @@ export function UploadField({
   lockedIds?: string[];
 }) {
   const [busy, setBusy] = useState(false);
+  // The message of an upload that hit a plan limit, for the project it was for.
+  const [refusal, setRefusal] = useState<{
+    projectId: string;
+    message: string;
+  } | null>(null);
+  const [refusalRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   const input = useRef<HTMLInputElement>(null);
   async function uploadFiles(selected: FileList | null) {
     if (!selected) return;
+    setRefusal(null);
     if (files.length + selected.length > 5) {
       toast.error("添付は5件までです");
       return;
@@ -460,9 +468,14 @@ export function UploadField({
         setFiles([...result]);
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "アップロードできませんでした",
-      );
+      const message =
+        error instanceof Error ? error.message : "アップロードできませんでした";
+      // The app's toasts are behind an open dialog. Once this field is gone, a
+      // toast is the only place left.
+      if (planLimitErrorData(error) && input.current) {
+        setRefusal({ projectId, message });
+        reveal(error);
+      } else toast.error(message);
     } finally {
       setBusy(false);
       onBusy?.(false);
@@ -517,6 +530,11 @@ export function UploadField({
         )}
         添付ファイル<span className="file-limit">各20MBまで</span>
       </Button>
+      {refusal?.projectId === projectId && (
+        <p ref={refusalRef} className="form-error" role="alert">
+          {refusal.message}
+        </p>
+      )}
     </div>
   );
 }

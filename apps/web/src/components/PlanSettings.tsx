@@ -68,12 +68,16 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
     queryFn: () => api.plan.status(),
     refetchOnMount: "always",
     retry: false,
+    // Offline, the default waits without an end. This fails at once instead,
+    // and still reads again when the connection is back.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
   const status = query.data;
   if (!status)
     return (
       <>
-        <h3>プラン</h3>
+        <h3 className="plan-heading">プラン</h3>
         {query.isPending ? (
           <p role="status">読み込み中…</p>
         ) : (
@@ -109,7 +113,7 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
   ] as const;
   return (
     <div className="plan-settings">
-      <h3>プラン</h3>
+      <h3 className="plan-heading">プラン</h3>
       <p className="plan-current">
         <span>今のプラン</span>
         <strong>{PLAN_NAMES[status.plan]}</strong>

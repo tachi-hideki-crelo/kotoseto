@@ -2,6 +2,7 @@ import {
   type Person,
   PRIORITY_LABELS,
   type Project,
+  planLimitErrorData,
   STATUS_LABELS,
   type ViewConfig,
   viewForScope,
@@ -9,6 +10,8 @@ import {
 } from "@taskroom/shared";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { Button, Field, Modal } from "./common";
 import MultiSelect from "./MultiSelect";
 import { VIEW_ICONS, VIEW_LABELS } from "./Views";
@@ -35,7 +38,19 @@ export default function ViewDialog({
 }) {
   const [value, setValue] = useState(view),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [refusal, setRefusal] = useState("");
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
+  function failed(cause: unknown) {
+    if (planLimitErrorData(cause)) {
+      setError("");
+      setRefusal(errorMessage(cause));
+      reveal(cause);
+    } else
+      setError(
+        "保存できませんでした。入力は保持されています。接続と最新の設定を確認してください。",
+      );
+  }
   const change = <K extends keyof ViewConfig>(key: K, v: ViewConfig[K]) =>
     setValue({ ...value, [key]: v });
   const selected = viewSelections(viewForScope(value, { projectId, mine }));
@@ -47,13 +62,10 @@ export default function ViewDialog({
         onSubmit={(e) => {
           e.preventDefault();
           setBusy(true);
+          setRefusal("");
           void onSave(value)
             .then(onClose)
-            .catch(() =>
-              setError(
-                "保存できませんでした。入力は保持されています。接続と最新の設定を確認してください。",
-              ),
-            )
+            .catch(failed)
             .finally(() => setBusy(false));
         }}
       >
@@ -184,9 +196,9 @@ export default function ViewDialog({
           同じ項目では選んだいずれかに一致するタスクを表示します。
           この設定はあなたのページに保存され、ほかの端末にも同期されます。
         </p>
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
+        {(refusal || error) && (
+          <p ref={errorRef} role="alert" className="form-error">
+            {refusal || error}
           </p>
         )}
         <div className="dialog-actions">
@@ -197,13 +209,10 @@ export default function ViewDialog({
               className="delete-button"
               onClick={() => {
                 setBusy(true);
+                setRefusal("");
                 void onDelete()
                   .then(onClose)
-                  .catch(() =>
-                    setError(
-                      "保存できませんでした。入力は保持されています。接続と最新の設定を確認してください。",
-                    ),
-                  )
+                  .catch(failed)
                   .finally(() => setBusy(false));
               }}
               disabled={busy}

@@ -21,6 +21,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   DEFAULT_SUMMARY_CARDS,
   type Plan,
+  planLimitErrorData,
   retentionDescription,
   SUMMARY_CARD_IDS,
   type SummaryCard,
@@ -41,6 +42,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { Button, Modal } from "./common";
 
 export const SUMMARY_CARDS = {
@@ -359,6 +362,7 @@ function SummaryCardsDialog({
   const [selected, setSelected] = useState(cards);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   return (
     <Modal title="表示するカード" onClose={onClose}>
       <form
@@ -370,11 +374,14 @@ function SummaryCardsDialog({
           setError("");
           void onSave(selected)
             .then(onClose)
-            .catch(() =>
+            .catch((cause) => {
               setError(
-                "保存できませんでした。選択は保持されています。接続を確認して、もう一度保存してください。",
-              ),
-            )
+                planLimitErrorData(cause)
+                  ? errorMessage(cause)
+                  : "保存できませんでした。選択は保持されています。接続を確認して、もう一度保存してください。",
+              );
+              reveal(cause);
+            })
             .finally(() => setBusy(false));
         }}
       >
@@ -415,7 +422,7 @@ function SummaryCardsDialog({
           })}
         </fieldset>
         {error && (
-          <p className="form-error" role="alert">
+          <p ref={errorRef} className="form-error" role="alert">
             {error}
           </p>
         )}
