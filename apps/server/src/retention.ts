@@ -46,8 +46,9 @@ export function expiredTasks(env: Env, now: Date, limit: number) {
       }
     : {
         // A project that had Plus before the switch was turned off keeps its
-        // history until the switch is back on.
-        matching: `SELECT t.id FROM tasks t WHERE t.status='done' AND ${taskExpirySql}<=? AND t.project_id NOT IN (SELECT id FROM projects WHERE retention_tier='plus')`,
+        // history until the switch is back on. So does one whose host has Plus
+        // now: the switch may go off before a cleanup has recorded the tier.
+        matching: `SELECT t.id FROM tasks t WHERE t.status='done' AND ${taskExpirySql}<=? AND t.project_id NOT IN (SELECT p.id FROM projects p WHERE p.retention_tier='plus' OR (${planSql("p.host_id", now)})='plus')`,
         values: [now.toISOString()],
       };
   return {
@@ -144,19 +145,21 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
   // A host is due when any project has not been mailed at its current stage.
   // The mail then covers all of that host's projects in a grace period. A host
   // back on Plus is left out even if reconcileRetention has not run since.
+  // Hosts whose mail failed come last, the longest waiting first, so that mails
+  // that keep failing never use up every night's share.
   const { results } = await env.DB.prepare(
     `WITH graced AS (
-      SELECT p.id,p.name,p.host_id AS hostId,u.email,p.retention_grace_until AS until,p.retention_mail AS mailed,
+      SELECT p.id,p.name,p.host_id AS hostId,u.email,p.retention_grace_until AS until,p.retention_mail AS mailed,p.retention_mail_failed_at AS failed,
         ${stageSql} AS stage
       FROM projects p JOIN user u ON u.id=p.host_id
       WHERE p.retention_grace_until>? AND u.suspended_at IS NULL AND u.deleted_at IS NULL AND (${planSql("p.host_id", now)})='free'
     ), due AS (
-      SELECT hostId,MIN(until) AS first FROM graced WHERE mailed IS NOT stage
-      GROUP BY hostId ORDER BY first,hostId LIMIT ${MAIL_HOSTS_PER_RUN + 1}
+      SELECT hostId,MIN(until) AS first,COALESCE(MAX(failed),'') AS failed FROM graced WHERE mailed IS NOT stage
+      GROUP BY hostId ORDER BY failed,first,hostId LIMIT ${MAIL_HOSTS_PER_RUN + 1}
     )
     SELECT g.id,g.name,g.hostId,g.email,g.until,g.stage
     FROM due d JOIN graced g ON g.hostId=d.hostId
-    ORDER BY d.first,d.hostId,g.until,g.id`,
+    ORDER BY d.failed,d.first,d.hostId,g.until,g.id`,
   )
     .bind(now.toISOString())
     .all<GracedProject>();
@@ -201,6 +204,11 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
       });
     } catch {
       console.warn(JSON.stringify({ event: "retention_mail_send_failed" }));
+      await env.DB.prepare(
+        "UPDATE projects SET retention_mail_failed_at=? WHERE host_id=? AND retention_grace_until IS NOT NULL",
+      )
+        .bind(now.toISOString(), hostId)
+        .run();
       continue;
     }
     sent++;

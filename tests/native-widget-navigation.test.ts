@@ -5,6 +5,7 @@ import {
   linkedWidget,
   parseHomeLink,
   tasksForWidget,
+  usableWidget,
 } from "../apps/native/src/lib/home-link";
 import type { WidgetSlot } from "../packages/api/src/mobile";
 import type { Task } from "../packages/shared/src";
@@ -210,4 +211,20 @@ it("refuses a widget link to a slot the plan has locked, before its project", ()
     expect(() => linkedWidget(slots, 3, known)).toThrow(
       "ウィジェットのアクセス権を確認してください",
     );
+});
+
+it("closes an open widget when the plan no longer covers its slot", () => {
+  const third = { ...config, slot: 3 };
+  expect(usableWidget(third, "free")).toBeNull();
+  expect(usableWidget(config, "free")).toBe(config);
+  expect(usableWidget(third, "plus")).toBe(third);
+  // The limits are switched off.
+  expect(usableWidget(third, undefined)).toBe(third);
+  expect(usableWidget(null, "free")).toBeNull();
+  // Only a change of the plan closes it: a link just opened may be ahead of the
+  // plan in the snapshot.
+  const home = readFileSync("apps/native/src/app/index.tsx", "utf8");
+  expect(home).toMatch(
+    /setWidgetConfig\(\(current\) => usableWidget\(current, plan\)\);\s*\}, \[plan\]\);/,
+  );
 });

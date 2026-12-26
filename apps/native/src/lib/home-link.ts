@@ -1,5 +1,12 @@
 import type { WidgetSlot } from "@taskroom/api/mobile";
-import { deadline, idSchema, type Task, tokyoDate } from "@taskroom/shared";
+import {
+  deadline,
+  idSchema,
+  type Plan,
+  type Task,
+  tokyoDate,
+  widgetLimit,
+} from "@taskroom/shared";
 import { z } from "zod";
 
 export const HOME_MODES = [
@@ -49,6 +56,13 @@ export function linkedWidget<
   )
     throw new Error("ウィジェットのアクセス権を確認してください");
   return slot;
+}
+// The open widget, or null once the plan no longer covers its slot.
+export function usableWidget(
+  config: WidgetSlot | null,
+  plan: Plan | undefined,
+): WidgetSlot | null {
+  return config && config.slot <= widgetLimit(plan) ? config : null;
 }
 export function tasksForWidget(
   tasks: Task[],

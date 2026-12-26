@@ -20,4 +20,6 @@ ALTER TABLE `projects` ADD `retention_grace_until` text;
 --> statement-breakpoint
 ALTER TABLE `projects` ADD `retention_mail` text;
 --> statement-breakpoint
+ALTER TABLE `projects` ADD `retention_mail_failed_at` text;
+--> statement-breakpoint
 ALTER TABLE `projects` ADD `retention_warned_at` text;

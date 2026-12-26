@@ -97,6 +97,8 @@ export const projects = sqliteTable(
     retentionGraceUntil: text("retention_grace_until"),
     // The last stage the host was emailed about.
     retentionMail: text("retention_mail", { enum: ["start", "soon"] }),
+    // When a mail to the host last failed; those hosts are tried last.
+    retentionMailFailedAt: text("retention_mail_failed_at"),
     // When the members were told the date in retention_grace_until for the
     // second time. The grace never ends before that.
     retentionWarnedAt: text("retention_warned_at"),

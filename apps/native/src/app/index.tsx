@@ -67,6 +67,7 @@ import {
   linkedWidget,
   parseHomeLink,
   tasksForWidget,
+  usableWidget,
 } from "../lib/home-link";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import {
@@ -223,6 +224,11 @@ function HomeScreen() {
       setWidgetConfig(null);
     }
   }, [snapshot, selectedProject]);
+  const plan = snapshot?.plan;
+  // Not on every snapshot: a link just opened may be ahead of the plan in it.
+  useEffect(() => {
+    setWidgetConfig((current) => usableWidget(current, plan));
+  }, [plan]);
   const visibleProject =
     project ?? (mode === "chat" ? null : (snapshot?.projects[0] ?? null));
   // With no project yet, the home page asks for the first one instead of

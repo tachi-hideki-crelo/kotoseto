@@ -1308,6 +1308,16 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "name": "retention_mail_failed_at",
+      "entityType": "columns",
+      "table": "projects"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
       "name": "retention_warned_at",
       "entityType": "columns",
       "table": "projects"

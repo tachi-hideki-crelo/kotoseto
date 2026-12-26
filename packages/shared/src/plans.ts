@@ -57,6 +57,11 @@ export function viewLimit(plan: Plan | undefined): number {
   return plan ? PLAN_LIMITS[plan].views : MAX_VIEWS;
 }
 
+/** Widget slots numbered above this are locked. */
+export function widgetLimit(plan: Plan | undefined): number {
+  return PLAN_LIMITS[plan ?? "plus"].widgets;
+}
+
 /** A plan's retentionMonths in words. */
 export function retentionPeriod(months: number): string {
   return months === 6

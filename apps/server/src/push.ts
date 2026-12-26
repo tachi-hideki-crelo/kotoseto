@@ -1,4 +1,5 @@
 import type { Env } from "@taskroom/api/context";
+import { planLimitsEnabled } from "@taskroom/api/plan";
 
 interface Delivery {
   notificationId: string;
@@ -172,16 +173,20 @@ export async function dispatchPush(env: Env, now = new Date()) {
     `${env.APP_ENV === "development" ? `(${alias}.session_id='local' OR ` : ""}EXISTS(SELECT 1 FROM session s WHERE s.id=${alias}.session_id AND s.user_id=${alias}.user_id AND s.expires_at>? AND s.email_confirmed=1)${env.APP_ENV === "development" ? ")" : ""} AND NOT EXISTS(SELECT 1 FROM user su WHERE su.id=${alias}.user_id AND su.suspended_at IS NOT NULL)`;
   // The daily cleanup creates retention notices at 03:00 in Japan. They wait
   // for 9:00-21:00 there (0:00-12:00 UTC), both to be queued and to be sent.
-  const hoursGuard = now.getUTCHours() < 12 ? "" : " AND n.kind<>'retention'";
+  // With the plan limits switched off meanwhile, nothing will be deleted then.
+  const retentionGuard =
+    planLimitsEnabled(env) && now.getUTCHours() < 12
+      ? ""
+      : " AND n.kind<>'retention'";
   // Only newly-created, unread notifications for currently authorized members are eligible.
   await env.DB.prepare(
-    `INSERT OR IGNORE INTO push_deliveries(notification_id,device_id,state,attempts,next_attempt_at,updated_at) SELECT n.id,d.id,'pending',0,?,? FROM notifications n JOIN push_devices d ON d.user_id=n.user_id JOIN project_members m ON m.project_id=n.project_id AND m.user_id=n.user_id WHERE n.read_at IS NULL${hoursGuard} AND n.created_at>=? AND d.registered_at<=n.created_at AND ${sessionGuard("d")} AND NOT EXISTS(SELECT 1 FROM push_deliveries old WHERE old.notification_id=n.id AND old.device_id=d.id) ORDER BY n.created_at DESC LIMIT 100`,
+    `INSERT OR IGNORE INTO push_deliveries(notification_id,device_id,state,attempts,next_attempt_at,updated_at) SELECT n.id,d.id,'pending',0,?,? FROM notifications n JOIN push_devices d ON d.user_id=n.user_id JOIN project_members m ON m.project_id=n.project_id AND m.user_id=n.user_id WHERE n.read_at IS NULL${retentionGuard} AND n.created_at>=? AND d.registered_at<=n.created_at AND ${sessionGuard("d")} AND NOT EXISTS(SELECT 1 FROM push_deliveries old WHERE old.notification_id=n.id AND old.device_id=d.id) ORDER BY n.created_at DESC LIMIT 100`,
   )
     .bind(timestamp, timestamp, freshSince, now.getTime())
     .run();
   const pending = (
     await env.DB.prepare(
-      `SELECT d.notification_id AS notificationId,d.device_id AS deviceId,p.token,n.kind,d.attempts FROM push_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN push_devices p ON p.id=d.device_id WHERE d.state='pending' AND d.next_attempt_at<=? AND d.attempts<5 AND n.created_at>=? AND p.user_id=n.user_id AND n.read_at IS NULL${hoursGuard} AND ${sessionGuard("p")} AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=n.project_id AND m.user_id=n.user_id) ORDER BY d.next_attempt_at LIMIT ${batchSize}`,
+      `SELECT d.notification_id AS notificationId,d.device_id AS deviceId,p.token,n.kind,d.attempts FROM push_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN push_devices p ON p.id=d.device_id WHERE d.state='pending' AND d.next_attempt_at<=? AND d.attempts<5 AND n.created_at>=? AND p.user_id=n.user_id AND n.read_at IS NULL${retentionGuard} AND ${sessionGuard("p")} AND EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=n.project_id AND m.user_id=n.user_id) ORDER BY d.next_attempt_at LIMIT ${batchSize}`,
     )
       .bind(timestamp, freshSince, now.getTime())
       .all<Delivery>()

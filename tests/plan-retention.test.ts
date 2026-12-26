@@ -850,18 +850,25 @@ describe("切り替え", () => {
     });
     expect(await clean(day(0))).toBe(0);
     await addTask("free-13-months", "2026-06-15T18:00:00.000Z");
-    // Off must not depend on the purchases at all.
-    await db
-      .prepare("ALTER TABLE subscriptions RENAME TO subscriptions_away")
-      .run();
-    try {
-      expect(await clean(day(1), off())).toBe(1);
-    } finally {
-      await db
-        .prepare("ALTER TABLE subscriptions_away RENAME TO subscriptions")
-        .run();
-    }
+    // The recorded tier is enough, also once the purchase is gone.
+    await clearPlus(db, "demo-outsider");
+    expect(await clean(day(1), off())).toBe(1);
     expect(await taskIds()).toEqual(["plus-two-years"]);
+  });
+
+  it("プラスになって最初の整理より前に切っても、2 年前のタスクは消えない", async () => {
+    await setPlus(db, "demo-outsider");
+    // Moved in from another Plus project; no cleanup has recorded the tier.
+    await addTask("moved-two-years", "2025-07-15T18:00:00.000Z", {
+      project: "project-private",
+    });
+    await addTask("free-13-months", "2026-06-15T18:00:00.000Z");
+    expect(await retention("project-private")).toMatchObject({ tier: "free" });
+    expect(await clean(day(0), off())).toBe(1);
+    expect(await taskIds()).toEqual(["moved-two-years"]);
+    // An ended purchase protects nothing.
+    await setPlus(db, "demo-outsider", { expiresAt: day(0).toISOString() });
+    expect(await clean(day(1), off())).toBe(1);
   });
 
   it("猶予中に切ると、期限を過ぎても消えない", async () => {
@@ -872,7 +879,6 @@ describe("切り替え", () => {
   });
 
   it("切っている間は、今と同じく 1 年で消え、猶予も通知も付かない", async () => {
-    await setPlus(db, "demo-outsider");
     await addTask("seven-months", "2026-12-15T18:00:00.000Z");
     await addTask("one-year", "2026-07-15T18:00:00.000Z");
     await addTask("one-year-later", "2026-07-15T18:00:00.001Z");
@@ -909,11 +915,16 @@ describe("切り替え", () => {
 
 describe("端末への通知", () => {
   let sent: { body: string; data: { notificationId: string } }[] = [];
-  const env = () => ({ DB: db, APP_ENV: "development" }) as Env;
+  const env = (limits = "true") =>
+    ({
+      DB: db,
+      APP_ENV: "development",
+      PLAN_LIMITS_ENABLED: limits,
+    }) as Env;
   // Each dispatch may carry several messages; returns what this one sent.
-  const dispatch = async (at: string) => {
+  const dispatch = async (at: string, limits?: string) => {
     sent = [];
-    await dispatchPush(env(), new Date(at));
+    await dispatchPush(env(limits), new Date(at));
     return sent.map((message) => message.data.notificationId).sort();
   };
   const notify = (id: string, kind: string, createdAt: string) =>
@@ -968,6 +979,23 @@ describe("端末への通知", () => {
     expect(await dispatch("2027-07-16T11:59:59.999Z")).toEqual([
       "retention-push",
     ]);
+  });
+
+  it("切り替えを切ったら、作成済みの通知も、送り直しも送らない", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await notify("queued", "retention", "2027-07-15T18:00:00.000Z");
+    const ok = reply;
+    reply = () => new Response("busy", { status: 429 });
+    await dispatch("2027-07-16T00:00:00.000Z");
+    expect(await delivery("queued")).toMatchObject({ state: "pending" });
+    reply = ok;
+    await notify("not-queued", "retention", "2027-07-15T18:00:00.000Z");
+    await notify("due-push", "due", "2027-07-15T18:00:00.000Z");
+    expect(await dispatch("2027-07-16T03:00:00.000Z", "false")).toEqual([
+      "due-push",
+    ]);
+    expect(await delivery("queued")).toMatchObject({ state: "pending" });
+    expect(await delivery("not-queued")).toBeNull();
   });
 
   it("送り直しも、夜には送らない", async () => {
@@ -1295,6 +1323,30 @@ https://app.example.test`,
     const before = deferred();
     expect(await mail(day(1))).toBe(2);
     expect(deferred()).toBe(before);
+  });
+
+  it("先頭の 10 人への送信が失敗し続けても、11 人目に順番が回る", async () => {
+    // The last one has the latest deadline, so it is behind the other ten.
+    for (let i = 0; i < 11; i++) await addHost(day(20 + i));
+    const last = "mail-host-10@example.test";
+    respond = (data) =>
+      data.to[0] === last
+        ? Response.json({ id: "sent" })
+        : new Response("refused", { status: 422 });
+    expect(await mail(day(0))).toBe(0);
+    expect(sent).toHaveLength(10);
+    expect(sent.map((m) => m.to[0])).not.toContain(last);
+    expect(await stored("mail-host-0")).toBeNull();
+    sent = [];
+    expect(await mail(day(1))).toBe(1);
+    expect(sent[0].to).toEqual([last]);
+    expect(await stored("mail-host-10")).toBe("start");
+    // The one left out that day comes before those tried again.
+    expect(sent.map((m) => m.to[0])).not.toContain("mail-host-9@example.test");
+    sent = [];
+    await mail(day(2));
+    expect(sent[0].to).toEqual(["mail-host-9@example.test"]);
+    expect(sent).toHaveLength(10);
   });
 
   it("全体の 70 通を超えては送らず、ログインの確認コードは送れる", async () => {
