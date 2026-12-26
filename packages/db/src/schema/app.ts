@@ -97,6 +97,9 @@ export const projects = sqliteTable(
     retentionGraceUntil: text("retention_grace_until"),
     // The last stage the host was emailed about.
     retentionMail: text("retention_mail", { enum: ["start", "soon"] }),
+    // When the members were told the date in retention_grace_until for the
+    // second time. The grace never ends before that.
+    retentionWarnedAt: text("retention_warned_at"),
   },
   (t) => [index("project_host_idx").on(t.hostId)],
 );

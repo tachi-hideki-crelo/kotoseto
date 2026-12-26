@@ -11,6 +11,8 @@ export const RETENTION_GRACE_DAYS = 30;
 // the threshold lies halfway between two runs: the one 8 days before the end
 // always warns, and the one 9 days before never does.
 export const RETENTION_WARNING_DAYS = 8.5;
+// The least notice the members get before anything is deleted.
+const RETENTION_MIN_NOTICE_DAYS = 7;
 
 const completion = "COALESCE(t.completed_at,t.updated_at)";
 // The cutoffs are compared as text, which would put '' or '0000' before any
@@ -46,11 +48,17 @@ export function expiredTasks(env: Env, now: Date, limit: number) {
   };
 }
 
+// How far a project (as "p") is in its grace period.
+const stageSql =
+  "CASE WHEN p.retention_warned_at IS NULL THEN 'start' ELSE 'soon' END";
+
 /**
  * Brings projects.retention_tier in line with each host's current plan. A
  * project that loses Plus keeps the long retention for a grace period, and its
- * members are told when that starts and again before it ends. One batch, so
- * all or nothing, and a single query of the daily maintenance's D1 budget.
+ * members are told when that starts and again before it ends. The grace ends
+ * only after that second notice: when the job or the switch was off at the time
+ * for it, the deadline moves so that the notice still comes in time. One batch,
+ * so all or nothing, and a single query of the daily maintenance's D1 budget.
  */
 export async function reconcileRetention(env: Env, now: Date): Promise<void> {
   const inDays = (days: number) =>
@@ -58,23 +66,31 @@ export async function reconcileRetention(env: Env, now: Date): Promise<void> {
   const plan = planSql("projects.host_id", now);
   const japanDate = (format: "%m" | "%d") =>
     `CAST(strftime('${format}',p.retention_grace_until,'+9 hours') AS INTEGER)`;
-  // The order matters: Plus clears a grace period before an expired one can
-  // shorten the retention.
+  // The order matters. Plus clears a grace period before anything else can
+  // touch it. A late one is moved, and only then warned about, so the notices
+  // carry the new date. The stage of a notice is what was recorded, not a date
+  // compared again: another run at about the same time adds none.
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE projects SET retention_tier='plus',retention_grace_until=NULL,retention_mail=NULL WHERE (${plan})='plus' AND (retention_tier<>'plus' OR retention_grace_until IS NOT NULL OR retention_mail IS NOT NULL)`,
+      `UPDATE projects SET retention_tier='plus',retention_grace_until=NULL,retention_mail=NULL,retention_warned_at=NULL WHERE (${plan})='plus' AND (retention_tier<>'plus' OR retention_grace_until IS NOT NULL OR retention_mail IS NOT NULL OR retention_warned_at IS NOT NULL)`,
     ),
     env.DB.prepare(
-      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL WHERE retention_grace_until<=?",
+      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_warned_at=NULL WHERE retention_grace_until<=? AND retention_warned_at IS NOT NULL",
     ).bind(now.toISOString()),
     env.DB.prepare(
-      `UPDATE projects SET retention_grace_until=? WHERE retention_tier='plus' AND retention_grace_until IS NULL AND (${plan})='free'`,
+      "UPDATE projects SET retention_grace_until=? WHERE retention_grace_until<? AND retention_warned_at IS NULL",
+    ).bind(inDays(RETENTION_WARNING_DAYS), inDays(RETENTION_MIN_NOTICE_DAYS)),
+    env.DB.prepare(
+      `UPDATE projects SET retention_grace_until=?,retention_warned_at=NULL WHERE retention_tier='plus' AND retention_grace_until IS NULL AND (${plan})='free'`,
     ).bind(inDays(RETENTION_GRACE_DAYS)),
     env.DB.prepare(
+      "UPDATE projects SET retention_warned_at=? WHERE retention_grace_until<=? AND retention_warned_at IS NULL",
+    ).bind(now.toISOString(), inDays(RETENTION_WARNING_DAYS)),
+    env.DB.prepare(
       `INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,title,event_key,created_at)
-      SELECT lower(hex(randomblob(16))),m.user_id,p.id,'retention','「'||p.name||'」で、完了から半年を過ぎたタスクは、'||${japanDate("%m")}||'月'||${japanDate("%d")}||'日から削除されます','retention:'||CASE WHEN p.retention_grace_until<=? THEN 'soon' ELSE 'start' END||':'||p.id||':'||p.retention_grace_until||':'||m.user_id,?
+      SELECT lower(hex(randomblob(16))),m.user_id,p.id,'retention','「'||p.name||'」で、完了から半年を過ぎたタスクは、'||${japanDate("%m")}||'月'||${japanDate("%d")}||'日から削除されます','retention:'||${stageSql}||':'||p.id||':'||p.retention_grace_until||':'||m.user_id,?
       FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.retention_grace_until IS NOT NULL`,
-    ).bind(inDays(RETENTION_WARNING_DAYS), now.toISOString()),
+    ).bind(now.toISOString()),
   ]);
 }
 
@@ -122,7 +138,7 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
   const { results } = await env.DB.prepare(
     `WITH graced AS (
       SELECT p.id,p.name,p.host_id AS hostId,u.email,p.retention_grace_until AS until,p.retention_mail AS mailed,
-        CASE WHEN p.retention_grace_until<=? THEN 'soon' ELSE 'start' END AS stage
+        ${stageSql} AS stage
       FROM projects p JOIN user u ON u.id=p.host_id
       WHERE p.retention_grace_until>? AND u.suspended_at IS NULL AND u.deleted_at IS NULL AND (${planSql("p.host_id", now)})='free'
     ), due AS (
@@ -133,12 +149,7 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
     FROM due d JOIN graced g ON g.hostId=d.hostId
     ORDER BY d.first,d.hostId,g.until,g.id`,
   )
-    .bind(
-      new Date(
-        now.getTime() + RETENTION_WARNING_DAYS * 86_400_000,
-      ).toISOString(),
-      now.toISOString(),
-    )
+    .bind(now.toISOString())
     .all<GracedProject>();
   const hosts = new Map<string, GracedProject[]>();
   for (const project of results) {
@@ -159,8 +170,10 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
       break;
     }
     const text = retentionMail(env, projects);
-    // Resend refuses a key reused with other content, so the key follows the
-    // content: only the same mail again is dropped as a duplicate.
+    // Resend remembers a key for 24 hours. In that time it refuses the key with
+    // other content and drops the same mail sent again, so the key follows the
+    // content. A retry on the next night can fall just outside that window; the
+    // host may then get the same mail twice.
     const id = `retention:${hostId}:${await digest(text)}`;
     try {
       await deliverEmail(env, {

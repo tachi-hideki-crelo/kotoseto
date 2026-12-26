@@ -50,10 +50,10 @@ it("adds the plan tables and columns the same way in both migration paths", asyn
             .all()
         ).results,
       );
-      // Existing projects keep the free retention with no grace or mail yet.
+      // Existing projects keep the free retention with no grace, mail or warning.
       const projects = await db
         .prepare(
-          "SELECT COUNT(*) AS total, SUM(retention_tier='free' AND retention_grace_until IS NULL AND retention_mail IS NULL) AS initial FROM projects",
+          "SELECT COUNT(*) AS total, SUM(retention_tier='free' AND retention_grace_until IS NULL AND retention_mail IS NULL AND retention_warned_at IS NULL) AS initial FROM projects",
         )
         .first<{ total: number; initial: number }>();
       expect(projects?.total).toBeGreaterThan(0);

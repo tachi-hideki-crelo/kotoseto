@@ -52,7 +52,7 @@ beforeEach(async () => {
     db.prepare("DELETE FROM subscriptions"),
     db.prepare("DELETE FROM push_devices"),
     db.prepare(
-      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL",
+      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_warned_at=NULL",
     ),
   ]);
   return () => vi.restoreAllMocks();
@@ -85,7 +85,7 @@ const taskIds = async () =>
 const retention = (id = "project-web") =>
   db
     .prepare(
-      "SELECT retention_tier AS tier,retention_grace_until AS until,retention_mail AS mail FROM projects WHERE id=?",
+      "SELECT retention_tier AS tier,retention_grace_until AS until,retention_mail AS mail,retention_warned_at AS warned FROM projects WHERE id=?",
     )
     .bind(id)
     .first();
@@ -187,6 +187,7 @@ describe("プランごとの保存期間", () => {
       tier: "plus",
       until: null,
       mail: null,
+      warned: null,
     });
   });
 
@@ -313,10 +314,21 @@ describe("30 日の猶予", () => {
       tier: "plus",
       until: null,
       mail: null,
+      warned: null,
     });
     expect(await clean(day(0))).toBe(0);
     const until = day(RETENTION_GRACE_DAYS).toISOString();
-    expect(await retention()).toEqual({ tier: "plus", until, mail: null });
+    expect(await retention()).toEqual({
+      tier: "plus",
+      until,
+      mail: null,
+      warned: null,
+    });
+    expect(await clean(day(22))).toBe(0);
+    expect(await retention()).toMatchObject({
+      until,
+      warned: day(22).toISOString(),
+    });
     await db
       .prepare(
         "UPDATE projects SET retention_mail='soon' WHERE id='project-web'",
@@ -333,6 +345,7 @@ describe("30 日の猶予", () => {
       tier: "free",
       until: null,
       mail: null,
+      warned: null,
     });
   });
 
@@ -433,7 +446,7 @@ describe("30 日の猶予", () => {
     await clean(day(0));
     await db
       .prepare(
-        "UPDATE projects SET retention_mail='start' WHERE id='project-web'",
+        "UPDATE projects SET retention_mail='soon',retention_warned_at='2027-07-15T18:00:00.000Z' WHERE id='project-web'",
       )
       .run();
     await setPlus(db, "demo-owner");
@@ -442,6 +455,7 @@ describe("30 日の猶予", () => {
       tier: "plus",
       until: null,
       mail: null,
+      warned: null,
     });
     await clean(day(31));
     await clearPlus(db, "demo-owner");
@@ -450,6 +464,7 @@ describe("30 日の猶予", () => {
       tier: "plus",
       until: day(70).toISOString(),
       mail: null,
+      warned: null,
     });
     const list = stage(await notices(), "start");
     for (const user of ["demo-member", "demo-owner"])
@@ -466,6 +481,7 @@ describe("30 日の猶予", () => {
       tier: "plus",
       until: null,
       mail: null,
+      warned: null,
     });
   });
 
@@ -512,6 +528,7 @@ describe("30 日の猶予", () => {
         tier: "plus",
         until: day(31).toISOString(),
         mail: null,
+        warned: null,
       });
       expect(
         stage(await notices(project), "start").map((n) => n.user),
@@ -561,6 +578,157 @@ describe("30 日の猶予", () => {
       start,
     );
     expect(batch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The second notice promises at least 7 days. A run that comes too late to keep
+// that promise moves the deadline instead of deleting.
+describe("2 回目の知らせが間に合わなかった猶予", () => {
+  const until = day(RETENTION_GRACE_DAYS).toISOString();
+  const moved = (now: Date) =>
+    new Date(now.getTime() + RETENTION_WARNING_DAYS * DAY).toISOString();
+  const runDays = async (from: number, to: number, env = on()) => {
+    let deleted = 0;
+    for (let n = from; n <= to; n++) deleted += await clean(day(n), env);
+    return deleted;
+  };
+  beforeEach(async () => {
+    await plusTier();
+    await addTask("two-years", "2025-07-15T18:00:00.000Z");
+  });
+
+  it("予定どおりに動けば、期限は変わらず、30 日目に終わる。知らせは 1 人 2 回だけ", async () => {
+    expect(await runDays(0, 29)).toBe(0);
+    expect(await retention()).toMatchObject({
+      until,
+      warned: day(22).toISOString(),
+    });
+    expect(await clean(day(30))).toBe(1);
+    expect(await retention()).toEqual({
+      tier: "free",
+      until: null,
+      mail: null,
+      warned: null,
+    });
+    await runDays(31, 45);
+    const list = await notices();
+    expect(stage(list, "start")).toHaveLength(2);
+    expect(stage(list, "soon")).toHaveLength(2);
+    expect(list).toHaveLength(4);
+    for (const { key } of list) expect(key).toContain(until);
+  });
+
+  it("整理が期限をまたいで 10 日止まったら、消さずに期限を延ばし、新しい日付を知らせる", async () => {
+    await runDays(0, 21);
+    // The first run after the pause: the deadline passed yesterday.
+    expect(await clean(day(31))).toBe(0);
+    expect(await taskIds()).toEqual(["two-years"]);
+    const next = moved(day(31));
+    expect(await retention()).toMatchObject({
+      tier: "plus",
+      until: next,
+      warned: day(31).toISOString(),
+    });
+    const soon = stage(await notices(), "soon");
+    expect(soon.map((n) => n.user)).toEqual(["demo-member", "demo-owner"]);
+    for (const notice of soon) {
+      expect(notice.key).toContain(next);
+      expect(notice.createdAt).toBe(day(31).toISOString());
+      // 2027-08-24T06:00Z.
+      expect(notice.title).toContain("8月24日から削除されます");
+    }
+    // The new deadline holds, and is not moved again.
+    expect(await runDays(32, 39)).toBe(0);
+    expect(await clean(day(40))).toBe(1);
+    expect(await retention()).toMatchObject({ tier: "free", until: null });
+    expect(await notices()).toHaveLength(4);
+  });
+
+  it("残りが 7 日を切っていたら延ばし、ちょうど 7 日なら延ばさない", async () => {
+    await runDays(0, 21);
+    await clean(day(23));
+    expect(await retention()).toMatchObject({
+      until,
+      warned: day(23).toISOString(),
+    });
+    await db
+      .prepare(
+        "UPDATE projects SET retention_warned_at=NULL WHERE id='project-web'",
+      )
+      .run();
+    await clean(day(23, 1));
+    expect(await retention()).toMatchObject({
+      until: moved(day(23, 1)),
+      warned: day(23, 1).toISOString(),
+    });
+  });
+
+  it("期限をまたいで切り、もう一度入れても、知らせずには消さない", async () => {
+    await runDays(0, 10);
+    expect(await runDays(11, 40, off())).toBe(0);
+    expect(await clean(day(41))).toBe(0);
+    expect(await retention()).toMatchObject({
+      tier: "plus",
+      until: moved(day(41)),
+      warned: day(41).toISOString(),
+    });
+    expect(stage(await notices(), "soon")).toHaveLength(2);
+    expect(await runDays(42, 49)).toBe(0);
+    expect(await clean(day(50))).toBe(1);
+  });
+
+  it("2 回目の知らせのあとに切ったなら、もう一度入れた日に終わる", async () => {
+    await runDays(0, 22);
+    expect(await runDays(23, 40, off())).toBe(0);
+    expect(await clean(day(41))).toBe(1);
+    expect(await retention()).toMatchObject({ tier: "free", until: null });
+    expect(await notices()).toHaveLength(4);
+  });
+
+  it("メンバーがいないプロジェクトの猶予も、期限で終わる", async () => {
+    for (const id of ["empty-kept", "empty-late"])
+      await db
+        .prepare(
+          "INSERT INTO projects(id,workspace_id,name,description,color,created_at,host_id,retention_tier,retention_grace_until) VALUES(?1,'workspace-main',?1,'','#000000','2027-01-01T00:00:00.000Z','demo-owner','plus',?2)",
+        )
+        .bind(id, id === "empty-kept" ? until : day(0).toISOString())
+        .run();
+    try {
+      await clean(day(1));
+      expect(await retention("empty-late")).toMatchObject({
+        until: moved(day(1)),
+      });
+      await runDays(2, 10);
+      expect(await retention("empty-late")).toMatchObject({ tier: "free" });
+      expect(await retention("empty-kept")).toMatchObject({ until });
+      await runDays(11, 30);
+      expect(await retention("empty-kept")).toEqual({
+        tier: "free",
+        until: null,
+        mail: null,
+        warned: null,
+      });
+      expect(await notices("empty-kept")).toEqual([]);
+    } finally {
+      await db.prepare("DELETE FROM projects WHERE id LIKE 'empty-%'").run();
+    }
+  });
+
+  it("同じ時に 2 回動いても、期限は 1 回だけ延び、知らせも増えない", async () => {
+    await runDays(0, 21);
+    const [first, second] = await Promise.all([clean(day(31)), clean(day(31))]);
+    expect(first + second).toBe(0);
+    // A run that started a little earlier but writes last changes nothing.
+    await reconcileRetention(on(), day(31, -5_000));
+    await reconcileRetention(on(), day(31, 5_000));
+    expect(await retention()).toMatchObject({
+      tier: "plus",
+      until: moved(day(31)),
+      warned: day(31).toISOString(),
+    });
+    const list = await notices();
+    expect(stage(list, "start")).toHaveLength(2);
+    expect(stage(list, "soon")).toHaveLength(2);
   });
 });
 
@@ -734,6 +902,11 @@ describe("ホストへのメール", () => {
   const mail = (now: Date, value = env()) => mailRetentionNotices(value, now);
   const grace = (project: string, until: Date) =>
     plusTier(project, until.toISOString());
+  const warn = (project: string) =>
+    db
+      .prepare("UPDATE projects SET retention_warned_at=? WHERE id=?")
+      .bind(start.toISOString(), project)
+      .run();
   const keyFor = async (host: string, text: string) =>
     `retention:${host}:${Array.from(
       new Uint8Array(
@@ -872,16 +1045,34 @@ https://app.example.test`,
     expect(sent[1]).toEqual(sent[0]);
   });
 
-  it("残りが 8 日半になったら 7 日前の段階にする", async () => {
+  it("アプリで 2 回目を知らせたら、7 日前の段階にする", async () => {
     await grace("project-web", day(RETENTION_WARNING_DAYS));
+    await reconcileRetention(env(), day(0, -1));
     await mail(day(0, -1));
     expect(await stored("project-web")).toBe("start");
-    await mail(day(0));
+    // The app's notices failed today, so the deadline may still move.
+    expect(await mail(day(0))).toBe(0);
+    await reconcileRetention(env(), day(0));
+    expect(await mail(day(0))).toBe(1);
     expect(await stored("project-web")).toBe("soon");
+  });
+
+  it("始まりのメールだけのホストには、延びた期限で 7 日前のメールを送る", async () => {
+    await plusTier();
+    await reconcileRetention(env(), day(0));
+    await mail(day(0));
+    for (let n = 31; n <= 41; n++) {
+      await reconcileRetention(env(), day(n));
+      await mail(day(n));
+    }
+    expect(sent).toHaveLength(2);
+    expect(sent[0].text).toContain("・Webサイト制作（2027年8月15日から）");
+    expect(sent[1].text).toContain("・Webサイト制作（2027年8月24日から）");
   });
 
   it("新しく猶予に入ったプロジェクトがあれば、すべてを並べて送り直す", async () => {
     await grace("project-web", day(5));
+    await warn("project-web");
     expect(await mail(day(0))).toBe(1);
     await grace("project-brand", day(30));
     expect(await mail(day(1))).toBe(1);
@@ -912,7 +1103,8 @@ https://app.example.test`,
     respond = () => Response.json({ id: "sent" });
     expect(await mail(day(1))).toBe(1);
     expect(sent.at(-1)?.to).toEqual(["owner@example.test"]);
-    // The same mail again, so Resend can drop it if the first one got through.
+    // The same mail again: within 24 hours Resend drops it if the first one got
+    // through.
     expect(sent.at(-1)).toEqual(
       sent.find((m) => m.to[0] === "owner@example.test"),
     );

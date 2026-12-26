@@ -62,8 +62,10 @@ export async function cleanupAttachments(env: Env, now = new Date()) {
   // Sized so the whole daily maintenance (including the unconfirmed-account
   // and closed-report steps) stays within the free plan's 50 D1 statements per
   // invocation. Each file takes two statements. That is with the plan limits
-  // off: switching them on (Workers Paid only) also adds retention_mail, up to
-  // 21 D1 queries and 10 mail fetches.
+  // off. Switching them on (Workers Paid only) adds up to 22 D1 queries and 10
+  // mail fetches: the batch of reconcileRetention, then in retention_mail one
+  // read, and a reservation and a batch for each of the 10 hosts. D1 counts a
+  // batch as one query, whatever it holds.
   const cleanupBatchSize = 12;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,

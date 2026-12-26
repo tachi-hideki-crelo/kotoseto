@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "6043afc6-5869-4efb-b89a-654393ee930e",
+  "id": "127e7cad-29ec-4f61-9e15-48e96cc0026c",
   "prevIds": ["c68f5cab-92cf-4e81-b7a1-c166ca1e3c6b"],
   "ddl": [
     {
@@ -1299,6 +1299,16 @@
       "default": null,
       "generated": null,
       "name": "retention_mail",
+      "entityType": "columns",
+      "table": "projects"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "retention_warned_at",
       "entityType": "columns",
       "table": "projects"
     },
