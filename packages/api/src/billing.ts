@@ -1,6 +1,12 @@
 import type { Env } from "./context";
-import { planLimitsEnabled, planSql, readPlan } from "./plan";
 import {
+  planLimitsEnabled,
+  planSql,
+  RENEWAL_SLACK_DAYS,
+  readPlan,
+} from "./plan";
+import {
+  billingReady,
   listSubscriptions,
   RevenueCatError,
   type RevenueCatSubscription,
@@ -14,6 +20,8 @@ const STORES = new Map([
   ["play_store", "play_store"],
 ]);
 const RENEWING = ["will_renew", "will_change_product", "has_already_renewed"];
+const RECHECK_AFTER_MS = 60 * 60 * 1000;
+const RECHECK_LIMIT = 10;
 
 /** Of the subscriptions giving Plus now, the one that lasts longest. */
 function longestPlus(subscriptions: RevenueCatSubscription[]) {
@@ -87,4 +95,50 @@ export async function syncBilling(
   const [written] = await env.DB.batch(statements);
   if (written.meta.changes) publish(env, waitUntil, `user:${userId}`);
   return (await readPlan(env, userId)) === "plus";
+}
+
+/**
+ * Asks again about the purchases past their end, for the news that never
+ * arrived. Returns how many people were checked, and throws once all of them
+ * have been tried when any could not be.
+ */
+export async function resyncBilling(
+  env: Env,
+  waitUntil: (promise: Promise<unknown>) => void,
+  now = new Date(),
+): Promise<number> {
+  if (!billingReady(env)) return 0;
+  const before = (ms: number) => new Date(now.getTime() - ms).toISOString();
+  // Past the slack a row gives no Plus, so it is left alone: a person who
+  // keeps failing does not hold a place for ever.
+  const { results } = await env.DB.prepare(
+    "SELECT s.user_id AS id FROM subscriptions s JOIN user u ON u.id=s.user_id WHERE u.deleted_at IS NULL AND s.source='revenuecat' AND s.active=1 AND s.expires_at<=? AND s.expires_at>? AND s.updated_at<=? ORDER BY s.updated_at LIMIT ?",
+  )
+    .bind(
+      now.toISOString(),
+      before(RENEWAL_SLACK_DAYS * 86_400_000),
+      before(RECHECK_AFTER_MS),
+      RECHECK_LIMIT,
+    )
+    .all<{ id: string }>();
+  const synced = await Promise.allSettled(
+    results.map(({ id }) => syncBilling(env, id, waitUntil)),
+  );
+  const reasons = synced
+    .filter((result) => result.status === "rejected")
+    .map(({ reason }) =>
+      reason instanceof RevenueCatError ? reason.reason : "unexpected",
+    );
+  if (reasons.length) {
+    // The reasons only: the rest could hold a user id or a response.
+    console.error(
+      JSON.stringify({
+        event: "billing_resync_failed",
+        failed: reasons.length,
+        reasons: [...new Set(reasons)],
+      }),
+    );
+    throw new Error("BillingResyncFailed");
+  }
+  return results.length;
 }

@@ -1,5 +1,6 @@
 import { ORPCError, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
+import { resyncBilling } from "@taskroom/api/billing";
 import type { Env } from "@taskroom/api/context";
 import { dispatchDueCalendars } from "@taskroom/api/google-calendar";
 import { parseNativeRelease } from "@taskroom/api/native-release";
@@ -422,6 +423,11 @@ export default {
         ? Promise.allSettled([
             generateRecurringTasks(env, new Date(controller.scheduledTime)),
             cleanupDeletedFiles(env),
+            resyncBilling(
+              env,
+              (p) => context.waitUntil(p),
+              new Date(controller.scheduledTime),
+            ),
           ]).then((results) => {
             if (results.some((result) => result.status === "rejected"))
               throw new Error("RecurringOrFileCleanupFailed");

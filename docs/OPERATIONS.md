@@ -124,7 +124,7 @@ cd apps/server
 bunx wrangler tail
 ```
 
-確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed`、`token_revoke_failed`、`token_revoke_skipped`、`apple_token_exchange_failed`、`apple_client_secret_failed`、`account_deleted`、`report_mail_failed`、`report_mail_skipped`、`report_cleanup_failed`、`retention_mail_deferred`、`retention_mail_send_failed`、`retention_mail_failed`、`revenuecat_webhook_failed` です。`report_mail_failed` と `report_mail_skipped` は、通報を運営者へ知らせるメールが送れなかった印で、通報の ID だけを記録します（中身・宛先は出しません）。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed`、`token_revoke_failed`、`token_revoke_skipped`、`apple_token_exchange_failed`、`apple_client_secret_failed`、`account_deleted`、`report_mail_failed`、`report_mail_skipped`、`report_cleanup_failed`、`retention_mail_deferred`、`retention_mail_send_failed`、`retention_mail_failed`、`revenuecat_webhook_failed`、`billing_resync_failed` です。`report_mail_failed` と `report_mail_skipped` は、通報を運営者へ知らせるメールが送れなかった印で、通報の ID だけを記録します（中身・宛先は出しません）。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
 
 通知は毎分、完了タスク・添付・端末登録の整理（と、閉じて1年たった通報の削除 `closed_reports`）は毎日18:00 UTC（翌日03:00 JST）に実行します。R2へのSQLコピーは別の週次ジョブで、土曜19:00 UTC（日曜04:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大15件で、失敗したファイルは次回再試行します。15件を超える滞留がある場合は次回以降のジョブで削除されます。
 
@@ -302,6 +302,54 @@ D1（データベース）は1つ10GBまでで、それより増やせません�
 - 担当者へのお知らせ、完了のお知らせ、Googleカレンダーの記録も1件ずつ付くと、1件あたり約4.5KBになり、プラスで10GBに届くのは約400人です。
 - 含めていないもの: チャット、メモ、未完了のタスク、添付の記録、30日で消えるプッシュの送信記録、削除のあとに残る空き。実際の人数は、この表より少なくなります。
 - **D1の大きさをCloudflareの管理画面で定期的に見て、5GBを超えたら対策を考えます。** 最初の候補は、古い操作の記録を消す仕組みです。
+
+## RevenueCat の知らせと見直し
+
+Web の購入の状態を、サーバーに反映する仕組みです。**まだ使っていません。** 持ち主のアカウントと下の設定が揃うまで、何も動きません。
+
+反映するきっかけは次の2つです。どちらも RevenueCat から今の状態を読み直して、`subscriptions` の `revenuecat` の行を書き換えます（`manual` の行は変えません）。
+
+- **知らせ（Webhook）**: RevenueCat が `POST /api/webhooks/revenuecat` に送ります。失敗したときの RevenueCat のやり直しは、約80分で終わります。本番では sandbox の知らせは無視します（逆も同じです）。
+- **見直し**: 5分ごとの Cron が、届かなかった知らせを拾います。対象は、有効のまま期限を過ぎて16日以内の購入の行で、最後に確かめてから1時間たったものです。古い順に、1回に10人まで読み直します。確かめられなかった人は、次の5分後にもう一度試します。
+  - **期限の前の行と、行がまだ無い人は見直しません。** 初めての購入の知らせが届かなかったときは、下の「手で直す方法」で直します。
+
+### 設定する値
+
+| 名前 | 置き場所 | 中身 |
+|---|---|---|
+| `REVENUECAT_PROJECT_ID` | `apps/server/wrangler.jsonc` の `vars` | RevenueCat のプロジェクトの ID |
+| `REVENUECAT_WEB_KEY` | 同じ `vars` | Web の購入で使う公開の鍵（購入のページで使います。知らせと見直しには要りません） |
+| `REVENUECAT_ENVIRONMENT` | 同じ `vars` | `sandbox` のときだけテストの購入を読みます。ほかは本番 |
+| `REVENUECAT_SECRET_KEY` | `wrangler secret` | RevenueCat の API v2 の秘密の鍵 |
+| `REVENUECAT_WEBHOOK_SECRET` | `wrangler secret` | RevenueCat の Webhook に設定する `Authorization` ヘッダーの値（全体が同じでないと断ります） |
+
+`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` のどちらかが無ければ、見直しは何もしません。知らせの受け口は、`REVENUECAT_WEBHOOK_SECRET` も揃うまで 404 を返します。秘密の値は、`apps/server` で `bunx wrangler secret put <名前>` を実行して入れます（本番の変更なので、持ち主の許可を得てから行います）。値をファイル・ログ・PR に書きません。
+
+### ログの読み方
+
+`bunx wrangler tail`（「ログ」の節）で確認します。利用者の ID と RevenueCat の応答は、ログに出しません。
+
+- `revenuecat_webhook_failed`: 知らせを反映できませんでした。500 を返すので、RevenueCat がやり直します。
+- `billing_resync_failed`: 見直しで確かめられない人がいました。`failed` は人数、`reasons` は原因の種類です。このとき、同じ Cron の `scheduled_job_failed`（`RecurringOrFileCleanupFailed`）も出ます。定期タスクと添付の削除が失敗したとは限りません。
+
+| 原因 | 意味 |
+|---|---|
+| `unauthorized` | 秘密の鍵が違うか、権限がありません |
+| `rate_limited` | RevenueCat の呼び出しの回数の制限です。時間がたてば直ります |
+| `timeout` | 10秒以内に応答がありませんでした |
+| `network` | RevenueCat につながりませんでした |
+| `unexpected` | そのほか。RevenueCat 側のエラー、応答の形の変化、プロジェクトの ID の間違いなど |
+
+知らせの受け口が 401（値が合わない）や 404（設定が足りない）を返したときは、サーバーのログには出ません。RevenueCat の管理画面で、知らせの送信結果を確かめます。
+
+### 手で直す方法
+
+支払ったのにプラスになっていないとき:
+
+1. `bun run plan show <メール>` で、`revenuecat` の行を確かめます。
+2. 上のログと、RevenueCat の管理画面の知らせの送信結果を確かめ、原因（設定の間違いなど）を直します。
+3. RevenueCat の管理画面で、その人の知らせを送り直します。`show` で反映を確かめます。
+4. すぐに直らないときは、`bun run plan grant <メール> --until <日付>` で一時的にプラスを付けます。直ったら `bun run plan revoke <メール>` で外します。
 
 ## Android APKの専用配布
 

@@ -9,7 +9,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { syncBilling } from "../packages/api/src/billing";
+import { resyncBilling, syncBilling } from "../packages/api/src/billing";
 import {
   billingReady,
   listSubscriptions,
@@ -492,6 +492,175 @@ describe("RevenueCat への問い合わせ", () => {
         "unauthorized",
       );
     }
+    expect(revenueCat.calls).toHaveLength(0);
+  });
+});
+
+describe("期限を過ぎた契約の見直し", () => {
+  const HOUR = 3_600_000;
+  // Not a fixed date: syncBilling stamps the real time, and a row from the
+  // future would not be overwritten.
+  const NOW = Date.now();
+  // A purchase the cron is due to check, unless a test says otherwise.
+  async function seed(
+    userId: string,
+    over: {
+      source?: "manual" | "revenuecat";
+      active?: 0 | 1;
+      expiresAt?: number | null;
+      updatedAt?: number;
+    } = {},
+  ) {
+    const {
+      source = "revenuecat",
+      active = 1,
+      expiresAt = NOW - HOUR,
+      updatedAt = NOW - 2 * HOUR,
+    } = over;
+    await db
+      .prepare(
+        "INSERT INTO subscriptions(user_id,source,active,expires_at,updated_at) VALUES(?,?,?,?,?)",
+      )
+      .bind(
+        userId,
+        source,
+        active,
+        expiresAt === null ? null : iso(expiresAt),
+        iso(updatedAt),
+      )
+      .run();
+  }
+  async function resync(over: Partial<Env> = {}) {
+    const pending: Promise<unknown>[] = [];
+    try {
+      return await resyncBilling(
+        env(over),
+        (p) => pending.push(p),
+        new Date(NOW),
+      );
+    } finally {
+      await Promise.all(pending);
+    }
+  }
+  const asked = () =>
+    revenueCat.calls.map((call) =>
+      decodeURIComponent(new URL(call.url).pathname.split("/")[5] ?? ""),
+    );
+
+  it("更新した人は新しい期限になり、終わった人は active=0 になる", async () => {
+    const endsAt = Date.now() + 30 * DAY;
+    await seed("demo-owner");
+    await seed("demo-member");
+    revenueCat.set("demo-owner", [
+      rcSubscription({ current_period_ends_at: endsAt }),
+    ]);
+    revenueCat.set("demo-member", []);
+    expect(await resync()).toBe(2);
+    expect(await row("demo-owner")).toMatchObject({
+      active: 1,
+      expires_at: iso(endsAt),
+    });
+    expect(await row("demo-member")).toMatchObject({
+      active: 0,
+      expires_at: iso(NOW - HOUR),
+    });
+    expect(published.sort()).toEqual(["user:demo-member", "user:demo-owner"]);
+  });
+
+  it.each([
+    ["1 時間以内に確かめた", { updatedAt: NOW - HOUR + 1 }],
+    ["期限が 16 日以上前の", { expiresAt: NOW - 16 * DAY }],
+    ["期限前の", { expiresAt: NOW + 1 }],
+    ["期限の無い", { expiresAt: null }],
+    ["終わった", { active: 0 as const }],
+    ["手で付けた", { source: "manual" as const }],
+  ])("%s行は呼ばない", async (_name, over) => {
+    await seed(USER, over);
+    expect(await resync()).toBe(0);
+    expect(revenueCat.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["ちょうど 1 時間前に確かめた", { updatedAt: NOW - HOUR }],
+    ["期限がちょうど今の", { expiresAt: NOW }],
+    ["期限が 16 日より少し後の", { expiresAt: NOW - 16 * DAY + 1 }],
+  ])("%s行は呼ぶ", async (_name, over) => {
+    await seed(USER, over);
+    revenueCat.set(USER, []);
+    expect(await resync()).toBe(1);
+    expect(asked()).toEqual([USER]);
+  });
+
+  it("退会した人は呼ばない", async () => {
+    const [gone] = await addUsers(db, "project-web", 1);
+    await db
+      .prepare("UPDATE user SET deleted_at=? WHERE id=?")
+      .bind(Date.now(), gone)
+      .run();
+    await seed(gone);
+    expect(await resync()).toBe(0);
+    expect(revenueCat.calls).toHaveLength(0);
+  });
+
+  it("確かめたのが古い順に 10 人まで", async () => {
+    const ids = await addUsers(db, "project-web", 11);
+    for (const [i, id] of ids.entries()) {
+      // The last one added is the one checked longest ago.
+      await seed(id, { updatedAt: NOW - (2 + i) * HOUR });
+      revenueCat.set(id, []);
+    }
+    expect(await resync()).toBe(10);
+    expect(asked().sort()).toEqual(ids.slice(1).sort());
+    expect(await row(ids[0])).toMatchObject({ active: 1 });
+  });
+
+  it("1 人が失敗しても次の人は直し、原因だけを記録して投げる", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      new Request(input, init).url.includes("/customers/demo-owner/")
+        ? Promise.resolve(new Response(null, { status: 500 }))
+        : real(input, init),
+    );
+    await seed("demo-owner", { updatedAt: NOW - 3 * HOUR });
+    await seed("demo-member");
+    revenueCat.set("demo-member", []);
+    const before = await row("demo-owner");
+    await expect(resync()).rejects.toThrow("BillingResyncFailed");
+    // Unchanged, so it is tried again on the next run.
+    expect(await row("demo-owner")).toEqual(before);
+    expect(await row("demo-member")).toMatchObject({ active: 0 });
+    expect(log.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          event: "billing_resync_failed",
+          failed: 1,
+          reasons: ["unexpected"],
+        }),
+      ],
+    ]);
+  });
+
+  it("同じ原因は 1 回だけ記録する", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await seed("demo-owner");
+    await seed("demo-member");
+    revenueCat.fail(429);
+    await expect(resync()).rejects.toThrow("BillingResyncFailed");
+    expect(log.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          event: "billing_resync_failed",
+          failed: 2,
+          reasons: ["rate_limited"],
+        }),
+      ],
+    ]);
+  });
+
+  it("設定が足りなければ何もしない", async () => {
+    await seed(USER);
+    expect(await resync({ REVENUECAT_SECRET_KEY: undefined })).toBe(0);
     expect(revenueCat.calls).toHaveLength(0);
   });
 });
