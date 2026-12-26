@@ -1,0 +1,682 @@
+import type { Env } from "@taskroom/api/context";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { cleanupCompletedTasks } from "../apps/server/src/jobs";
+import { dispatchPush } from "../apps/server/src/push";
+import {
+  expiredTasks,
+  RETENTION_GRACE_DAYS,
+  RETENTION_WARNING_DAYS,
+  realCompletionSql,
+  reconcileRetention,
+} from "../apps/server/src/retention";
+import {
+  addUsers,
+  clearPlus,
+  setPlus,
+  startPlanWorker,
+} from "./helpers/plan-worker";
+
+const DAY = 86_400_000;
+const start = new Date("2027-07-15T18:00:00.000Z");
+const day = (n: number, ms = 0) => new Date(start.getTime() + n * DAY + ms);
+const op = () => crypto.randomUUID();
+
+let worker: Awaited<ReturnType<typeof startPlanWorker>>;
+let db: D1Database;
+beforeAll(async () => {
+  worker = await startPlanWorker();
+  db = worker.db;
+});
+afterAll(async () => {
+  await worker?.dispose();
+});
+beforeEach(async () => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  await db.batch([
+    db.prepare("DELETE FROM notifications"),
+    db.prepare("DELETE FROM attachment_links"),
+    db.prepare("DELETE FROM tasks"),
+    db.prepare("DELETE FROM subscriptions"),
+    db.prepare("DELETE FROM push_devices"),
+    db.prepare(
+      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL",
+    ),
+  ]);
+  return () => vi.restoreAllMocks();
+});
+
+const on = (database = db) =>
+  ({ DB: database, PLAN_LIMITS_ENABLED: "true" }) as Env;
+const off = () => ({ DB: db }) as Env;
+const clean = (now: Date, env = on()) => cleanupCompletedTasks(env, now);
+
+const addTask = (
+  id: string,
+  completed: string | null,
+  {
+    project = "project-web",
+    status = "done",
+    updated = completed ?? "2020-01-01T00:00:00.000Z",
+  } = {},
+) =>
+  db
+    .prepare(
+      "INSERT INTO tasks(id,project_id,title,description,status,priority,created_at,updated_at,completed_at) VALUES(?,?,?,'',?,'none',?,?,?)",
+    )
+    .bind(id, project, id, status, updated, updated, completed)
+    .run();
+const taskIds = async () =>
+  (
+    await db.prepare("SELECT id FROM tasks ORDER BY id").all<{ id: string }>()
+  ).results.map((row) => row.id);
+const retention = (id = "project-web") =>
+  db
+    .prepare(
+      "SELECT retention_tier AS tier,retention_grace_until AS until,retention_mail AS mail FROM projects WHERE id=?",
+    )
+    .bind(id)
+    .first();
+const plusTier = (id = "project-web", until: string | null = null) =>
+  db
+    .prepare(
+      "UPDATE projects SET retention_tier='plus',retention_grace_until=? WHERE id=?",
+    )
+    .bind(until, id)
+    .run();
+type Notice = {
+  user: string;
+  key: string;
+  title: string;
+  createdAt: string;
+};
+const notices = async (project = "project-web") =>
+  (
+    await db
+      .prepare(
+        "SELECT user_id AS user,event_key AS key,title,created_at AS createdAt FROM notifications WHERE kind='retention' AND project_id=? ORDER BY created_at,user_id,event_key",
+      )
+      .bind(project)
+      .all<Notice>()
+  ).results;
+const stage = (list: Notice[], name: "start" | "soon") =>
+  list.filter((notice) => notice.key.startsWith(`retention:${name}:`));
+
+describe("プランごとの保存期間", () => {
+  it("フリーは半年、プラスは 3 年で消える", async () => {
+    // Another host's Plus must not reach project-web.
+    await setPlus(db, "demo-outsider");
+    await addTask("free-exact", "2027-01-15T18:00:00.000Z");
+    await addTask("free-later", "2027-01-15T18:00:00.001Z");
+    await addTask("free-todo", null, { status: "todo" });
+    await addTask("free-reopened", "2020-01-01T00:00:00.000Z", {
+      status: "in_progress",
+    });
+    await addTask("free-legacy", null, { updated: "2027-01-15T18:00:00.000Z" });
+    const project = "project-private";
+    await addTask("plus-exact", "2024-07-15T18:00:00.000Z", { project });
+    await addTask("plus-later", "2024-07-15T18:00:00.001Z", { project });
+    expect(await clean(start)).toBe(3);
+    expect(await taskIds()).toEqual([
+      "free-later",
+      "free-reopened",
+      "free-todo",
+      "plus-later",
+    ]);
+  });
+
+  // A plain text comparison would sort most of these before any cutoff.
+  it.each([
+    "",
+    " ",
+    "0",
+    "0000",
+    "1",
+    "2020",
+    "invalid",
+    "2020-01-01",
+    "2020-01-01 00:00:00",
+    "2020-02-31T00:00:00.000Z",
+    "2020-13-01T00:00:00.000Z",
+    "0000-00-00T00:00:00.000Z",
+    "2020-01-01T25:00:00.000Z",
+    "2020-01-01T00:00:00.000Zx",
+  ])(
+    "完了の日時が正しくない %j は、どちらの保存期間でも消えない",
+    async (value) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await setPlus(db, "demo-outsider");
+      await addTask("free", value);
+      await addTask("free-legacy", null, { updated: value });
+      await addTask("plus", value, { project: "project-private" });
+      expect(await clean(start)).toBe(0);
+      expect(await taskIds()).toEqual(["free", "free-legacy", "plus"]);
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it("どのミリ秒の日時も、正しい日時として扱う", async () => {
+    // Guards the round trip against fractional-second rounding: a mismatch
+    // would keep the task for ever.
+    const row = await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<59999),t AS (SELECT printf('2026-07-31T23:59:%02d.%03dZ',i/1000,i%1000) AS completed_at,NULL AS updated_at FROM n) SELECT COUNT(*) AS n FROM t WHERE ${realCompletionSql}`,
+      )
+      .first<{ n: number }>();
+    expect(row?.n).toBe(60000);
+  });
+
+  it("プラスを買った日の整理は、半年を過ぎたタスクを消さない", async () => {
+    await addTask("seven-months", "2026-12-15T18:00:00.000Z");
+    await setPlus(db, "demo-owner");
+    expect(await clean(start)).toBe(0);
+    expect(await taskIds()).toEqual(["seven-months"]);
+    expect(await retention()).toEqual({
+      tier: "plus",
+      until: null,
+      mail: null,
+    });
+  });
+
+  it("プランの反映に失敗したら、何も消さずに失敗する", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await addTask("old", "2020-01-01T00:00:00.000Z");
+    await db
+      .prepare("ALTER TABLE subscriptions RENAME TO subscriptions_away")
+      .run();
+    try {
+      await expect(clean(start)).rejects.toThrow("TaskCleanupFailed");
+      expect(await taskIds()).toEqual(["old"]);
+      expect(JSON.stringify(errors.mock.calls)).not.toContain("subscriptions");
+    } finally {
+      await db
+        .prepare("ALTER TABLE subscriptions_away RENAME TO subscriptions")
+        .run();
+    }
+    expect(await clean(start)).toBe(1);
+  });
+
+  it("対象を選んだあとに再開・完了し直したタスクは消えない", async () => {
+    await addTask("expired", "2020-01-01T00:00:00.000Z");
+    await addTask("reopened", "2020-01-01T00:00:00.000Z");
+    await addTask("recompleted", "2020-01-01T00:00:00.000Z");
+    let batches = 0;
+    const database = {
+      prepare: db.prepare.bind(db),
+      batch: async (statements: D1PreparedStatement[]) => {
+        // The first batch updates the tiers, the second deletes.
+        if (++batches === 2)
+          await db.batch([
+            db.prepare(
+              "UPDATE tasks SET status='todo',completed_at=NULL WHERE id='reopened'",
+            ),
+            db
+              .prepare("UPDATE tasks SET completed_at=? WHERE id='recompleted'")
+              .bind(start.toISOString()),
+          ]);
+        return db.batch(statements);
+      },
+    } as unknown as D1Database;
+    expect(await clean(start, on(database))).toBe(1);
+    expect(batches).toBe(2);
+    expect(await taskIds()).toEqual(["recompleted", "reopened"]);
+  });
+
+  it("通知と添付のつながりも、消えるタスクの分だけ消える", async () => {
+    await addTask("gone", "2020-01-01T00:00:00.000Z");
+    await addTask("kept", "invalid");
+    for (const id of ["gone", "kept"])
+      await db
+        .prepare(
+          "INSERT INTO notifications(id,user_id,project_id,kind,task_id,title,event_key,created_at) VALUES(?1,'demo-owner','project-web','due',?1,'t',?1,'2020-01-01T00:00:00.000Z')",
+        )
+        .bind(id)
+        .run();
+    await db.batch([
+      db.prepare(
+        "INSERT OR IGNORE INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) VALUES('retention-file','project-web','demo-owner','a.pdf','application/pdf',1,'retention-file','h',1,'2020-01-01T00:00:00.000Z')",
+      ),
+      db.prepare(
+        "INSERT INTO attachment_links(attachment_id,target_type,target_id) VALUES('retention-file','task','gone'),('retention-file','task','kept')",
+      ),
+    ]);
+    expect(await clean(start)).toBe(1);
+    const left = async (query: string) =>
+      (await db.prepare(query).all<{ id: string }>()).results.map((r) => r.id);
+    expect(await left("SELECT id FROM notifications")).toEqual(["kept"]);
+    expect(await left("SELECT target_id AS id FROM attachment_links")).toEqual([
+      "kept",
+    ]);
+  });
+
+  it("2000 件を超える分は次の回に進め、backlog を警告する", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await db
+      .prepare(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<2000) INSERT INTO tasks(id,project_id,title,description,status,priority,created_at,updated_at,completed_at) SELECT printf('old-%04d',i),'project-web','t','','done','none',d,d,d FROM (SELECT i,strftime('%Y-%m-%dT%H:%M:%fZ','2020-01-01','+'||i||' minutes') AS d FROM n)",
+      )
+      .run();
+    expect(await clean(start)).toBe(2000);
+    expect(JSON.stringify(warn.mock.calls)).toContain(
+      "completed_task_cleanup_backlog",
+    );
+    // Oldest first.
+    expect(await taskIds()).toEqual(["old-2000"]);
+    warn.mockClear();
+    expect(await clean(start)).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("消す対象は索引で探し、タスク全件を走査しない", async () => {
+    const plan = async (env: Env) => {
+      const { oldest, values } = expiredTasks(env, start, 2000);
+      return (
+        await db
+          .prepare(`EXPLAIN QUERY PLAN ${oldest}`)
+          .bind(...values)
+          .all<{ detail: string }>()
+      ).results
+        .map((row) => row.detail)
+        .join("\n");
+    };
+    const enabled = await plan(on());
+    expect(enabled).toMatch(/SEARCH t USING .*task_history_idx/);
+    expect(enabled).not.toContain("SCAN t");
+    const disabled = await plan(off());
+    expect(disabled).toMatch(/SEARCH t USING .*task_retention_idx/);
+    expect(disabled).not.toContain("SCAN t");
+  });
+});
+
+describe("30 日の猶予", () => {
+  it("プラスが終わると 30 日の猶予に入り、過ぎてから半年の保存になる", async () => {
+    await setPlus(db, "demo-owner", { expiresAt: day(0).toISOString() });
+    await addTask("two-years", "2025-07-15T18:00:00.000Z");
+    expect(await clean(day(-1))).toBe(0);
+    expect(await retention()).toEqual({
+      tier: "plus",
+      until: null,
+      mail: null,
+    });
+    expect(await clean(day(0))).toBe(0);
+    const until = day(RETENTION_GRACE_DAYS).toISOString();
+    expect(await retention()).toEqual({ tier: "plus", until, mail: null });
+    await db
+      .prepare(
+        "UPDATE projects SET retention_mail='soon' WHERE id='project-web'",
+      )
+      .run();
+    expect(await clean(day(29))).toBe(0);
+    // The Cron may run a moment early.
+    expect(await clean(day(30, -1))).toBe(0);
+    expect(await taskIds()).toEqual(["two-years"]);
+    expect(await retention()).toMatchObject({ tier: "plus", until });
+    expect(await clean(day(30))).toBe(1);
+    expect(await taskIds()).toEqual([]);
+    expect(await retention()).toEqual({
+      tier: "free",
+      until: null,
+      mail: null,
+    });
+  });
+
+  it("猶予の始まりと、消える 7 日以上前に、メンバー全員へ 1 回ずつ知らせる", async () => {
+    await plusTier();
+    const [extra] = await addUsers(db, "project-web", 1);
+    const members = ["demo-member", "demo-owner", extra].sort();
+    try {
+      // Runs a little earlier than the first one, so day 22 is not yet
+      // within 8 days and the warning comes on day 23.
+      for (let n = 0; n <= 30; n++) await clean(day(n, n === 0 ? 0 : -9_000));
+      const list = await notices();
+      expect(
+        stage(list, "start")
+          .map((n) => n.user)
+          .sort(),
+      ).toEqual(members);
+      const soon = stage(list, "soon");
+      expect(soon.map((n) => n.user).sort()).toEqual(members);
+      expect(list).toHaveLength(6);
+      for (const notice of soon)
+        expect(Date.parse(notice.createdAt)).toBeLessThanOrEqual(
+          day(RETENTION_GRACE_DAYS - 7).getTime(),
+        );
+      // 2027-08-14T18:00Z is already August 15 in Japan.
+      for (const notice of list)
+        expect(notice.title).toBe(
+          "「Webサイト制作」で、完了から半年を過ぎたタスクは、8月15日から削除されます",
+        );
+      expect(list[0]).toMatchObject({
+        key: `retention:start:project-web:${day(30).toISOString()}:${list[0].user}`,
+        createdAt: start.toISOString(),
+      });
+      expect(await notices("project-private")).toEqual([]);
+    } finally {
+      await db
+        .prepare("DELETE FROM project_members WHERE user_id=?")
+        .bind(extra)
+        .run();
+    }
+  });
+
+  it("残りの日数がちょうど 8 日のときに、2 回目を知らせる", async () => {
+    const until = day(RETENTION_WARNING_DAYS).toISOString();
+    await plusTier("project-web", until);
+    await reconcileRetention(on(), day(0, -1));
+    expect(stage(await notices(), "soon")).toEqual([]);
+    await reconcileRetention(on(), day(0));
+    expect(stage(await notices(), "soon")).toHaveLength(2);
+  });
+
+  it("保存期間の通知は、アプリの通知の一覧と 1 件の取得で読める", async () => {
+    await plusTier();
+    await reconcileRetention(on(), start);
+    const member = worker.client("demo-member");
+    const listed = (await member.snapshot({})).notifications.filter(
+      (n) => n.kind === "retention",
+    );
+    expect(listed).toHaveLength(1);
+    expect(
+      (await member.notifications.get({ id: listed[0].id })).notification,
+    ).toMatchObject({
+      kind: "retention",
+      projectId: "project-web",
+      taskId: null,
+      messageId: null,
+    });
+  });
+
+  it("猶予中にプラスへ戻ると、猶予が消える。もう一度やめると、また 30 日と通知が付く", async () => {
+    await plusTier();
+    await addTask("two-years", "2025-07-15T18:00:00.000Z");
+    await clean(day(0));
+    await db
+      .prepare(
+        "UPDATE projects SET retention_mail='start' WHERE id='project-web'",
+      )
+      .run();
+    await setPlus(db, "demo-owner");
+    await clean(day(10));
+    expect(await retention()).toEqual({
+      tier: "plus",
+      until: null,
+      mail: null,
+    });
+    await clean(day(31));
+    await clearPlus(db, "demo-owner");
+    await clean(day(40));
+    expect(await retention()).toEqual({
+      tier: "plus",
+      until: day(70).toISOString(),
+      mail: null,
+    });
+    const list = stage(await notices(), "start");
+    for (const user of ["demo-member", "demo-owner"])
+      expect(list.filter((n) => n.user === user)).toHaveLength(2);
+    expect(await taskIds()).toEqual(["two-years"]);
+  });
+
+  it("期限の日にプラスへ戻っていれば、消えない", async () => {
+    await plusTier("project-web", day(0).toISOString());
+    await addTask("two-years", "2025-07-15T18:00:00.000Z");
+    await setPlus(db, "demo-owner");
+    expect(await clean(day(0))).toBe(0);
+    expect(await retention()).toEqual({
+      tier: "plus",
+      until: null,
+      mail: null,
+    });
+  });
+
+  it("フリーの人への譲渡と、退会による譲渡でも、30 日の猶予が付く", async () => {
+    const create = async (user: string) => {
+      const { id } = await worker.client(user).projects.create({
+        workspaceId: "workspace-main",
+        name: "譲渡の確認",
+        description: "",
+        color: "#725bd4",
+        operationId: op(),
+      });
+      await db
+        .prepare(
+          "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-member','member')",
+        )
+        .bind(id)
+        .run();
+      return id;
+    };
+    await setPlus(db, "demo-owner");
+    await setPlus(db, "demo-leaver");
+    const given = await create("demo-owner");
+    const left = await create("demo-leaver");
+    for (const project of [given, left])
+      await addTask(`old-${project}`, "2025-07-15T18:00:00.000Z", { project });
+    expect(await clean(day(0))).toBe(0);
+
+    await worker.client("demo-owner").projects.transferHost({
+      projectId: given,
+      userId: "demo-member",
+      operationId: op(),
+    });
+    await worker.client("demo-leaver").account.delete({
+      decisions: [
+        { projectId: left, action: "transfer", userId: "demo-member" },
+      ],
+      confirmation: "退会する",
+      operationId: op(),
+    });
+    expect(await clean(day(1))).toBe(0);
+    for (const project of [given, left]) {
+      expect(await retention(project)).toEqual({
+        tier: "plus",
+        until: day(31).toISOString(),
+        mail: null,
+      });
+      expect(
+        stage(await notices(project), "start").map((n) => n.user),
+      ).toContain("demo-member");
+    }
+    expect(await taskIds()).toEqual([`old-${given}`, `old-${left}`].sort());
+  });
+
+  it("ホストがいないプロジェクトはフリーとして扱い、猶予も付ける", async () => {
+    await setPlus(db, "demo-owner");
+    await db
+      .prepare(
+        "UPDATE projects SET host_id=NULL WHERE id IN ('project-web','project-brand')",
+      )
+      .run();
+    try {
+      await plusTier("project-web");
+      await addTask("graced", "2025-07-15T18:00:00.000Z");
+      await addTask("kept", "2027-01-15T18:00:00.001Z", {
+        project: "project-brand",
+      });
+      await addTask("gone", "2027-01-15T18:00:00.000Z", {
+        project: "project-brand",
+      });
+      expect(await clean(start)).toBe(1);
+      expect(await taskIds()).toEqual(["graced", "kept"]);
+      expect(await retention()).toMatchObject({
+        until: day(30).toISOString(),
+      });
+    } finally {
+      await db
+        .prepare(
+          "UPDATE projects SET host_id='demo-owner' WHERE id IN ('project-web','project-brand')",
+        )
+        .run();
+    }
+  });
+
+  it("プランの反映は、1 回のバッチだけで行う", async () => {
+    // One batch() is one query against the per-invocation limit.
+    const prepare = db.prepare.bind(db);
+    const batch = vi.fn((statements: D1PreparedStatement[]) =>
+      db.batch(statements),
+    );
+    await reconcileRetention(
+      on({ prepare, batch } as unknown as D1Database),
+      start,
+    );
+    expect(batch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("切り替え", () => {
+  it("切り替えを入れたあとに切っても、プラスのプロジェクトの 2 年前のタスクは消えない", async () => {
+    await setPlus(db, "demo-outsider");
+    await addTask("plus-two-years", "2025-07-15T18:00:00.000Z", {
+      project: "project-private",
+    });
+    expect(await clean(day(0))).toBe(0);
+    await addTask("free-13-months", "2026-06-15T18:00:00.000Z");
+    // Off must not depend on the purchases at all.
+    await db
+      .prepare("ALTER TABLE subscriptions RENAME TO subscriptions_away")
+      .run();
+    try {
+      expect(await clean(day(1), off())).toBe(1);
+    } finally {
+      await db
+        .prepare("ALTER TABLE subscriptions_away RENAME TO subscriptions")
+        .run();
+    }
+    expect(await taskIds()).toEqual(["plus-two-years"]);
+  });
+
+  it("猶予中に切ると、期限を過ぎても消えない", async () => {
+    await plusTier("project-web", day(0).toISOString());
+    await addTask("two-years", "2025-07-15T18:00:00.000Z");
+    expect(await clean(day(5), off())).toBe(0);
+    expect(await taskIds()).toEqual(["two-years"]);
+  });
+
+  it("切っている間は、今と同じく 1 年で消え、猶予も通知も付かない", async () => {
+    await setPlus(db, "demo-outsider");
+    await addTask("seven-months", "2026-12-15T18:00:00.000Z");
+    await addTask("one-year", "2026-07-15T18:00:00.000Z");
+    await addTask("one-year-later", "2026-07-15T18:00:00.001Z");
+    await addTask("plus-one-year", "2026-07-15T18:00:00.000Z", {
+      project: "project-private",
+    });
+    await addTask("invalid", "invalid");
+    await addTask("empty", "");
+    expect(await clean(start, off())).toBe(2);
+    expect(await taskIds()).toEqual([
+      "empty",
+      "invalid",
+      "one-year-later",
+      "seven-months",
+    ]);
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT DISTINCT retention_tier AS tier,retention_grace_until AS until FROM projects",
+          )
+          .all()
+      ).results,
+    ).toEqual([{ tier: "free", until: null }]);
+    expect(
+      await db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM notifications WHERE kind='retention'",
+        )
+        .first("n"),
+    ).toBe(0);
+  });
+});
+
+describe("端末への通知", () => {
+  let sent: { body: string; data: { notificationId: string } }[] = [];
+  const env = () => ({ DB: db, APP_ENV: "development" }) as Env;
+  // Each dispatch may carry several messages; returns what this one sent.
+  const dispatch = async (at: string) => {
+    sent = [];
+    await dispatchPush(env(), new Date(at));
+    return sent.map((message) => message.data.notificationId).sort();
+  };
+  const notify = (id: string, kind: string, createdAt: string) =>
+    db
+      .prepare(
+        "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES(?1,'demo-owner','project-web',?2,'t',?1,?3)",
+      )
+      .bind(id, kind, createdAt)
+      .run();
+  const delivery = (id: string) =>
+    db
+      .prepare(
+        "SELECT state,attempts FROM push_deliveries WHERE notification_id=?",
+      )
+      .bind(id)
+      .first();
+  let reply: () => Response;
+  beforeEach(async () => {
+    reply = () =>
+      Response.json({
+        data: sent.map(() => ({ status: "ok", id: crypto.randomUUID() })),
+      });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/push/send"))
+        return Response.json({ data: {} });
+      sent = JSON.parse(String(init?.body));
+      return reply();
+    });
+    await db
+      .prepare(
+        "INSERT INTO push_devices(id,user_id,session_id,token,platform,registered_at) VALUES('retention-device','demo-owner','local','ExpoPushToken[retention]','ios','2027-01-01T00:00:00.000Z')",
+      )
+      .run();
+  });
+
+  it("保存期間の通知は、日本時間の 9 時から 21 時の間だけ端末へ送る", async () => {
+    // Created by the cleanup at 03:00 in Japan.
+    await notify("retention-push", "retention", "2027-07-15T18:00:00.000Z");
+    await notify("due-push", "due", "2027-07-15T18:00:00.000Z");
+    expect(await dispatch("2027-07-15T18:00:00.000Z")).toEqual(["due-push"]);
+    expect(await dispatch("2027-07-15T23:59:59.999Z")).toEqual([]);
+    expect(await delivery("retention-push")).toBeNull();
+    expect(await dispatch("2027-07-16T00:00:00.000Z")).toEqual([
+      "retention-push",
+    ]);
+    expect(sent[0].body).toBe("完了したタスクの保存期間が変わります");
+  });
+
+  it("21 時からは送らない", async () => {
+    await notify("retention-push", "retention", "2027-07-15T18:00:00.000Z");
+    expect(await dispatch("2027-07-16T12:00:00.000Z")).toEqual([]);
+    expect(await dispatch("2027-07-16T11:59:59.999Z")).toEqual([
+      "retention-push",
+    ]);
+  });
+
+  it("送り直しも、夜には送らない", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await notify("retention-push", "retention", "2027-07-15T18:00:00.000Z");
+    const ok = reply;
+    reply = () => new Response("busy", { status: 429 });
+    await dispatch("2027-07-16T11:59:00.000Z");
+    const pending = { state: "pending", attempts: 1 };
+    expect(await delivery("retention-push")).toEqual(pending);
+    reply = ok;
+    expect(await dispatch("2027-07-16T12:30:00.000Z")).toEqual([]);
+    expect(await delivery("retention-push")).toEqual(pending);
+    // The same retry inside the hours goes out.
+    await db
+      .prepare(
+        "UPDATE push_deliveries SET next_attempt_at='2027-07-16T00:00:00.000Z'",
+      )
+      .run();
+    expect(await dispatch("2027-07-16T11:30:00.000Z")).toEqual([
+      "retention-push",
+    ]);
+  });
+});

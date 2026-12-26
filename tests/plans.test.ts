@@ -213,6 +213,8 @@ it.each([
   ["2028-08-31T03:00:00.000Z", 6, "2028-02-29T03:00:00.000Z"],
   ["2027-07-15T18:00:00.000Z", 6, "2027-01-15T18:00:00.000Z"],
   ["2027-07-15T18:00:00.000Z", 36, "2024-07-15T18:00:00.000Z"],
+  // Already August 31 in Japan, so the last day of February applies.
+  ["2027-08-30T15:00:00.000Z", 6, "2027-02-27T15:00:00.000Z"],
 ])("retentionCutoff(%s, %i)", (now, months, expected) => {
   expect(retentionCutoff(new Date(now), months)).toBe(expected);
 });

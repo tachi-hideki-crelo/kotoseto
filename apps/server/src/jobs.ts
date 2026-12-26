@@ -4,14 +4,15 @@ import {
   revokeProviderTokens,
 } from "@taskroom/api/account";
 import type { Env } from "@taskroom/api/context";
+import { planLimitsEnabled } from "@taskroom/api/plan";
 import { confirmationEnabled } from "@taskroom/auth/email";
 import { CONFIRMATION_WINDOW } from "@taskroom/auth/login-confirmation";
-import { taskCompletionSql, taskExpirySql } from "@taskroom/db/task-retention";
 import {
   ATTACHMENT_RETENTION_MS,
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
 import { cleanupProfileAvatars } from "./profile-avatars";
+import { expiredTasks, reconcileRetention } from "./retention";
 
 export async function reminders(env: Env, now = new Date()) {
   // Share one free-tier D1 invocation budget with dispatchPush in the minute Cron.
@@ -120,23 +121,24 @@ export async function cleanupCompletedTasks(env: Env, now = new Date()) {
   // invocation budget. Recheck status/anniversary in the transaction so a task
   // reopened or completed again before this batch is never removed accidentally.
   const batchSize = 2000;
-  const expired = `SELECT id FROM tasks WHERE status='done' AND ${taskExpirySql}<=? ORDER BY ${taskCompletionSql},id LIMIT ${batchSize}`;
+  const { matching, oldest, values } = expiredTasks(env, now, batchSize);
   try {
+    // Must succeed first: deleting by yesterday's tiers could remove the
+    // history of a host who has bought Plus since.
+    if (planLimitsEnabled(env)) await reconcileRetention(env, now);
     const results = await env.DB.batch([
       env.DB.prepare(
-        `DELETE FROM notifications WHERE task_id IN (${expired})`,
-      ).bind(now.toISOString()),
+        `DELETE FROM notifications WHERE task_id IN (${oldest})`,
+      ).bind(...values),
       env.DB.prepare(
-        `DELETE FROM attachment_links WHERE target_type='task' AND target_id IN (${expired})`,
-      ).bind(now.toISOString()),
-      env.DB.prepare(`DELETE FROM tasks WHERE id IN (${expired})`).bind(
-        now.toISOString(),
+        `DELETE FROM attachment_links WHERE target_type='task' AND target_id IN (${oldest})`,
+      ).bind(...values),
+      env.DB.prepare(`DELETE FROM tasks WHERE id IN (${oldest})`).bind(
+        ...values,
       ),
     ]);
-    const backlog = await env.DB.prepare(
-      `SELECT 1 FROM tasks WHERE status='done' AND ${taskExpirySql}<=? LIMIT 1`,
-    )
-      .bind(now.toISOString())
+    const backlog = await env.DB.prepare(`SELECT 1 FROM (${matching}) LIMIT 1`)
+      .bind(...values)
       .first();
     const deleted = results[2].meta.changes;
     console.info(

@@ -1264,6 +1264,7 @@ function HomeScreen() {
                     due: "期限",
                     completion: "タスクの完了",
                     host: "ホストの引き継ぎ",
+                    retention: "保存期間のお知らせ",
                   }[item.kind]
                 }{" "}
                 · {new Date(item.createdAt).toLocaleString("ja-JP")}

@@ -1308,14 +1308,15 @@ describe("Google calendar limited by plan", () => {
     env: limitedEnv(),
     waitUntil: (promise) => background.push(promise),
   });
-  const plus = () =>
+  const plus = (user = "demo-owner") =>
     db
       .prepare(
-        "INSERT INTO subscriptions(user_id,source,active,expires_at,updated_at) VALUES('demo-owner','manual',1,NULL,?)",
+        "INSERT INTO subscriptions(user_id,source,active,expires_at,updated_at) VALUES(?,'manual',1,NULL,?)",
       )
-      .bind(new Date().toISOString())
+      .bind(user, new Date().toISOString())
       .run();
-  const free = () => db.prepare("DELETE FROM subscriptions").run();
+  const free = () =>
+    db.prepare("DELETE FROM subscriptions WHERE user_id='demo-owner'").run();
   const enable = (version: number, enabled = true) =>
     saveCalendarSettings(limited(), {
       enabled,
@@ -1341,9 +1342,12 @@ describe("Google calendar limited by plan", () => {
     await Promise.all(background.splice(0));
     await syncCalendarUser(limitedEnv(), "demo-owner");
   };
-  beforeEach(() => {
+  beforeEach(async () => {
     dispatched = [];
     background.length = 0;
+    // Someone else's Plus must never count: an unqualified user_id in the SQL
+    // would match this row.
+    await plus("demo-member");
   });
 
   it("フリーは有効にできないが、無効にはできる", async () => {

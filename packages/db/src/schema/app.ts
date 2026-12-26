@@ -502,7 +502,7 @@ export const notifications = sqliteTable(
       .notNull()
       .references(() => projects.id),
     kind: text({
-      enum: ["assignment", "mention", "due", "completion", "host"],
+      enum: ["assignment", "mention", "due", "completion", "host", "retention"],
     }).notNull(),
     taskId: text("task_id"),
     messageId: text("message_id"),
