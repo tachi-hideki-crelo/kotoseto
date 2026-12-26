@@ -667,7 +667,8 @@ function TaskEditor({
   }, []);
 
   function loadLatest() {
-    if (!task) return;
+    // An upload still running would bring the replaced attachments back.
+    if (!task || uploading) return;
     showTask(task);
     setAddedFiles([]);
     setRemovedIds([]);
@@ -1071,8 +1072,13 @@ function TaskEditor({
         )}
         {conflict && (
           <Pressable
+            accessibilityRole="button"
+            disabled={editing && uploading}
             onPress={editing ? loadLatest : () => router.back()}
-            style={styles.conflictButton}
+            style={[
+              styles.conflictButton,
+              editing && uploading && styles.disabled,
+            ]}
           >
             <Text style={styles.link}>
               {editing ? "最新の内容を読み込む" : "チャットに戻る"}

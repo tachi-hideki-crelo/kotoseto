@@ -185,3 +185,44 @@ test("loading the latest content after a conflict leaves nothing unsaved", async
   await expect(form).toBeHidden();
   await expect(question(page)).toHaveCount(0);
 });
+
+test("the latest content cannot be loaded over an upload still running", async ({
+  page,
+}) => {
+  const { id, title, form } = await openTask(page);
+  await form.getByLabel("タスク名", { exact: true }).fill(`${title} 自分`);
+  const { task } = await client().tasks.get({ id });
+  await client().tasks.setStatus({
+    id,
+    version: task.version,
+    status: "in_progress",
+    operationId: crypto.randomUUID(),
+  });
+  await form.getByRole("button", { name: "変更を保存", exact: true }).click();
+  const reload = form.getByRole("button", {
+    name: "最新の内容を読み込む",
+    exact: false,
+  });
+  await expect(reload).toBeEnabled();
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route("**/api/files/**", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await form.locator('input[type="file"]').setInputFiles({
+    name: "memo.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n%%EOF"),
+  });
+  await expect(reload).toBeDisabled();
+  // A file on its way is input too.
+  await page.keyboard.press("Escape");
+  await question(page)
+    .getByRole("button", { name: "編集を続ける", exact: true })
+    .click();
+  finish();
+  await expect(reload).toBeEnabled();
+});

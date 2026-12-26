@@ -481,7 +481,8 @@ export default function TaskDialog({
     }
   }
   function reload() {
-    if (!task || busy || disabled || retryingRead) return;
+    // An upload still running would bring the replaced attachments back.
+    if (!task || busy || disabled || uploading || retryingRead) return;
     // The latest content includes the task's project: a chosen move is undone.
     const values = {
       project: task.projectId,
@@ -961,7 +962,7 @@ export default function TaskDialog({
               <button
                 type="button"
                 onClick={reload}
-                disabled={busy || disabled || retryingRead}
+                disabled={busy || disabled || uploading || retryingRead}
               >
                 最新の内容を読み込む（入力内容は置き換わります）
               </button>
