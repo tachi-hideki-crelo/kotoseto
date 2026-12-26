@@ -204,6 +204,8 @@ test("the latest content cannot be loaded over an upload still running", async (
     exact: false,
   });
   await expect(reload).toBeEnabled();
+  // Nothing but the upload is left to lose.
+  await form.getByLabel("タスク名", { exact: true }).fill(title);
   let finish = () => {};
   const held = new Promise<void>((resolve) => {
     finish = resolve;

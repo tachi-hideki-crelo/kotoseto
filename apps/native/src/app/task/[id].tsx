@@ -666,15 +666,31 @@ function TaskEditor({
     setStartedValues(values);
   }, []);
 
-  function loadLatest() {
+  async function loadLatest() {
     // An upload still running would bring the replaced attachments back.
-    if (!task || uploading) return;
-    showTask(task);
-    setAddedFiles([]);
-    setRemovedIds([]);
-    setMoveTo(null);
-    setConflict(false);
+    if (!task || busy || uploading) return;
+    setBusy(true);
     setError(null);
+    try {
+      // Read now: the reads after the conflict may have failed, and an older
+      // copy must never replace the input. The workspace comes first, as the
+      // attachments and the project shown come from it.
+      if (!(await workspace.refresh(true)))
+        throw new Error("The workspace could not be refreshed");
+      const latest = await api.tasks.get({ id: task.id });
+      setFetchedTask(latest);
+      showTask(latest.task);
+      setAddedFiles([]);
+      setRemovedIds([]);
+      setMoveTo(null);
+      setConflict(false);
+    } catch {
+      setError(
+        "最新の内容を取得できませんでした。入力は保持しています。もう一度お試しください。",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -837,7 +853,7 @@ function TaskEditor({
             setFetchedTask(await api.tasks.get({ id: params.id }));
           } catch {
             setError(
-              "最新のタスクを取得できませんでした。再度開いてください。",
+              "最新のタスクを取得できませんでした。入力は保持しています。",
             );
           }
         }
@@ -1073,11 +1089,14 @@ function TaskEditor({
         {conflict && (
           <Pressable
             accessibilityRole="button"
-            disabled={editing && uploading}
-            onPress={editing ? loadLatest : () => router.back()}
+            disabled={editing && (busy || uploading)}
+            onPress={() => {
+              if (editing) void loadLatest();
+              else router.back();
+            }}
             style={[
               styles.conflictButton,
-              editing && uploading && styles.disabled,
+              editing && (busy || uploading) && styles.disabled,
             ]}
           >
             <Text style={styles.link}>
