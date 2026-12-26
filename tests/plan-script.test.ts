@@ -65,6 +65,11 @@ afterAll(async () => {
 });
 
 describe("plan argument parsing", () => {
+  it("is run by `bun run plan`", async () => {
+    const { scripts } = JSON.parse(await readFile("package.json", "utf8"));
+    expect(scripts.plan).toBe("bun scripts/plan.ts");
+  });
+
   it("parses every command, --until and the trailing --local", () => {
     expect(parse("show", EMAIL)).toEqual({
       name: "show",

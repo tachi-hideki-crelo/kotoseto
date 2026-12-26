@@ -47,7 +47,8 @@
     "db:migrate:remote": "bun run --cwd apps/server db:migrate:remote",
     "test:e2e:only": "playwright test",
     "preflight": "bun scripts/preflight.ts",
-    "moderation": "bun scripts/moderation.ts"
+    "moderation": "bun scripts/moderation.ts",
+    "plan": "bun scripts/plan.ts"
   },
   "dependencies": {
     "zod": "catalog:"
