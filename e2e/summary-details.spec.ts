@@ -239,6 +239,11 @@ test("closes summary details and task editors on backdrop clicks while preservin
     "入力中のタスク名",
   );
   await page.mouse.click(4, 4);
+  // The typed title is unsaved, so the backdrop asks instead of dropping it.
+  await page
+    .getByRole("dialog", { name: "未保存の変更", exact: true })
+    .getByRole("button", { name: "保存せずに閉じる", exact: true })
+    .click();
   await expect(editor).toHaveCount(0);
   const keyboard = await open(page, "all", true);
   await page.keyboard.press("Escape");
