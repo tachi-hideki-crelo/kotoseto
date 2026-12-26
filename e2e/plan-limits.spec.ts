@@ -15,6 +15,10 @@ test.skip(
   "プランの上限を入れたサーバーでだけ動かす",
 );
 
+// The page may refetch the snapshot just as a test ends, while its route
+// handler is still reading the server's answer.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 const SELF = "プラスにすると、上限を増やせます";
 const HOST = "ホストがプラスにすると、上限が増えます";
 const REASON = "容量の上限に達しています";
