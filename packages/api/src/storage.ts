@@ -83,6 +83,8 @@ export type UploadBlock = {
   limitBytes: number;
   // The host's plan; read only while the switch is on.
   plan: Plan;
+  // Whether the host has a limit of their own in storage_limits.
+  fixed: boolean;
 };
 
 /**
@@ -100,6 +102,7 @@ export function hostStorageError(
     message,
     plan: block.plan,
     owner: block.isHost,
+    fixed: block.fixed,
   });
 }
 
@@ -116,7 +119,13 @@ export async function uploadBlock(
   ).first<{ hostId: string | null }>();
   if (!project) return null;
   if (!project.hostId)
-    return { reason: "no_host", isHost: false, limitBytes: 0, plan: "free" };
+    return {
+      reason: "no_host",
+      isHost: false,
+      limitBytes: 0,
+      plan: "free",
+      fixed: false,
+    };
   const isHost = project.hostId === ctx.user.id;
   // Off, the subscriptions table is never read.
   const plan = planLimitsEnabled(ctx.env)
@@ -124,16 +133,23 @@ export async function uploadBlock(
     : "free";
   const usage = await sql(
     ctx,
-    `SELECT ${hostUsageSql("?")} AS hostUsed, ${hostLimitSql(ctx.env, "?")} AS hostLimit, ${totalUsageSql} AS totalUsed`,
+    `SELECT ${hostUsageSql("?")} AS hostUsed, ${hostLimitSql(ctx.env, "?")} AS hostLimit, ${totalUsageSql} AS totalUsed, EXISTS(SELECT 1 FROM storage_limits WHERE user_id=?) AS fixed`,
     project.hostId,
     hostUsageCutoff(),
     project.hostId,
-  ).first<{ hostUsed: number; hostLimit: number; totalUsed: number }>();
+    project.hostId,
+  ).first<{
+    hostUsed: number;
+    hostLimit: number;
+    totalUsed: number;
+    fixed: number;
+  }>();
+  const fixed = usage?.fixed === 1;
   const hostLimit = Number(usage?.hostLimit ?? DEFAULT_STORAGE_LIMIT_BYTES);
   if (Number(usage?.hostUsed ?? 0) + size > hostLimit)
-    return { reason: "host_limit", isHost, limitBytes: hostLimit, plan };
+    return { reason: "host_limit", isHost, limitBytes: hostLimit, plan, fixed };
   const total = storageTotalLimit(ctx.env);
   if (Number(usage?.totalUsed ?? 0) + size > total)
-    return { reason: "total_limit", isHost, limitBytes: total, plan };
+    return { reason: "total_limit", isHost, limitBytes: total, plan, fixed };
   return null;
 }

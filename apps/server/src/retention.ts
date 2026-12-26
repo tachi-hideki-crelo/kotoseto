@@ -3,7 +3,11 @@ import { planLimitsEnabled, planSql } from "@taskroom/api/plan";
 import { digest } from "@taskroom/api/services";
 import { deliverEmail, emailReady, reserveMail } from "@taskroom/auth/email";
 import { taskExpirySql } from "@taskroom/db/task-retention";
-import { PLAN_LIMITS, retentionCutoff } from "@taskroom/shared";
+import {
+  PLAN_LIMITS,
+  retentionCutoff,
+  retentionPeriod,
+} from "@taskroom/shared";
 import { APIError } from "better-auth/api";
 
 export const RETENTION_GRACE_DAYS = 30;
@@ -13,6 +17,9 @@ export const RETENTION_GRACE_DAYS = 30;
 export const RETENTION_WARNING_DAYS = 8.5;
 // The least notice the members get before anything is deleted.
 const RETENTION_MIN_NOTICE_DAYS = 7;
+
+const FREE_PERIOD = retentionPeriod(PLAN_LIMITS.free.retentionMonths);
+const PLUS_PERIOD = retentionPeriod(PLAN_LIMITS.plus.retentionMonths);
 
 const completion = "COALESCE(t.completed_at,t.updated_at)";
 // The cutoffs are compared as text, which would put '' or '0000' before any
@@ -29,7 +36,9 @@ export function expiredTasks(env: Env, now: Date, limit: number) {
   // through task_history_idx; a plain JOIN lets SQLite scan every task.
   const { matching, values } = planLimitsEnabled(env)
     ? {
-        matching: `SELECT t.id FROM projects p CROSS JOIN tasks t ON t.project_id=p.id WHERE t.status='done' AND ${completion}<=CASE p.retention_tier WHEN 'plus' THEN ? ELSE ? END AND ${realCompletionSql}`,
+        // The host's plan is read again: Plus may have come since the tiers
+        // were brought up to date, and a deleted task does not come back.
+        matching: `SELECT t.id FROM projects p CROSS JOIN tasks t ON t.project_id=p.id WHERE t.status='done' AND ${completion}<=CASE WHEN p.retention_tier='plus' OR (${planSql("p.host_id", now)})='plus' THEN ? ELSE ? END AND ${realCompletionSql}`,
         values: [
           retentionCutoff(now, PLAN_LIMITS.plus.retentionMonths),
           retentionCutoff(now, PLAN_LIMITS.free.retentionMonths),
@@ -88,7 +97,7 @@ export async function reconcileRetention(env: Env, now: Date): Promise<void> {
     ).bind(now.toISOString(), inDays(RETENTION_WARNING_DAYS)),
     env.DB.prepare(
       `INSERT OR IGNORE INTO notifications(id,user_id,project_id,kind,title,event_key,created_at)
-      SELECT lower(hex(randomblob(16))),m.user_id,p.id,'retention','「'||p.name||'」で、完了から半年を過ぎたタスクは、'||${japanDate("%m")}||'月'||${japanDate("%d")}||'日から削除されます','retention:'||${stageSql}||':'||p.id||':'||p.retention_grace_until||':'||m.user_id,?
+      SELECT lower(hex(randomblob(16))),m.user_id,p.id,'retention','「'||p.name||'」で、完了から${FREE_PERIOD}を過ぎたタスクは、'||${japanDate("%m")}||'月'||${japanDate("%d")}||'日から削除されます','retention:'||${stageSql}||':'||p.id||':'||p.retention_grace_until||':'||m.user_id,?
       FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.retention_grace_until IS NOT NULL`,
     ).bind(now.toISOString()),
   ]);
@@ -122,8 +131,8 @@ function retentionMail(env: Env, projects: GracedProject[]): string {
   );
   if (projects.length > MAIL_PROJECT_LINES)
     lines.push(`ほか ${projects.length - MAIL_PROJECT_LINES} 件`);
-  return `次のプロジェクトで、完了したタスクの保存期間が3年から半年に変わります。
-完了から半年を過ぎたタスクは、書いてある日から削除されます。
+  return `次のプロジェクトで、完了したタスクの保存期間が${PLUS_PERIOD}から${FREE_PERIOD}に変わります。
+完了から${FREE_PERIOD}を過ぎたタスクは、書いてある日から削除されます。
 
 ${lines.join("\n")}
 
@@ -143,7 +152,7 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
       WHERE p.retention_grace_until>? AND u.suspended_at IS NULL AND u.deleted_at IS NULL AND (${planSql("p.host_id", now)})='free'
     ), due AS (
       SELECT hostId,MIN(until) AS first FROM graced WHERE mailed IS NOT stage
-      GROUP BY hostId ORDER BY first,hostId LIMIT ${MAIL_HOSTS_PER_RUN}
+      GROUP BY hostId ORDER BY first,hostId LIMIT ${MAIL_HOSTS_PER_RUN + 1}
     )
     SELECT g.id,g.name,g.hostId,g.email,g.until,g.stage
     FROM due d JOIN graced g ON g.hostId=d.hostId
@@ -157,8 +166,16 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
     if (list) list.push(project);
     else hosts.set(project.hostId, [project]);
   }
+  const deferred = () =>
+    console.warn(JSON.stringify({ event: "retention_mail_deferred" }));
   let sent = 0;
+  let tried = 0;
   for (const [hostId, projects] of hosts) {
+    // One host more than a run may mail is read, to know that some are left.
+    if (tried++ === MAIL_HOSTS_PER_RUN) {
+      deferred();
+      break;
+    }
     const { email } = projects[0];
     try {
       await reserveMail(env, email, now.getTime(), "retention", {
@@ -166,7 +183,7 @@ async function sendRetentionMails(env: Env, now: Date): Promise<number> {
       });
     } catch (cause) {
       if (!(cause instanceof APIError)) throw cause;
-      console.warn(JSON.stringify({ event: "retention_mail_deferred" }));
+      deferred();
       break;
     }
     const text = retentionMail(env, projects);

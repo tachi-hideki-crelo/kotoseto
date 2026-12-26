@@ -5,6 +5,7 @@ import {
   PLUS_PRICE,
   type Plan,
   type PlanStatus,
+  retentionPeriod,
   type Snapshot,
 } from "@taskroom/shared";
 import { api, errorMessage } from "../lib/api";
@@ -16,8 +17,6 @@ type Limits = (typeof PLAN_LIMITS)[Plan];
 const amount = (limit: number | null, unit: string) =>
   limit === null ? "無制限" : `${limit}${unit}`;
 const yen = (price: number) => `¥${price.toLocaleString("ja-JP")}`;
-const period = (months: number) =>
-  months === 6 ? "半年" : months % 12 ? `${months}か月` : `${months / 12}年`;
 
 const COMPARISON: { label: string; value: (limits: Limits) => string }[] = [
   {
@@ -35,7 +34,7 @@ const COMPARISON: { label: string; value: (limits: Limits) => string }[] = [
   { label: "定期タスク", value: (limits) => amount(limits.recurring, "件") },
   {
     label: "完了したタスクの保存期間",
-    value: (limits) => period(limits.retentionMonths),
+    value: (limits) => retentionPeriod(limits.retentionMonths),
   },
   {
     label: "Googleカレンダー連携",
@@ -76,6 +75,21 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
     refetchOnReconnect: true,
   });
   const status = query.data;
+  const failure = (message: string) => (
+    <>
+      <p className="form-error" role="alert">
+        {message}
+        {query.isError && errorMessage(query.error)}
+      </p>
+      <Button
+        variant="outline"
+        disabled={query.isFetching}
+        onClick={() => void query.refetch()}
+      >
+        再読み込み
+      </Button>
+    </>
+  );
   if (!status)
     return (
       <>
@@ -83,19 +97,7 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
         {query.isPending ? (
           <p role="status">読み込み中…</p>
         ) : (
-          <>
-            <p className="form-error" role="alert">
-              プランを読み込めませんでした。
-              {query.isError && errorMessage(query.error)}
-            </p>
-            <Button
-              variant="outline"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              再読み込み
-            </Button>
-          </>
+          failure("プランを読み込めませんでした。")
         )}
       </>
     );
@@ -116,6 +118,10 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
   return (
     <div className="plan-settings">
       <h3 className="plan-heading">プラン</h3>
+      {query.isError &&
+        failure(
+          "最新の情報を読み込めませんでした。前に読み込んだ内容を表示しています。",
+        )}
       <p className="plan-current">
         <span>今のプラン</span>
         <strong>{PLAN_NAMES[status.plan]}</strong>

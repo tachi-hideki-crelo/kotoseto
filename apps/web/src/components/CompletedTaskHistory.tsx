@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   COMPLETED_HISTORY_PAGE_SIZE,
+  retentionLabel,
   retentionNotice,
   type Snapshot,
   type Task,
@@ -111,7 +112,7 @@ export default function CompletedTaskHistory({
         <Archive size={17} />
         <h2>過去のタスク</h2>
         <small className="completed-history-retention">
-          {snapshot.plan ? "半年または3年保存" : "1年間保存"}
+          {retentionLabel(snapshot.plan)}
         </small>
       </div>
       <div className="completed-history-notice">

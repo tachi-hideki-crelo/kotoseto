@@ -562,14 +562,26 @@ describe("storage limit", () => {
     });
   });
 
-  it("storage_limits の行で止まるときも、ホストの実際のプランを返す", async () => {
+  it("storage_limits の行で止まるときは、プラスを案内しない", async () => {
     await setStorageRow("demo-owner", 50);
-    expect(await refusedUpload("project-web")).toMatchObject({
-      data: { planLimit: "storage", upgrade: "self" },
-    });
+    for (const user of ["demo-owner", "demo-member"])
+      expect(await refusedUpload("project-web", user)).toMatchObject({
+        data: { planLimit: "storage", upgrade: "none" },
+      });
     await setPlus(db, "demo-owner");
     expect(await refusedUpload("project-web")).toMatchObject({
       data: { planLimit: "storage", upgrade: "none" },
+    });
+  });
+
+  it("storage_limits の行で止まる移動も、プラスを案内しない", async () => {
+    await setStorageRow("demo-member", 50);
+    const error = await moveWithFile("demo-owner", "demo-member").catch(
+      (error: unknown) => error,
+    );
+    expect(planLimitErrorData(error)).toEqual({
+      planLimit: "storage",
+      upgrade: "none",
     });
   });
 

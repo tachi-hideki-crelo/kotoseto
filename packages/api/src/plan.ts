@@ -98,12 +98,19 @@ export function planLimitError(input: {
   message: string;
   plan: Plan;
   owner: boolean;
+  // The limit was set for this user by hand, so Plus would not change it.
+  fixed?: boolean;
 }): ORPCError<"FORBIDDEN", PlanLimitErrorData> {
   return new ORPCError("FORBIDDEN", {
     message: input.message,
     data: {
       planLimit: input.kind,
-      upgrade: input.plan === "plus" ? "none" : input.owner ? "self" : "host",
+      upgrade:
+        input.plan === "plus" || input.fixed
+          ? "none"
+          : input.owner
+            ? "self"
+            : "host",
     },
   });
 }

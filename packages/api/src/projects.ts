@@ -13,7 +13,7 @@ import { emailBlocksUser } from "./blocks";
 import type { Context } from "./context";
 import { invitationFriend } from "./friends";
 import { deliverInvitation } from "./invitation-mail";
-import { planLimitSql } from "./plan";
+import { planLimitSql, planLimitsEnabled, planSql } from "./plan";
 import {
   atomic,
   digest,
@@ -80,7 +80,9 @@ export async function createProject(
     [
       sql(
         ctx,
-        "INSERT INTO projects(id,workspace_id,host_id,name,description,color,emoji,created_at) VALUES(?,?,?,?,?,?,?,?)",
+        planLimitsEnabled(ctx.env)
+          ? `INSERT INTO projects(id,workspace_id,host_id,name,description,color,emoji,created_at,retention_tier) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,${planSql("?3")})`
+          : "INSERT INTO projects(id,workspace_id,host_id,name,description,color,emoji,created_at) VALUES(?,?,?,?,?,?,?,?)",
         id,
         input.workspaceId,
         ctx.user.id,
@@ -514,8 +516,23 @@ export function transferStatements(
   operationId: string,
   fromName: string,
 ) {
+  // The new host was not mailed about a grace period yet. A project leaving a
+  // host on Plus had the long retention, also when no nightly cleanup has
+  // recorded that: the next one then starts a full grace period if needed.
+  const kept = planLimitsEnabled(ctx.env)
+    ? `CASE WHEN (${planSql("projects.host_id")})='plus' THEN`
+    : null;
   return [
-    sql(ctx, "UPDATE projects SET host_id=? WHERE id=?", toUserId, projectId),
+    sql(
+      ctx,
+      `UPDATE projects SET host_id=?,retention_mail=NULL${
+        kept
+          ? `,retention_tier=${kept} 'plus' ELSE retention_tier END,retention_grace_until=${kept} NULL ELSE retention_grace_until END,retention_warned_at=${kept} NULL ELSE retention_warned_at END`
+          : ""
+      } WHERE id=?`,
+      toUserId,
+      projectId,
+    ),
     sql(
       ctx,
       "UPDATE project_members SET role='admin' WHERE project_id=? AND user_id=?",

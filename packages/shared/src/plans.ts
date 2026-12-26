@@ -57,19 +57,33 @@ export function viewLimit(plan: Plan | undefined): number {
   return plan ? PLAN_LIMITS[plan].views : MAX_VIEWS;
 }
 
+/** A plan's retentionMonths in words. */
+export function retentionPeriod(months: number): string {
+  return months === 6
+    ? "半年"
+    : months % 12
+      ? `${months}か月`
+      : `${months / 12}年`;
+}
+const BOTH_PERIODS = `${retentionPeriod(PLAN_LIMITS.free.retentionMonths)}または${retentionPeriod(PLAN_LIMITS.plus.retentionMonths)}`;
+
 export const COMPLETED_TASK_RETENTION_DESCRIPTION =
   "完了したタスクの保存期間は1年間です";
 
 // Each project follows its host's plan, so the text covers both periods.
 export function retentionDescription(plan: Plan | undefined): string {
   return plan
-    ? "完了したタスクの保存期間は、プロジェクトにより半年または3年です"
+    ? `完了したタスクの保存期間は、プロジェクトにより${BOTH_PERIODS}です`
     : COMPLETED_TASK_RETENTION_DESCRIPTION;
+}
+
+export function retentionLabel(plan: Plan | undefined): string {
+  return plan ? `${BOTH_PERIODS}保存` : "1年間保存";
 }
 
 export function retentionNotice(plan: Plan | undefined): string {
   return plan
-    ? "タスク保存期間は、プロジェクトにより完了から半年または3年です。期間を過ぎたタスクは、古い順にチーム全員の共有データから削除されます。"
+    ? `タスク保存期間は、プロジェクトにより完了から${BOTH_PERIODS}です。期間を過ぎたタスクは、古い順にチーム全員の共有データから削除されます。`
     : "タスク保存期間は完了から1年間です。1年を過ぎたタスクは、古い順にチーム全員の共有データから削除されます。";
 }
 

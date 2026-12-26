@@ -228,6 +228,22 @@ describe("プランごとの保存期間", () => {
     expect(await clean(start)).toBe(1);
   });
 
+  it("区分の反映と削除の間にプラスになっても、半年を過ぎたタスクは消えない", async () => {
+    await addTask("old", "2026-07-15T18:00:00.000Z");
+    // The first batch brings the tiers up to date, the second one deletes.
+    let batches = 0;
+    const racing = {
+      prepare: db.prepare.bind(db),
+      batch: async (statements: D1PreparedStatement[]) => {
+        if (++batches === 2) await setPlus(db, "demo-owner");
+        return db.batch(statements);
+      },
+    } as unknown as D1Database;
+    expect(await clean(start, on(racing))).toBe(0);
+    expect(batches).toBe(2);
+    expect(await taskIds()).toEqual(["old"]);
+  });
+
   it("対象を選んだあとに再開・完了し直したタスクは消えない", async () => {
     await addTask("expired", "2020-01-01T00:00:00.000Z");
     await addTask("reopened", "2020-01-01T00:00:00.000Z");
@@ -554,6 +570,81 @@ describe("30 日の猶予", () => {
       ).toContain("demo-member");
     }
     expect(await taskIds()).toEqual([`old-${given}`, `old-${left}`].sort());
+  });
+
+  it("整理の前に作って譲っても、30 日の猶予が付く", async () => {
+    const make = async (user: string) => {
+      const { id } = await worker.client(user).projects.create({
+        workspaceId: "workspace-main",
+        name: "整理の前の譲渡",
+        description: "",
+        color: "#725bd4",
+        operationId: op(),
+      });
+      await db
+        .prepare(
+          "INSERT INTO project_members(project_id,user_id,role) VALUES(?,'demo-member','member')",
+        )
+        .bind(id)
+        .run();
+      return id;
+    };
+    const transfer = (projectId: string) =>
+      worker.client("demo-owner").projects.transferHost({
+        projectId,
+        userId: "demo-member",
+        operationId: op(),
+      });
+    await setPlus(db, "demo-owner");
+    const created = await make("demo-owner");
+    expect(await retention(created)).toMatchObject({ tier: "plus" });
+    // As if the host bought Plus after making it.
+    const bought = await make("demo-owner");
+    await db
+      .prepare("UPDATE projects SET retention_tier='free' WHERE id=?")
+      .bind(bought)
+      .run();
+    // Plus came back during a grace, and no cleanup has run since.
+    const renewed = await make("demo-owner");
+    await db
+      .prepare(
+        "UPDATE projects SET retention_grace_until=?,retention_mail='soon',retention_warned_at=? WHERE id=?",
+      )
+      .bind(day(1).toISOString(), day(-7).toISOString(), renewed)
+      .run();
+    for (const project of [created, bought, renewed]) {
+      await addTask(`old-${project}`, "2025-07-15T18:00:00.000Z", { project });
+      await transfer(project);
+    }
+    expect(await clean(day(1))).toBe(0);
+    for (const project of [created, bought, renewed])
+      expect(await retention(project)).toEqual({
+        tier: "plus",
+        until: day(31).toISOString(),
+        mail: null,
+        warned: null,
+      });
+  });
+
+  it("フリーどうしの譲渡では、猶予の期限は変わらない", async () => {
+    await plusTier("project-web", day(20).toISOString());
+    await worker.client("demo-owner").projects.transferHost({
+      projectId: "project-web",
+      userId: "demo-member",
+      operationId: op(),
+    });
+    try {
+      expect(await retention()).toMatchObject({
+        tier: "plus",
+        until: day(20).toISOString(),
+      });
+    } finally {
+      await db
+        .prepare(
+          "UPDATE projects SET host_id='demo-owner' WHERE id='project-web'",
+        )
+        .run();
+    }
   });
 
   it("ホストがいないプロジェクトはフリーとして扱い、猶予も付ける", async () => {
@@ -1157,6 +1248,32 @@ https://app.example.test`,
     }
   });
 
+  it.each(["start", "soon"] as const)(
+    "%s のメールのあとに譲っても、新しいホストへ同じ段階のメールを送る",
+    async (step) => {
+      await grace("project-web", day(20));
+      if (step === "soon") await warn("project-web");
+      expect(await mail(day(0))).toBe(1);
+      expect(await stored("project-web")).toBe(step);
+      await worker.client("demo-owner").projects.transferHost({
+        projectId: "project-web",
+        userId: "demo-member",
+        operationId: op(),
+      });
+      try {
+        expect(await mail(day(1))).toBe(1);
+        expect(sent[1].to).not.toEqual(sent[0].to);
+        expect(await stored("project-web")).toBe(step);
+      } finally {
+        await db
+          .prepare(
+            "UPDATE projects SET host_id='demo-owner' WHERE id='project-web'",
+          )
+          .run();
+      }
+    },
+  );
+
   it("1 日 10 通を超えた分は、次の日に送る。ログインの確認コードの枠は減らさない", async () => {
     // Added latest deadline first, so the order cannot come from the ids.
     for (let i = 0; i < 12; i++) await addHost(day(30 - i));
@@ -1167,10 +1284,17 @@ https://app.example.test`,
     expect(await count("mail:pool:retention:day:%")).toBe(10);
     expect(await count("mail:pool:login:%")).toBe(0);
     expect(await count("mail:service:day:%")).toBe(10);
+    const deferred = () =>
+      logged.filter(([line]) =>
+        String(line).includes("retention_mail_deferred"),
+      ).length;
+    expect(deferred()).toBe(1);
     // The same day, the pool is used up.
     expect(await mail(day(0, 1000))).toBe(0);
     expect(sent).toHaveLength(10);
+    const before = deferred();
     expect(await mail(day(1))).toBe(2);
+    expect(deferred()).toBe(before);
   });
 
   it("全体の 70 通を超えては送らず、ログインの確認コードは送れる", async () => {

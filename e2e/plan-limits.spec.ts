@@ -276,6 +276,27 @@ test("offline the plan screen shows the error, and the retry works later", async
   await expect(dialog.getByText("3 / 3", { exact: true })).toBeVisible();
 });
 
+test("a plan screen that cannot be read again says that it is not up to date", async ({
+  page,
+}) => {
+  await login(page);
+  const dialog = await openSettings(page);
+  const row = dialog.getByRole("button", { name: "プラン", exact: true });
+  await row.click();
+  await expect(dialog.getByText("3 / 3", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "設定に戻る", exact: true }).click();
+  await page.context().setOffline(true);
+  await row.click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "最新の情報を読み込めませんでした。前に読み込んだ内容を表示しています。",
+  );
+  await expect(dialog.getByText("3 / 3", { exact: true })).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByText("3 / 3", { exact: true })).toBeVisible();
+});
+
 test("the fifth view shows the prompt instead of the menu", async ({
   page,
 }) => {

@@ -262,9 +262,12 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
         slot: slot.slot,
         title: slot.title,
         name: slot.name ?? "",
-        configLabel: slot.accessRevoked
-          ? "プロジェクトを選び直してください"
-          : widgetConfigLabel(slot),
+        // A locked slot's saved filters say nothing about what it shows.
+        configLabel: slot.locked
+          ? ""
+          : slot.accessRevoked
+            ? "プロジェクトを選び直してください"
+            : widgetConfigLabel(slot),
         kind,
         available: !slot.accessRevoked,
         config: {

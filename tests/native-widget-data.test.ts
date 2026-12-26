@@ -465,7 +465,7 @@ it.each(["mine", "calendar", "project", "notes"] as const)(
       // The placed widgets head a calendar with its month instead of the title.
       expect(shown.kind).toBe(kind === "calendar" ? "mine" : kind);
       expect(shown.config).toMatchObject({ kind, projectId: "project-one" });
-      expect(shown.configLabel).not.toContain("選び直して");
+      expect(shown.configLabel).toBe("");
       expect(JSON.stringify(shown)).not.toMatch(
         /Web制作|請求の締切|原稿を確認|買い物/,
       );
