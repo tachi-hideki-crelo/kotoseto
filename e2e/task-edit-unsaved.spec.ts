@@ -20,6 +20,18 @@ function client(): AppRouterClient {
   );
 }
 
+const created: string[] = [];
+test.afterEach(async () => {
+  for (const id of created.splice(0)) {
+    const { task } = await client().tasks.get({ id });
+    await client().tasks.delete({
+      id,
+      version: task.version,
+      operationId: crypto.randomUUID(),
+    });
+  }
+});
+
 async function openTask(page: Page) {
   const title = `編集の確認 ${crypto.randomUUID().slice(0, 6)}`;
   const { id } = await client().tasks.create({
@@ -27,6 +39,7 @@ async function openTask(page: Page) {
     projectId: "project-web",
     operationId: crypto.randomUUID(),
   });
+  created.push(id);
   await page.context().addCookies([
     {
       name: "taskroom_dev",
@@ -92,29 +105,49 @@ test("completing from the dialog is already saved, but other edits still ask", a
   page,
 }) => {
   const { id, title, form } = await openTask(page);
+  const name = form.getByLabel("タスク名", { exact: true });
+  await name.fill(`${title} 変更`);
   await form
     .getByRole("button", { name: "このタスクを完了する", exact: true })
     .click();
   await expect(
     form.getByRole("button", { name: "完了済み · 未着手に戻す", exact: true }),
   ).toBeEnabled();
-  await form.getByLabel("タスク名", { exact: true }).fill(`${title} 変更`);
-  await form
-    .getByRole("button", { name: "完了済み · 未着手に戻す", exact: true })
-    .click();
-  await expect(
-    form.getByRole("button", { name: "このタスクを完了する", exact: true }),
-  ).toBeEnabled();
   await page.keyboard.press("Escape");
-  await expect(question(page)).toBeVisible();
   await question(page)
     .getByRole("button", { name: "編集を続ける", exact: true })
     .click();
-  await form.getByLabel("タスク名", { exact: true }).fill(title);
+  // Only the status differs from when the dialog opened, and it is saved.
+  await name.fill(title);
   await page.keyboard.press("Escape");
   await expect(form).toBeHidden();
   await expect(question(page)).toHaveCount(0);
-  expect((await client().tasks.get({ id })).task.status).toBe("todo");
+  expect((await client().tasks.get({ id })).task.status).toBe("done");
+});
+
+test("a deadline that is set and removed again leaves nothing unsaved", async ({
+  page,
+}) => {
+  const { form } = await openTask(page);
+  const mode = form.getByLabel("期限", { exact: true });
+  await mode.selectOption("date");
+  await form.getByLabel("期限の日付", { exact: true }).click();
+  const calendar = page.getByRole("dialog", {
+    name: "期限の日付を選択",
+    exact: true,
+  });
+  await calendar.getByRole("button", { name: /月15日$/ }).click();
+  await expect(form.getByLabel("期限の日付", { exact: true })).toHaveValue(
+    /-15$/,
+  );
+  await page.keyboard.press("Escape");
+  await question(page)
+    .getByRole("button", { name: "編集を続ける", exact: true })
+    .click();
+  await mode.selectOption("none");
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+  await expect(question(page)).toHaveCount(0);
 });
 
 test("loading the latest content after a conflict leaves nothing unsaved", async ({

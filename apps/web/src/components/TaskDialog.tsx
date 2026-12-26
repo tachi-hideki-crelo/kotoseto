@@ -48,6 +48,42 @@ function dateTimeInput(value: string | null | undefined) {
         .slice(0, 16)
     : "";
 }
+type TaskFormValues = {
+  project: string;
+  title: string;
+  description: string;
+  status: Status;
+  priority: string;
+  assignee: string;
+  dueMode: string;
+  date: string;
+  time: string;
+  startMode: string;
+  startDate: string;
+  startTime: string;
+  recurrence: RecurrenceRule | null;
+  completionNotificationOverride: boolean | undefined;
+  files: string[];
+};
+// Equal for two forms that would save the same task.
+function comparable(values: TaskFormValues) {
+  return JSON.stringify({
+    ...values,
+    // The form keeps a date it no longer shows, for switching back to it.
+    date: values.dueMode === "date" ? values.date : "",
+    time: values.dueMode === "time" ? values.time : "",
+    startDate: values.startMode === "date" ? values.startDate : "",
+    startTime: values.startMode === "time" ? values.startTime : "",
+    // The same repeat setting compares equal whatever its key order.
+    recurrence: values.recurrence
+      ? Object.fromEntries(
+          Object.entries(values.recurrence).sort(([a], [b]) =>
+            a < b ? -1 : 1,
+          ),
+        )
+      : null,
+  });
+}
 export default function TaskDialog({
   snapshot,
   task,
@@ -147,36 +183,8 @@ export default function TaskDialog({
   // save runs, its buttons wait instead of disappearing.
   const canDraft = draftable && !disabled && !uploading;
   const deleteButton = useRef<HTMLButtonElement>(null);
-  // The form's values in a comparable form, to tell whether closing loses input.
-  const formState = (values: {
-    project: string;
-    title: string;
-    description: string;
-    status: Status;
-    priority: string;
-    assignee: string;
-    dueMode: string;
-    date: string;
-    time: string;
-    startMode: string;
-    startDate: string;
-    startTime: string;
-    recurrence: RecurrenceRule | null;
-    completionNotificationOverride: boolean | undefined;
-    files: string[];
-  }) =>
-    JSON.stringify({
-      ...values,
-      // The same repeat setting compares equal whatever its key order.
-      recurrence: values.recurrence
-        ? Object.fromEntries(
-            Object.entries(values.recurrence).sort(([a], [b]) =>
-              a < b ? -1 : 1,
-            ),
-          )
-        : null,
-    });
-  const draft = formState({
+  // The form's values, to tell whether closing loses input.
+  const formValues: TaskFormValues = {
     project,
     title,
     description,
@@ -192,12 +200,13 @@ export default function TaskDialog({
     recurrence,
     completionNotificationOverride,
     files: files.map((file) => file.id),
-  });
+  };
   // What the form started with; a loaded draft or the reloaded latest
   // content becomes the new start.
-  const [initialDraft, setInitialDraft] = useState(draft);
+  const [startedValues, setStartedValues] = useState(formValues);
   // A file still uploading counts as input: it is not in `files` until done.
-  const unsaved = draft !== initialDraft || uploading;
+  const unsaved =
+    uploading || comparable(formValues) !== comparable(startedValues);
   function close() {
     // A running save closes the dialog when it finishes; closing now would
     // let it close another one later. Say why the dialog stays.
@@ -300,7 +309,7 @@ export default function TaskDialog({
       setDraftRecord(saved);
       // What was saved is now the starting point: closing without further
       // changes does not ask again.
-      setInitialDraft(draft);
+      setStartedValues(formValues);
       toast.success(savedMessage(separate));
       if (then === "close") onClose();
       return true;
@@ -364,7 +373,7 @@ export default function TaskDialog({
     setError("");
     setDraftRecord(next);
     // In the same update as the values: closing right away asks nothing.
-    setInitialDraft(formState(values));
+    setStartedValues(values);
   }
   const people = snapshot.people.filter((p) => p.projectId === project);
   // An existing task can be moved to another project by picking one.
@@ -497,7 +506,7 @@ export default function TaskDialog({
     setTitle(values.title);
     setDescription(values.description);
     setStatus(values.status);
-    setPriority(task.priority);
+    setPriority(values.priority);
     setAssignee(values.assignee);
     setDueMode(values.dueMode);
     setDate(values.date);
@@ -509,9 +518,10 @@ export default function TaskDialog({
     setVersion(task.version);
     setError("");
     // The latest content is the new starting point: closing asks nothing.
-    setInitialDraft(
-      formState({ ...values, files: latestFiles.map((file) => file.id) }),
-    );
+    setStartedValues({
+      ...values,
+      files: latestFiles.map((file) => file.id),
+    });
   }
   async function remove() {
     if (!task || !confirmDelete || disabled || busy || uploading) return;
@@ -554,9 +564,7 @@ export default function TaskDialog({
       setVersion(result.version);
       setStatus(target);
       // Already saved, so it is not a change to lose; the other fields are.
-      setInitialDraft((start) =>
-        JSON.stringify({ ...JSON.parse(start), status: target }),
-      );
+      setStartedValues((values) => ({ ...values, status: target }));
       toast.success(
         target === "done"
           ? "タスクを完了しました"
