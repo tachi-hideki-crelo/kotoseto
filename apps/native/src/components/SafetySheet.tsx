@@ -11,10 +11,12 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ViewInstance,
 } from "react-native";
 import { api, errorMessage } from "../lib/api";
 import { useRevealFocusedInput } from "../lib/keyboard-safe-area";
@@ -74,8 +76,8 @@ export function SafetySheet({
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const pending = useRef<PendingOperation | null>(null);
-  const scroll = useRef<ScrollView>(null);
-  const sendButton = useRef<View>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const sendButton = useRef<ViewInstance>(null);
   // 詳しい内容の欄と送信ボタンを、キーボードの上に出す。
   const scrollContent = useRevealFocusedInput(scroll, sendButton);
   const sendBlock = !blocked && alsoBlock;

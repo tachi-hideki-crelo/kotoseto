@@ -118,6 +118,10 @@ Expo・React Native・CocoaPodsを更新したときは、次の3つが今も働
 - `apps/native/plugins/withWidgetPrivacyManifest.cjs`: `expo-widgets` が作る拡張のターゲットとグループの名前（`ExpoWidgetsTarget`）と、Xcodeのプロジェクトを変える処理が逆順に動くことに頼る。CIでは実際の `expo prebuild` を動かさない（テストは生成済みのプロジェクトの写し `tests/fixtures/widget-extension.pbxproj` で確かめる）ので、`expo prebuild --platform ios` が通り、`ios/ExpoWidgetsTarget/PrivacyInfo.xcprivacy` ができて拡張のResourcesに入るか。
 - `apps/native/src/lib/keyboard-safe-area.ts` の `useRevealFocusedInput`: `ScrollView` の `getNativeScrollRef` と `innerViewRef`、`TextInput.State.currentlyFocusedInput` を使う。タスクの編集画面で一番下の入力欄を押したとき、キーボードの上に見えるか。
 
+Expo SDK 58からは、Xcode 27（iOS 27 SDK）でビルドできます。SDK 57以前は、iOS 27で起動しない・落ちるなどの問題があるため、Xcode 27でビルドしないでください。
+
+SDK 58では、AndroidのリリースビルドでR8（コードの縮小）が標準で有効になりました。ウィジェットなどが実機で動くことを確かめるまでは、`app.json` の `expo-build-properties` の `android.enableMinifyInReleaseBuilds: false` で、これまでどおり無効にしています。
+
 アプリはWeb版と違い、ローカルでもログインが必要です。ローカルのAPIは初期状態でGoogleとメールのログインが無効なので、確認用に次のローカル専用の設定を加えます。どちらもコミットせず、本番には使いません。
 
 - `apps/server/.dev.vars` に `AUTH_EMAIL_ENABLED=true`、ダミーの `RESEND_API_KEY`、`AUTH_MAIL_FROM=noreply@example.test` を書き、メールでのログインを表示する。

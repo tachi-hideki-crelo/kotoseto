@@ -10,10 +10,12 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ViewInstance,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API_ORIGIN, authClient } from "../lib/auth";
@@ -193,8 +195,8 @@ export function AuthPanel() {
   useEffect(() => {
     if (state.mode === "register") setTurnstileFailed(false);
   }, [state.mode]);
-  const scroll = useRef<ScrollView>(null);
-  const submitButton = useRef<View>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const submitButton = useRef<ViewInstance>(null);
   const safeEdges = useKeyboardSafeEdges();
   // Bring the login button up with the field so the form can be sent at once.
   const scrollContent = useRevealFocusedInput(scroll, submitButton);

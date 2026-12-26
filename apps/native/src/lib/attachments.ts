@@ -105,7 +105,7 @@ export async function shareAttachment(
     `${Crypto.randomUUID()}-${safeFileName(attachment.name)}`,
   );
   try {
-    file.write(bytes);
+    await file.write(bytes);
     await Sharing.shareAsync(file.uri, { mimeType: attachment.mime });
   } finally {
     if (file.exists) file.delete();

@@ -38,6 +38,14 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false
+          }
+        }
+      ],
       "./plugins/withWorkspaceBundleInputs.cjs",
       "./plugins/withWidgetPrivacyManifest.cjs",
       "expo-router",

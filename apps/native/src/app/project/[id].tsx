@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -94,7 +95,7 @@ function ProjectEditor({ project }: { project?: Project }) {
   const pending = useRef<PendingOperation | null>(null);
   const lock = useRef(false),
     savedId = useRef<string | null>(null);
-  const form = useRef<ScrollView>(null);
+  const form = useRef<ScrollViewInstance>(null);
   const safeEdges = useKeyboardSafeEdges();
   const formContent = useRevealFocusedInput(form);
   const mounted = useRef(true);
