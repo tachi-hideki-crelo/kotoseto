@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Env } from "@taskroom/api/context";
 import {
   afterAll,
@@ -166,6 +167,24 @@ describe("プランごとの保存期間", () => {
       expect(warn).not.toHaveBeenCalled();
     },
   );
+
+  it("手順書の確認のコマンドは、整理が日時を読めずに残すタスクだけを数える", async () => {
+    const [, query] =
+      /--remote --command "(SELECT COUNT\(\*\) AS n FROM tasks [^"]+)"/.exec(
+        await readFile("docs/OPERATIONS.md", "utf8"),
+      ) ?? [];
+    expect(query).toBeDefined();
+    await addTask("empty", "");
+    await addTask("date-only", "2020-01-01");
+    await addTask("legacy", null, { updated: "invalid" });
+    await addTask("readable", "2020-01-01T00:00:00.000Z");
+    await addTask("legacy-readable", null);
+    await addTask("open", null, { status: "todo", updated: "invalid" });
+    expect(await db.prepare(query).first("n")).toBe(3);
+    expect(await clean(start)).toBe(2);
+    expect(await taskIds()).toEqual(["date-only", "empty", "legacy", "open"]);
+    expect(await db.prepare(query).first("n")).toBe(3);
+  });
 
   it("どのミリ秒の日時も、正しい日時として扱う", async () => {
     // Guards the round trip against fractional-second rounding: a mismatch
