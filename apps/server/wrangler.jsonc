@@ -22,7 +22,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.58\",\"versionCode\":59,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.58/042b538f8e247516e3dc6465c18b98c03a9f36b3e4b38b4dd0722241c11da502.apk\",\"sha256\":\"042b538f8e247516e3dc6465c18b98c03a9f36b3e4b38b4dd0722241c11da502\",\"notes\":\"全幅のボードで、列の幅がそろわず、空の列が細くなる問題を直しました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.59\",\"versionCode\":60,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.59/827597cc810a293972ce8724f657b3b5bc79e3eff1aaf618000f2135644cd68a.apk\",\"sha256\":\"827597cc810a293972ce8724f657b3b5bc79e3eff1aaf618000f2135644cd68a\",\"notes\":\"はじめての方への説明と使い方ガイド、お問い合わせの入口を足しました。アプリの土台も新しくしました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },
