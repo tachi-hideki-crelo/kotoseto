@@ -1110,7 +1110,7 @@ function TaskEditor({
           value={title}
           onChangeText={setTitle}
           maxLength={200}
-          editable={workspace.editable}
+          editable={workspace.editable && !busy}
           placeholder="やることを入力"
         />
         <Text style={styles.label}>説明</Text>
@@ -1119,7 +1119,7 @@ function TaskEditor({
           value={description}
           onChangeText={setDescription}
           maxLength={10000}
-          editable={workspace.editable}
+          editable={workspace.editable && !busy}
           multiline
           textAlignVertical="top"
           placeholder="補足やメモ"
@@ -1129,7 +1129,7 @@ function TaskEditor({
           {(["todo", "in_progress", "done"] as const).map((item) => (
             <Pressable
               key={item}
-              disabled={!workspace.editable}
+              disabled={!workspace.editable || busy}
               onPress={() => setStatus(item)}
               style={[styles.option, status === item && styles.selected]}
             >
@@ -1149,7 +1149,7 @@ function TaskEditor({
             (item) => (
               <Pressable
                 key={item}
-                disabled={!workspace.editable}
+                disabled={!workspace.editable || busy}
                 onPress={() => setPriority(item)}
                 style={[styles.option, priority === item && styles.selected]}
               >
@@ -1262,7 +1262,7 @@ function TaskEditor({
         <Text style={styles.label}>担当者</Text>
         <View style={styles.options}>
           <Pressable
-            disabled={!workspace.editable}
+            disabled={!workspace.editable || busy}
             onPress={() => setAssigneeId(null)}
             style={[styles.option, assigneeId === null && styles.selected]}
           >
@@ -1277,7 +1277,7 @@ function TaskEditor({
           {members.map((person) => (
             <Pressable
               key={person.id}
-              disabled={!workspace.editable}
+              disabled={!workspace.editable || busy}
               onPress={() => setAssigneeId(person.id)}
               style={[
                 styles.option,

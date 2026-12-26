@@ -654,7 +654,7 @@ export default function TaskDialog({
           placeholder="何をしますか？"
           maxLength={200}
           required
-          disabled={disabled}
+          disabled={disabled || busy}
         />
         <Field label="説明">
           <textarea
@@ -664,7 +664,7 @@ export default function TaskDialog({
             placeholder="補足や、進めるために必要なことを…"
             rows={6}
             maxLength={10000}
-            disabled={disabled}
+            disabled={disabled || busy}
           />
         </Field>
         <div className="task-properties">
@@ -720,7 +720,7 @@ export default function TaskDialog({
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as typeof status)}
-              disabled={disabled}
+              disabled={disabled || busy}
             >
               {Object.entries(STATUS_LABELS).map(([v, l]) => (
                 <option value={v} key={v}>
@@ -733,7 +733,7 @@ export default function TaskDialog({
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value as typeof priority)}
-              disabled={disabled}
+              disabled={disabled || busy}
             >
               {Object.entries(PRIORITY_LABELS).map(([v, l]) => (
                 <option value={v} key={v}>
@@ -746,7 +746,7 @@ export default function TaskDialog({
             <select
               value={assignee}
               onChange={(e) => setAssignee(e.target.value)}
-              disabled={disabled}
+              disabled={disabled || busy}
             >
               <option value="">未割り当て</option>
               {people.map((p) => (
@@ -761,7 +761,7 @@ export default function TaskDialog({
               <select
                 value={startMode}
                 onChange={(e) => setStartMode(e.target.value)}
-                disabled={disabled}
+                disabled={disabled || busy}
               >
                 <option value="none">開始日なし</option>
                 <option value="date">日付を指定</option>
@@ -775,7 +775,7 @@ export default function TaskDialog({
                     setStartDate(value);
                     if (!value) setStartMode("none");
                   }}
-                  disabled={disabled}
+                  disabled={disabled || busy}
                 />
               )}{" "}
               {startMode === "time" && (
@@ -789,7 +789,7 @@ export default function TaskDialog({
                       );
                       if (!date) setStartMode("none");
                     }}
-                    disabled={disabled}
+                    disabled={disabled || busy}
                   />
                   <input
                     aria-label="開始の時刻（日本時間）"
@@ -801,7 +801,7 @@ export default function TaskDialog({
                       )
                     }
                     required
-                    disabled={disabled || !startTime.slice(0, 10)}
+                    disabled={disabled || busy || !startTime.slice(0, 10)}
                   />
                 </div>
               )}
@@ -812,7 +812,7 @@ export default function TaskDialog({
               <select
                 value={dueMode}
                 onChange={(e) => setDueMode(e.target.value)}
-                disabled={disabled}
+                disabled={disabled || busy}
               >
                 <option value="none">期限なし</option>
                 <option value="date">日付を指定</option>
@@ -825,7 +825,7 @@ export default function TaskDialog({
                     setDate(value);
                     if (!value) setDueMode("none");
                   }}
-                  disabled={disabled}
+                  disabled={disabled || busy}
                 />
               )}{" "}
               {dueMode === "time" && (
@@ -839,7 +839,7 @@ export default function TaskDialog({
                       );
                       if (!date) setDueMode("none");
                     }}
-                    disabled={disabled}
+                    disabled={disabled || busy}
                   />
                   <input
                     aria-label="期限の時刻（日本時間）"
@@ -849,7 +849,7 @@ export default function TaskDialog({
                       setTime(`${time.slice(0, 10)}T${event.target.value}`)
                     }
                     required
-                    disabled={disabled || !time.slice(0, 10)}
+                    disabled={disabled || busy || !time.slice(0, 10)}
                   />
                 </div>
               )}
@@ -944,7 +944,7 @@ export default function TaskDialog({
             type="button"
             className="source-link"
             onClick={() => onSource(linkedSourceId)}
-            disabled={disabled}
+            disabled={disabled || busy}
           >
             <ArrowUpRight size={15} />
             元のチャットを開く

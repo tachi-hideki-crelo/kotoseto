@@ -181,6 +181,10 @@ test("loading the latest content after a conflict leaves nothing unsaved", async
       { timeout: 500 },
     );
   }).toPass({ timeout: 15000 });
+  // The change made elsewhere is what was read, not the copy at hand.
+  await expect(form.getByLabel("ステータス", { exact: true })).toHaveValue(
+    "in_progress",
+  );
   await page.keyboard.press("Escape");
   await expect(form).toBeHidden();
   await expect(question(page)).toHaveCount(0);
@@ -227,4 +231,26 @@ test("the latest content cannot be loaded over an upload still running", async (
     .click();
   finish();
   await expect(reload).toBeEnabled();
+});
+
+test("nothing can be typed while a save runs, so nothing typed is lost", async ({
+  page,
+}) => {
+  const { id, title, form } = await openTask(page);
+  const name = form.getByLabel("タスク名", { exact: true });
+  await name.fill(`${title} 保存`);
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route("**/api/rpc/tasks/update", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await form.getByRole("button", { name: "変更を保存", exact: true }).click();
+  for (const label of ["タスク名", "説明", "ステータス", "優先度", "担当者"])
+    await expect(form.getByLabel(label, { exact: true })).toBeDisabled();
+  finish();
+  await expect(form).toBeHidden();
+  expect((await client().tasks.get({ id })).task.title).toBe(`${title} 保存`);
 });
