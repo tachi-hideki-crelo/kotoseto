@@ -33,6 +33,7 @@ export interface Env {
   ANDROID_RELEASE?: string;
   GOOGLE_CALENDAR_ENABLED?: string;
   STORAGE_TOTAL_LIMIT_BYTES?: string;
+  PLAN_LIMITS_ENABLED?: string;
 }
 export interface Context {
   env: Env;

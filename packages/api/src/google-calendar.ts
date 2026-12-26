@@ -12,6 +12,12 @@ import {
 import { getOAuth2Tokens, refreshAccessTokenRequest } from "better-auth/oauth2";
 import { z } from "zod";
 import type { Context, Env } from "./context";
+import {
+  planLimitError,
+  planLimitsEnabled,
+  plusOnlySql,
+  readPlan,
+} from "./plan";
 
 type Connection = {
   user_id: string;
@@ -103,6 +109,23 @@ async function accountFor(
     ) ?? null
   );
 }
+// The sync is a personal feature, so only the user's own plan decides.
+async function planAllows(env: Env, userId: string) {
+  if (!planLimitsEnabled(env)) return true;
+  const row = await env.DB.prepare(`SELECT ${plusOnlySql(env, "?")} AS allowed`)
+    .bind(userId)
+    .first<{ allowed: number }>();
+  return !!row?.allowed;
+}
+async function requirePlan(ctx: Context) {
+  if (await planAllows(ctx.env, ctx.user.id)) return;
+  throw planLimitError({
+    kind: "calendar",
+    message: "Googleカレンダー連携は、今のプランでは使えません",
+    plan: await readPlan(ctx.env, ctx.user.id),
+    owner: true,
+  });
+}
 function parseSettings(row: Connection) {
   const parsed = calendarSettingsSchema.safeParse({
     enabled: row.enabled === 1,
@@ -129,6 +152,7 @@ export async function calendarStatus(
     error: null,
     creationUncertain: false,
     calendarMissing: false,
+    planAllowed: await planAllows(ctx.env, ctx.user.id),
   };
   if (!empty.available) return empty;
   const row = await ctx.env.DB.prepare(
@@ -173,6 +197,8 @@ export async function saveCalendarSettings(
     });
   await limitCalendarAction(ctx);
   const parsed = calendarSettingsSchema.parse(input);
+  // Turning the sync off stays possible after the plan ends.
+  if (parsed.enabled) await requirePlan(ctx);
   const settings = {
     ...parsed,
     projectIds: parsed.taskScope === "assigned" ? [] : parsed.projectIds,
@@ -239,6 +265,7 @@ export async function requestCalendarSync(ctx: Context) {
     throw new ORPCError("SERVICE_UNAVAILABLE", {
       message: "Googleカレンダー連携の接続設定が必要です。",
     });
+  await requirePlan(ctx);
   const found = await ctx.env.DB.prepare(
     "UPDATE google_calendar_connections SET next_sync_at=0,failure_count=0 WHERE user_id=? AND enabled=1 AND lease_until<=? RETURNING user_id",
   )
@@ -267,6 +294,7 @@ async function limitCalendarAction(ctx: Context) {
 export async function restartCalendarCreation(ctx: Context, version: number) {
   if (!available(ctx.env)) throw new ORPCError("SERVICE_UNAVAILABLE");
   await limitCalendarAction(ctx);
+  await requirePlan(ctx);
   const changed = await ctx.env.DB.prepare(
     "UPDATE google_calendar_connections SET calendar_tag=CASE WHEN calendar_id IS NOT NULL THEN ? ELSE calendar_tag END,calendar_id=NULL,creation_pending=0,last_error=NULL,failure_count=0,next_sync_at=0,task_cursor=NULL,cleanup_cursor=NULL,version=version+1 WHERE user_id=? AND version=? AND enabled=1 AND ((calendar_id IS NULL AND creation_pending=1) OR last_error='calendar_missing') AND lease_until<=? RETURNING user_id",
   )
@@ -301,7 +329,7 @@ export function queueCalendarProject(ctx: Context, projectId: string) {
   ctx.waitUntil(
     (async () => {
       const users = await ctx.env.DB.prepare(
-        "SELECT c.user_id FROM google_calendar_connections c JOIN project_members p ON p.user_id=c.user_id AND p.project_id=? WHERE c.enabled=1 AND c.lease_until<=? AND c.next_sync_at<=? LIMIT 10",
+        `SELECT c.user_id FROM google_calendar_connections c JOIN project_members p ON p.user_id=c.user_id AND p.project_id=? WHERE c.enabled=1 AND c.lease_until<=? AND c.next_sync_at<=? AND ${plusOnlySql(ctx.env, "c.user_id")}=1 LIMIT 10`,
       )
         .bind(projectId, Date.now(), Date.now())
         .all<{ user_id: string }>();
@@ -315,7 +343,7 @@ export function queueCalendarProject(ctx: Context, projectId: string) {
 export async function dispatchDueCalendars(env: Env) {
   if (!available(env)) return;
   const due = await env.DB.prepare(
-    "SELECT user_id FROM google_calendar_connections WHERE enabled=1 AND next_sync_at<=? AND lease_until<=? ORDER BY next_sync_at,user_id LIMIT 10",
+    `SELECT c.user_id FROM google_calendar_connections c WHERE c.enabled=1 AND c.next_sync_at<=? AND c.lease_until<=? AND ${plusOnlySql(env, "c.user_id")}=1 ORDER BY c.next_sync_at,c.user_id LIMIT 10`,
   )
     .bind(Date.now(), Date.now())
     .all<{ user_id: string }>();
@@ -353,7 +381,7 @@ export async function syncCalendarUser(env: Env, userId: string) {
   const lease = crypto.randomUUID(),
     now = Date.now();
   const row = await env.DB.prepare(
-    "UPDATE google_calendar_connections SET lease_token=?,lease_until=? WHERE user_id=? AND enabled=1 AND lease_until<=? AND next_sync_at<=? RETURNING *",
+    `UPDATE google_calendar_connections AS c SET lease_token=?,lease_until=? WHERE user_id=? AND enabled=1 AND lease_until<=? AND next_sync_at<=? AND ${plusOnlySql(env, "c.user_id")}=1 RETURNING *`,
   )
     .bind(lease, now + 60000, userId, now, now)
     .first<Connection>();

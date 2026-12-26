@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { monthGrid } from "../apps/native/src/lib/calendar";
 import {
+  linkedWidget,
   parseHomeLink,
   tasksForWidget,
+  usableWidget,
 } from "../apps/native/src/lib/home-link";
 import type { WidgetSlot } from "../packages/api/src/mobile";
 import type { Task } from "../packages/shared/src";
@@ -188,5 +190,41 @@ it("opens a task's details from its title on the widget and keeps home under dee
   const layout = readFileSync("apps/native/src/app/_layout.tsx", "utf8");
   expect(layout).toContain(
     'export const unstable_settings = { anchor: "index" }',
+  );
+});
+
+it("refuses a widget link to a slot the plan has locked, before its project", () => {
+  const slot = { ...config, slot: 3, accessRevoked: false };
+  const projects = [{ id: "project-web" }];
+  expect(linkedWidget([slot], 3, projects)).toBe(slot);
+  // An older server does not send locked.
+  expect(linkedWidget([{ ...slot, locked: false }], 3, projects).slot).toBe(3);
+  for (const known of [projects, []])
+    expect(() => linkedWidget([{ ...slot, locked: true }], 3, known)).toThrow(
+      "この表示枠は、今のプランでは使えません",
+    );
+  for (const [slots, known] of [
+    [[slot], []],
+    [[{ ...slot, accessRevoked: true }], projects],
+    [[], projects],
+  ] as const)
+    expect(() => linkedWidget(slots, 3, known)).toThrow(
+      "ウィジェットのアクセス権を確認してください",
+    );
+});
+
+it("closes an open widget when the plan no longer covers its slot", () => {
+  const third = { ...config, slot: 3 };
+  expect(usableWidget(third, "free")).toBeNull();
+  expect(usableWidget(config, "free")).toBe(config);
+  expect(usableWidget(third, "plus")).toBe(third);
+  // The limits are switched off.
+  expect(usableWidget(third, undefined)).toBe(third);
+  expect(usableWidget(null, "free")).toBeNull();
+  // Only a change of the plan closes it: a link just opened may be ahead of the
+  // plan in the snapshot.
+  const home = readFileSync("apps/native/src/app/index.tsx", "utf8");
+  expect(home).toMatch(
+    /setWidgetConfig\(\(current\) => usableWidget\(current, plan\)\);\s*\}, \[plan\]\);/,
   );
 });

@@ -1,7 +1,13 @@
 import type { WidgetSlot } from "@taskroom/api/mobile";
 import { PRIORITY_LABELS } from "@taskroom/shared";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -71,6 +77,55 @@ function cycle<T>(options: readonly T[], current: T): T {
   return options[(options.indexOf(current) + 1) % options.length];
 }
 
+// The saved settings of every slot, except those with unsaved edits.
+function draftsFrom(
+  data: WidgetData,
+  current: Record<number, WidgetSlot>,
+  edited: ReadonlyMap<number, number>,
+): Record<number, WidgetSlot> {
+  return Object.fromEntries(
+    data.slots.map((slot) => [
+      slot.slot,
+      edited.has(slot.slot) && current[slot.slot]
+        ? current[slot.slot]
+        : {
+            slot: slot.slot,
+            kind: slot.kind,
+            projectId: slot.projectId,
+            assignee: slot.assignee,
+            period: slot.period,
+            priority: slot.priority,
+            sort: slot.sort,
+            name: slot.name,
+            addButton: slot.addButton ?? false,
+          },
+    ]),
+  );
+}
+
+// Pressable reports `disabled` to screen readers by itself.
+function Option({
+  locked,
+  onPress,
+  children,
+}: {
+  locked: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const { styles } = useThemedStyles(createStyles);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={locked}
+      style={[styles.option, locked && styles.disabled]}
+      onPress={onPress}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 export default function WidgetsRoute() {
   const { userId, authInvalid } = useWorkspace();
   return (
@@ -120,26 +175,7 @@ function WidgetSettings() {
       const next = await read.promise;
       if (read.generation !== loadGeneration.current) return;
       setData(next);
-      setDraft((current) =>
-        Object.fromEntries(
-          next.slots.map((slot) => [
-            slot.slot,
-            dirty.current.has(slot.slot) && current[slot.slot]
-              ? current[slot.slot]
-              : {
-                  slot: slot.slot,
-                  kind: slot.kind,
-                  projectId: slot.projectId,
-                  assignee: slot.assignee,
-                  period: slot.period,
-                  priority: slot.priority,
-                  sort: slot.sort,
-                  name: slot.name,
-                  addButton: slot.addButton ?? false,
-                },
-          ]),
-        ),
-      );
+      setDraft((current) => draftsFrom(next, current, dirty.current));
       setError(null);
     } catch (cause) {
       if (read.generation === loadGeneration.current)
@@ -186,6 +222,8 @@ function WidgetSettings() {
       }
       if (!outcome.ok) throw outcome.cause;
       setData(outcome.next);
+      // A slot unlocked since the last read had no true addButton until now.
+      setDraft((current) => draftsFrom(outcome.next, current, dirty.current));
       await publishUserWidgets(
         userId,
         widgetDisplayData(
@@ -291,9 +329,15 @@ function WidgetSettings() {
             const allowedProjects = new Set(
               projectChoices.map((item) => item.id),
             );
+            // Missing from an older server. A lost project does not matter
+            // here: choosing another one would not unlock the slot.
+            const locked = Boolean(slot.locked);
             const accessRevoked =
-              slot.accessRevoked ||
-              Boolean(slot.projectId && !allowedProjects.has(slot.projectId));
+              !locked &&
+              (slot.accessRevoked ||
+                Boolean(
+                  slot.projectId && !allowedProjects.has(slot.projectId),
+                ));
             const projectIds = [null, ...projectChoices.map((item) => item.id)];
             const projectIndex = projectIds.indexOf(value.projectId);
             return (
@@ -309,6 +353,11 @@ function WidgetSettings() {
                   })}
                 </Text>
                 {preview && <WidgetPreview slot={preview} />}
+                {locked && (
+                  <Text style={styles.locked}>
+                    この表示枠は、今のプランでは使えません
+                  </Text>
+                )}
                 <Text style={styles.note}>
                   {widgetKindNote(guidePlatform, value.kind)}
                 </Text>
@@ -316,7 +365,9 @@ function WidgetSettings() {
                   <Text style={styles.label}>名前</Text>
                   <TextInput
                     accessibilityLabel={`表示枠${slot.slot}の名前`}
-                    style={styles.input}
+                    accessibilityState={{ disabled: locked }}
+                    editable={!locked}
+                    style={[styles.input, locked && styles.disabled]}
                     value={value.name ?? ""}
                     maxLength={30}
                     placeholder="未設定（種類に合わせた名前）"
@@ -324,9 +375,8 @@ function WidgetSettings() {
                     onChangeText={(name) => change(slot.slot, { name })}
                   />
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.option}
+                <Option
+                  locked={locked}
                   onPress={() => {
                     const kind = cycle(kinds, value.kind);
                     change(slot.slot, {
@@ -342,49 +392,52 @@ function WidgetSettings() {
                   <Text style={styles.optionText}>
                     種類: {labels[value.kind]} ›
                   </Text>
-                </Pressable>
-                {/* Only the Android widget can hold a button of its own. */}
-                {value.kind === "notes" && Platform.OS === "android" && (
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.option}
-                    onPress={() =>
-                      change(slot.slot, { addButton: !value.addButton })
-                    }
-                  >
-                    <Text style={styles.optionText}>
-                      「メモを追加」ボタン:{" "}
-                      {value.addButton ? "表示する" : "表示しない"} ›
-                    </Text>
-                  </Pressable>
-                )}
+                </Option>
+                {/* Only the Android widget can hold a button of its own. A
+                    locked slot is always read with it off, whatever is saved. */}
+                {value.kind === "notes" &&
+                  Platform.OS === "android" &&
+                  !locked && (
+                    <Option
+                      locked={false}
+                      onPress={() =>
+                        change(slot.slot, { addButton: !value.addButton })
+                      }
+                    >
+                      <Text style={styles.optionText}>
+                        「メモを追加」ボタン:{" "}
+                        {value.addButton ? "表示する" : "表示しない"} ›
+                      </Text>
+                    </Option>
+                  )}
                 {/* Memos are personal, so the task filters do not apply to them. */}
                 {value.kind !== "notes" && (
                   <>
-                    <Pressable
-                      accessibilityRole="button"
-                      style={styles.option}
-                      onPress={() => {
-                        change(slot.slot, {
-                          projectId:
-                            projectIds[
-                              (projectIndex + 1) % projectIds.length
-                            ] ?? null,
-                        });
-                      }}
-                    >
-                      <Text style={styles.optionText}>
-                        プロジェクト:{" "}
-                        {projectChoices.find(
-                          (item) => item.id === value.projectId,
-                        )?.name ?? "すべて"}{" "}
-                        ›
-                      </Text>
-                    </Pressable>
+                    {/* A locked slot can keep a project the user has left. */}
+                    {(!locked || projectIndex >= 0) && (
+                      <Option
+                        locked={locked}
+                        onPress={() => {
+                          change(slot.slot, {
+                            projectId:
+                              projectIds[
+                                (projectIndex + 1) % projectIds.length
+                              ] ?? null,
+                          });
+                        }}
+                      >
+                        <Text style={styles.optionText}>
+                          プロジェクト:{" "}
+                          {projectChoices.find(
+                            (item) => item.id === value.projectId,
+                          )?.name ?? "すべて"}{" "}
+                          ›
+                        </Text>
+                      </Option>
+                    )}
                     {value.kind !== "mine" && (
-                      <Pressable
-                        accessibilityRole="button"
-                        style={styles.option}
+                      <Option
+                        locked={locked}
                         onPress={() =>
                           change(slot.slot, {
                             assignee: cycle(assignees, value.assignee),
@@ -394,11 +447,10 @@ function WidgetSettings() {
                         <Text style={styles.optionText}>
                           担当: {labels[value.assignee]} ›
                         </Text>
-                      </Pressable>
+                      </Option>
                     )}
-                    <Pressable
-                      accessibilityRole="button"
-                      style={styles.option}
+                    <Option
+                      locked={locked}
                       onPress={() =>
                         change(slot.slot, {
                           period: cycle(
@@ -413,10 +465,9 @@ function WidgetSettings() {
                       <Text style={styles.optionText}>
                         期間: {labels[value.period]} ›
                       </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      style={styles.option}
+                    </Option>
+                    <Option
+                      locked={locked}
                       onPress={() =>
                         change(slot.slot, {
                           priority: cycle(priorities, value.priority),
@@ -430,11 +481,10 @@ function WidgetSettings() {
                           : PRIORITY_LABELS[value.priority]}{" "}
                         ›
                       </Text>
-                    </Pressable>
+                    </Option>
                     {value.kind !== "calendar" && (
-                      <Pressable
-                        accessibilityRole="button"
-                        style={styles.option}
+                      <Option
+                        locked={locked}
                         onPress={() =>
                           change(slot.slot, { sort: cycle(sorts, value.sort) })
                         }
@@ -442,14 +492,14 @@ function WidgetSettings() {
                         <Text style={styles.optionText}>
                           並び順: {labels[value.sort]} ›
                         </Text>
-                      </Pressable>
+                      </Option>
                     )}
                   </>
                 )}
                 <Pressable
                   accessibilityRole="button"
-                  disabled={!workspace.editable || busy}
-                  style={styles.save}
+                  disabled={!workspace.editable || busy || locked}
+                  style={[styles.save, locked && styles.disabled]}
                   onPress={() => void save(slot.slot)}
                 >
                   <Text style={styles.saveText}>保存して反映</Text>
@@ -457,8 +507,10 @@ function WidgetSettings() {
                 {Platform.OS === "android" && (
                   <Pressable
                     accessibilityRole="button"
-                    disabled={!workspace.editable || busy || accessRevoked}
-                    style={styles.addWidget}
+                    disabled={
+                      !workspace.editable || busy || accessRevoked || locked
+                    }
+                    style={[styles.addWidget, locked && styles.disabled]}
                     onPress={() => void save(slot.slot, true)}
                   >
                     <Text style={styles.addWidgetText}>
@@ -537,4 +589,6 @@ const createStyles = (colors: AppColors) =>
     },
     addWidgetText: { color: colors.primary, fontWeight: "700" },
     error: { color: colors.destructive, padding: 12 },
+    locked: { color: colors.foreground, fontWeight: "700", lineHeight: 21 },
+    disabled: { opacity: 0.45 },
   });

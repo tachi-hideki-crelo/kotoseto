@@ -6,6 +6,7 @@ import {
 } from "@taskroom/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { Button, Field } from "./common";
 export default function GoogleCalendarSettings({
   snapshot,
@@ -21,6 +22,7 @@ export default function GoogleCalendarSettings({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState<string | null>(null);
   const [resetReady, setResetReady] = useState(false);
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   const mounted = useRef(true),
     lock = useRef(false);
   const projectsRef = useRef(snapshot.projects);
@@ -73,7 +75,10 @@ export default function GoogleCalendarSettings({
     try {
       await action();
     } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
+      if (mounted.current) {
+        setError(errorMessage(cause));
+        reveal(cause);
+      }
     } finally {
       lock.current = false;
       if (mounted.current) setBusy(false);
@@ -136,12 +141,15 @@ export default function GoogleCalendarSettings({
       </div>
     );
   const locked = disabled || busy || !status.available;
+  // An older server does not send planAllowed.
+  const planBlocked = status.planAllowed === false;
   return (
     <div className="stack-form calendar-settings">
       <h3>Googleカレンダー連携</h3>
       <p className="form-hint">
         コトセト専用カレンダーに、選んだ期限付きタスクを予定として自動反映します。Google側での編集はコトセトには反映されません。
       </p>
+      {planBlocked && <p>Googleカレンダー連携は、プラスで使えます</p>}
       {!status.available && (
         <p className="form-error" role="alert">
           Googleカレンダー連携の接続設定が必要です。
@@ -160,7 +168,9 @@ export default function GoogleCalendarSettings({
         <input
           type="checkbox"
           checked={form.enabled}
-          disabled={locked || (!status.authorized && !form.enabled)}
+          disabled={
+            locked || (!form.enabled && (!status.authorized || planBlocked))
+          }
           onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
         />
         自動同期をONにする
@@ -216,7 +226,7 @@ export default function GoogleCalendarSettings({
         className="primary-button"
         disabled={
           locked ||
-          (form.enabled && !status.authorized) ||
+          (form.enabled && (!status.authorized || planBlocked)) ||
           (form.enabled &&
             form.taskScope === "projects" &&
             !form.projectIds.length)
@@ -235,7 +245,7 @@ export default function GoogleCalendarSettings({
         設定を保存
       </Button>
       <Button
-        disabled={locked || !status.enabled || status.syncing}
+        disabled={locked || planBlocked || !status.enabled || status.syncing}
         onClick={() =>
           void run(async () => {
             await api.googleCalendar.sync({});
@@ -256,7 +266,7 @@ export default function GoogleCalendarSettings({
                   既存の専用カレンダーが確認できないと、新しいカレンダーが追加される場合があります。作成をやり直しますか？
                 </p>
                 <Button
-                  disabled={locked}
+                  disabled={locked || planBlocked}
                   onClick={() =>
                     void run(async () => {
                       const next = await api.googleCalendar.restartCreation({
@@ -277,7 +287,10 @@ export default function GoogleCalendarSettings({
                 </Button>
               </>
             ) : (
-              <Button disabled={locked} onClick={() => setResetReady(true)}>
+              <Button
+                disabled={locked || planBlocked}
+                onClick={() => setResetReady(true)}
+              >
                 専用カレンダーの作成をやり直す
               </Button>
             )}
@@ -298,7 +311,7 @@ export default function GoogleCalendarSettings({
       )}
       {message && (
         <>
-          <p className="form-error" role="alert">
+          <p ref={errorRef} className="form-error" role="alert">
             {message}
           </p>
           <Button disabled={busy} onClick={() => void load(true)}>

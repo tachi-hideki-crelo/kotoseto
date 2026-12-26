@@ -25,6 +25,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { useSingleTapSubmit } from "../lib/use-single-tap-submit";
 import { useOperation } from "../lib/workspace";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
@@ -135,6 +136,7 @@ export default function TaskDialog({
   );
   const [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
+    [errorRef, reveal] = useRevealPlanLimit<HTMLDivElement>(),
     [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -463,6 +465,7 @@ export default function TaskDialog({
       onClose();
     } catch (err) {
       setError(errorMessage(err));
+      reveal(err);
       await onSaved();
     } finally {
       setBusy(false);
@@ -944,7 +947,7 @@ export default function TaskDialog({
           </p>
         )}
         {error && (
-          <div role="alert" className="form-error">
+          <div ref={errorRef} role="alert" className="form-error">
             {error}
             {task && (
               <button

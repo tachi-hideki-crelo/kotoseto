@@ -66,6 +66,7 @@ import {
   readNote,
   updateNote,
 } from "../notes";
+import { planStatus } from "../plan";
 import { readProfile, saveProfile } from "../profile";
 import {
   acceptInvitation,
@@ -413,6 +414,13 @@ export const appRouter = {
   storage: {
     usage: p.handler(({ context }) =>
       runService("storage.usage", context, () => storageUsage(context)),
+    ),
+  },
+  plan: {
+    status: p.handler(({ context }) =>
+      runService("plan.status", context, () =>
+        planStatus(context, storageUsage),
+      ),
     ),
   },
   snapshot: p

@@ -342,6 +342,7 @@ export const PERSONAL_TABLES = [
   "google_calendar_events",
   "google_calendar_connections",
   "storage_limits",
+  "subscriptions",
   "workspace_members",
   "session",
   "account",

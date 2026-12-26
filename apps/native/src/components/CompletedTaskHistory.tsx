@@ -1,4 +1,4 @@
-import type { Snapshot, Task } from "@taskroom/shared";
+import { retentionNotice, type Snapshot, type Task } from "@taskroom/shared";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -154,9 +154,7 @@ export function CompletedTaskHistory({
       ListHeaderComponent={
         <View style={styles.header}>
           <Text style={styles.title}>過去のタスク</Text>
-          <Text style={styles.notice}>
-            タスク保存期間は完了から1年間です。1年を過ぎたタスクは、古い順にチーム全員の共有データから削除されます。
-          </Text>
+          <Text style={styles.notice}>{retentionNotice(snapshot.plan)}</Text>
           <Text style={styles.hint}>50件ずつ表示</Text>
           <TextInput
             accessibilityLabel="完了履歴を検索"

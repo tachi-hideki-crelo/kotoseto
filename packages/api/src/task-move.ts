@@ -1,9 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import { formatStorageBytes } from "@taskroom/shared";
-import type { Context } from "./context";
+import type { Context, Env } from "./context";
 import { sql } from "./services";
 import {
   hostLimitSql,
+  hostStorageError,
   hostUsageCutoff,
   hostUsageSql,
   storageTotalLimit,
@@ -133,6 +134,8 @@ async function moveBlocked(ctx: Context, to: string, size: number) {
     });
   if (block.reason === "total_limit")
     console.error(JSON.stringify({ event: "storage_total_limit" }));
+  if (block.reason === "host_limit")
+    return hostStorageError(ctx.env, block, message);
   return new ORPCError("FORBIDDEN", { message });
 }
 
@@ -184,9 +187,14 @@ export async function discardCopies(ctx: Context, plan: AttachmentMovePlan) {
 }
 
 // Bytes changing project only count against the new host when the host differs.
-export function movedBytesGuard(from: string, to: string, bytes: number) {
+export function movedBytesGuard(
+  env: Env,
+  from: string,
+  to: string,
+  bytes: number,
+) {
   return {
-    query: `(${hostOf} IS NOT NULL AND (${hostOf}=${hostOf} OR ${hostUsageSql(hostOf)}+?<=${hostLimitSql(hostOf)}))`,
+    query: `(${hostOf} IS NOT NULL AND (${hostOf}=${hostOf} OR ${hostUsageSql(hostOf)}+?<=${hostLimitSql(env, hostOf)}))`,
     values: [to, to, from, to, hostUsageCutoff(), bytes, to] as unknown[],
   };
 }
@@ -203,7 +211,7 @@ async function fitsDestination(
   return Boolean(
     await sql(
       ctx,
-      `SELECT 1 WHERE ${hostOf} IS NOT NULL AND ${hostUsageSql(hostOf)}+(CASE WHEN ${hostOf}=${hostOf} THEN 0 ELSE ? END)+?<=${hostLimitSql(hostOf)}`,
+      `SELECT 1 WHERE ${hostOf} IS NOT NULL AND ${hostUsageSql(hostOf)}+(CASE WHEN ${hostOf}=${hostOf} THEN 0 ELSE ? END)+?<=${hostLimitSql(ctx.env, hostOf)}`,
       to,
       to,
       hostUsageCutoff(),
@@ -227,7 +235,7 @@ async function copyAttachment(
   const key = `projects/${to}/${id}`;
   const reservation = await sql(
     ctx,
-    `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE ${hostOf} IS NOT NULL AND ${hostUsageSql(hostOf)}+?<=${hostLimitSql(hostOf)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)`,
+    `INSERT INTO attachments(id,project_id,uploader_id,name,mime,size,object_key,hash,ready,created_at) SELECT ?,?,?,?,?,?,?,?,0,? WHERE ${hostOf} IS NOT NULL AND ${hostUsageSql(hostOf)}+?<=${hostLimitSql(ctx.env, hostOf)} AND ${totalUsageSql}+?<=? AND EXISTS(SELECT 1 FROM project_members WHERE project_id=? AND user_id=?)`,
     id,
     to,
     file.uploaderId,
@@ -303,6 +311,7 @@ export function moveStatements(
 // The move commits only while its copies still wait in the new project and,
 // when files change host, while the new host still has room for them.
 export function moveGuard(
+  env: Env,
   taskId: string,
   from: string,
   to: string,
@@ -310,7 +319,7 @@ export function moveGuard(
 ) {
   const bytes =
     plan.movedBytes > 0
-      ? movedBytesGuard(from, to, plan.movedBytes)
+      ? movedBytesGuard(env, from, to, plan.movedBytes)
       : { query: "1", values: [] as unknown[] };
   return {
     query: ` AND ${bytes.query}${plan.moved

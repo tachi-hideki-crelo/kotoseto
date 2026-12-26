@@ -6,7 +6,9 @@ import {
   type FriendCandidate,
   filterTasks,
   isTaskVisible,
+  MAX_VIEWS,
   type Message,
+  planLimitErrorData,
   type Snapshot,
   STATUS_LABELS,
   type Status,
@@ -15,6 +17,7 @@ import {
   type TaskFields,
   type ViewConfig,
   viewForScope,
+  viewLimit,
   viewSelections,
 } from "@taskroom/shared";
 import {
@@ -57,6 +60,7 @@ import CompletedTaskHistory from "./components/CompletedTaskHistory";
 import {
   Avatar,
   Button,
+  frontModal,
   Modal,
   ProjectDot,
   WorkspaceSprout,
@@ -64,6 +68,7 @@ import {
 import { FriendPrompt } from "./components/FriendPrompt";
 import { FriendsDialog, InvitationNotice } from "./components/FriendsDialog";
 import Notes from "./components/Notes";
+import PlanLimitPrompt, { type PlanPrompt } from "./components/PlanLimitPrompt";
 import ProfileSettings from "./components/ProfileSettings";
 import ProjectDialog from "./components/ProjectDialog";
 import RecurringTaskManager from "./components/RecurringTaskManager";
@@ -83,6 +88,7 @@ import { api, errorMessage, unauthorized } from "./lib/api";
 import { clearCache } from "./lib/cache";
 import type { LayoutUpdate } from "./lib/layout-writes";
 import { setLoginScreenVisible } from "./lib/login-screen";
+import { onPlanLimit } from "./lib/plan-limit";
 import { useLayoutEditor } from "./lib/use-layout-editor";
 import {
   forgetGuideRequest,
@@ -187,11 +193,29 @@ export default function App() {
     [profileOpen, setProfileOpen] = useState(false),
     [profileFromSettings, setProfileFromSettings] = useState(false),
     [recurringOpen, setRecurringOpen] = useState(false);
+  // Counts up each time a limit prompt opens the plan screen, so settings that
+  // are already open move there too. 0: settings open at their index.
+  const [planRequest, setPlanRequest] = useState(0);
+  const [planPrompt, setPlanPrompt] = useState<PlanPrompt | null>(null);
+  useEffect(
+    () =>
+      onPlanLimit(({ upgrade, reason }) => {
+        if (reason || upgrade !== "none") showPlanPrompt(upgrade, reason);
+      }),
+    [],
+  );
   const [friendsOpen, setFriendsOpen] = useState(false),
     [friendPrompt, setFriendPrompt] = useState<{
       userId: string;
       candidate: FriendCandidate;
     } | null>(null);
+  function showPlanPrompt(upgrade: PlanPrompt["upgrade"], reason?: string) {
+    setPlanPrompt({
+      upgrade,
+      reason,
+      container: frontModal() ?? document.body,
+    });
+  }
   const friendsAccount = useRef(snapshot?.user.id);
   useEffect(() => {
     if (friendsAccount.current !== snapshot?.user.id) {
@@ -215,12 +239,16 @@ export default function App() {
     if (token) sessionStorage.setItem("taskroom-invite", token);
     return token;
   });
+  // Why a plan limit refused the invitation, shown in its dialog.
+  const [invitationRefusal, setInvitationRefusal] = useState("");
+  const invitationBody = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onHashChange = () => {
       if (!location.hash.startsWith("#invite=")) return;
       const token = location.hash.slice(8);
       if (!token) return;
       sessionStorage.setItem("taskroom-invite", token);
+      setInvitationRefusal("");
       setInvitation(token);
     };
     window.addEventListener("hashchange", onHashChange);
@@ -526,10 +554,14 @@ export default function App() {
       throw new Error("オンラインで設定を変更してください");
     await layoutEditor.save(layout);
   }
+  function closeSettings() {
+    setSettingsOpen(false);
+    setPlanRequest(0);
+  }
   function openProfile(fromSettings = false) {
     setProfileFromSettings(fromSettings);
     setProfileOpen(true);
-    setSettingsOpen(false);
+    closeSettings();
     setSidebarOpen(false);
   }
   function signOutRequest() {
@@ -1002,6 +1034,7 @@ export default function App() {
                 summaryError={summaryQuery.isError && readable}
                 onRetrySummary={() => void summaryQuery.refetch()}
                 cards={snapshot.layout.summaryCards}
+                plan={snapshot.plan}
                 disabled={disabled || !snapshot.workspace}
                 onSelect={setSummaryCard}
                 onSave={(summaryCards) =>
@@ -1169,10 +1202,19 @@ export default function App() {
                       type="button"
                       className="toolbar-button add-view-button"
                       aria-expanded={addMenu}
-                      onClick={() => setAddMenu(!addMenu)}
+                      onClick={() => {
+                        if (
+                          !addMenu &&
+                          snapshot.plan === "free" &&
+                          snapshot.layout.views.length >=
+                            viewLimit(snapshot.plan)
+                        )
+                          showPlanPrompt("self");
+                        else setAddMenu(!addMenu);
+                      }}
                       disabled={
                         disabled ||
-                        snapshot.layout.views.length >= 12 ||
+                        snapshot.layout.views.length >= MAX_VIEWS ||
                         !snapshot.workspace
                       }
                     >
@@ -1565,7 +1607,8 @@ export default function App() {
                       openTaskId(n.taskId);
                     } else {
                       selectProject(n.projectId);
-                      if (n.kind !== "host") setTab("chat");
+                      if (n.kind !== "host" && n.kind !== "retention")
+                        setTab("chat");
                       if (n.messageId)
                         setChatMessageTarget({
                           projectId: n.projectId,
@@ -1592,7 +1635,9 @@ export default function App() {
                             ? "タスクの完了"
                             : n.kind === "host"
                               ? "ホストの引き継ぎ"
-                              : "メンション"}
+                              : n.kind === "retention"
+                                ? "保存期間のお知らせ"
+                                : "メンション"}
                     </small>
                     <strong>{n.title}</strong>
                     <time>
@@ -1614,30 +1659,42 @@ export default function App() {
       )}
       {settingsOpen && (
         <SettingsDialog
+          key={planRequest}
           snapshot={snapshot}
           disabled={disabled}
-          onClose={() => setSettingsOpen(false)}
+          initialSection={planRequest ? "plan" : undefined}
+          onClose={closeSettings}
           onProfile={() => openProfile(true)}
           onRecurring={() => {
-            setSettingsOpen(false);
+            closeSettings();
             setRecurringOpen(true);
           }}
           onFriends={() => {
-            setSettingsOpen(false);
+            closeSettings();
             setFriendsOpen(true);
           }}
           onAccountDeletion={() => {
-            setSettingsOpen(false);
+            closeSettings();
             setAccountDeletionOpen(true);
           }}
           onWelcomeGuide={() => {
-            setSettingsOpen(false);
+            closeSettings();
             setWelcomeOpen(true);
           }}
           onTheme={(theme) => saveLayout((layout) => ({ ...layout, theme }))}
           onCompletedVisibility={(completedTaskVisibility) =>
             saveLayout((layout) => ({ ...layout, completedTaskVisibility }))
           }
+        />
+      )}
+      {planPrompt && (
+        <PlanLimitPrompt
+          prompt={planPrompt}
+          onOpenPlan={() => {
+            setPlanRequest((count) => count + 1);
+            setSettingsOpen(true);
+          }}
+          onClose={() => setPlanPrompt(null)}
         />
       )}
       {accountDeletionOpen && (
@@ -1720,11 +1777,12 @@ export default function App() {
           title="プロジェクトへの招待"
           onClose={() => {
             setInvitation("");
+            setInvitationRefusal("");
             sessionStorage.removeItem("taskroom-invite");
             history.replaceState(null, "", location.pathname + location.search);
           }}
         >
-          <div className="modal-body stack-form">
+          <div ref={invitationBody} className="modal-body stack-form">
             <Users size={30} />
             <p>
               {snapshot.user.email} で、招待されたプロジェクトに参加します。
@@ -1734,6 +1792,7 @@ export default function App() {
               disabled={busy || disabled}
               onClick={() => {
                 setBusy(true);
+                setInvitationRefusal("");
                 void api.invitations
                   .accept({
                     token: invitation,
@@ -1759,13 +1818,23 @@ export default function App() {
                     selectProject(result.projectId);
                     toast.success("プロジェクトに参加しました");
                   })
-                  .catch((err) => toast.error(errorMessage(err)))
+                  .catch((err) => {
+                    // The app's toasts are behind the dialog while it is open.
+                    if (planLimitErrorData(err) && invitationBody.current)
+                      setInvitationRefusal(errorMessage(err));
+                    else toast.error(errorMessage(err));
+                  })
                   .finally(() => setBusy(false));
               }}
             >
               プロジェクトに参加
               <ArrowRight size={15} />
             </Button>
+            {invitationRefusal && (
+              <p className="form-error" role="alert">
+                {invitationRefusal}
+              </p>
+            )}
           </div>
         </Modal>
       )}

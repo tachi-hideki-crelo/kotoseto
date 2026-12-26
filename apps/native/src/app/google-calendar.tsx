@@ -139,6 +139,10 @@ function CalendarForm({
       </View>
     );
   const locked = disabled || busy || !status.available;
+  // An older server does not send planAllowed.
+  const planBlocked = status.planAllowed === false;
+  const enableBlocked =
+    locked || (!form.enabled && (!status.authorized || planBlocked));
   const button = (label: string, action: () => void, blocked = locked) => (
     <Pressable
       accessibilityRole="button"
@@ -155,6 +159,11 @@ function CalendarForm({
       <Text style={styles.hint}>
         コトセト専用カレンダーに、選んだ期限付きタスクを予定として自動反映します。Google側での編集はコトセトには反映されません。
       </Text>
+      {planBlocked && (
+        <Text style={styles.text}>
+          Googleカレンダー連携は、今のプランでは使えません
+        </Text>
+      )}
       {!status.available && (
         <Text accessibilityRole="alert" style={styles.error}>
           Googleカレンダー連携の接続設定が必要です。
@@ -195,10 +204,10 @@ function CalendarForm({
         accessibilityLabel="自動同期をONにする"
         accessibilityState={{
           checked: form.enabled,
-          disabled: locked || (!status.authorized && !form.enabled),
+          disabled: enableBlocked,
         }}
-        disabled={locked || (!status.authorized && !form.enabled)}
-        style={styles.option}
+        disabled={enableBlocked}
+        style={[styles.option, planBlocked && enableBlocked && styles.disabled]}
         onPress={() => setForm({ ...form, enabled: !form.enabled })}
       >
         <Text style={styles.text}>
@@ -283,7 +292,7 @@ function CalendarForm({
             }
           }),
         locked ||
-          (form.enabled && !status.authorized) ||
+          (form.enabled && (!status.authorized || planBlocked)) ||
           (form.enabled &&
             form.taskScope === "projects" &&
             !form.projectIds.length),
@@ -297,7 +306,7 @@ function CalendarForm({
               setNotice("同期を受け付けました。順次反映します。");
             await load();
           }),
-        locked || !status.enabled || status.syncing,
+        locked || planBlocked || !status.enabled || status.syncing,
       )}
       {(status.creationUncertain || status.calendarMissing) &&
         !status.syncing && (
@@ -320,12 +329,15 @@ function CalendarForm({
                         setResetReady(false);
                       }
                     }),
+                  locked || planBlocked,
                 )}
                 {button("キャンセル", () => setResetReady(false), busy)}
               </>
             ) : (
-              button("専用カレンダーの作成をやり直す", () =>
-                setResetReady(true),
+              button(
+                "専用カレンダーの作成をやり直す",
+                () => setResetReady(true),
+                locked || planBlocked,
               )
             )}
           </View>

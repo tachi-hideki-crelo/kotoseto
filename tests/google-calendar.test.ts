@@ -22,6 +22,8 @@ import type { Context, Env } from "../packages/api/src/context";
 import {
   calendarStatus,
   dispatchCalendarUser,
+  dispatchDueCalendars,
+  queueCalendarProject,
   requestCalendarSync,
   restartCalendarCreation,
   saveCalendarSettings,
@@ -444,6 +446,7 @@ beforeEach(async () => {
   calendars.clear();
   calls.length = 0;
   await db.batch([
+    db.prepare("DELETE FROM subscriptions"),
     db.prepare("DELETE FROM google_calendar_events"),
     db.prepare("DELETE FROM google_calendar_connections"),
     db.prepare("DELETE FROM account"),
@@ -1279,5 +1282,132 @@ describe("per-user Google calendar integration", () => {
       taskScope: "assigned",
       enabled: false,
     });
+  });
+});
+
+describe("Google calendar limited by plan", () => {
+  // Users whose sync the server asked to start.
+  let dispatched: string[] = [];
+  const limitedEnv = () =>
+    ({
+      ...env,
+      PLAN_LIMITS_ENABLED: "true",
+      SYNC: {
+        idFromName: (name: string) => name,
+        get: (name: string) => ({
+          fetch: async () => {
+            dispatched.push(name);
+            return new Response("ok");
+          },
+        }),
+      },
+    }) as unknown as Env;
+  const background: Promise<unknown>[] = [];
+  const limited = (): Context => ({
+    ...context(),
+    env: limitedEnv(),
+    waitUntil: (promise) => background.push(promise),
+  });
+  const plus = (user = "demo-owner") =>
+    db
+      .prepare(
+        "INSERT INTO subscriptions(user_id,source,active,expires_at,updated_at) VALUES(?,'manual',1,NULL,?)",
+      )
+      .bind(user, new Date().toISOString())
+      .run();
+  const free = () =>
+    db.prepare("DELETE FROM subscriptions WHERE user_id='demo-owner'").run();
+  const enable = (version: number, enabled = true) =>
+    saveCalendarSettings(limited(), {
+      enabled,
+      taskScope: "assigned",
+      projectIds: [],
+      version,
+    });
+  const refused = {
+    code: "FORBIDDEN",
+    message: "Googleカレンダー連携は、今のプランでは使えません",
+    data: { planLimit: "calendar", upgrade: "self" },
+  };
+  // Settles the background dispatches, then every periodic and project one.
+  const triggerAll = async () => {
+    await Promise.all(background.splice(0));
+    dispatched = [];
+    calls.length = 0;
+    await db
+      .prepare("UPDATE google_calendar_connections SET next_sync_at=0")
+      .run();
+    await dispatchDueCalendars(limitedEnv());
+    queueCalendarProject(limited(), "project-web");
+    await Promise.all(background.splice(0));
+    await syncCalendarUser(limitedEnv(), "demo-owner");
+  };
+  beforeEach(async () => {
+    dispatched = [];
+    background.length = 0;
+    // Someone else's Plus must never count: an unqualified user_id in the SQL
+    // would match this row.
+    await plus("demo-member");
+  });
+
+  it("フリーは有効にできないが、無効にはできる", async () => {
+    await expect(enable(0)).rejects.toMatchObject(refused);
+    expect(await connection()).toBeNull();
+    await plus();
+    await enable(0);
+    await free();
+    await expect(enable(1)).rejects.toMatchObject(refused);
+    expect(await connection()).toMatchObject({ enabled: 1, version: 1 });
+    expect(await enable(1, false)).toMatchObject({
+      enabled: false,
+      planAllowed: false,
+    });
+  });
+
+  it("フリーは手動の同期も作り直しもできず、行は変わらない", async () => {
+    await plus();
+    await enable(0);
+    await free();
+    await db
+      .prepare(
+        "UPDATE google_calendar_connections SET creation_pending=1,next_sync_at=9999999999999,failure_count=3",
+      )
+      .run();
+    const before = await connection();
+    await expect(requestCalendarSync(limited())).rejects.toMatchObject(refused);
+    await expect(restartCalendarCreation(limited(), 1)).rejects.toMatchObject(
+      refused,
+    );
+    expect(await connection()).toEqual(before);
+  });
+
+  it("フリーの間は定期の同期も更新からの同期も Google を呼ばず、プラスに戻るとそのまま同期する", async () => {
+    await plus();
+    await task();
+    await enable(0);
+    await syncCalendarUser(limitedEnv(), "demo-owner");
+    expect(events()).toHaveLength(1);
+    await free();
+    await db
+      .prepare(
+        "UPDATE tasks SET title='変更した内容',version=version+1 WHERE id='calendar-task'",
+      )
+      .run();
+    await triggerAll();
+    expect(dispatched).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(events()).toMatchObject([{ summary: "calendar-task" }]);
+    expect(await connection()).toMatchObject({ enabled: 1, version: 1 });
+    await plus();
+    await triggerAll();
+    expect(dispatched).toEqual(["calendar:demo-owner", "calendar:demo-owner"]);
+    expect(events()).toMatchObject([{ summary: "変更した内容" }]);
+  });
+
+  it("status の planAllowed はプランに従い、切っている間は true", async () => {
+    expect((await calendarStatus(limited())).planAllowed).toBe(false);
+    expect((await calendarStatus(context())).planAllowed).toBe(true);
+    await plus();
+    expect((await calendarStatus(limited())).planAllowed).toBe(true);
   });
 });

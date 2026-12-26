@@ -19,8 +19,10 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import {
-  COMPLETED_TASK_RETENTION_DESCRIPTION,
   DEFAULT_SUMMARY_CARDS,
+  type Plan,
+  planLimitErrorData,
+  retentionDescription,
   SUMMARY_CARD_IDS,
   type SummaryCard,
   summarizeTasks,
@@ -40,12 +42,14 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { Button, Modal } from "./common";
 
 export const SUMMARY_CARDS = {
   all: {
     label: "すべてのタスク",
-    description: `完了したものを含むタスクの総数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
+    description: "完了したものを含むタスクの総数。",
     icon: List,
   },
   today: {
@@ -66,7 +70,7 @@ export const SUMMARY_CARDS = {
   },
   completed: {
     label: "完了したタスク",
-    description: `完了したタスクの数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
+    description: "完了したタスクの数。",
     icon: CircleCheck,
   },
   progress: {
@@ -89,12 +93,24 @@ export const SUMMARY_CARDS = {
   { label: string; description: string; icon: typeof List }
 >;
 
+// Cards that count completed tasks also say how long those are kept.
+export function summaryCardDescription(
+  card: SummaryCard,
+  plan: Plan | undefined,
+): string {
+  const { description } = SUMMARY_CARDS[card];
+  return card === "all" || card === "completed"
+    ? `${description}${retentionDescription(plan)}`
+    : description;
+}
+
 export default function TaskOverview({
   tasks,
   serverSummary,
   summaryError = false,
   onRetrySummary,
   cards = DEFAULT_SUMMARY_CARDS,
+  plan,
   disabled,
   onSave,
   onSelect,
@@ -104,6 +120,7 @@ export default function TaskOverview({
   summaryError?: boolean;
   onRetrySummary?: () => void;
   cards?: SummaryCard[];
+  plan: Plan | undefined;
   disabled: boolean;
   onSave: (cards: SummaryCard[]) => Promise<void>;
   onSelect: (card: SummaryCard) => void;
@@ -254,6 +271,7 @@ export default function TaskOverview({
       {settingsOpen && (
         <SummaryCardsDialog
           cards={cards}
+          plan={plan}
           disabled={disabled}
           onSave={onSave}
           onClose={() => setSettingsOpen(false)}
@@ -330,11 +348,13 @@ function SummaryCardContent({
 
 function SummaryCardsDialog({
   cards,
+  plan,
   disabled,
   onSave,
   onClose,
 }: {
   cards: SummaryCard[];
+  plan: Plan | undefined;
   disabled: boolean;
   onSave: (cards: SummaryCard[]) => Promise<void>;
   onClose: () => void;
@@ -342,6 +362,7 @@ function SummaryCardsDialog({
   const [selected, setSelected] = useState(cards);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   return (
     <Modal title="表示するカード" onClose={onClose}>
       <form
@@ -353,11 +374,14 @@ function SummaryCardsDialog({
           setError("");
           void onSave(selected)
             .then(onClose)
-            .catch(() =>
+            .catch((cause) => {
               setError(
-                "保存できませんでした。選択は保持されています。接続を確認して、もう一度保存してください。",
-              ),
-            )
+                planLimitErrorData(cause)
+                  ? errorMessage(cause)
+                  : "保存できませんでした。選択は保持されています。接続を確認して、もう一度保存してください。",
+              );
+              reveal(cause);
+            })
             .finally(() => setBusy(false));
         }}
       >
@@ -367,7 +391,7 @@ function SummaryCardsDialog({
         <fieldset className="summary-choices" disabled={busy || disabled}>
           <legend className="sr-only">表示する項目</legend>
           {SUMMARY_CARD_IDS.map((id) => {
-            const { label, description, icon: Icon } = SUMMARY_CARDS[id];
+            const { label, icon: Icon } = SUMMARY_CARDS[id];
             return (
               <label
                 className={`summary-choice ${selected.includes(id) ? "selected" : ""}`}
@@ -391,14 +415,14 @@ function SummaryCardsDialog({
                 </span>
                 <span>
                   <strong>{label}</strong>
-                  <small>{description}</small>
+                  <small>{summaryCardDescription(id, plan)}</small>
                 </span>
               </label>
             );
           })}
         </fieldset>
         {error && (
-          <p className="form-error" role="alert">
+          <p ref={errorRef} className="form-error" role="alert">
             {error}
           </p>
         )}

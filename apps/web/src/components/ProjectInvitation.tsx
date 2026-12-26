@@ -4,6 +4,7 @@ import { Copy, Mail, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
+import { useRevealPlanLimit } from "../lib/plan-limit";
 import { useOperation } from "../lib/workspace";
 import { Button, Field } from "./common";
 import { FriendPrompt } from "./FriendPrompt";
@@ -31,6 +32,7 @@ export function ProjectInvitation({
     [friendId, setFriendId] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
+  const [errorRef, reveal] = useRevealPlanLimit<HTMLParagraphElement>();
   const [selectedFriend, setSelectedFriend] = useState<Friend | null>(null);
   const [result, setResult] = useState<Awaited<
       ReturnType<typeof api.invitations.create>
@@ -94,6 +96,7 @@ export function ProjectInvitation({
       if (!created.friendCandidate.isFriend) setPrompt(created.friendCandidate);
     } catch (cause) {
       setError(errorMessage(cause));
+      reveal(cause);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -237,7 +240,7 @@ export function ProjectInvitation({
         </div>
       )}
       {error && (
-        <p className="form-error" role="alert">
+        <p ref={errorRef} className="form-error" role="alert">
           {error}
         </p>
       )}

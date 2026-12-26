@@ -1,5 +1,6 @@
 import {
-  COMPLETED_TASK_RETENTION_DESCRIPTION,
+  type Plan,
+  retentionDescription,
   type SummaryCard,
   type Task,
   type ViewConfig,
@@ -28,9 +29,9 @@ export const SUMMARY_LABELS: Record<SummaryCard, string> = {
   todo: "未着手",
   in_progress: "進行中",
 };
-export const SUMMARY_DESCRIPTIONS: Record<SummaryCard, string> = {
-  all: `完了したものを含むタスクの総数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
-  completed: `完了したタスクの数。${COMPLETED_TASK_RETENTION_DESCRIPTION}`,
+const SUMMARY_DESCRIPTIONS: Record<SummaryCard, string> = {
+  all: "完了したものを含むタスクの総数。",
+  completed: "完了したタスクの数。",
   today: "今日が期限の未完了タスク",
   upcoming: "明日〜3日後が期限の未完了タスク。今日が期限のものは含みません。",
   overdue: "期限が過ぎている未完了タスク",
@@ -38,6 +39,16 @@ export const SUMMARY_DESCRIPTIONS: Record<SummaryCard, string> = {
   in_progress: "ステータスが進行中のタスク",
   progress: "タスク全体に対する完了したタスクの割合",
 };
+// Cards that count completed tasks also say how long those are kept.
+export function summaryDescription(
+  card: SummaryCard,
+  plan: Plan | undefined,
+): string {
+  const description = SUMMARY_DESCRIPTIONS[card];
+  return card === "all" || card === "completed"
+    ? `${description}${retentionDescription(plan)}`
+    : description;
+}
 type Cursor = { updatedAt: string; id: string };
 export function TaskCollectionSheet({
   card,
@@ -130,7 +141,11 @@ export function TaskCollectionSheet({
   return (
     <ModalSheet visible title={title} onClose={onClose}>
       <ScrollView contentContainerStyle={styles.body}>
-        {card && <Text style={styles.note}>{SUMMARY_DESCRIPTIONS[card]}</Text>}
+        {card && (
+          <Text style={styles.note}>
+            {summaryDescription(card, workspace.data?.plan)}
+          </Text>
+        )}
         {total !== null && <Text style={styles.note}>{total}件</Text>}
         {onAdd && (
           <Pressable
