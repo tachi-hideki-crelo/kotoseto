@@ -1,7 +1,9 @@
 import type { Env } from "@taskroom/api/context";
 import { planLimitsEnabled, planSql } from "@taskroom/api/plan";
+import { deliverEmail, emailReady, reserveMail } from "@taskroom/auth/email";
 import { taskExpirySql } from "@taskroom/db/task-retention";
 import { PLAN_LIMITS, retentionCutoff } from "@taskroom/shared";
+import { APIError } from "better-auth/api";
 
 export const RETENTION_GRACE_DAYS = 30;
 // Members are warned at least 7 days ahead. The daily run drifts by a little, so
@@ -73,4 +75,125 @@ export async function reconcileRetention(env: Env, now: Date): Promise<void> {
       FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.retention_grace_until IS NOT NULL`,
     ).bind(inDays(RETENTION_WARNING_DAYS), now.toISOString()),
   ]);
+}
+
+const MAIL_HOSTS_PER_RUN = 10;
+const MAIL_PROJECT_LINES = 20;
+
+type GracedProject = {
+  id: string;
+  name: string;
+  hostId: string;
+  email: string;
+  until: string;
+  stage: "start" | "soon";
+};
+
+const japanDay = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo",
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+});
+
+// `projects` are one host's, earliest deadline first.
+function retentionMail(env: Env, projects: GracedProject[]): string {
+  const lines = projects.slice(0, MAIL_PROJECT_LINES).map(
+    // A name stays on its line, so it cannot pass for text of the mail.
+    ({ name, until }) =>
+      `・${name.replace(/[\n\v\f\r\u0085\u2028\u2029]+/g, " ")}（${japanDay.format(new Date(until))}から）`,
+  );
+  if (projects.length > MAIL_PROJECT_LINES)
+    lines.push(`ほか ${projects.length - MAIL_PROJECT_LINES} 件`);
+  return `次のプロジェクトで、完了したタスクの保存期間が3年から半年に変わります。
+完了から半年を過ぎたタスクは、書いてある日から削除されます。
+
+${lines.join("\n")}
+
+残しておきたい内容は、その日までに控えてください。
+${env.APP_ORIGIN}`;
+}
+
+async function sendRetentionMails(env: Env, now: Date): Promise<number> {
+  // A host is due when any project has not been mailed at its current stage.
+  // The mail then covers all of that host's projects in a grace period.
+  const { results } = await env.DB.prepare(
+    `WITH graced AS (
+      SELECT p.id,p.name,p.host_id AS hostId,u.email,p.retention_grace_until AS until,p.retention_mail AS mailed,
+        CASE WHEN p.retention_grace_until<=? THEN 'soon' ELSE 'start' END AS stage
+      FROM projects p JOIN user u ON u.id=p.host_id
+      WHERE p.retention_grace_until>? AND u.suspended_at IS NULL AND u.deleted_at IS NULL
+    ), due AS (
+      SELECT hostId,MIN(until) AS first FROM graced WHERE mailed IS NOT stage
+      GROUP BY hostId ORDER BY first,hostId LIMIT ${MAIL_HOSTS_PER_RUN}
+    )
+    SELECT g.id,g.name,g.hostId,g.email,g.until,g.stage
+    FROM due d JOIN graced g ON g.hostId=d.hostId
+    ORDER BY d.first,d.hostId,g.until,g.id`,
+  )
+    .bind(
+      new Date(
+        now.getTime() + RETENTION_WARNING_DAYS * 86_400_000,
+      ).toISOString(),
+      now.toISOString(),
+    )
+    .all<GracedProject>();
+  const hosts = new Map<string, GracedProject[]>();
+  for (const project of results) {
+    const list = hosts.get(project.hostId);
+    if (list) list.push(project);
+    else hosts.set(project.hostId, [project]);
+  }
+  let sent = 0;
+  for (const [hostId, projects] of hosts) {
+    const { email, until } = projects[0];
+    try {
+      await reserveMail(env, email, now.getTime(), "retention", {
+        perRecipient: false,
+      });
+    } catch (cause) {
+      if (!(cause instanceof APIError)) throw cause;
+      console.warn(JSON.stringify({ event: "retention_mail_deferred" }));
+      break;
+    }
+    const stage = projects.some((p) => p.stage === "soon") ? "soon" : "start";
+    try {
+      await deliverEmail(env, {
+        email,
+        id: `retention:${hostId}:${stage}:${until}`,
+        subject: "【コトセト】完了したタスクの保存期間が変わります",
+        text: retentionMail(env, projects),
+      });
+    } catch {
+      console.warn(JSON.stringify({ event: "retention_mail_send_failed" }));
+      continue;
+    }
+    sent++;
+    // A project whose deadline or host changed meanwhile was not told this.
+    await env.DB.batch(
+      projects.map((project) =>
+        env.DB.prepare(
+          "UPDATE projects SET retention_mail=? WHERE id=? AND retention_grace_until=? AND host_id=?",
+        ).bind(project.stage, project.id, project.until, hostId),
+      ),
+    );
+  }
+  return sent;
+}
+
+/**
+ * Mails each host whose projects are in a grace period, once when it starts and
+ * once before it ends. Returns the number of mails sent.
+ */
+export async function mailRetentionNotices(
+  env: Env,
+  now = new Date(),
+): Promise<number> {
+  if (!planLimitsEnabled(env) || !emailReady(env)) return 0;
+  try {
+    return await sendRetentionMails(env, now);
+  } catch {
+    console.error(JSON.stringify({ event: "retention_mail_failed" }));
+    throw new Error("RetentionMailFailed");
+  }
 }

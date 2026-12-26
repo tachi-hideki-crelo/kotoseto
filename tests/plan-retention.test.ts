@@ -8,15 +8,20 @@ import {
   it,
   vi,
 } from "vitest";
-import { cleanupCompletedTasks } from "../apps/server/src/jobs";
+import {
+  cleanupCompletedTasks,
+  maintenanceErrorCode,
+} from "../apps/server/src/jobs";
 import { dispatchPush } from "../apps/server/src/push";
 import {
   expiredTasks,
+  mailRetentionNotices,
   RETENTION_GRACE_DAYS,
   RETENTION_WARNING_DAYS,
   realCompletionSql,
   reconcileRetention,
 } from "../apps/server/src/retention";
+import { reserveMail } from "../packages/auth/src/email";
 import {
   addUsers,
   clearPlus,
@@ -707,5 +712,308 @@ describe("端末への通知", () => {
     expect(await dispatch("2027-07-16T11:30:00.000Z")).toEqual([
       "retention-push",
     ]);
+  });
+});
+
+describe("ホストへのメール", () => {
+  type Sent = { to: string[]; subject: string; text: string; key: string };
+  let sent: Sent[] = [];
+  let respond: (mail: Sent) => Response | Promise<Response>;
+  let logged: unknown[][] = [];
+  const env = (over: Record<string, unknown> = {}) =>
+    ({
+      DB: db,
+      PLAN_LIMITS_ENABLED: "true",
+      AUTH_EMAIL_ENABLED: "true",
+      RESEND_API_KEY: "test-only-resend-key",
+      AUTH_MAIL_FROM: "mail@example.test",
+      APP_ORIGIN: "https://app.example.test",
+      BETTER_AUTH_SECRET: "test-only-secret",
+      ...over,
+    }) as unknown as Env;
+  const mail = (now: Date, value = env()) => mailRetentionNotices(value, now);
+  const grace = (project: string, until: Date) =>
+    plusTier(project, until.toISOString());
+  const stored = async (project: string) =>
+    (await retention(project))?.mail ?? null;
+  const count = async (key: string) =>
+    (
+      await db
+        .prepare(
+          "SELECT COALESCE(SUM(count),0) AS n FROM request_limits WHERE key LIKE ?",
+        )
+        .bind(key)
+        .first<{ n: number }>()
+    )?.n;
+  // Hosts of their own, with one project each, removed after the test.
+  const extra: string[] = [];
+  const addHost = async (until: Date) => {
+    const id = `mail-host-${extra.length}`;
+    extra.push(id);
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO user(id,name,email,email_verified) VALUES(?,?,?,1)",
+        )
+        .bind(id, "ホスト", `${id}@example.test`),
+      db
+        .prepare(
+          "INSERT INTO projects(id,workspace_id,name,description,color,created_at,host_id,retention_tier,retention_grace_until) VALUES(?1,'workspace-main',?1,'','#000000','2027-01-01T00:00:00.000Z',?1,'plus',?2)",
+        )
+        .bind(id, until.toISOString()),
+    ]);
+    return id;
+  };
+  beforeEach(async () => {
+    sent = [];
+    respond = () => Response.json({ id: "sent" });
+    logged = [];
+    for (const level of ["log", "warn", "error"] as const)
+      vi.spyOn(console, level).mockImplementation((...args) => {
+        logged.push(args);
+      });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) !== "https://api.resend.com/emails")
+        throw new Error("Unexpected outbound request");
+      const data = {
+        ...JSON.parse(String(init?.body)),
+        key: new Headers(init?.headers).get("Idempotency-Key"),
+      } as Sent;
+      sent.push(data);
+      return respond(data);
+    });
+    await db.prepare("DELETE FROM request_limits").run();
+    return async () => {
+      for (const id of extra.splice(0))
+        await db.batch([
+          db.prepare("DELETE FROM projects WHERE id=?").bind(id),
+          db.prepare("DELETE FROM user WHERE id=?").bind(id),
+        ]);
+    };
+  });
+
+  it("ホストごとに 1 通にまとめ、猶予中のプロジェクトと日付を並べる", async () => {
+    await grace("project-web", day(30));
+    await grace("project-brand", day(20));
+    await grace("project-team", day(25));
+    await db
+      .prepare("UPDATE projects SET name=? WHERE id='project-team'")
+      .bind("チーム\r\n運営\u2028会")
+      .run();
+    try {
+      expect(await mail(day(0))).toBe(1);
+    } finally {
+      await db
+        .prepare(
+          "UPDATE projects SET name='チーム運営' WHERE id='project-team'",
+        )
+        .run();
+    }
+    expect(sent).toEqual([
+      {
+        from: "コトセト <mail@example.test>",
+        to: ["owner@example.test"],
+        subject: "【コトセト】完了したタスクの保存期間が変わります",
+        // 18:00Z is already the next day in Japan.
+        text: `次のプロジェクトで、完了したタスクの保存期間が3年から半年に変わります。
+完了から半年を過ぎたタスクは、書いてある日から削除されます。
+
+・ブランドデザイン（2027年8月5日から）
+・チーム 運営 会（2027年8月10日から）
+・Webサイト制作（2027年8月15日から）
+
+残しておきたい内容は、その日までに控えてください。
+https://app.example.test`,
+        key: `retention:demo-owner:start:${day(20).toISOString()}`,
+      },
+    ]);
+    for (const project of ["project-web", "project-brand", "project-team"])
+      expect(await stored(project)).toBe("start");
+  });
+
+  it("20 件を超える分は、件数だけを書く", async () => {
+    const host = await addHost(day(10));
+    const ids = Array.from({ length: 21 }, (_, i) => `mail-many-${i + 10}`);
+    for (const id of ids)
+      await db
+        .prepare(
+          "INSERT INTO projects(id,workspace_id,name,description,color,created_at,host_id,retention_tier,retention_grace_until) VALUES(?1,'workspace-main',?1,'','#000000','2027-01-01T00:00:00.000Z',?2,'plus',?3)",
+        )
+        .bind(id, host, day(20).toISOString())
+        .run();
+    try {
+      expect(await mail(day(0))).toBe(1);
+      const lines = sent[0].text.split("\n");
+      expect(lines.filter((line) => line.startsWith("・"))).toHaveLength(20);
+      expect(lines).toContain("ほか 2 件");
+      for (const id of ids) expect(await stored(id)).toBe("start");
+    } finally {
+      await db
+        .prepare("DELETE FROM projects WHERE id LIKE 'mail-many-%'")
+        .run();
+    }
+  });
+
+  it("始まりと 7 日前に 1 通ずつ。毎日動かしても増えない", async () => {
+    await plusTier();
+    for (let n = 0; n <= 30; n++) {
+      await reconcileRetention(env(), day(n));
+      await mail(day(n));
+    }
+    const until = day(30).toISOString();
+    expect(sent.map((m) => m.key)).toEqual([
+      `retention:demo-owner:start:${until}`,
+      `retention:demo-owner:soon:${until}`,
+    ]);
+  });
+
+  it("残りが 8 日半になったら 7 日前の段階にする", async () => {
+    await grace("project-web", day(RETENTION_WARNING_DAYS));
+    await mail(day(0, -1));
+    expect(await stored("project-web")).toBe("start");
+    await mail(day(0));
+    expect(await stored("project-web")).toBe("soon");
+  });
+
+  it("新しく猶予に入ったプロジェクトがあれば、すべてを並べて送り直す", async () => {
+    await grace("project-web", day(5));
+    expect(await mail(day(0))).toBe(1);
+    await grace("project-brand", day(30));
+    expect(await mail(day(1))).toBe(1);
+    expect(sent[1].text).toContain("・Webサイト制作（");
+    expect(sent[1].text).toContain("・ブランドデザイン（");
+    // One project in the last week makes the whole mail 'soon'.
+    expect(sent[1].key).toBe(
+      `retention:demo-owner:soon:${day(5).toISOString()}`,
+    );
+    expect(await stored("project-web")).toBe("soon");
+    expect(await stored("project-brand")).toBe("start");
+  });
+
+  it("送信に失敗したら、次の日にもう一度送る", async () => {
+    await grace("project-web", day(20));
+    await grace("project-private", day(30));
+    respond = (data) =>
+      data.to[0] === "owner@example.test"
+        ? new Response("busy", { status: 500 })
+        : Response.json({ id: "sent" });
+    // The next host is still served.
+    expect(await mail(day(0))).toBe(1);
+    expect(await stored("project-web")).toBeNull();
+    expect(await stored("project-private")).toBe("start");
+    const output = JSON.stringify(logged);
+    expect(output).toContain("retention_mail_send_failed");
+    for (const secret of ["example.test", "Webサイト制作", "立 秀樹"])
+      expect(output).not.toContain(secret);
+    respond = () => Response.json({ id: "sent" });
+    expect(await mail(day(1))).toBe(1);
+    expect(sent.at(-1)?.to).toEqual(["owner@example.test"]);
+    expect(await stored("project-web")).toBe("start");
+  });
+
+  it("送っている間に期限やホストが変わったら、送ったことにしない", async () => {
+    await grace("project-web", day(20));
+    await grace("project-brand", day(20));
+    await grace("project-team", day(20));
+    respond = async () => {
+      await grace("project-web", day(21));
+      await db
+        .prepare(
+          "UPDATE projects SET host_id='demo-member' WHERE id='project-brand'",
+        )
+        .run();
+      return Response.json({ id: "sent" });
+    };
+    try {
+      expect(await mail(day(0))).toBe(1);
+      expect(await stored("project-web")).toBeNull();
+      expect(await stored("project-brand")).toBeNull();
+      expect(await stored("project-team")).toBe("start");
+    } finally {
+      await db
+        .prepare(
+          "UPDATE projects SET host_id='demo-owner' WHERE id='project-brand'",
+        )
+        .run();
+    }
+  });
+
+  it("1 日 10 通を超えた分は、次の日に送る。ログインの確認コードの枠は減らさない", async () => {
+    // Added latest deadline first, so the order cannot come from the ids.
+    for (let i = 0; i < 12; i++) await addHost(day(30 - i));
+    expect(await mail(day(0))).toBe(10);
+    expect(sent.map((m) => m.to[0])).toEqual(
+      Array.from({ length: 10 }, (_, i) => `mail-host-${11 - i}@example.test`),
+    );
+    expect(await count("mail:pool:retention:day:%")).toBe(10);
+    expect(await count("mail:pool:login:%")).toBe(0);
+    expect(await count("mail:service:day:%")).toBe(10);
+    // The same day, the pool is used up.
+    expect(await mail(day(0, 1000))).toBe(0);
+    expect(sent).toHaveLength(10);
+    expect(await mail(day(1))).toBe(2);
+  });
+
+  it("全体の 70 通を超えては送らず、ログインの確認コードは送れる", async () => {
+    await grace("project-web", day(20));
+    const now = day(0);
+    await db
+      .prepare("INSERT INTO request_limits VALUES(?,70,?)")
+      .bind(
+        `mail:service:day:${Math.floor(now.getTime() / DAY)}`,
+        now.getTime() + DAY,
+      )
+      .run();
+    expect(await mail(now)).toBe(0);
+    expect(sent).toEqual([]);
+    expect(await stored("project-web")).toBeNull();
+    await reserveMail(env(), "login@example.test", now.getTime(), "login");
+  });
+
+  it("退会済み・利用停止のホストには送らない", async () => {
+    for (let i = 0; i < 10; i++) {
+      const id = await addHost(day(10));
+      await db
+        .prepare(
+          `UPDATE user SET ${i % 2 ? "deleted_at" : "suspended_at"}=1 WHERE id=?`,
+        )
+        .bind(id)
+        .run();
+    }
+    await grace("project-web", day(20));
+    expect(await mail(day(0))).toBe(1);
+    expect(sent.map((m) => m.to)).toEqual([["owner@example.test"]]);
+  });
+
+  it("猶予がないプロジェクトと、期限が過ぎた猶予は送らない", async () => {
+    await plusTier();
+    await grace("project-brand", day(0));
+    expect(await mail(day(0))).toBe(0);
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    { PLAN_LIMITS_ENABLED: undefined },
+    { PLAN_LIMITS_ENABLED: "false" },
+    { AUTH_EMAIL_ENABLED: "false" },
+    { RESEND_API_KEY: undefined },
+  ])("%j のときは、何も読まず、何も送らない", async (over) => {
+    const prepare = vi.fn();
+    expect(await mail(day(0), env({ ...over, DB: { prepare } as never }))).toBe(
+      0,
+    );
+    expect(prepare).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
+  it("読み込みに失敗したら、手順の失敗にする", async () => {
+    const database = {
+      prepare: () => {
+        throw new Error("boom owner@example.test");
+      },
+    } as unknown as D1Database;
+    const failure = await mail(day(0), env({ DB: database })).catch((e) => e);
+    expect(maintenanceErrorCode(failure)).toBe("RetentionMailFailed");
+    expect(JSON.stringify(logged)).not.toContain("example.test");
   });
 });

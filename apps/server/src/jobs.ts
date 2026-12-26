@@ -12,7 +12,11 @@ import {
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
 import { cleanupProfileAvatars } from "./profile-avatars";
-import { expiredTasks, reconcileRetention } from "./retention";
+import {
+  expiredTasks,
+  mailRetentionNotices,
+  reconcileRetention,
+} from "./retention";
 
 export async function reminders(env: Env, now = new Date()) {
   // Share one free-tier D1 invocation budget with dispatchPush in the minute Cron.
@@ -57,7 +61,9 @@ export async function reminders(env: Env, now = new Date()) {
 export async function cleanupAttachments(env: Env, now = new Date()) {
   // Sized so the whole daily maintenance (including the unconfirmed-account
   // and closed-report steps) stays within the free plan's 50 D1 statements per
-  // invocation. Each file takes two statements.
+  // invocation. Each file takes two statements. That is with the plan limits
+  // off: switching them on (Workers Paid only) also adds retention_mail, up to
+  // 21 D1 queries and 10 mail fetches.
   const cleanupBatchSize = 12;
   const expiredAt = new Date(
     now.getTime() - ATTACHMENT_RETENTION_MS,
@@ -189,10 +195,11 @@ export const USER_RESTRICT_REFERENCES = [
 // The Workers Free plan allows 50 subrequests per invocation, shared by the
 // whole daily maintenance: the attachment and avatar steps can make up to 17
 // R2 calls before this one. 20 revoke fetches leave room for those and a
-// margin. An account whose worst-case revoke cost no longer fits is not
-// deleted this run; candidates are taken oldest first, so it comes first
-// tomorrow. One whose cost alone exceeds the budget is kept and skipped.
-// Accounts without tokens cost nothing and are always deleted.
+// margin. (retention_mail's subrequests come on top only with the plan limits
+// on, which needs Workers Paid.) An account whose worst-case revoke cost no
+// longer fits is not deleted this run; candidates are taken oldest first, so it
+// comes first tomorrow. One whose cost alone exceeds the budget is kept and
+// skipped. Accounts without tokens cost nothing and are always deleted.
 export const CLEANUP_REVOKE_FETCH_BUDGET = 20;
 export async function cleanupUnconfirmedUsers(env: Env, now = new Date()) {
   // A suspended account is kept: deleting it would lift the suspension and
@@ -295,6 +302,7 @@ export async function dailyMaintenance(env: Env) {
   const failed: string[] = [];
   for (const step of [
     { name: "completed_tasks", run: cleanupCompletedTasks },
+    { name: "retention_mail", run: mailRetentionNotices },
     { name: "attachments", run: cleanupAttachments },
     { name: "mobile", run: cleanupMobile },
     { name: "profile_avatars", run: cleanupProfileAvatars },
@@ -335,6 +343,7 @@ export function maintenanceErrorCode(error: unknown) {
       "AttachmentCleanupFailed",
       "ProfileAvatarCleanupFailed",
       "TaskCleanupFailed",
+      "RetentionMailFailed",
       "ReportCleanupFailed",
       "BackupConfigurationMissing",
       "BackupEmptyExport",
