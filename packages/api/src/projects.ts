@@ -848,14 +848,29 @@ export async function saveLayout(
       layout.summaryCards ?? DEFAULT_LAYOUT.summaryCards,
     ),
   };
+  // A layout already over the limit can still be saved, but not grown.
+  const room = {
+    query: `(?<=${planLimitSql(ctx.env, "views", "?")} OR ?<=COALESCE((SELECT json_array_length(data,'$.views') FROM ${table} WHERE user_id=? AND workspace_id=?),0))`,
+    values: [
+      layout.views.length,
+      ctx.user.id,
+      layout.views.length,
+      ctx.user.id,
+      input.workspaceId,
+    ],
+  };
+  await explainPlanLimit(ctx, { kind: "layout.save", input }, room, {
+    kind: "views",
+    ownerId: ctx.user.id,
+    message: () => `ビューは${PLAN_LIMITS.free.views}件までです`,
+  });
   const result = await atomic(
     ctx,
     "layout.save",
     input,
     {
-      query:
-        "EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?)",
-      values: [input.workspaceId, ctx.user.id],
+      query: `EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?) AND ${room.query}`,
+      values: [input.workspaceId, ctx.user.id, ...room.values],
     },
     { version: input.version + 1 },
     [

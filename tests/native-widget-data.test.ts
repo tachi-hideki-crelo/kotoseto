@@ -33,6 +33,7 @@ const slot = {
   title: "自分のタスク",
   color: "#9580cf",
   accessRevoked: false,
+  locked: false,
   tasks: [task],
   days: [],
   ranges: [],

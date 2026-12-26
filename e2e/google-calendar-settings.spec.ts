@@ -20,6 +20,7 @@ const baseline: GoogleCalendarStatus = {
   lastSyncAt: null,
   error: null,
   creationUncertain: false,
+  planAllowed: true,
 };
 test("a successful background retry initializes the form after the first request fails", async ({
   page,

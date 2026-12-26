@@ -2,7 +2,12 @@ import { ORPCError } from "@orpc/server";
 import { idSchema, type Task } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context } from "./context";
-import { readWidgetRanges, type WidgetSlot, widgetSlotSchema } from "./mobile";
+import {
+  readWidgetRanges,
+  usableWidgetSlots,
+  type WidgetSlot,
+  widgetSlotSchema,
+} from "./mobile";
 import { member, rows, taskColumns } from "./services";
 
 export const widgetMonthSchema = z
@@ -51,12 +56,16 @@ async function calendarFilter(ctx: Context, slot: number) {
     throw new ORPCError("BAD_REQUEST", {
       message: "カレンダーの表示枠を選択してください",
     });
-  if (config.projectId) await member(ctx, config.projectId);
+  // A locked slot matches no task instead of failing: the Android widget would
+  // report an error as a missing permission.
+  const locked = slot > (await usableWidgetSlots(ctx));
+  if (config.projectId && !locked) await member(ctx, config.projectId);
   // Calendars keep completed tasks on their dates, like the app's calendar views.
   const filters = [
     "EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=tasks.project_id AND m.user_id=?)",
   ];
   const values: unknown[] = [ctx.user.id];
+  if (locked) filters.push("0");
   if (config.projectId) {
     filters.push("project_id=?");
     values.push(config.projectId);

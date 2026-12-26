@@ -7,6 +7,7 @@ import {
   createProject,
 } from "../packages/api/src/projects";
 import { createTask } from "../packages/api/src/services";
+import { DEFAULT_LAYOUT } from "../packages/shared/src/index";
 import {
   type PlanLimitKind,
   planLimitErrorData,
@@ -470,21 +471,18 @@ describe("storage limit", () => {
 
   it("上限を超えたアップロードは、403 と data を返す", async () => {
     await fillStorage("project-web", GIB - 10);
-    const self = await refusedUpload("project-web");
-    expect(self).toMatchObject({
+    expect(await refusedUpload("project-web")).toEqual({
+      ...ownerFull("1GB"),
       data: { planLimit: "storage", upgrade: "self" },
     });
-    expect(self).toMatchObject({ code: "FORBIDDEN" });
-    expect((self as { message: string }).message).toMatch(
-      /^添付の容量が上限（.+）に達しています。不要な添付を削除してください$/,
-    );
     expect(await refusedUpload("project-web", "demo-member")).toEqual({
       ...HOST_FULL,
       data: { planLimit: "storage", upgrade: "host" },
     });
     await setPlus(db, "demo-owner");
     await fillStorage("project-web", 9 * GIB);
-    expect(await refusedUpload("project-web")).toMatchObject({
+    expect(await refusedUpload("project-web")).toEqual({
+      ...ownerFull("10GB"),
       data: { planLimit: "storage", upgrade: "none" },
     });
   });
@@ -574,6 +572,34 @@ describe("recurring limit", () => {
     expect(await series()).toBe(3);
   });
 
+  it("メモからの定期タスクも 3 件まで。3 件目の再送は、最初のタスクを返す", async () => {
+    const owner = worker.client();
+    const convert = async () => {
+      const note = await owner.notes.create({
+        title: "メモ",
+        body: "本文",
+        operationId: op(),
+      });
+      return {
+        ...fields("project-web"),
+        noteId: note.id,
+        noteVersion: note.version,
+        operationId: op(),
+      };
+    };
+    await repeat("project-web");
+    await repeat("project-web");
+    const third = await convert();
+    const task = await owner.notes.convert(third);
+    expect((await owner.notes.convert(third)).id).toBe(task.id);
+    await expectLimit(
+      owner.notes.convert(await convert()),
+      "recurring",
+      "self",
+    );
+    expect(await series()).toBe(3);
+  });
+
   it("上限を超えていても、今ある定期タスクの再開と自動追加は動く", async () => {
     await setPlus(db, "demo-owner");
     for (let i = 0; i < 5; i++) await repeat("project-web");
@@ -638,6 +664,191 @@ describe("hostless project members", () => {
   });
 });
 
+const view = (index: number) => ({
+  ...DEFAULT_LAYOUT.views[0],
+  id: `view-${index}`,
+});
+// The version each platform's stored layout is at, after `saveViews` succeeds.
+const layoutVersions = { web: 0, mobile: 0 };
+async function saveViews(
+  count: number,
+  platform: "web" | "mobile" = "web",
+  theme: "system" | "dark" = "system",
+) {
+  await worker.client().layout.save({
+    workspaceId: "workspace-main",
+    platform,
+    layout: {
+      ...DEFAULT_LAYOUT,
+      theme,
+      views: Array.from({ length: count }, (_, i) => view(i)),
+    },
+    version: layoutVersions[platform],
+    operationId: op(),
+  });
+  layoutVersions[platform]++;
+}
+const VIEWS_FULL = "ビューは4件までです";
+
+describe("view limit", () => {
+  beforeEach(async () => {
+    layoutVersions.web = 0;
+    layoutVersions.mobile = 0;
+    await start(true);
+  });
+
+  it("フリーのビューは 4 件まで。Web とスマホを別々に数える", async () => {
+    await saveViews(3);
+    await saveViews(4);
+    await expectLimit(saveViews(5), "views", "self");
+    await expect(saveViews(5)).rejects.toMatchObject({ message: VIEWS_FULL });
+    await saveViews(4, "mobile");
+    await expectLimit(saveViews(5, "mobile"), "views", "self");
+    await setPlus(db, "demo-owner");
+    await saveViews(5);
+  });
+
+  it("6 件ある人がフリーになっても、テーマの変更と 5 件への削減は通り、7 件目は止まる", async () => {
+    await setPlus(db, "demo-owner");
+    await saveViews(6);
+    await clearPlus(db, "demo-owner");
+    await saveViews(6, "web", "dark");
+    await expectLimit(saveViews(7), "views", "self");
+    await saveViews(5);
+    await expectLimit(saveViews(6), "views", "self");
+  });
+});
+
+const slotInput = (slot: number, kind: "project" | "calendar" = "project") => ({
+  slot,
+  kind,
+  projectId: "project-web",
+  assignee: "all" as const,
+  period: "all" as const,
+  priority: "all" as const,
+  name: "仕事",
+});
+const configure = (slot: number, kind?: "project" | "calendar") =>
+  worker.client().widgets.configure(slotInput(slot, kind));
+const widgetSlot = async (slot: number) =>
+  (await worker.client().widgets.read()).slots[slot - 1];
+const savedSlots = async () =>
+  (await db.prepare("SELECT * FROM widget_slots ORDER BY slot").all()).results;
+const addDatedTask = () =>
+  db
+    .prepare(
+      "INSERT INTO tasks(id,project_id,title,status,priority,assignee_id,start_date,due_date,created_at,updated_at) VALUES('widget-task','project-web','期限あり','todo','none','demo-owner','2030-10-14','2030-10-15','2026-12-01T00:00:00.000Z','2026-12-01T00:00:00.000Z')",
+    )
+    .run();
+const native = async (path: string) => {
+  const response = await worker.mf.dispatchFetch(
+    `http://localhost/api/native/widgets/${path}`,
+    { headers: { Cookie: "taskroom_dev=demo-owner" } },
+  );
+  return { status: response.status, body: await response.json() };
+};
+const revokeWeb = () =>
+  db
+    .prepare(
+      "DELETE FROM project_members WHERE project_id='project-web' AND user_id='demo-owner'",
+    )
+    .run();
+
+describe("widget slot limit", () => {
+  beforeEach(() => start(true));
+
+  it("フリーはスロット 3 の保存を断り、設定の行は変えない", async () => {
+    await setPlus(db, "demo-owner");
+    await configure(3);
+    await clearPlus(db, "demo-owner");
+    const before = await savedSlots();
+    for (const slot of [3, 4]) {
+      await expectLimit(configure(slot, "calendar"), "widgets", "self");
+      await expect(configure(slot, "calendar")).rejects.toMatchObject({
+        message: "この表示枠は、今のプランでは使えません",
+      });
+    }
+    expect(await savedSlots()).toEqual(before);
+    await configure(2);
+  });
+
+  it("フリーのスロット 3・4 は locked で、中身が空、題名が「プラスで使えます」。設定の値は残って返る", async () => {
+    await addDatedTask();
+    await setPlus(db, "demo-owner");
+    await configure(3);
+    await configure(4, "calendar");
+    await clearPlus(db, "demo-owner");
+    for (const [slot, kind] of [
+      [3, "project"],
+      [4, "calendar"],
+    ] as const)
+      expect(await widgetSlot(slot)).toMatchObject({
+        locked: true,
+        title: "プラスで使えます",
+        kind,
+        projectId: "project-web",
+        name: "仕事",
+        accessRevoked: false,
+        addButton: false,
+        tasks: [],
+        days: [],
+        ranges: [],
+        notes: [],
+      });
+    expect((await widgetSlot(1)).locked).toBe(false);
+    expect((await widgetSlot(2)).locked).toBe(false);
+    await setPlus(db, "demo-owner");
+    const open = await widgetSlot(3);
+    expect(open).toMatchObject({ locked: false, title: "仕事" });
+    expect(open.tasks.map((task) => task.id)).toContain("widget-task");
+  });
+
+  it("フリーのメモの表示枠は、メモも追加ボタンも返さない", async () => {
+    await worker
+      .client()
+      .notes.create({ title: "秘密", body: "本文", operationId: op() });
+    await setPlus(db, "demo-owner");
+    await worker.client().widgets.configure({
+      ...slotInput(3),
+      kind: "notes",
+      addButton: true,
+    });
+    await clearPlus(db, "demo-owner");
+    expect(await widgetSlot(3)).toMatchObject({
+      locked: true,
+      addButton: false,
+      notes: [],
+    });
+  });
+
+  it("フリーのスロット 3 のカレンダーは、403 ではなく空で返る", async () => {
+    await addDatedTask();
+    await setPlus(db, "demo-owner");
+    await configure(3, "calendar");
+    const open = await native("3/day?date=2030-10-15");
+    expect(open.body).toMatchObject({ tasks: [{ id: "widget-task" }] });
+    await clearPlus(db, "demo-owner");
+    const emptied = async () => {
+      expect(await native("3/calendar?month=2030-10")).toEqual({
+        status: 200,
+        body: { slot: 3, month: "2030-10", days: [], ranges: [] },
+      });
+      const day = await native("3/day?date=2030-10-15");
+      expect(day.status).toBe(200);
+      expect(day.body).toMatchObject({ tasks: [], nextCursor: null });
+    };
+    await emptied();
+    // Losing the saved project must not turn a locked slot into an error.
+    await revokeWeb();
+    await emptied();
+    expect(await widgetSlot(3)).toMatchObject({
+      locked: true,
+      accessRevoked: false,
+      projectId: "project-web",
+    });
+  });
+});
+
 describe("limits switched off", () => {
   beforeEach(() => start(false));
 
@@ -653,6 +864,20 @@ describe("limits switched off", () => {
   it("切っている間は、定期タスクの 4 件目も作れる", async () => {
     for (let i = 0; i < 4; i++) await repeat("project-web");
     expect(await series()).toBe(4);
+  });
+
+  it("切っている間は、ビューは 12 件まで、表示枠は 4 つとも使える", async () => {
+    layoutVersions.web = 0;
+    await saveViews(12);
+    await configure(3);
+    await configure(4, "calendar");
+    const { slots } = await worker.client().widgets.read();
+    expect(slots.map((slot) => slot.locked)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("切っている間の容量のエラーは、data を持たない", async () => {
