@@ -136,8 +136,14 @@ test("loading the latest content after a conflict leaves nothing unsaved", async
   await question(page)
     .getByRole("button", { name: "編集を続ける", exact: true })
     .click();
-  await reload.click();
-  await expect(form.getByLabel("タスク名", { exact: true })).toHaveValue(title);
+  // The button is off while a background read runs, which swallows a click.
+  await expect(async () => {
+    await reload.click({ timeout: 1000 });
+    await expect(form.getByLabel("タスク名", { exact: true })).toHaveValue(
+      title,
+      { timeout: 500 },
+    );
+  }).toPass({ timeout: 15000 });
   await page.keyboard.press("Escape");
   await expect(form).toBeHidden();
   await expect(question(page)).toHaveCount(0);
