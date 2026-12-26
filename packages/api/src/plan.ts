@@ -36,12 +36,18 @@ export function planLimitsEnabled(
  * (user_id) unless it is qualified, or it would refer to the inner table.
  */
 
+// A renewal notice that is late must not drop a paying user to Free: the
+// store's 14 days of payment grace, plus 2. A cancellation arrives as active=0,
+// so it does not get to use this.
+export const RENEWAL_SLACK_DAYS = 16;
+
 /** SQL that is true for a row of subscriptions (as "sub") giving Plus. */
 export function givesPlusSql(now?: Date): string {
-  const time = now
-    ? `'${now.toISOString()}'`
-    : "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-  return `sub.active=1 AND (sub.expires_at IS NULL OR sub.expires_at>${time})`;
+  const daysAgo = (days: number) =>
+    now
+      ? `'${new Date(now.getTime() - days * 86400000).toISOString()}'`
+      : `strftime('%Y-%m-%dT%H:%M:%fZ','now','-${days} days')`;
+  return `sub.active=1 AND (sub.expires_at IS NULL OR sub.expires_at>CASE sub.source WHEN 'revenuecat' THEN ${daysAgo(RENEWAL_SLACK_DAYS)} ELSE ${daysAgo(0)} END)`;
 }
 // The rows that give the user Plus.
 const currentPlusSql = (userExpr: string, now?: Date) =>

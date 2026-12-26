@@ -94,6 +94,49 @@ describe("planSql", () => {
     await clearPlus(db, "demo-owner");
   });
 
+  const now = new Date("2027-02-01T00:00:00.000Z");
+  const DAY = 86400000;
+  const daysBefore = (from: Date, days: number, ms = 0) =>
+    new Date(from.getTime() - days * DAY + ms).toISOString();
+
+  it.each([
+    ["16 日前より 1ms 後", 1, daysBefore(now, 16, 1), "plus"],
+    ["ちょうど 16 日前", 1, daysBefore(now, 16), "free"],
+    ["無効で期限が先", 0, daysBefore(now, -1), "free"],
+  ] as const)(
+    "RevenueCat の行は、期限から 16 日までプラス（%s）",
+    async (_name, active, expiresAt, expected) => {
+      await setPlus(db, "demo-owner", {
+        source: "revenuecat",
+        active,
+        expiresAt,
+      });
+      expect((await planOf("demo-owner", now))?.plan).toBe(expected);
+      await clearPlus(db, "demo-owner");
+    },
+  );
+
+  it("手で付けたプラスは、期限ちょうどで終わる", async () => {
+    await setPlus(db, "demo-owner", { expiresAt: now.toISOString() });
+    expect((await planOf("demo-owner", now))?.plan).toBe("free");
+    await clearPlus(db, "demo-owner");
+  });
+
+  it("now を渡さなくても、RevenueCat の行だけに余裕がある", async () => {
+    const at = async (source: "manual" | "revenuecat", days: number) => {
+      await setPlus(db, "demo-owner", {
+        source,
+        expiresAt: daysBefore(new Date(), days),
+      });
+      const plan = (await planOf("demo-owner"))?.plan;
+      await clearPlus(db, "demo-owner");
+      return plan;
+    };
+    expect(await at("revenuecat", 15)).toBe("plus");
+    expect(await at("revenuecat", 17)).toBe("free");
+    expect(await at("manual", 15)).toBe("free");
+  });
+
   it("列を指定した式は、外側の行の利用者を見る", async () => {
     await setPlus(db, "demo-owner");
     const { results } = await db
