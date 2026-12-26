@@ -1,5 +1,5 @@
 import type { Env } from "@taskroom/api/context";
-import { planLimitsEnabled } from "@taskroom/api/plan";
+import { planLimitsEnabled, planSql } from "@taskroom/api/plan";
 
 interface Delivery {
   notificationId: string;
@@ -173,10 +173,11 @@ export async function dispatchPush(env: Env, now = new Date()) {
     `${env.APP_ENV === "development" ? `(${alias}.session_id='local' OR ` : ""}EXISTS(SELECT 1 FROM session s WHERE s.id=${alias}.session_id AND s.user_id=${alias}.user_id AND s.expires_at>? AND s.email_confirmed=1)${env.APP_ENV === "development" ? ")" : ""} AND NOT EXISTS(SELECT 1 FROM user su WHERE su.id=${alias}.user_id AND su.suspended_at IS NOT NULL)`;
   // The daily cleanup creates retention notices at 03:00 in Japan. They wait
   // for 9:00-21:00 there (0:00-12:00 UTC), both to be queued and to be sent.
-  // With the plan limits switched off meanwhile, nothing will be deleted then.
+  // By then nothing may be due for deletion any more: the plan limits were
+  // switched off, the grace period is gone, or the host is back on Plus.
   const retentionGuard =
     planLimitsEnabled(env) && now.getUTCHours() < 12
-      ? ""
+      ? ` AND (n.kind<>'retention' OR EXISTS(SELECT 1 FROM projects gp WHERE gp.id=n.project_id AND gp.retention_grace_until IS NOT NULL AND (${planSql("gp.host_id", now)})='free'))`
       : " AND n.kind<>'retention'";
   // Only newly-created, unread notifications for currently authorized members are eligible.
   await env.DB.prepare(

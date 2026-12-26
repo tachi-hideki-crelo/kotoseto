@@ -958,6 +958,7 @@ describe("端末への通知", () => {
         "INSERT INTO push_devices(id,user_id,session_id,token,platform,registered_at) VALUES('retention-device','demo-owner','local','ExpoPushToken[retention]','ios','2027-01-01T00:00:00.000Z')",
       )
       .run();
+    await plusTier("project-web", day(30).toISOString());
   });
 
   it("保存期間の通知は、日本時間の 9 時から 21 時の間だけ端末へ送る", async () => {
@@ -994,6 +995,26 @@ describe("端末への通知", () => {
     expect(await dispatch("2027-07-16T03:00:00.000Z", "false")).toEqual([
       "due-push",
     ]);
+    expect(await delivery("queued")).toMatchObject({ state: "pending" });
+    expect(await delivery("not-queued")).toBeNull();
+  });
+
+  it.each([
+    ["ホストがプラスに戻ったら", () => setPlus(db, "demo-owner")],
+    // As when a host on Plus hands the project over before the next cleanup.
+    ["猶予が無くなったら", () => plusTier()],
+  ])("%s、作成済みの通知も、送り直しも送らない", async (_, end) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await notify("queued", "retention", "2027-07-15T18:00:00.000Z");
+    const ok = reply;
+    reply = () => new Response("busy", { status: 429 });
+    await dispatch("2027-07-16T00:00:00.000Z");
+    expect(await delivery("queued")).toMatchObject({ state: "pending" });
+    reply = ok;
+    await end();
+    await notify("not-queued", "retention", "2027-07-15T18:00:00.000Z");
+    await notify("due-push", "due", "2027-07-15T18:00:00.000Z");
+    expect(await dispatch("2027-07-16T03:00:00.000Z")).toEqual(["due-push"]);
     expect(await delivery("queued")).toMatchObject({ state: "pending" });
     expect(await delivery("not-queued")).toBeNull();
   });
