@@ -14,8 +14,7 @@ import {
   taskDraftFields,
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
-import { router, useLocalSearchParams } from "expo-router";
-import { usePreventRemove } from "expo-router/react-navigation";
+import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -412,7 +411,7 @@ function TaskEditor({
   );
   // Leaving a new task with input asks first: the back button, the swipe
   // and the Android back key all go through this. A finished save skips it.
-  const leaving = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   // A file still uploading counts as input: it is not in addedFiles until done.
   const unsavedNewTask =
     !editing &&
@@ -434,11 +433,9 @@ function TaskEditor({
       chosenProjectId !== startingProjectId);
   // Leaving is held while a save runs too, even with nothing unsaved: the
   // save closes this screen when it finishes and must not close another.
-  usePreventRemove(unsavedNewTask || busy, ({ repeat }) => {
-    if (leaving.current) {
-      repeat();
-      return;
-    }
+  // The guard has to be off before the held action is repeated.
+  const holding = (unsavedNewTask || busy) && !leaving;
+  const releaseHold = usePreventRemove(holding, ({ repeat }) => {
     // A save still running would finish after leaving "without saving".
     if (busy) {
       Alert.alert("保存中です", "保存が終わるまでお待ちください。");
@@ -469,7 +466,7 @@ function TaskEditor({
                 onPress: () =>
                   void saveAsDraft().then((saved) => {
                     if (!saved) return;
-                    leaving.current = true;
+                    setLeaving(true);
                     repeat();
                     if (saved === "separate") noticeSeparateDraft();
                   }),
@@ -479,7 +476,10 @@ function TaskEditor({
         {
           text: "保存せずに閉じる",
           style: "destructive",
-          onPress: () => repeat(),
+          onPress: () => {
+            setLeaving(true);
+            repeat();
+          },
         },
       ],
     );
@@ -788,7 +788,8 @@ function TaskEditor({
       }
       pendingSave.current = null;
       await workspace.refresh(true);
-      leaving.current = true;
+      setLeaving(true);
+      releaseHold();
       router.back();
     } catch (cause) {
       if (
@@ -1308,7 +1309,8 @@ function TaskEditor({
               onPress={() =>
                 void saveAsDraft().then((saved) => {
                   if (!saved) return;
-                  leaving.current = true;
+                  setLeaving(true);
+                  releaseHold();
                   router.back();
                   if (saved === "separate") noticeSeparateDraft();
                 })

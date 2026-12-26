@@ -2,7 +2,6 @@ import { type RefObject, useEffect, useRef } from "react";
 import {
   Keyboard,
   Platform,
-  type ScrollView,
   type ScrollViewInstance,
   TextInput,
   type ViewInstance,

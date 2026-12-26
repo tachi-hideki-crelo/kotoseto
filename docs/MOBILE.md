@@ -2,7 +2,7 @@
 
 ## 構成
 
-`apps/native` はExpo SDK 57のアプリです。APIはWeb版と同じWorkerを使い、ウィジェット用の設定と読取結果は認証済みユーザーの参加プロジェクトだけから作ります。設定は4つの表示枠ごとにサーバーへ保存し、端末間で同期します。AndroidはGlanceの4種類、iOSはWidgetKitの表示枠選択で同じ設定を表示します。
+`apps/native` はExpo SDK 58のアプリです。APIはWeb版と同じWorkerを使い、ウィジェット用の設定と読取結果は認証済みユーザーの参加プロジェクトだけから作ります。設定は4つの表示枠ごとにサーバーへ保存し、端末間で同期します。AndroidはGlanceの4種類、iOSはWidgetKitの表示枠選択で同じ設定を表示します。
 
 チャットの本文は、プロジェクト内の過去の投稿まで2文字以上で検索できます。検索結果は新しい順に最大50件で、オフライン中は検索しません。
 
@@ -87,7 +87,7 @@ bunx eas-cli@latest submit --platform ios --path <作られた.ipa>
 準備は次のとおりです。
 
 - XcodeとiOSのシミュレーター（`xcodebuild -downloadPlatform iOS`）を入れる。
-- [Homebrew](https://brew.sh/)を入れ、`brew install cocoapods` でCocoaPodsを入れる。macOS標準のRuby 2.6ではExpo SDK 57のスクリプトが動かないため、`gem install` のCocoaPodsは使わない。
+- [Homebrew](https://brew.sh/)を入れ、`brew install cocoapods` でCocoaPodsを入れる。macOS標準のRuby 2.6ではExpoのスクリプトが動かないため、`gem install` のCocoaPodsは使わない。
 - ローカルのDBを用意する（`bun run db:migrate:local`、`bun run db:seed:local`）。
 
 iCloudと同期するフォルダー（「デスクトップ」と「書類」をiCloudに保存している場合のDesktopなど）の中ではビルドできません。iCloudがビルド中の `.framework` に属性を付け、署名の手順が `resource fork, Finder information, or similar detritus not allowed` で止まります。同期の対象から外す設定や `.nosync` の名前でも直りません。iCloudの外にworktreeを作り、そこでビルドします。
