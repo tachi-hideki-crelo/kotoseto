@@ -261,7 +261,7 @@ export type PlusCheckout = { userId: string; email: string; key: string; plan: P
 ### Task 6: 購入のページと、プランの画面からの入り口
 
 **Files:**
-- Create: `apps/web/src/lib/purchases.ts`、`apps/web/src/components/PlusPage.tsx`、`e2e/plus-page.spec.ts`、`tests/web-purchases.test.ts`
+- Create: `apps/web/src/lib/purchases.ts`、`apps/web/src/lib/format.ts`、`apps/web/src/lib/reload.ts`、`apps/web/src/components/PlusPage.tsx`、`PlusTerms.tsx`、`ManageButton.tsx`、`e2e/plus-page.spec.ts`、`tests/web-purchases.test.ts`、`tests/web-reload.test.ts`
 - Modify: `apps/web/src/main.tsx`（`/plus`）、`apps/web/src/components/PlanSettings.tsx`、`apps/web/src/index.css`、`apps/web/package.json`（`@revenuecat/purchases-js` を `1.84.2` で固定）、`apps/web/vite.config.ts`（PWA の事前の保存から SDK の塊を外す）、`scripts/e2e-server.ts`（`E2E_PLAN_LIMITS=1` のとき、偽の公開の鍵とプロジェクト ID を渡す）
 
 **Interfaces:**
@@ -273,17 +273,34 @@ export type PlusOffer = { month: PlusChoice; year: PlusChoice };
 export type PlusChoice = { yen: number; trial: boolean; pkg: Package };
 /** 円の値段で読む。値段が PLUS_PRICE と違えば投げる。 */
 export async function loadOffer(checkout: PlusCheckout): Promise<PlusOffer>;
-export type PurchaseOutcome = "done" | "cancelled" | "already";
-export async function buy(choice: PlusChoice, email: string, target: HTMLElement): Promise<PurchaseOutcome>;
+/** unknown: 支払いが済んだかどうか分からない。 */
+export type PurchaseOutcome = "done" | "cancelled" | "already" | "unknown";
+export type PaymentForm = {
+  /** 支払いがありえないときだけ投げる。 */
+  outcome: Promise<PurchaseOutcome>;
+  /** フォームをページから外すときに呼ぶ。 */
+  leave: () => void;
+  /** 支払いが済んだかもしれないエラーを、SDK が表示しているか。 */
+  errorShown: () => boolean;
+};
+export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTMLElement): PaymentForm;
 ```
 
 決めたこと:
 - SDK は `await import("@revenuecat/purchases-js")` で、`/plus` を開いたときだけ読む（圧縮後 約 330KB）。`Purchases.configure({ apiKey, appUserId })`、`getOfferings({ currency: "JPY" })` の `current.monthly`・`current.annual`、`purchase({ rcPackage, htmlTarget, customerEmail, selectedLocale: "ja", defaultLocale: "ja", skipSuccessPage: true })`。
 - 値段は `price.amountMicros / 1_000_000` と `currency === "JPY"` を `PLUS_PRICE` と比べ、違えば売らない（「準備中」と出し、`console.error`）。お試しは `freeTrialPhase !== null`（使い終えた人には null が返る）。
-- `ErrorCode.UserCancelledError` → `"cancelled"`、`ProductAlreadyPurchasedError` → `"already"`、ほかは投げる。
-- 購入のボタンを押したら、先に `plan.refresh` を呼ぶ。もうプラスなら SDK を開かず、「すでにプラスです」と出す。
-- `"done"` と `"already"` のあとは `plan.refresh` を 2 秒おきに最大 5 回。反映されなければ「お支払いは完了しています。反映まで数分かかることがあります」と「もう一度確かめる」を出す。**この間は、購入のボタンを出さない。**
-- ログインしていなければ、ログインの画面（`/`）への案内だけを出す。`checkout` が null なら「今は購入できません」。
+- `ErrorCode.UserCancelledError` → `"cancelled"`、`ProductAlreadyPurchasedError` → `"already"`。ほかのエラーは、カードの入力欄（Stripe の iframe）が一度も出ていなければ投げ、出たあとなら `"unknown"`。カードが通ったあとでも、SDK は結果を読めないとエラーにするため。
+- SDK は、エラーのとき自分のエラー画面に切り替え、そのボタンが押されるまで `purchase()` の結果を返さない。そこで、入力欄が出たあとに消え、フォームに中身が残っている状態が 1 秒続いたら `"unknown"` にする。その間に「購入をやめる」を押したときも同じ。入力欄は、支払いの処理中も残る。
+- フォームを開くたびに、SDK のインスタンスを新しく作る。1 つのインスタンスは最後に始めた手続きしか覚えず、前のフォームと取り違えるため。`close()` をしても、前のフォームの支払いの確認は続く。`Package` は別のインスタンスで読んだものを渡してよい。
+- 読み込み中に閉じたフォームがあれば、その読み込みが終わるまで次を開かない（最大 10 秒。過ぎたら失敗とする）。SDK はカードの入力欄の場所をページ全体から探すので、前のフォームが、次のフォームの場所に自分の入力欄を出してしまうため。
+- 購入のボタンを押したら、先に `plan.refresh` を呼ぶ。もうプラスなら SDK を開かず、「すでにプラスです」と出す。`unpaid` なら SDK を開かず、「前の契約のお支払いを確認できていません。「お支払いと解約」で、カードの変更か解約をしてください。」と「お支払いと解約」を出す（もう一度買うと、二重に請求されうるため）。
+- `"done"`・`"already"`・`"unknown"` のあとは `plan.refresh` を 2 秒おきに最大 5 回。反映されなければ、次の文と「もう一度確かめる」を出す。**購入のボタンは、ページを読み込み直すまで出さない。**
+  - `"done"`: 「お申し込みは完了しています。反映まで数分かかることがあります」（お試しでは支払いがまだ無いので、「お支払い」と書かない）
+  - `"already"`・`"unknown"`: 「お支払いが完了したか、確認できませんでした。数分待ってから「もう一度確かめる」を押してください。プラスにならないときは、ページを読み込み直すと、もう一度申し込めます。」
+  - `"already"` で `unpaid` が返ったら、上の「前の契約の…」に切り替える
+- ログインしていなければ、「このページを使うには、ログインしてください。」とログインの画面（`/`）への案内だけを出す。`checkout` が null なら「今は購入できません」と「お支払いと解約」（販売を止めている間も、支払いに失敗した契約に行けるように）。
+- フォームを開いたあとは、`checkout` の読み直しが null や 401 になっても、購入の画面を残す。
+- 読み込みに失敗したときの「再読み込み」は、新しい版の Service Worker があれば切り替えてから読み込み直す。ただの再読み込みでは古い版が開き、公開で消えた SDK のファイルを探し続けるため。
 
 購入のボタンの上に、必ず出す内容（月／年と、お試しの有無で変わる）:
 
@@ -302,13 +319,13 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
 - `canBuy` → 「プラスにする」（`/plus` へのリンク）
 - `store === "web"` → 「お支払いと解約」（`plan.manage` の URL を同じタブで開く）
 - `app_store`／`play_store` → 「App Store（Google Play）で購入しています。解約は、ストアの設定から行ってください」
-- `expiresAt` が過去なのにプラス → 期限の代わりに「お支払いを確認しています。カードの期限切れなどがないか、お確かめください」
+- `expiresAt` が過去なのにプラスで、`willRenew` → 期限の代わりに「お支払いを確認しています。カードの期限切れなどがないか、お確かめください」。`willRenew` でなければ「期限：…」のまま
 - `apps/web/src/lib/workspace.ts` の `refresh()` で `plan-status` も読み直す（プラスのまま更新・解約したとき、開いている画面の期限と自動更新の表示が古いまま残るため）。E2E で確かめる
 
-- [ ] **Step 1: `tests/web-purchases.test.ts` を書く**（SDK は `vi.mock`）— 円の値段とお試しの有無を読む／値段が ¥500 なら投げる／通貨が USD なら投げる／`purchase` に `selectedLocale: "ja"` とメールが渡る／中止・購入済みの結果
+- [ ] **Step 1: `tests/web-purchases.test.ts` を書く**（SDK は `vi.mock`）— 円の値段とお試しの有無を読む／値段が ¥500 なら投げる／通貨が USD なら投げる／`purchase` に `selectedLocale: "ja"` とメールが渡る／中止・購入済み・結果が分からないとき／フォームごとに新しいインスタンス
 - [ ] **Step 2: 失敗を確かめる** — `bunx vitest run tests/web-purchases.test.ts`
 - [ ] **Step 3: `purchases.ts` を実装し、通す**
-- [ ] **Step 4: `e2e/plus-page.spec.ts` を書く**（`api.revenuecat.com` の応答は `page.route` で返し、カードの入力の手前まで）— 月と年で文と日付が変わる／お試しを使った人には「今日が最初のお支払い」／別のタブで買った（`refresh` が `plus`）なら SDK を開かず「すでにプラスです」／購入のあと反映が遅れても、購入のボタンが戻らない／ログアウト中／375px の幅で横にはみ出さない／プランの画面の 4 通りの入り口
+- [ ] **Step 4: `e2e/plus-page.spec.ts` を書く**（`api.revenuecat.com` の応答は `page.route` で返す。カードの入力より先は、代わりの SDK か、本物の SDK と代わりの Stripe で確かめる）— 月と年で文と日付が変わる／お試しを使った人には「今日が最初のお支払い」／別のタブで買った（`refresh` が `plus`）なら SDK を開かず「すでにプラスです」／購入のあと反映が遅れても、購入のボタンが戻らない／ログアウト中／375px の幅で横にはみ出さない／プランの画面の 4 通りの入り口
 - [ ] **Step 5: ページと入り口を実装し、通す** — `E2E_PLAN_LIMITS=1 bunx playwright test e2e/plus-page.spec.ts e2e/plan-limits.spec.ts` → PASS
 - [ ] **Step 6: 全体を確かめる**（タスク 4 の Step 6 と同じ）。ビルドの結果で、SDK が最初に読む JS に入っていないことも見る
 - [ ] **Step 7: コミットし、`/code-review` → PR B** — `feat(web): sell Plus on its own page`
