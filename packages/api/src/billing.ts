@@ -99,6 +99,9 @@ export async function syncBilling(
   const onWeb = subscriptions.some(
     (s) => (soldOnWeb(s) && s.givesAccess && s.plus) || retryingPayment(s),
   );
+  // A contract being retried is written even without Plus: the way to cancel and
+  // the daily recheck go by the store and the end in the row.
+  const retried = lastToEnd(subscriptions.filter(retryingPayment));
   const statements = current
     ? [
         env.DB.prepare(
@@ -119,11 +122,16 @@ export async function syncBilling(
       ]
     : [
         env.DB.prepare(
-          `INSERT INTO subscriptions(user_id,source,active,updated_at)
-          SELECT id,'revenuecat',0,? FROM user WHERE id=? AND deleted_at IS NULL
-          ON CONFLICT(user_id,source) DO UPDATE SET active=0,updated_at=excluded.updated_at
+          `INSERT INTO subscriptions(user_id,source,active,store,expires_at,updated_at)
+          SELECT id,'revenuecat',0,?,?,? FROM user WHERE id=? AND deleted_at IS NULL
+          ON CONFLICT(user_id,source) DO UPDATE SET active=0,store=COALESCE(excluded.store,subscriptions.store),expires_at=COALESCE(excluded.expires_at,subscriptions.expires_at),updated_at=excluded.updated_at
           WHERE excluded.updated_at>subscriptions.updated_at`,
-        ).bind(asked, userId),
+        ).bind(
+          retried ? "stripe" : null,
+          retried?.endsAt ? new Date(retried.endsAt).toISOString() : null,
+          asked,
+          userId,
+        ),
       ];
   // Without this, a Plus that ends before the nightly cleanup has seen it would
   // leave the projects without their grace period. The plan is read in SQL, as
