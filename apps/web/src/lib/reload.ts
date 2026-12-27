@@ -1,3 +1,13 @@
+// The newer version takes over every open tab, and each of them may reload.
+export const confirmReload = () =>
+  window.confirm(
+    "再読み込みします。入力中の内容がある場合は先に保存してください。",
+  );
+
+/** Whatever happens first; nothing here may keep the page from reloading. */
+const atMost = (ms: number, promise: Promise<unknown>) =>
+  Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+
 /**
  * Loads the page again with the newest files. A plain reload would be answered
  * by the service worker with the version it has kept, which may ask for files
@@ -5,13 +15,12 @@
  */
 export async function reloadNewest() {
   const worker = await newWorker().catch(() => null);
-  if (worker) {
+  if (worker && confirmReload()) {
     const active = new Promise((resolve) => {
       navigator.serviceWorker.addEventListener("controllerchange", resolve);
-      setTimeout(resolve, 3000);
     });
     worker.postMessage({ type: "SKIP_WAITING" });
-    await active;
+    await atMost(3000, active);
   }
   location.reload();
 }
@@ -20,14 +29,17 @@ export async function reloadNewest() {
 async function newWorker(): Promise<ServiceWorker | null> {
   const registration = await navigator.serviceWorker?.getRegistration();
   if (!registration) return null;
-  await registration.update().catch(() => {});
+  await atMost(
+    5000,
+    registration.update().catch(() => {}),
+  );
   const { installing } = registration;
   if (installing)
-    await new Promise<void>((resolve) => {
-      installing.addEventListener("statechange", () => resolve(), {
-        once: true,
-      });
-      setTimeout(resolve, 10_000);
-    });
+    await atMost(
+      10_000,
+      new Promise((resolve) => {
+        installing.addEventListener("statechange", resolve, { once: true });
+      }),
+    );
   return registration.waiting;
 }

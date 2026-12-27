@@ -22,9 +22,13 @@ const TITLE = "プラスの購入";
 // server allows.
 const CONFIRM_TRIES = 5;
 const CONFIRM_WAIT_MS = 2000;
+// The same for a form that was left after the button to pay was pressed.
+const LEFT_TRIES = 3;
+const LEFT_WAIT_MS = 3000;
 
 // checking: asking whether the person has Plus already, before the form opens.
-// None of the rest leads back to the button to buy.
+// Of the rest, only two lead back to the button to buy: confirming, when nothing
+// was found of a form that was left, and unpaid, when the page is shown again.
 // unconfirmed: bought, but Plus has not shown up yet. unknown: the same, but it
 // is not known whether it was bought. unpaid: the renewal of an earlier
 // contract failed and is being tried again, so another one could be paid twice.
@@ -89,20 +93,25 @@ function PaymentArea({
   checkout,
   choice,
   onEnd,
+  onLeave,
   onClose,
 }: {
   checkout: PlusCheckout;
   choice: PlusChoice;
   onEnd: (ending: Ending) => void;
+  // Left by the person, with a payment perhaps on its way.
+  onLeave: () => void;
   onClose: (failed: boolean) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const form = useRef<PaymentForm | null>(null);
+  const [empty, setEmpty] = useState(true);
   useEffect(() => {
     if (!target.current) return;
     let shown = true;
     const opened = openForm(checkout, choice, target.current);
     form.current = opened;
+    void opened.drawing.then(() => setEmpty(false));
     opened.outcome.then(
       (outcome) => {
         // Also after the person closed the form.
@@ -123,13 +132,21 @@ function PaymentArea({
     <>
       <Button
         variant="outline"
-        onClick={() =>
-          form.current?.errorShown() ? onEnd("unknown") : onClose(false)
-        }
+        onClick={() => {
+          if (form.current?.errorShown()) onEnd("unknown");
+          // An error inside the form leaves it as it was, though the payment
+          // may have arrived.
+          else if (form.current?.submitted()) onLeave();
+          else onClose(false);
+        }}
       >
         購入をやめる
       </Button>
-      <div ref={target} className="plus-checkout" />
+      <div className="plus-checkout">
+        {empty && <p role="status">読み込み中…</p>}
+        {/* The SDK's own: anything else in it would pass for its content. */}
+        <div ref={target} className="h-full" />
+      </div>
     </>
   );
 }
@@ -157,6 +174,7 @@ function Purchase({
   const ended = useRef<Ending | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const focusedStep = useRef<Step | null>(null);
+  const shownStep = useRef<Step>("choose");
 
   // The plan may also turn to Plus in another tab, or by RevenueCat's notice.
   const plus = checkout.plan === "plus";
@@ -168,6 +186,7 @@ function Purchase({
       ? "already"
       : "done";
   const selling = beforePaying(step);
+  shownStep.current = step;
 
   const offer = useQuery({
     queryKey: ["plus-offer", checkout.userId],
@@ -194,6 +213,17 @@ function Purchase({
       window.clearInterval(timer);
       closePurchases();
     };
+  }, []);
+  // The Back button may show the page again just as it was left for the
+  // contract. It may be settled by now, which the check before buying finds out.
+  useEffect(() => {
+    const shown = ({ persisted }: PageTransitionEvent) => {
+      if (!persisted || shownStep.current !== "unpaid") return;
+      ended.current = null;
+      setStep("choose");
+    };
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
   }, []);
   // What was focused is gone when the step changes.
   useEffect(() => {
@@ -243,6 +273,26 @@ function Purchase({
         return setStep("unpaid");
     }
     setStep(ended.current === "done" ? "unconfirmed" : "unknown");
+  }
+  async function checkLeft() {
+    setStep("confirming");
+    for (let i = 0; i < LEFT_TRIES; i++) {
+      if (i) await new Promise((resolve) => setTimeout(resolve, LEFT_WAIT_MS));
+      // The form may still end in a purchase, which has its own check.
+      if (left.current || ended.current) return;
+      const answer = await api.plan.refresh().catch(() => null);
+      if (left.current || ended.current) return;
+      if (!answer) {
+        ended.current = "unknown";
+        return setStep("unknown");
+      }
+      if (answer.plan === "plus") {
+        ended.current = "done";
+        return setStep("done");
+      }
+      if (answer.unpaid) return setStep("unpaid");
+    }
+    setStep("choose");
   }
   function onEnd(ending: Ending) {
     if (left.current) return;
@@ -336,6 +386,7 @@ function Purchase({
             checkout={checkout}
             choice={choice}
             onEnd={onEnd}
+            onLeave={() => void checkLeft()}
             onClose={onClose}
           />
         )}

@@ -51,7 +51,9 @@ const offer = (monthly: Package | null, annual: Package | null) =>
 type Content = "" | "loading" | "card" | "error";
 function element() {
   let content: Content = "";
+  const events = new EventTarget();
   const target = {
+    addEventListener: events.addEventListener.bind(events),
     hasChildNodes: () => content !== "",
     querySelector: (selector: string) =>
       content === (selector === "iframe" ? "card" : "error") ||
@@ -61,6 +63,7 @@ function element() {
   } as unknown as HTMLElement;
   return {
     target,
+    submit: () => events.dispatchEvent(new Event("submit")),
     async draw(next: Content) {
       await Promise.resolve();
       content = next;
@@ -241,6 +244,14 @@ it("does not take a card that is drawn again for an error", async () => {
   await form.draw("card");
   await vi.advanceTimersByTimeAsync(5000);
   expect(ended).not.toHaveBeenCalled();
+});
+
+it("knows whether the button to pay was pressed", async () => {
+  const form = await open(never);
+  await form.draw("card");
+  expect(form.submitted()).toBe(false);
+  form.submit();
+  expect(form.submitted()).toBe(true);
 });
 
 it("counts as bought when the SDK never answers after the payment", async () => {

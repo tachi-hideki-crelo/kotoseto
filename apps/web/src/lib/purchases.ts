@@ -85,17 +85,28 @@ export async function loadOffer(checkout: PlusCheckout): Promise<PlusOffer> {
  */
 function watchForm(target: HTMLElement) {
   let cardShown = false;
+  let submitted = false;
+  // Pressing the button to pay. A wallet, like Apple Pay, sends no such event,
+  // so a payment by one shows only in how the form ends.
+  target.addEventListener("submit", () => {
+    submitted = true;
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const errorShown = () =>
     cardShown &&
     target.hasChildNodes() &&
     target.querySelector("iframe") === null;
+  let drawn = () => {};
+  const drawing = new Promise<void>((resolve) => {
+    drawn = resolve;
+  });
   let loaded = () => {};
   const loading = new Promise<void>((resolve) => {
     loaded = resolve;
   });
   const ended = new Promise<"done" | "unknown">((resolve) => {
     const observer = new MutationObserver(() => {
+      if (target.hasChildNodes()) drawn();
       cardShown ||= target.querySelector("iframe") !== null;
       // Its place for the card, or the button of the page for an error.
       if (target.querySelector("#payment-element, button:not(form button)"))
@@ -114,7 +125,14 @@ function watchForm(target: HTMLElement) {
     });
     observer.observe(target, { childList: true, subtree: true });
   });
-  return { ended, loading, errorShown, cardShown: () => cardShown };
+  return {
+    ended,
+    drawing,
+    loading,
+    errorShown,
+    cardShown: () => cardShown,
+    submitted: () => submitted,
+  };
 }
 
 export type PaymentForm = {
@@ -125,6 +143,10 @@ export type PaymentForm = {
    * stop, so a payment that was on its way still ends in an outcome.
    */
   leave: () => void;
+  /** Until the SDK has drawn anything. */
+  drawing: Promise<void>;
+  /** Whether the button to pay was pressed, whatever came of it. */
+  submitted: () => boolean;
   /** Whether it shows an error after which the money may have been taken. */
   errorShown: () => boolean;
 };
@@ -200,6 +222,8 @@ export function openForm(
     leave: () => {
       left = true;
     },
+    drawing: form.drawing,
+    submitted: form.submitted,
     errorShown: form.errorShown,
   };
 }

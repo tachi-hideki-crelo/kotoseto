@@ -5671,6 +5671,10 @@ dialog::backdrop {
   border: 1px solid var(--border);
   border-radius: 14px;
 }
+.plus-checkout > p {
+  padding: 24px;
+  color: var(--muted-foreground);
+}
 @media (max-width: 640px) {
   .plus-terms > div {
     grid-template-columns: minmax(0, 1fr);
