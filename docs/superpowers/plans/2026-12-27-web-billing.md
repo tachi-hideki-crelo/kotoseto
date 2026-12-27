@@ -293,6 +293,7 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
 - `store === "web"` → 「お支払いと解約」（`plan.manage` の URL を同じタブで開く）
 - `app_store`／`play_store` → 「App Store（Google Play）で購入しています。解約は、ストアの設定から行ってください」
 - `expiresAt` が過去なのにプラス → 期限の代わりに「お支払いを確認しています。カードの期限切れなどがないか、お確かめください」
+- `apps/web/src/lib/workspace.ts` の `refresh()` で `plan-status` も読み直す（プラスのまま更新・解約したとき、開いている画面の期限と自動更新の表示が古いまま残るため）。E2E で確かめる
 
 - [ ] **Step 1: `tests/web-purchases.test.ts` を書く**（SDK は `vi.mock`）— 円の値段とお試しの有無を読む／値段が ¥500 なら投げる／通貨が USD なら投げる／`purchase` に `selectedLocale: "ja"` とメールが渡る／中止・購入済みの結果
 - [ ] **Step 2: 失敗を確かめる** — `bunx vitest run tests/web-purchases.test.ts`
