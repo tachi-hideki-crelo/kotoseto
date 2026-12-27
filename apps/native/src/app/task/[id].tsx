@@ -15,7 +15,7 @@ import {
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -56,6 +56,10 @@ import {
   isRetryableFetchError,
   type LoadedDraft,
 } from "../../lib/task-draft-route";
+import {
+  taskEditValues,
+  taskEditValuesChanged,
+} from "../../lib/task-edit-values";
 import { editorProjectId, projectChoices } from "../../lib/task-project";
 import {
   type FetchedMessage,
@@ -380,6 +384,10 @@ function TaskEditor({
       : initialStartTime,
   );
   const [baseVersion, setBaseVersion] = useState(task?.version ?? 0);
+  // What editing a task started with; null until the task is loaded.
+  const [startedValues, setStartedValues] = useState(
+    task ? taskEditValues(task) : null,
+  );
   const [recurrence, setRecurrence] = useState<RecurrenceRule | null>(
     kept?.recurrence ?? null,
   );
@@ -409,8 +417,8 @@ function TaskEditor({
       task || (!editing && snapshot && (!params.sourceMessageId || source)),
     ),
   );
-  // Leaving a new task with input asks first: the back button, the swipe
-  // and the Android back key all go through this. A finished save skips it.
+  // Leaving with unsaved input asks first: the back button, the swipe and
+  // the Android back key all go through this. A finished save skips it.
   const [leaving, setLeaving] = useState(false);
   // A file still uploading counts as input: it is not in addedFiles until done.
   const unsavedNewTask =
@@ -431,14 +439,45 @@ function TaskEditor({
       addedFiles.length > 0 ||
       removedIds.length > 0 ||
       chosenProjectId !== startingProjectId);
+  const unsavedEdit =
+    editing &&
+    (uploading ||
+      moving ||
+      addedFiles.length > 0 ||
+      removedIds.length > 0 ||
+      taskEditValuesChanged(startedValues, {
+        title,
+        description,
+        status,
+        priority,
+        assigneeId,
+        startDate,
+        startTime,
+        dueDate,
+        dueTime,
+      }));
   // Leaving is held while a save runs too, even with nothing unsaved: the
   // save closes this screen when it finishes and must not close another.
   // The guard has to be off before the held action is repeated.
-  const holding = (unsavedNewTask || busy) && !leaving;
+  const holding = (unsavedNewTask || unsavedEdit || busy) && !leaving;
   const releaseHold = usePreventRemove(holding, ({ repeat }) => {
     // A save still running would finish after leaving "without saving".
     if (busy) {
       Alert.alert("保存中です", "保存が終わるまでお待ちください。");
+      return;
+    }
+    if (editing) {
+      Alert.alert("未保存の変更", "変更を保存せずに閉じますか？", [
+        { text: "編集を続ける", style: "cancel" },
+        {
+          text: "保存せずに閉じる",
+          style: "destructive",
+          onPress: () => {
+            setLeaving(true);
+            repeat();
+          },
+        },
+      ]);
       return;
     }
     // A file still uploading cannot go into a draft; finish or cancel it first.
@@ -612,58 +651,54 @@ function TaskEditor({
     workspace.online,
   ]);
 
-  function loadLatest() {
-    if (!task) return;
-    setTitle(task.title);
-    setDescription(task.description);
-    setStatus(task.status);
-    setPriority(task.priority);
-    setAssigneeId(task.assigneeId);
-    setStartDate(
-      deadlineInput({
-        dueDate: task.startDate ?? null,
-        dueAt: task.startAt ?? null,
-      }),
-    );
-    setStartTime(
-      deadlineTimeInput({
-        dueDate: task.startDate ?? null,
-        dueAt: task.startAt ?? null,
-      }),
-    );
-    setDueDate(deadlineInput(task));
-    setDueTime(deadlineTimeInput(task));
-    setBaseVersion(task.version);
-    setAddedFiles([]);
-    setRemovedIds([]);
-    setMoveTo(null);
-    setConflict(false);
+  const showTask = useCallback((shown: Task) => {
+    const values = taskEditValues(shown);
+    setTitle(values.title);
+    setDescription(values.description);
+    setStatus(values.status);
+    setPriority(values.priority);
+    setAssigneeId(values.assigneeId);
+    setStartDate(values.startDate);
+    setStartTime(values.startTime);
+    setDueDate(values.dueDate);
+    setDueTime(values.dueTime);
+    setBaseVersion(shown.version);
+    setStartedValues(values);
+  }, []);
+
+  async function loadLatest() {
+    // An upload still running would bring the replaced attachments back.
+    if (!task || busy || uploading) return;
+    setBusy(true);
     setError(null);
+    try {
+      // Read now: the reads after the conflict may have failed, and an older
+      // copy must never replace the input. The task comes first: the
+      // attachments and the project shown come from the workspace, and a change
+      // made between the two reads then leaves the version here behind it, so
+      // saving is refused as a conflict instead of mixing the two.
+      const latest = await api.tasks.get({ id: task.id });
+      if (!(await workspace.refresh(true)))
+        throw new Error("The workspace could not be refreshed");
+      setFetchedTask(latest);
+      showTask(latest.task);
+      setAddedFiles([]);
+      setRemovedIds([]);
+      setMoveTo(null);
+      setConflict(false);
+    } catch {
+      setError(
+        "最新の内容を取得できませんでした。入力は保持しています。もう一度お試しください。",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   useEffect(() => {
     if (initialized.current) return;
     if (editing && task) {
-      setTitle(task.title);
-      setDescription(task.description);
-      setStatus(task.status);
-      setPriority(task.priority);
-      setAssigneeId(task.assigneeId);
-      setStartDate(
-        deadlineInput({
-          dueDate: task.startDate ?? null,
-          dueAt: task.startAt ?? null,
-        }),
-      );
-      setStartTime(
-        deadlineTimeInput({
-          dueDate: task.startDate ?? null,
-          dueAt: task.startAt ?? null,
-        }),
-      );
-      setDueDate(deadlineInput(task));
-      setDueTime(deadlineTimeInput(task));
-      setBaseVersion(task.version);
+      showTask(task);
       initialized.current = true;
     } else if (!editing && snapshot && (!params.sourceMessageId || source)) {
       // The whole post becomes the description; the title is written by the user.
@@ -671,7 +706,15 @@ function TaskEditor({
         setDescription(taskDraftFromSource(source).description);
       initialized.current = true;
     }
-  }, [editing, params.sourceMessageId, savedDraft, snapshot, source, task]);
+  }, [
+    editing,
+    params.sourceMessageId,
+    savedDraft,
+    showTask,
+    snapshot,
+    source,
+    task,
+  ]);
 
   async function toggleCompleted() {
     if (!task || !workspace.editable || busy || uploading || conflict) return;
@@ -691,6 +734,8 @@ function TaskEditor({
       });
       setBaseVersion(result.version);
       setStatus(next);
+      // Already saved, so it is not a change to lose; the other fields are.
+      setStartedValues((values) => values && { ...values, status: next });
       pendingStatus.current = null;
       await workspace.refresh(true);
       if (!cachedTask) setFetchedTask(await api.tasks.get({ id: task.id }));
@@ -810,7 +855,7 @@ function TaskEditor({
             setFetchedTask(await api.tasks.get({ id: params.id }));
           } catch {
             setError(
-              "最新のタスクを取得できませんでした。再度開いてください。",
+              "最新のタスクを取得できませんでした。入力は保持しています。",
             );
           }
         }
@@ -1045,8 +1090,16 @@ function TaskEditor({
         )}
         {conflict && (
           <Pressable
-            onPress={editing ? loadLatest : () => router.back()}
-            style={styles.conflictButton}
+            accessibilityRole="button"
+            disabled={editing && (busy || uploading)}
+            onPress={() => {
+              if (editing) void loadLatest();
+              else router.back();
+            }}
+            style={[
+              styles.conflictButton,
+              editing && (busy || uploading) && styles.disabled,
+            ]}
           >
             <Text style={styles.link}>
               {editing ? "最新の内容を読み込む" : "チャットに戻る"}
@@ -1059,7 +1112,7 @@ function TaskEditor({
           value={title}
           onChangeText={setTitle}
           maxLength={200}
-          editable={workspace.editable}
+          editable={workspace.editable && !busy}
           placeholder="やることを入力"
         />
         <Text style={styles.label}>説明</Text>
@@ -1068,7 +1121,7 @@ function TaskEditor({
           value={description}
           onChangeText={setDescription}
           maxLength={10000}
-          editable={workspace.editable}
+          editable={workspace.editable && !busy}
           multiline
           textAlignVertical="top"
           placeholder="補足やメモ"
@@ -1078,7 +1131,7 @@ function TaskEditor({
           {(["todo", "in_progress", "done"] as const).map((item) => (
             <Pressable
               key={item}
-              disabled={!workspace.editable}
+              disabled={!workspace.editable || busy}
               onPress={() => setStatus(item)}
               style={[styles.option, status === item && styles.selected]}
             >
@@ -1098,7 +1151,7 @@ function TaskEditor({
             (item) => (
               <Pressable
                 key={item}
-                disabled={!workspace.editable}
+                disabled={!workspace.editable || busy}
                 onPress={() => setPriority(item)}
                 style={[styles.option, priority === item && styles.selected]}
               >
@@ -1211,7 +1264,7 @@ function TaskEditor({
         <Text style={styles.label}>担当者</Text>
         <View style={styles.options}>
           <Pressable
-            disabled={!workspace.editable}
+            disabled={!workspace.editable || busy}
             onPress={() => setAssigneeId(null)}
             style={[styles.option, assigneeId === null && styles.selected]}
           >
@@ -1226,7 +1279,7 @@ function TaskEditor({
           {members.map((person) => (
             <Pressable
               key={person.id}
-              disabled={!workspace.editable}
+              disabled={!workspace.editable || busy}
               onPress={() => setAssigneeId(person.id)}
               style={[
                 styles.option,

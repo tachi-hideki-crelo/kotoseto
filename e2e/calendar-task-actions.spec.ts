@@ -193,6 +193,12 @@ test("summary, day list and task detail complete tasks without saving unrelated 
     description: "保存済みの内容",
   });
   await task.getByRole("button", { name: "閉じる", exact: true }).click();
+  // Completing saved the status only; the typed description is still unsaved.
+  await page
+    .getByRole("dialog", { name: "未保存の変更", exact: true })
+    .getByRole("button", { name: "保存せずに閉じる", exact: true })
+    .click();
+  await expect(task).toBeHidden();
   // Opening a task preserves the summary list underneath it.
   if (await summary.isVisible())
     await summary.getByRole("button", { name: "閉じる", exact: true }).click();
