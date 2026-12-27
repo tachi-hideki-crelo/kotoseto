@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type PlusCheckout, TRIAL_DAYS } from "@taskroom/shared";
+import type { PlusCheckout } from "@taskroom/shared";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorMessage, unauthorized } from "../lib/api";
 import {
@@ -8,35 +8,35 @@ import {
   loadOffer,
   OfferMismatchError,
   type PlusChoice,
-  type PlusOffer,
   purchaseErrorCode,
 } from "../lib/purchases";
 import { Button } from "./common";
-import { japanDate, yen } from "./PlanSettings";
+import { type Period, PeriodChoice, Terms } from "./PlusTerms";
 
 const TITLE = "プラスの購入";
-const DAY_MS = 24 * 60 * 60 * 1000;
 // With the check before buying this makes 6 of the 10 calls a minute the
 // server allows.
 const CONFIRM_TRIES = 5;
 const CONFIRM_WAIT_MS = 2000;
-const PERIODS = {
-  month: { name: "月払い", unit: "月", every: "毎月" },
-  year: { name: "年払い", unit: "年", every: "毎年" },
-} as const;
-type Period = keyof typeof PERIODS;
-const PERIOD_KEYS = ["month", "year"] as const;
 
 // checking: asking whether the person has Plus already, before the form opens.
-// confirming, unconfirmed: paid, and Plus has not shown up yet.
+// The rest come after a purchase and never lead back to the button to buy.
+// unconfirmed: paid, but Plus has not shown up yet. unknown: the same, but it
+// is not known whether it was paid.
 type Step =
   | "choose"
   | "checking"
   | "form"
   | "confirming"
   | "unconfirmed"
+  | "unknown"
   | "done"
   | "already";
+
+// How sure it is that a purchase was paid.
+type Paid = "sure" | "unknown";
+
+const NotOnSale = () => <p>今は購入できません</p>;
 
 function LoadFailure() {
   return (
@@ -52,67 +52,15 @@ function LoadFailure() {
   );
 }
 
-function Terms({
-  period,
-  choice,
-  now,
-}: {
-  period: Period;
-  choice: PlusChoice;
-  now: number;
-}) {
-  const { name, unit, every } = PERIODS[period];
-  const inDays = (days: number) => japanDate(new Date(now + days * DAY_MS));
-  const renewal = `その後は${every}自動で更新されます`;
-  const rows: [string, string][] = [
-    ["内容", `コトセト プラス（${name}）`],
-    ["値段", `${unit} ${yen(choice.yen)}（税込）`],
-  ];
-  if (choice.trial)
-    rows.push([
-      "お試し",
-      // The trial ends at an hour of its last day, so the day before is the
-      // last one on which cancelling is free at any hour.
-      `${TRIAL_DAYS} 日間無料。${inDays(TRIAL_DAYS - 1)}までに解約すれば、料金はかかりません`,
-    ]);
-  rows.push(
-    [
-      "支払いの時期",
-      choice.trial
-        ? `お試しが終わる ${inDays(TRIAL_DAYS)} に最初のお支払い。${renewal}`
-        : `今日が最初のお支払いです。${renewal}`,
-    ],
-    [
-      "支払い方法",
-      "クレジットカードなど（Stripe の画面で入力します。コトセトはカードの番号を受け取りません）",
-    ],
-    [
-      "解約",
-      "「設定」→「プラン」からいつでも解約できます。解約しても、支払い済みの期間の終わりまで使えます",
-    ],
-    ["返金", "途中で解約しても、日割りの返金はありません"],
-  );
-  return (
-    <dl className="plus-terms">
-      {rows.map(([label, text]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{text}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 function PaymentForm({
   choice,
   email,
-  onPaid,
+  onEnd,
   onClose,
 }: {
   choice: PlusChoice;
   email: string;
-  onPaid: () => void;
+  onEnd: (paid: Paid) => void;
   onClose: (failed: boolean) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
@@ -123,7 +71,8 @@ function PaymentForm({
       (outcome) => {
         // The SDK cannot be told to stop, so a payment that was on its way when
         // the person closed the form still counts.
-        if (outcome !== "cancelled") onPaid();
+        if (outcome !== "cancelled")
+          onEnd(outcome === "unknown" ? "unknown" : "sure");
         else if (shown) onClose(false);
       },
       (error) => {
@@ -147,9 +96,12 @@ function PaymentForm({
 
 function Purchase({
   checkout,
+  onSale,
   reload,
 }: {
   checkout: PlusCheckout;
+  // false once the sale has ended while the page was open.
+  onSale: boolean;
   // Reads the checkout again and returns it.
   reload: () => Promise<PlusCheckout | null | undefined>;
 }) {
@@ -159,18 +111,20 @@ function Purchase({
   const [now, setNow] = useState(Date.now);
   const left = useRef(false);
   const starting = useRef(false);
-  const paid = useRef(false);
+  const paid = useRef<Paid | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const focusedStep = useRef<Step | null>(null);
 
   // The plan may also turn to Plus in another tab, or by RevenueCat's notice.
   const plus = checkout.plan === "plus";
+  const beforePaying = (step: Step) =>
+    step === "choose" || step === "checking" || step === "form";
   const step = !plus
     ? saved
-    : saved === "confirming" || saved === "unconfirmed" || saved === "done"
-      ? "done"
-      : "already";
-  const selling = step === "choose" || step === "checking" || step === "form";
+    : beforePaying(saved) || saved === "already"
+      ? "already"
+      : "done";
+  const selling = beforePaying(step);
 
   const offer = useQuery({
     queryKey: ["plus-offer", checkout.userId],
@@ -241,12 +195,16 @@ function Purchase({
       const answer = await api.plan.refresh().catch(() => null);
       if (answer?.plan === "plus") return setStep("done");
     }
-    setStep("unconfirmed");
+    setStep(paid.current === "sure" ? "unconfirmed" : "unknown");
   }
-  function onPaid() {
-    if (paid.current || left.current) return;
-    paid.current = true;
-    void confirm(CONFIRM_TRIES);
+  function onEnd(result: Paid) {
+    if (left.current) return;
+    const first = !paid.current;
+    // Of two forms, one that was surely paid decides what the page says.
+    if (paid.current !== "sure") paid.current = result;
+    if (first) void confirm(CONFIRM_TRIES);
+    else if (result === "sure")
+      setStep((step) => (step === "unknown" ? "unconfirmed" : step));
   }
   function onClose(failed: boolean) {
     // Not after another form has already ended in a purchase.
@@ -258,6 +216,9 @@ function Purchase({
     setStep("choose");
   }
 
+  // A form that is open stays: the person may be paying.
+  if (!onSale && (step === "choose" || step === "checking"))
+    return <NotOnSale />;
   if (selling && offer.isError)
     return offer.error instanceof OfferMismatchError ? (
       <p role="alert">
@@ -316,7 +277,7 @@ function Purchase({
           <PaymentForm
             choice={choice}
             email={checkout.email}
-            onPaid={onPaid}
+            onEnd={onEnd}
             onClose={onClose}
           />
         )}
@@ -325,10 +286,15 @@ function Purchase({
           {step === "unconfirmed" && (
             <p>お支払いは完了しています。反映まで数分かかることがあります</p>
           )}
+          {step === "unknown" && (
+            <p>
+              お支払いが完了したか、確認できませんでした。数分待ってから「もう一度確かめる」を押してください。プラスにならないときは、ページを読み込み直すと、もう一度申し込めます。
+            </p>
+          )}
           {step === "done" && <p>プラスになりました。ありがとうございます。</p>}
           {step === "already" && <p>すでにプラスです</p>}
         </div>
-        {step === "unconfirmed" && (
+        {(step === "unconfirmed" || step === "unknown") && (
           <Button variant="outline" onClick={() => void confirm(1)}>
             もう一度確かめる
           </Button>
@@ -340,36 +306,6 @@ function Purchase({
         )}
       </div>
     </>
-  );
-}
-
-function PeriodChoice({
-  offer,
-  period,
-  disabled,
-  onChange,
-}: {
-  offer: PlusOffer;
-  period: Period;
-  disabled: boolean;
-  onChange: (period: Period) => void;
-}) {
-  return (
-    <fieldset className="plus-periods" disabled={disabled}>
-      <legend>お支払いの間隔</legend>
-      {PERIOD_KEYS.map((key) => (
-        <label key={key}>
-          <input
-            type="radio"
-            name="period"
-            checked={period === key}
-            onChange={() => onChange(key)}
-          />
-          <span>{PERIODS[key].name}</span>
-          <strong>{yen(offer[key].yen)}</strong>
-        </label>
-      ))}
-    </fieldset>
   );
 }
 
@@ -387,6 +323,10 @@ export default function PlusPage() {
       document.title = previous;
     };
   }, []);
+  // The sale may end while someone is paying, and they still need the page.
+  const last = useRef<PlusCheckout | null>(null);
+  if (query.data) last.current = query.data;
+  const checkout = query.data === null ? last.current : query.data;
   let content: ReactNode;
   if (unauthorized(query.error))
     content = (
@@ -397,15 +337,16 @@ export default function PlusPage() {
         </p>
       </>
     );
-  else if (query.data)
+  else if (checkout)
     content = (
       <Purchase
-        key={query.data.userId}
-        checkout={query.data}
+        key={checkout.userId}
+        checkout={checkout}
+        onSale={query.data !== null}
         reload={async () => (await query.refetch({ throwOnError: true })).data}
       />
     );
-  else if (query.data === null) content = <p>今は購入できません</p>;
+  else if (query.data === null) content = <NotOnSale />;
   else if (query.isPending) content = <p role="status">読み込み中…</p>;
   else content = <LoadFailure />;
   return (

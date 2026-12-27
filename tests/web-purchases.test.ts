@@ -48,8 +48,18 @@ const offer = (monthly: Package | null, annual: Package | null) =>
   sdk.getOfferings.mockResolvedValue({ current: { monthly, annual } });
 
 // Stands in for the element the SDK draws its form in.
-let formEmptied = () => {};
-const target = { hasChildNodes: () => false } as unknown as HTMLElement;
+let content: "" | "form" | "card" = "";
+let changed = () => {};
+const target = {
+  hasChildNodes: () => content !== "",
+  querySelector: (selector: string) =>
+    selector === "iframe" && content === "card" ? {} : null,
+} as unknown as HTMLElement;
+async function draw(next: typeof content) {
+  await Promise.resolve();
+  content = next;
+  changed();
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -59,7 +69,7 @@ beforeEach(() => {
     "MutationObserver",
     class {
       constructor(callback: () => void) {
-        formEmptied = callback;
+        changed = callback;
       }
       observe() {}
       disconnect() {}
@@ -150,24 +160,44 @@ it.each([
   "answers %s, though the form is emptied first",
   async (outcome, code) => {
     sdk.purchase.mockImplementation(async () => {
-      await Promise.resolve();
-      formEmptied();
+      await draw("form");
+      await draw("");
       throw new PurchasesError(ErrorCode[code]);
     });
     await expect(buyMonth()).resolves.toBe(outcome);
   },
 );
 
-it("passes any other error on", async () => {
+it("passes an error on that came before the card could be entered", async () => {
   const error = new PurchasesError(ErrorCode.NetworkError);
-  sdk.purchase.mockRejectedValue(error);
+  sdk.purchase.mockImplementation(async () => {
+    await draw("form");
+    await draw("");
+    throw error;
+  });
   await expect(buyMonth()).rejects.toBe(error);
+});
+
+it("does not know what an error after that means", async () => {
+  sdk.purchase.mockImplementation(async () => {
+    await draw("form");
+    await draw("card");
+    // The SDK's own error page, then nothing.
+    await draw("form");
+    await draw("");
+    throw new PurchasesError(ErrorCode.NetworkError);
+  });
+  await expect(buyMonth()).resolves.toBe("unknown");
+  expect(console.error).toHaveBeenCalledExactlyOnceWith(
+    "plus_purchase_unknown",
+    ErrorCode.NetworkError,
+  );
 });
 
 it("counts as bought when the SDK never answers after the payment", async () => {
   sdk.purchase.mockImplementation(async () => {
-    await Promise.resolve();
-    formEmptied();
+    await draw("form");
+    await draw("");
     await new Promise(() => {});
   });
   await expect(buyMonth()).resolves.toBe("done");

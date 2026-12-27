@@ -13,6 +13,11 @@ test.use({ serviceWorkers: "block" });
 
 const BUY = "お支払いの入力へ進む";
 const PAID = "お支払いは完了しています。反映まで数分かかることがあります";
+const UNKNOWN =
+  "お支払いが完了したか、確認できませんでした。数分待ってから「もう一度確かめる」を押してください。プラスにならないときは、ページを読み込み直すと、もう一度申し込めます。";
+const CONFIRMING = "お支払いを確認しています…";
+const DONE = /^プラスになりました/;
+const PHONE = { width: 375, height: 812 };
 const shots = process.env.E2E_SHOTS;
 async function shot(page: Page, name: string, fullPage = true) {
   if (shots)
@@ -22,9 +27,10 @@ async function shot(page: Page, name: string, fullPage = true) {
       fullPage,
     });
 }
+/** For a page opened at 375: a phone's screen first, just as it was drawn. */
 async function shotBothWidths(page: Page, name: string) {
   if (!shots) return;
-  for (const width of [1280, 375]) {
+  for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 812 });
     await shot(page, `${name}-${width}-light`, false);
   }
@@ -126,6 +132,55 @@ async function mockRevenueCat(
   });
   return calls;
 }
+// What a test does in place of RevenueCat's payment form, by its number.
+type FakeForm = {
+  enterCard: () => void;
+  finish: () => void;
+  fail: (code: number) => void;
+};
+/** Serves a small stand-in for the SDK, whose forms the test itself ends. */
+async function fakeSdk(page: Page) {
+  await page.route(
+    ({ hostname }) => hostname !== "127.0.0.1",
+    (route) => route.abort(),
+  );
+  await page.route("**/assets/Purchases*.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export const ErrorCode = { UserCancelledError: 1, ProductAlreadyPurchasedError: 6 };
+        export class PurchasesError extends Error {
+          constructor(errorCode) { super("fake"); this.errorCode = errorCode; }
+        }
+        const pkg = (yen) => ({ product: {
+          price: { amountMicros: yen * 1000000, currency: "JPY" }, freeTrialPhase: null } });
+        window.forms = [];
+        const purchase = ({ htmlTarget }) => new Promise((resolve, reject) => {
+          const form = document.createElement("form");
+          htmlTarget.append(form);
+          const empty = () => { htmlTarget.innerHTML = ""; };
+          window.forms.push({
+            enterCard: () => form.append(document.createElement("iframe")),
+            finish: () => { empty(); resolve({}); },
+            fail: (code) => { empty(); reject(new PurchasesError(code)); },
+          });
+        });
+        export const Purchases = { configure: () => ({
+          close() {}, purchase,
+          getOfferings: async () => ({ current: { monthly: pkg(480), annual: pkg(4800) } }),
+        }) };`,
+    }),
+  );
+}
+const inForm = (page: Page, number: number, act: (form: FakeForm) => void) =>
+  page.evaluate(`(${act.toString()})(window.forms[${number}])`);
+/** Opens the form once more and waits for it. */
+async function openForm(page: Page, number: number) {
+  await buyButton(page).click();
+  await page.waitForFunction(`window.forms.length === ${number + 1}`);
+}
+const closeForm = (page: Page) =>
+  page.getByRole("button", { name: "購入をやめる", exact: true }).click();
 const formOpened = (calls: string[]) =>
   calls.some((path) => path.endsWith("/checkout/start"));
 
@@ -300,12 +355,13 @@ test("the form can be left before paying", async ({ page }) => {
   expect((await form.boundingBox())?.height).toBeGreaterThan(600);
   await expect(page.getByRole("radio", { name: /年払い/ })).toBeDisabled();
   await expect(form).toBeInViewport({ ratio: 0.5 });
-  await page.getByRole("button", { name: "購入をやめる", exact: true }).click();
+  await closeForm(page);
   await expect(form).toHaveCount(0);
   await expect(buyButton(page)).toBeEnabled();
 });
 
 test("after a purchase no button to buy comes back", async ({ page }) => {
+  await page.setViewportSize(PHONE);
   await mockRevenueCat(page);
   const count = await mockRefresh(page, [
     "free",
@@ -343,9 +399,171 @@ test("after a purchase no button to buy comes back", async ({ page }) => {
   await expect(buyButton(page)).toHaveCount(0);
 });
 
+test("a payment that went through makes the person Plus", async ({ page }) => {
+  await fakeSdk(page);
+  const count = await mockRefresh(page, ["free", "free", "plus"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await inForm(page, 0, (form) => form.finish());
+  await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+  await expect(page.getByText(DONE)).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+  expect(count.refreshes).toBe(3);
+});
+
+test("a payment still counts after its form was closed", async ({ page }) => {
+  await fakeSdk(page);
+  await mockRefresh(page, ["free", "free", "plus"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await closeForm(page);
+  await expect(buyButton(page)).toBeEnabled();
+  await inForm(page, 0, (form) => form.finish());
+  await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+  await expect(page.getByText(DONE)).toBeVisible();
+});
+
+test("an error before the card could be entered is a failure", async ({
+  page,
+}) => {
+  await fakeSdk(page);
+  const count = await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.fail(10));
+  await expect(page.getByRole("alert")).toHaveText(
+    "購入の手続きを完了できませんでした。時間をおいて、もう一度お試しください。",
+  );
+  await expect(buyButton(page)).toBeEnabled();
+  expect(count.refreshes).toBe(1);
+});
+
+test("after the card was entered an error may still be a payment", async ({
+  page,
+}) => {
+  await fakeSdk(page);
+  await mockRefresh(page, ["free", "free", "plus"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await inForm(page, 0, (form) => form.fail(10));
+  await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+  await expect(page.getByText(DONE)).toBeVisible();
+});
+
+test("an unknown payment that stays unknown leaves no button to buy", async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await fakeSdk(page);
+  const count = await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await inForm(page, 0, (form) => form.fail(10));
+  const unknown = page.getByText(UNKNOWN, { exact: true });
+  await expect(unknown).toBeVisible({ timeout: 15000 });
+  expect(count.refreshes).toBe(6);
+  await shotBothWidths(page, "unknown");
+  await page
+    .getByRole("button", { name: "もう一度確かめる", exact: true })
+    .click();
+  await expect.poll(() => count.refreshes).toBe(7);
+  await expect(unknown).toBeVisible();
+  await expect(page.getByText(PAID, { exact: true })).toHaveCount(0);
+  await expect(buyButton(page)).toHaveCount(0);
+  await page.reload();
+  await expect(buyButton(page)).toBeEnabled();
+});
+
+test("an unknown end of a closed form also closes the next one", async ({
+  page,
+}) => {
+  await fakeSdk(page);
+  await mockRefresh(page, ["free", "free", "free", "plus"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await closeForm(page);
+  await openForm(page, 1);
+  await inForm(page, 0, (form) => form.fail(10));
+  await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+  await expect(page.locator(".plus-checkout")).toHaveCount(0);
+  await expect(buyButton(page)).toHaveCount(0);
+  await expect(page.getByText(DONE)).toBeVisible();
+});
+
+test("a sure payment replaces an unknown one", async ({ page }) => {
+  await fakeSdk(page);
+  await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await closeForm(page);
+  await openForm(page, 1);
+  await inForm(page, 0, (form) => form.fail(10));
+  await expect(page.getByText(UNKNOWN, { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  await inForm(page, 1, (form) => form.finish());
+  await expect(page.getByText(PAID, { exact: true })).toBeVisible();
+  await expect(page.getByText(UNKNOWN, { exact: true })).toHaveCount(0);
+});
+
+test("the end of the sale does not hide a purchase", async ({ page }) => {
+  await fakeSdk(page);
+  let answer: "free" | "plus" = "free";
+  await page.route("**/api/rpc/plan/refresh", (route) =>
+    route.fulfill(rpc({ plan: answer })),
+  );
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  let reads = 0;
+  await page.route("**/api/rpc/plan/checkout", (route) => {
+    reads++;
+    return route.fulfill(rpc(null));
+  });
+  // As when the person comes back from another app or tab.
+  const comeBack = () =>
+    page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+    );
+  await comeBack();
+  await expect.poll(() => reads).toBe(1);
+  await expect(page.locator(".plus-checkout")).toBeVisible();
+  await inForm(page, 0, (form) => form.finish());
+  await comeBack();
+  await expect.poll(() => reads).toBe(2);
+  await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+  answer = "plus";
+  await expect(page.getByText(DONE)).toBeVisible();
+  await expect(page.getByText("今は購入できません")).toHaveCount(0);
+});
+
+test("the end of the sale takes the button away", async ({ page }) => {
+  await fakeSdk(page);
+  await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await expect(buyButton(page)).toBeVisible();
+  await page.route("**/api/rpc/plan/checkout", (route) =>
+    route.fulfill(rpc(null)),
+  );
+  await buyButton(page).click();
+  await expect(
+    page.getByText("今は購入できません", { exact: true }),
+  ).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+});
+
 test("on Plus, signed out or while not on sale there is nothing to buy", async ({
   page,
 }) => {
+  await page.setViewportSize(PHONE);
   const calls = await mockRevenueCat(page);
   await mockCheckout(page, { plan: "plus" });
   await page.goto("/plus");
@@ -381,6 +599,7 @@ test("the plan screen leads to the purchase page", async ({ page }) => {
 });
 
 test("Plus bought on the Web is managed in the same tab", async ({ page }) => {
+  await page.setViewportSize(PHONE);
   await mockStatus(page, () => ({ plan: "plus", canBuy: false, store: "web" }));
   let fail = true;
   await page.route("**/api/rpc/plan/manage", (route) =>
@@ -400,7 +619,23 @@ test("Plus bought on the Web is managed in the same tab", async ({ page }) => {
   await shotBothWidths(page, "plan-web");
   await manage.click();
   await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(manage).toBeEnabled();
   fail = false;
+  // While the contract's page loads the button stays off, or a second click
+  // would ask for another link. The first answer has no page to go to, as
+  // Playwright cannot look at a page that is about to leave.
+  await page.route(
+    "https://manage.example/**",
+    (route) => route.fulfill({ status: 204 }),
+    { times: 1 },
+  );
+  const left = page.waitForRequest("https://manage.example/contract");
+  await manage.click();
+  await left;
+  await expect(manage).toBeDisabled();
+  // The Back button may bring this very page back.
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await expect(manage).toBeEnabled();
   await manage.click();
   await expect(page).toHaveURL("https://manage.example/contract");
   expect(page.context().pages()).toHaveLength(1);

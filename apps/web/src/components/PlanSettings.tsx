@@ -9,8 +9,9 @@ import {
   type Snapshot,
 } from "@taskroom/shared";
 import { buttonVariants } from "@taskroom/ui/components/button";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
+import { japanDate, yen } from "../lib/format";
 import { Button } from "./common";
 
 const PLAN_NAMES: Record<Plan, string> = { free: "フリー", plus: "プラス" };
@@ -18,7 +19,6 @@ type Limits = (typeof PLAN_LIMITS)[Plan];
 
 const amount = (limit: number | null, unit: string) =>
   limit === null ? "無制限" : `${limit}${unit}`;
-export const yen = (price: number) => `¥${price.toLocaleString("ja-JP")}`;
 
 const COMPARISON: { label: string; value: (limits: Limits) => string }[] = [
   {
@@ -52,14 +52,6 @@ const COMPARISON: { label: string; value: (limits: Limits) => string }[] = [
   },
 ];
 
-export const japanDate = (date: Date) =>
-  date.toLocaleDateString("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-
 function expiry(status: PlanStatus): string | null {
   if (status.plan === "free") return null;
   if (!status.expiresAt) return "期限なし";
@@ -73,6 +65,12 @@ function expiry(status: PlanStatus): string | null {
 function ManageButton() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The Back button may show this page again just as it was left.
+  useEffect(() => {
+    const shown = () => setBusy(false);
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
+  }, []);
   async function open() {
     setBusy(true);
     setError("");
@@ -80,7 +78,6 @@ function ManageButton() {
       location.assign((await api.plan.manage()).url);
     } catch (error) {
       setError(errorMessage(error));
-    } finally {
       setBusy(false);
     }
   }

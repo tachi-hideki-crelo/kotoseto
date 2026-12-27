@@ -11,7 +11,8 @@ const loadSdk = () => import("@revenuecat/purchases-js");
 
 export type PlusOffer = { month: PlusChoice; year: PlusChoice };
 export type PlusChoice = { yen: number; trial: boolean; pkg: Package };
-export type PurchaseOutcome = "done" | "cancelled" | "already";
+// unknown: it ended in an error, but the money may have been taken.
+export type PurchaseOutcome = "done" | "cancelled" | "already" | "unknown";
 
 /** RevenueCat would sell on other terms than the page promises. */
 export class OfferMismatchError extends Error {}
@@ -64,21 +65,33 @@ export async function loadOffer(checkout: PlusCheckout): Promise<PlusOffer> {
   return { month, year };
 }
 
-// The SDK empties the form once the payment went through, and only then asks
-// for the customer's data; if that fails, purchase() never answers. A cancel or
-// an error answers in the same moment as it empties the form, so it is first.
-function formEmptied(target: HTMLElement): Promise<void> {
-  return new Promise((resolve) => {
+/**
+ * Follows the form that the SDK draws in `target`, for what it does not tell.
+ * `emptied`: it empties the form once the payment went through, and only then
+ * asks for the customer's data; if that fails, purchase() never answers. A
+ * cancel or an error answers in the same moment as it empties the form, so it
+ * is first. `cardShown`: nothing can be paid before Stripe has put a frame of
+ * its own, for the card or a wallet, in the form.
+ */
+function watchForm(target: HTMLElement) {
+  let cardShown = false;
+  const emptied = new Promise<void>((resolve) => {
     const observer = new MutationObserver(() => {
+      // Kept: the frame is gone again when the error is shown.
+      cardShown ||= target.querySelector("iframe") !== null;
       if (target.hasChildNodes()) return;
       observer.disconnect();
       setTimeout(resolve);
     });
-    observer.observe(target, { childList: true });
+    observer.observe(target, { childList: true, subtree: true });
   });
+  return { emptied, cardShown: () => cardShown };
 }
 
-/** Shows the payment form in `target` until the purchase ends. */
+/**
+ * Shows the payment form in `target` until the purchase ends. Throws only when
+ * nothing can have been paid.
+ */
 export async function buy(
   choice: PlusChoice,
   email: string,
@@ -86,6 +99,7 @@ export async function buy(
 ): Promise<PurchaseOutcome> {
   const { ErrorCode, PurchasesError } = await loadSdk();
   if (!purchases) throw new Error("loadOffer has to come first");
+  const form = watchForm(target);
   try {
     await Promise.race([
       purchases.purchase({
@@ -96,7 +110,7 @@ export async function buy(
         defaultLocale: "ja",
         skipSuccessPage: true,
       }),
-      formEmptied(target),
+      form.emptied,
     ]);
     return "done";
   } catch (error) {
@@ -105,7 +119,10 @@ export async function buy(
       if (error.errorCode === ErrorCode.ProductAlreadyPurchasedError)
         return "already";
     }
-    throw error;
+    if (!form.cardShown()) throw error;
+    // The SDK also gives up when it cannot read how a payment ended.
+    console.error("plus_purchase_unknown", purchaseErrorCode(error));
+    return "unknown";
   }
 }
 
