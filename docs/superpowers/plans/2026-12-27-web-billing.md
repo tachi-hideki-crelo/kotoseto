@@ -435,7 +435,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
   - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする。同じページで、閉じたフォームと開き直したフォームの両方でも試す → RevenueCat が 2 つ目の購入を断るか
   - 退会 → 契約が解約され、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
-- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID` か `REVENUECAT_WEB_KEY` の行が無ければ、公開を止める（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
+- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。行が無いと、前に公開した sandbox の値が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
 - [ ] **Step 5: コミットし、`/code-review` → PR D** — `feat: start selling Plus on the web`
 - [ ] **Step 6: 知らせた日のあとに、`docs/OPERATIONS.md` の手順でマージする** — 持ち主のアカウントに手でプラスを付ける → バックアップ → Step 1 の SQL → マージ
