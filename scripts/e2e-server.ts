@@ -98,7 +98,15 @@ try {
     "--var",
     `APP_ORIGIN:http://127.0.0.1:${port}`,
     ...(process.env.E2E_PLAN_LIMITS === "1"
-      ? ["--var", "PLAN_LIMITS_ENABLED:true"]
+      ? [
+          "--var",
+          "PLAN_LIMITS_ENABLED:true",
+          // Made up, so that Plus is on sale. A spec that reaches RevenueCat
+          // has to answer in its place.
+          "REVENUECAT_PROJECT_ID:fake-e2e-project",
+          "REVENUECAT_WEB_KEY:rcb_fake_e2e_key",
+          "REVENUECAT_SECRET_KEY:fake-e2e-secret",
+        ]
       : []),
     "--env-file",
     noLocalVars,

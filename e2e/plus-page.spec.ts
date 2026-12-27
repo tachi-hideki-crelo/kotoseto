@@ -1,0 +1,500 @@
+import { expect, type Page, test } from "@playwright/test";
+import type { PlanStatus, PlusCheckout } from "../packages/shared/src/plans";
+import { openSettings } from "./settings-helper";
+
+// Needs a server with the plan limits switched on:
+// E2E_PLAN_LIMITS=1 bunx playwright test e2e/plus-page.spec.ts
+test.skip(
+  process.env.E2E_PLAN_LIMITS !== "1",
+  "プランの上限を入れたサーバーでだけ動かす",
+);
+// A service worker's requests would not pass through page.route.
+test.use({ serviceWorkers: "block" });
+
+const BUY = "お支払いの入力へ進む";
+const PAID = "お支払いは完了しています。反映まで数分かかることがあります";
+const shots = process.env.E2E_SHOTS;
+async function shot(page: Page, name: string, fullPage = true) {
+  if (shots)
+    await page.screenshot({
+      path: `${shots}/${name}.png`,
+      animations: "disabled",
+      fullPage,
+    });
+}
+async function shotBothWidths(page: Page, name: string) {
+  if (!shots) return;
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    await shot(page, `${name}-${width}-light`, false);
+  }
+}
+const rpc = (json: unknown) => ({ json: { json } });
+const buyButton = (page: Page) =>
+  page.getByRole("button", { name: BUY, exact: true });
+const row = (page: Page, label: string) =>
+  page
+    .locator(".plus-terms > div")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .locator("dd");
+
+const phase = (yen: number, period: string) => ({
+  period_duration: period,
+  price: { amount_micros: yen * 1_000_000, currency: "JPY" },
+  cycle_count: 1,
+});
+const product = (id: string, yen: number, period: string, trial: boolean) => ({
+  identifier: id,
+  product_type: "subscription",
+  title: "コトセト プラス",
+  description: null,
+  default_purchase_option_id: "base",
+  purchase_options: {
+    base: {
+      id: "base",
+      price_id: `price-${id}`,
+      base: phase(yen, period),
+      trial: trial
+        ? { period_duration: "P2W", price: null, cycle_count: 1 }
+        : null,
+      intro_price: null,
+      discount: null,
+    },
+  },
+});
+
+/** Answers as RevenueCat, and lets nothing else leave this computer. */
+async function mockRevenueCat(
+  page: Page,
+  { trial = true, monthYen = 480 } = {},
+) {
+  const calls: string[] = [];
+  await page.route(
+    ({ hostname }) => hostname !== "127.0.0.1",
+    (route) => route.abort(),
+  );
+  await page.route("https://api.revenuecat.com/**", (route) => {
+    const { pathname } = new URL(route.request().url());
+    calls.push(pathname);
+    const headers = { "access-control-allow-origin": "*" };
+    if (pathname.endsWith("/offerings"))
+      return route.fulfill({
+        headers,
+        json: {
+          current_offering_id: "default",
+          offerings: [
+            {
+              identifier: "default",
+              description: "Plus",
+              metadata: null,
+              packages: [
+                {
+                  identifier: "$rc_monthly",
+                  platform_product_identifier: "plus_month",
+                },
+                {
+                  identifier: "$rc_annual",
+                  platform_product_identifier: "plus_year",
+                },
+              ],
+            },
+          ],
+        },
+      });
+    if (pathname.endsWith("/products"))
+      return route.fulfill({
+        headers,
+        json: {
+          product_details: [
+            product("plus_month", monthYen, "P1M", trial),
+            product("plus_year", 4800, "P1Y", trial),
+          ],
+        },
+      });
+    if (pathname.endsWith("/branding"))
+      return route.fulfill({
+        headers,
+        json: { app_name: "コトセト", support_email: null, appearance: null },
+      });
+    // The start of a checkout: the person has the subscription already. It is
+    // the only end of a purchase that needs no card form of Stripe.
+    return route.fulfill({
+      status: 409,
+      headers,
+      json: { code: 7772, message: "Already subscribed" },
+    });
+  });
+  return calls;
+}
+const formOpened = (calls: string[]) =>
+  calls.some((path) => path.endsWith("/checkout/start"));
+
+/** Answers plan.refresh in turn, the last answer for good. */
+async function mockRefresh(page: Page, answers: ("free" | "plus" | "fail")[]) {
+  const count = { refreshes: 0 };
+  await page.route("**/api/rpc/plan/refresh", (route) => {
+    const answer = answers[Math.min(count.refreshes++, answers.length - 1)];
+    return answer === "fail"
+      ? route.fulfill({
+          status: 503,
+          json: {
+            json: {
+              defined: false,
+              code: "SERVICE_UNAVAILABLE",
+              status: 503,
+              message: "購入の状態を確認できませんでした。",
+            },
+          },
+        })
+      : route.fulfill(rpc({ plan: answer }));
+  });
+  return count;
+}
+async function mockCheckout(page: Page, checkout: Partial<PlusCheckout>) {
+  await page.route("**/api/rpc/plan/checkout", async (route) => {
+    const body = (await (await route.fetch()).json()) as { json: PlusCheckout };
+    await route.fulfill(rpc({ ...body.json, ...checkout }));
+  });
+}
+async function mockStatus(page: Page, status: () => Partial<PlanStatus>) {
+  await page.route("**/api/rpc/plan/status", async (route) => {
+    const body = (await (await route.fetch()).json()) as { json: PlanStatus };
+    await route.fulfill(rpc({ ...body.json, ...status() }));
+  });
+}
+async function signIn(page: Page, user = "demo-owner") {
+  await page.context().addCookies([
+    {
+      name: "taskroom_dev",
+      value: user,
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8788",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+}
+async function openPlan(page: Page) {
+  await page.goto("/");
+  const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "プラン", exact: true }).click();
+  await expect(dialog.locator(".plan-current")).toBeVisible();
+  return dialog;
+}
+
+test.beforeEach(({ page }) => signIn(page));
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
+test("the terms follow the period, with the dates in Japan", async ({
+  page,
+}) => {
+  // Already the 18th in Japan. The trial ends on 1 February there.
+  await page.clock.setFixedTime("2027-01-17T15:30:00.000Z");
+  await mockRevenueCat(page);
+  await page.goto("/plus");
+  await expect(row(page, "内容")).toHaveText("コトセト プラス（月払い）");
+  await expect(row(page, "値段")).toHaveText("月 ¥480（税込）");
+  await expect(row(page, "お試し")).toHaveText(
+    "14 日間無料。2027年1月31日までに解約すれば、料金はかかりません",
+  );
+  await expect(row(page, "支払いの時期")).toHaveText(
+    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は毎月自動で更新されます",
+  );
+  await expect(row(page, "返金")).toHaveText(
+    "途中で解約しても、日割りの返金はありません",
+  );
+  await expect(
+    page.getByRole("navigation", { name: "規約とポリシー" }).getByRole("link"),
+  ).toHaveText([
+    "利用規約",
+    "プライバシーポリシー",
+    "特定商取引法に基づく表記",
+  ]);
+  await page.getByRole("radio", { name: /年払い/ }).check();
+  await expect(row(page, "内容")).toHaveText("コトセト プラス（年払い）");
+  await expect(row(page, "値段")).toHaveText("年 ¥4,800（税込）");
+  await expect(row(page, "支払いの時期")).toHaveText(
+    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は毎年自動で更新されます",
+  );
+});
+
+test("a person who has used the trial pays today", async ({ page }) => {
+  await mockRevenueCat(page, { trial: false });
+  await page.goto("/plus");
+  await expect(row(page, "支払いの時期")).toHaveText(
+    "今日が最初のお支払いです。その後は毎月自動で更新されます",
+  );
+  await expect(row(page, "お試し")).toHaveCount(0);
+  await page.getByRole("radio", { name: /年払い/ }).check();
+  await expect(row(page, "支払いの時期")).toHaveText(
+    "今日が最初のお支払いです。その後は毎年自動で更新されます",
+  );
+});
+
+test("another price at RevenueCat is not sold", async ({ page }) => {
+  await mockRevenueCat(page, { monthYen: 500 });
+  await page.goto("/plus");
+  await expect(page.getByRole("alert")).toContainText("準備中");
+  await expect(buyButton(page)).toHaveCount(0);
+});
+
+test("bought in another tab, the form does not open", async ({ page }) => {
+  const calls = await mockRevenueCat(page);
+  const count = await mockRefresh(page, ["plus"]);
+  await page.goto("/plus");
+  // Two clicks before the page can draw anything.
+  await buyButton(page).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(
+    page.getByText("すでにプラスです", { exact: true }),
+  ).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+  expect(formOpened(calls)).toBe(false);
+  expect(count.refreshes).toBe(1);
+});
+
+test("a failed check does not open the form, and can be tried again", async ({
+  page,
+}) => {
+  const calls = await mockRevenueCat(page);
+  await mockRefresh(page, ["fail", "free"]);
+  await page.goto("/plus");
+  await buyButton(page).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "購入の状態を確認できませんでした。",
+  );
+  expect(formOpened(calls)).toBe(false);
+  await buyButton(page).click();
+  await expect(page.locator(".plus-checkout")).toBeVisible();
+  await expect.poll(() => formOpened(calls)).toBe(true);
+});
+
+test("another person signed in by now does not buy for the first", async ({
+  page,
+}) => {
+  const calls = await mockRevenueCat(page);
+  await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await expect(buyButton(page)).toBeVisible();
+  await mockCheckout(page, { userId: "somebody-else" });
+  await buyButton(page).click();
+  await expect
+    .poll(() => calls.some((path) => path.includes("somebody-else")))
+    .toBe(true);
+  await expect(buyButton(page)).toBeEnabled();
+  await expect(page.locator(".plus-checkout")).toHaveCount(0);
+  expect(formOpened(calls)).toBe(false);
+});
+
+test("the form can be left before paying", async ({ page }) => {
+  await mockRevenueCat(page);
+  // The form stays in its loading state.
+  await page.route("**/checkout/start", () => {});
+  await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await buyButton(page).click();
+  const form = page.locator(".plus-checkout");
+  await expect(form.locator(".rcb-ui-container")).toBeVisible();
+  // The form's own layout takes its height from the page.
+  expect((await form.boundingBox())?.height).toBeGreaterThan(600);
+  await expect(page.getByRole("radio", { name: /年払い/ })).toBeDisabled();
+  await expect(form).toBeInViewport({ ratio: 0.5 });
+  await page.getByRole("button", { name: "購入をやめる", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(buyButton(page)).toBeEnabled();
+});
+
+test("after a purchase no button to buy comes back", async ({ page }) => {
+  await mockRevenueCat(page);
+  const count = await mockRefresh(page, [
+    "free",
+    "free",
+    "fail",
+    "free",
+    "free",
+    "free",
+    "fail",
+    "plus",
+  ]);
+  await page.goto("/plus");
+  await buyButton(page).click();
+  await page.locator(".plus-checkout").getByRole("button").click();
+  await expect(page.getByText("お支払いを確認しています…")).toBeVisible();
+  await expect(page.locator(".plus-checkout")).toHaveCount(0);
+  await expect(buyButton(page)).toHaveCount(0);
+  await expect(page.getByText(PAID, { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  // The check before buying and five after it: within the server's limit.
+  expect(count.refreshes).toBe(6);
+  await expect(buyButton(page)).toHaveCount(0);
+  await shotBothWidths(page, "waiting");
+  const again = page.getByRole("button", {
+    name: "もう一度確かめる",
+    exact: true,
+  });
+  await again.click();
+  await expect.poll(() => count.refreshes).toBe(7);
+  await expect(page.getByText(PAID, { exact: true })).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+  await again.click();
+  await expect(page.getByText(/^プラスになりました/)).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+});
+
+test("on Plus, signed out or while not on sale there is nothing to buy", async ({
+  page,
+}) => {
+  const calls = await mockRevenueCat(page);
+  await mockCheckout(page, { plan: "plus" });
+  await page.goto("/plus");
+  await expect(
+    page.getByText("すでにプラスです", { exact: true }),
+  ).toBeVisible();
+  await expect(buyButton(page)).toHaveCount(0);
+  await shotBothWidths(page, "already");
+  await page.unroute("**/api/rpc/plan/checkout");
+  await page.route("**/api/rpc/plan/checkout", (route) =>
+    route.fulfill(rpc(null)),
+  );
+  await page.reload();
+  await expect(
+    page.getByText("今は購入できません", { exact: true }),
+  ).toBeVisible();
+  await page.unroute("**/api/rpc/plan/checkout");
+  await signIn(page, "logged-out");
+  await page.reload();
+  await expect(
+    page.getByRole("link", { name: "ログインの画面へ", exact: true }),
+  ).toHaveAttribute("href", "/");
+  await expect(buyButton(page)).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("the plan screen leads to the purchase page", async ({ page }) => {
+  await mockRevenueCat(page);
+  const dialog = await openPlan(page);
+  await dialog.getByRole("link", { name: "プラスにする", exact: true }).click();
+  await expect(page).toHaveURL(/\/plus$/);
+  await expect(buyButton(page)).toBeVisible();
+});
+
+test("Plus bought on the Web is managed in the same tab", async ({ page }) => {
+  await mockStatus(page, () => ({ plan: "plus", canBuy: false, store: "web" }));
+  let fail = true;
+  await page.route("**/api/rpc/plan/manage", (route) =>
+    fail
+      ? route.fulfill({ status: 503, json: { message: "Local test failure" } })
+      : route.fulfill(rpc({ url: "https://manage.example/contract" })),
+  );
+  await page.route("https://manage.example/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "contract" }),
+  );
+  const dialog = await openPlan(page);
+  await expect(dialog.getByRole("link")).toHaveCount(0);
+  const manage = dialog.getByRole("button", {
+    name: "お支払いと解約",
+    exact: true,
+  });
+  await shotBothWidths(page, "plan-web");
+  await manage.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  fail = false;
+  await manage.click();
+  await expect(page).toHaveURL("https://manage.example/contract");
+  expect(page.context().pages()).toHaveLength(1);
+});
+
+for (const [store, name] of [
+  ["app_store", "App Store"],
+  ["play_store", "Google Play"],
+] as const)
+  test(`Plus bought at ${name} is cancelled there`, async ({ page }) => {
+    await mockStatus(page, () => ({ plan: "plus", canBuy: false, store }));
+    const dialog = await openPlan(page);
+    await expect(
+      dialog.getByText(
+        `${name} で購入しています。解約は、ストアの設定から行ってください`,
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(dialog.getByRole("link")).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "お支払いと解約", exact: true }),
+    ).toHaveCount(0);
+  });
+
+test("an open plan screen follows a renewal and a late payment", async ({
+  page,
+}) => {
+  let sync = () => {};
+  await page.routeWebSocket(/\/api\/sync/, (socket) => {
+    socket.connectToServer();
+    sync = () => socket.send(JSON.stringify({ type: "changed" }));
+  });
+  let expiresAt = "2099-01-31T15:00:00.000Z";
+  await mockStatus(page, () => ({
+    plan: "plus",
+    canBuy: false,
+    store: "web",
+    expiresAt,
+    willRenew: true,
+  }));
+  const dialog = await openPlan(page);
+  const current = dialog.locator(".plan-current");
+  await expect(current).toContainText("次の更新日：2099年2月1日");
+  expiresAt = "2099-02-28T15:00:00.000Z";
+  sync();
+  await expect(current).toContainText("次の更新日：2099年3月1日");
+  expiresAt = "2020-01-01T00:00:00.000Z";
+  sync();
+  await expect(current).toHaveText(
+    "今のプランプラスお支払いを確認しています。カードの期限切れなどがないか、お確かめください",
+  );
+});
+
+for (const [width, theme] of [
+  [1280, "light"],
+  [375, "light"],
+  [375, "dark"],
+] as const)
+  test(`the page and the entry fit at ${width} in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.emulateMedia({ colorScheme: theme });
+    await mockRevenueCat(page);
+    await mockRefresh(page, ["free"]);
+    await page.route("**/checkout/start", () => {});
+    const overflow = () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      );
+    await page.goto("/plus");
+    await expect(buyButton(page)).toBeVisible();
+    await shot(page, `month-trial-${width}-${theme}`);
+    expect(await overflow()).toBe(0);
+    await buyButton(page).click();
+    await expect(
+      page.locator(".plus-checkout .rcb-ui-container"),
+    ).toBeVisible();
+    await shot(page, `form-${width}-${theme}`);
+    expect(await overflow()).toBe(0);
+    await page.unroute("https://api.revenuecat.com/**");
+    await mockRevenueCat(page, { trial: false });
+    await page.reload();
+    await page.getByRole("radio", { name: /年払い/ }).check();
+    await shot(page, `year-${width}-${theme}`);
+    expect(await overflow()).toBe(0);
+    const dialog = await openPlan(page);
+    await expect(
+      dialog.getByRole("link", { name: "プラスにする", exact: true }),
+    ).toBeVisible();
+    await shot(page, `plan-entry-${width}-${theme}`, false);
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+      0,
+    );
+  });

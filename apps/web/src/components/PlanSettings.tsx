@@ -8,6 +8,8 @@ import {
   retentionPeriod,
   type Snapshot,
 } from "@taskroom/shared";
+import { buttonVariants } from "@taskroom/ui/components/button";
+import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { Button } from "./common";
 
@@ -16,7 +18,7 @@ type Limits = (typeof PLAN_LIMITS)[Plan];
 
 const amount = (limit: number | null, unit: string) =>
   limit === null ? "無制限" : `${limit}${unit}`;
-const yen = (price: number) => `¥${price.toLocaleString("ja-JP")}`;
+export const yen = (price: number) => `¥${price.toLocaleString("ja-JP")}`;
 
 const COMPARISON: { label: string; value: (limits: Limits) => string }[] = [
   {
@@ -50,16 +52,78 @@ const COMPARISON: { label: string; value: (limits: Limits) => string }[] = [
   },
 ];
 
-function expiry(status: PlanStatus): string | null {
-  if (status.plan === "free") return null;
-  if (!status.expiresAt) return "期限なし";
-  const date = new Date(status.expiresAt).toLocaleDateString("ja-JP", {
+export const japanDate = (date: Date) =>
+  date.toLocaleDateString("ja-JP", {
     timeZone: "Asia/Tokyo",
     year: "numeric",
     month: "long",
     day: "numeric",
   });
+
+function expiry(status: PlanStatus): string | null {
+  if (status.plan === "free") return null;
+  if (!status.expiresAt) return "期限なし";
+  // Plus goes on for a while when a renewal is late or its payment failed.
+  if (Date.parse(status.expiresAt) <= Date.now())
+    return "お支払いを確認しています。カードの期限切れなどがないか、お確かめください";
+  const date = japanDate(new Date(status.expiresAt));
   return `${status.willRenew ? "次の更新日" : "期限"}：${date}${status.trial ? "（無料のお試し中）" : ""}`;
+}
+
+function ManageButton() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function open() {
+    setBusy(true);
+    setError("");
+    try {
+      location.assign((await api.plan.manage()).url);
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button
+        variant="outline"
+        className="justify-self-start"
+        disabled={busy}
+        onClick={() => void open()}
+      >
+        お支払いと解約
+      </Button>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Where Plus is bought or cancelled, by where it was bought. */
+function PlanActions({ status }: { status: PlanStatus }) {
+  if (status.canBuy)
+    return (
+      <a
+        className={buttonVariants({
+          className: "primary-button justify-self-start",
+        })}
+        href="/plus"
+      >
+        プラスにする
+      </a>
+    );
+  if (!status.store) return null;
+  if (status.store === "web") return <ManageButton />;
+  const store = status.store === "app_store" ? "App Store" : "Google Play";
+  return (
+    <p className="form-hint">
+      {`${store} で購入しています。解約は、ストアの設定から行ってください`}
+    </p>
+  );
 }
 
 export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
@@ -127,6 +191,7 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
         <strong>{PLAN_NAMES[status.plan]}</strong>
         {until && <span>{until}</span>}
       </p>
+      <PlanActions status={status} />
       <section>
         <h4>使っている量</h4>
         <dl className="plan-usage">

@@ -5594,6 +5594,89 @@ dialog::backdrop {
   font-weight: 650;
 }
 
+/* Purchase page (/plus) */
+.plus-page {
+  display: grid;
+  gap: 24px;
+}
+.plus-action {
+  outline: none;
+}
+.plus-action > * + :not(:empty) {
+  margin-top: 16px;
+}
+.legal-page .plus-page h1,
+.legal-page .plus-page h2,
+.legal-document.plus-page .legal-links {
+  margin-block: 0;
+}
+.legal-page .plus-page h2 {
+  font-size: 13px;
+  font-weight: 650;
+}
+.plus-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.plus-periods legend {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.plus-periods label {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.plus-periods label:has(:checked) {
+  border-color: var(--primary);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+.plus-periods input {
+  accent-color: var(--primary);
+}
+.plus-periods strong {
+  margin-left: auto;
+}
+.plus-terms {
+  margin-top: 8px;
+}
+.plus-terms > div {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr);
+  gap: 2px 16px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.8;
+}
+.plus-terms > div:last-child {
+  border-bottom: 0;
+}
+.plus-terms dt {
+  color: var(--muted-foreground);
+}
+/* The payment form fills the height it is given, and scrolls inside it. */
+.plus-checkout {
+  height: 860px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+@media (max-width: 640px) {
+  .plus-terms > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Settings rows that open another page (使い方ガイド). */
 a.settings-menu-row {
   text-decoration: none;

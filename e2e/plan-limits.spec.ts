@@ -161,7 +161,7 @@ test("a fourth project is refused, and the prompt opens the plan screen", async 
   await expect(
     settings.getByText("月 ¥480 ／ 年 ¥4,800（税込）", { exact: true }),
   ).toBeVisible();
-  await expect(settings.getByRole("link")).toHaveCount(0);
+  await expect(settings.getByRole("link")).toHaveText(["プラスにする"]);
   await expect(settings.getByRole("button")).toHaveText(["", "設定に戻る"]);
   await expect(page.getByText(SELF, { exact: true })).toHaveCount(0);
   // Closing the plan screen returns to the project with its input.
