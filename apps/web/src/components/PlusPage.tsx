@@ -70,7 +70,7 @@ function ReloadButton() {
       disabled={busy}
       onClick={() => {
         setBusy(true);
-        void reloadNewest();
+        void reloadNewest().finally(() => setBusy(false));
       }}
     >
       再読み込み
@@ -99,9 +99,9 @@ function PaymentArea({
   checkout: PlusCheckout;
   choice: PlusChoice;
   onEnd: (ending: Ending) => void;
-  // Left by the person after a payment was tried. `paying` tells whether it is
-  // still under way.
-  onLeave: (paying: () => boolean) => void;
+  // Left by the person after a payment was tried. `open` tells whether it may
+  // still arrive.
+  onLeave: (open: () => boolean) => void;
   onClose: (failed: boolean) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
@@ -137,7 +137,7 @@ function PaymentArea({
           const left = form.current;
           if (left?.errorShown()) onEnd("unknown");
           else if (left && left.payment() !== "none")
-            onLeave(() => left.payment() === "running");
+            onLeave(() => left.payment() === "running" || left.errorShown());
           else onClose(false);
         }}
       >
@@ -200,7 +200,7 @@ function Purchase({
     enabled: selling,
     retry: false,
     networkMode: "always",
-    // The terms must not change under an open form.
+    // The terms must not change under an open form. start() reads them again.
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
@@ -248,9 +248,21 @@ function Purchase({
       const current = await reload();
       // A form closed before this may have ended in a purchase meanwhile.
       if (ended.current) return;
-      if (plan === "plus") setStep("already");
-      else if (unpaid) setStep("unpaid");
-      else setStep(current?.userId === checkout.userId ? "form" : "choose");
+      if (plan === "plus" || current?.plan === "plus")
+        return setStep("already");
+      if (unpaid) return setStep("unpaid");
+      if (current?.userId !== checkout.userId) return setStep("choose");
+      // The trial may have been used on another device since the page was
+      // opened, and the terms above the button are what the person agreed to.
+      const latest = await offer.refetch();
+      if (ended.current) return;
+      const changed =
+        latest.data?.[period].trial !== offer.data?.[period].trial;
+      if (changed && latest.isSuccess)
+        setError(
+          "お申し込みの内容が変わりました。確かめてから、もう一度押してください。",
+        );
+      setStep(changed || latest.isError ? "choose" : "form");
     } catch (error) {
       if (ended.current) return;
       setError(errorMessage(error));
@@ -276,7 +288,7 @@ function Purchase({
     }
     setStep(ended.current === "done" ? "unconfirmed" : "unknown");
   }
-  async function checkLeft(paying: () => boolean) {
+  async function checkLeft(open: () => boolean) {
     setStep("confirming");
     for (let i = 0; i < LEFT_TRIES; i++) {
       if (i) await new Promise((resolve) => setTimeout(resolve, LEFT_WAIT_MS));
@@ -294,8 +306,9 @@ function Purchase({
       }
       if (answer.unpaid) return setStep("unpaid");
     }
-    // Not found yet is not the same as not paid while the SDK is still at it.
-    if (paying()) {
+    // Not found yet is not the same as not paid, while the SDK is still at it
+    // or shows an error that says nothing about the money.
+    if (open()) {
       ended.current = "unknown";
       return setStep("unknown");
     }
@@ -393,7 +406,7 @@ function Purchase({
             checkout={checkout}
             choice={choice}
             onEnd={onEnd}
-            onLeave={(paying) => void checkLeft(paying)}
+            onLeave={(open) => void checkLeft(open)}
             onClose={onClose}
           />
         )}

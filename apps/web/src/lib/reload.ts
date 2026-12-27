@@ -11,11 +11,12 @@ const atMost = (ms: number, promise: Promise<unknown>) =>
 /**
  * Loads the page again with the newest files. A plain reload would be answered
  * by the service worker with the version it has kept, which may ask for files
- * that are gone from the server.
+ * that are gone from the server. Does nothing if the person declines.
  */
 export async function reloadNewest() {
   const worker = await newWorker().catch(() => null);
-  if (worker && confirmReload()) {
+  if (worker) {
+    if (!confirmReload()) return;
     const active = new Promise((resolve) => {
       navigator.serviceWorker.addEventListener("controllerchange", resolve);
     });

@@ -38,7 +38,7 @@ it("reloads when there is no newer version or no connection", async () => {
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it("leaves the other tabs alone when the person declines", async () => {
+it("reloads nothing when the person declines", async () => {
   confirm.mockReturnValue(false);
   const next = worker();
   container.getRegistration.mockResolvedValue({
@@ -51,7 +51,7 @@ it("leaves the other tabs alone when the person declines", async () => {
     "再読み込みします。入力中の内容がある場合は先に保存してください。",
   );
   expect(next.postMessage).not.toHaveBeenCalled();
-  expect(reload).toHaveBeenCalledOnce();
+  expect(reload).not.toHaveBeenCalled();
 });
 
 it("reloads when the look for a newer version gets no answer", async () => {

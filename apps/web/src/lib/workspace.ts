@@ -175,6 +175,7 @@ export function useWorkspace() {
                         "calendar-day",
                         "task-detail",
                         "chat-recent",
+                        "plan-status",
                       ].includes(String(query.queryKey[0]))),
                 },
                 { cancelRefetch: false },

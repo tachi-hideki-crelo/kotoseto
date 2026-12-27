@@ -293,6 +293,7 @@ type FakeForm = {
   enterCard: () => void;
   leaveCard: () => void;
   submit: () => void;
+  pay: () => void;
   finish: () => void;
   fail: (code: number) => void;
 };
@@ -324,6 +325,9 @@ async function fakeSdk(page: Page) {
               form.innerHTML = '<div id="payment-element"><iframe></iframe></div>';
             },
             submit: () => form.requestSubmit(),
+            pay: () => {
+              form.insertAdjacentHTML("beforeend", '<div class="rcb-modal-loader"></div>');
+            },
             leaveCard: () => form.querySelector("iframe").remove(),
             finish: () => { empty(); resolve({}); },
             // As the real one: its own page first, and the promise is
@@ -508,6 +512,41 @@ test("bought in another tab, the form does not open", async ({ page }) => {
   await expect(buyButton(page)).toHaveCount(0);
   expect(formOpened(calls)).toBe(false);
   expect(count.refreshes).toBe(1);
+});
+
+test("on Plus by the second look, the form does not open", async ({ page }) => {
+  const calls = await mockRevenueCat(page);
+  await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await expect(buyButton(page)).toBeVisible();
+  await mockCheckout(page, { plan: "plus" });
+  await buyButton(page).click();
+  await expect(
+    page.getByText("すでにプラスです", { exact: true }),
+  ).toBeVisible();
+  expect(formOpened(calls)).toBe(false);
+});
+
+test("a trial that was used meanwhile is not promised any more", async ({
+  page,
+}) => {
+  await mockRevenueCat(page);
+  await mockRefresh(page, ["free"]);
+  await page.goto("/plus");
+  await expect(row(page, "お試し")).toBeVisible();
+  const calls = await mockRevenueCat(page, { trial: false });
+  await buyButton(page).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "お申し込みの内容が変わりました。確かめてから、もう一度押してください。",
+  );
+  await expect(row(page, "お試し")).toHaveCount(0);
+  await expect(row(page, "支払いの時期")).toContainText(
+    "今日が最初のお支払いです",
+  );
+  await expect(page.locator(".plus-checkout")).toHaveCount(0);
+  expect(formOpened(calls)).toBe(false);
+  await buyButton(page).click();
+  await expect(page.locator(".plus-checkout")).toBeVisible();
 });
 
 test("a failed check does not open the form, and can be tried again", async ({
@@ -764,6 +803,39 @@ for (const [name, pay] of [
     await expect(page.getByText(PAID, { exact: true })).toBeVisible();
     await expect(buyButton(page)).toHaveCount(0);
   });
+
+test("an error at the end of that check does not sell again", async ({
+  page,
+}) => {
+  await fakeSdk(page);
+  let refreshes = 0;
+  const last = gate();
+  await page.route("**/api/rpc/plan/refresh", async (route) => {
+    if (++refreshes === 4) await last.passed;
+    await route.fulfill(rpc({ plan: "free", unpaid: false }));
+  });
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await inForm(page, 0, (form) => form.pay());
+  await closeForm(page);
+  await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+  // Even for a moment.
+  await page.evaluate((text) => {
+    new MutationObserver(() => {
+      for (const { textContent } of document.querySelectorAll("button"))
+        if (textContent === text) document.title = "sold again";
+    }).observe(document.body, { childList: true, subtree: true });
+  }, BUY);
+  await expect.poll(() => refreshes).toBe(4);
+  await inForm(page, 0, (form) => form.fail(10));
+  last.open();
+  await expect(page.getByText(UNKNOWN, { exact: true })).toBeVisible();
+  // Until the page is sure that it is the SDK's page for an error.
+  await page.waitForTimeout(1500);
+  await expect(page.getByText(UNKNOWN, { exact: true })).toBeVisible();
+  await expect(page).not.toHaveTitle("sold again");
+});
 
 test("the button comes back after a card that was refused", async ({
   page,
@@ -1274,6 +1346,29 @@ test("an open plan screen follows a renewal and a late payment", async ({
   willRenew = false;
   sync();
   await expect(current).toHaveText("今のプランプラス期限：2020年1月1日");
+});
+
+test("the plan screen catches up once the sync connects", async ({ page }) => {
+  const connected = gate();
+  await page.routeWebSocket(/\/api\/sync/, async (socket) => {
+    await connected.passed;
+    socket.connectToServer();
+  });
+  let expiresAt = "2099-01-31T15:00:00.000Z";
+  await mockStatus(page, () => ({
+    plan: "plus",
+    canBuy: false,
+    store: "web",
+    expiresAt,
+    willRenew: true,
+  }));
+  const dialog = await openPlan(page);
+  const current = dialog.locator(".plan-current");
+  await expect(current).toContainText("次の更新日：2099年2月1日");
+  // The notice of this renewal came before anyone listened.
+  expiresAt = "2099-02-28T15:00:00.000Z";
+  connected.open();
+  await expect(current).toContainText("次の更新日：2099年3月1日");
 });
 
 for (const [width, theme] of [

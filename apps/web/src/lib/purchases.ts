@@ -137,7 +137,7 @@ function watchForm(target: HTMLElement) {
         // answers. A cancel or an error answers in the same moment, so it is
         // first.
         observer.disconnect();
-        setTimeout(() => resolve("done"));
+        timer = setTimeout(() => resolve("done"));
       } else if (errorShown())
         // Not at once, as Stripe might only be drawing its frame again.
         timer = setTimeout(() => resolve("unknown"), REDRAW_MS);
