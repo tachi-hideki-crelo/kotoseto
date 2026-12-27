@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 import {
+  manageSubscription,
   refreshPlan,
   resyncBilling,
   syncBilling,
@@ -47,6 +48,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.batch([
     db.prepare("DELETE FROM subscriptions"),
+    db.prepare("DELETE FROM request_limits"),
     db.prepare(
       "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL",
     ),
@@ -966,29 +968,55 @@ describe("購入のページの API", () => {
     });
   });
 
-  it("refresh は 1 分に 10 回まで", async () => {
+  const context = (id: string) =>
+    ({
+      env: env(),
+      user: { id },
+      waitUntil: () => {},
+    }) as unknown as Context;
+
+  it("refresh と manage は、合わせて 1 分に 10 回まで", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     try {
-      revenueCat.set(USER, []);
-      const context = (id: string) =>
-        ({
-          env: env(),
-          user: { id },
-          waitUntil: () => {},
-        }) as unknown as Context;
-      for (let i = 0; i < 10; i++)
-        expect(await refreshPlan(context(USER))).toEqual({ plan: "free" });
-      await expect(refreshPlan(context(USER))).rejects.toEqual(
-        messageOf("TOO_MANY_REQUESTS"),
-      );
-      expect(revenueCat.calls).toHaveLength(10);
+      revenueCat.set(USER, [rcSubscription()]);
+      for (let i = 0; i < 5; i++) {
+        await refreshPlan(context(USER));
+        await manageSubscription(context(USER));
+      }
+      const asked = revenueCat.calls.length;
+      for (const call of [refreshPlan, manageSubscription])
+        await expect(call(context(USER))).rejects.toEqual(
+          messageOf("TOO_MANY_REQUESTS"),
+        );
+      expect(revenueCat.calls).toHaveLength(asked);
       // Counted per user, and again in the next minute.
+      revenueCat.set("demo-member", []);
       await refreshPlan(context("demo-member"));
       vi.setSystemTime(Date.now() + 60_000);
       await refreshPlan(context(USER));
+      await manageSubscription(context(USER));
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ["refresh", refreshPlan],
+    ["manage", manageSubscription],
+  ])("%s の失敗は、決まった名前と原因だけを記録する", async (_name, call) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    revenueCat.fail(500);
+    await expect(call(context(USER))).rejects.toEqual(
+      messageOf("SERVICE_UNAVAILABLE", RETRY),
+    );
+    expect(error.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          event: "billing_request_failed",
+          reason: "unexpected",
+        }),
+      ],
+    ]);
   });
 
   it("manage は、長く続く Web の契約の URL を返し、保存しない", async () => {
@@ -1005,9 +1033,14 @@ describe("購入のページの API", () => {
       }),
       rcSubscription({ id: "ended", gives_access: false }),
     ]);
+    await setPlus(remote, USER, { source: "revenuecat" });
+    const saved = () =>
+      remote.prepare("SELECT * FROM subscriptions").all<object>();
+    const { results: before } = await saved();
     expect(await api.client().plan.manage()).toEqual({
       url: "https://billing.revenuecat.com/long?token=test-only",
     });
+    expect((await saved()).results).toEqual(before);
   });
 
   it.each([

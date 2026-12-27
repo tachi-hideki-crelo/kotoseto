@@ -31,7 +31,7 @@ const RECHECK_LIMIT_OTHERS = 2;
 // Apple goes on trying to collect a failed payment for this long.
 const RECHECK_ENDED_DAYS = 60;
 // RevenueCat allows 480 requests a minute to all of us together.
-const REFRESHES_PER_MINUTE = 10;
+const REQUESTS_PER_MINUTE = 10;
 
 /** Of the subscriptions giving Plus now, the one that lasts longest. */
 function longestPlus(subscriptions: RevenueCatSubscription[]) {
@@ -155,21 +155,26 @@ async function askRevenueCat<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Reads the purchase again now, so that a new one shows without the webhook. */
-export async function refreshPlan(ctx: Context): Promise<{ plan: Plan }> {
-  if (!billingReady(ctx.env))
-    return { plan: await readPlan(ctx.env, ctx.user.id) };
+// One count for everything a user can do that asks RevenueCat.
+async function countRevenueCatUse(ctx: Context) {
   const window = Math.floor(Date.now() / 60_000);
   const counted = await ctx.env.DB.prepare(
     "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
   )
     .bind(`billing:${ctx.user.id}:${window}`, Date.now() + 120_000)
     .first<{ count: number }>();
-  if (counted && counted.count > REFRESHES_PER_MINUTE)
+  if (counted && counted.count > REQUESTS_PER_MINUTE)
     throw new ORPCError("TOO_MANY_REQUESTS", {
       message:
         "購入の状態の確認が続いています。1分ほど待って再試行してください。",
     });
+}
+
+/** Reads the purchase again now, so that a new one shows without the webhook. */
+export async function refreshPlan(ctx: Context): Promise<{ plan: Plan }> {
+  if (!billingReady(ctx.env))
+    return { plan: await readPlan(ctx.env, ctx.user.id) };
+  await countRevenueCatUse(ctx);
   const plus = await askRevenueCat(() =>
     syncBilling(ctx.env, ctx.user.id, ctx.waitUntil),
   );
@@ -180,8 +185,10 @@ export async function refreshPlan(ctx: Context): Promise<{ plan: Plan }> {
 export async function manageSubscription(
   ctx: Context,
 ): Promise<{ url: string }> {
+  await countRevenueCatUse(ctx);
   const url = await askRevenueCat(async () => {
     const subscriptions = await listSubscriptions(ctx.env, ctx.user.id);
+    // "stripe" is saved as a Web purchase too, but we sell by Web Billing only.
     const web = longestPlus(
       (subscriptions ?? []).filter(({ store }) => store === "rc_billing"),
     );
