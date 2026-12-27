@@ -129,7 +129,7 @@ export async function syncBilling(env: Env, userId: string, waitUntil: (p: Promi
 決めたこと:
 - `GET https://api.revenuecat.com/v2/projects/{project}/customers/{encodeURIComponent(userId)}/subscriptions?limit=100&environment=…`、`Authorization: Bearer`、時間切れ 10 秒、転送は追わない。応答は zod で確かめ、知らない項目と知らない `store`・`status` は許す。
 - 選ぶのは `givesAccess && plus` のうち、`endsAt` が最も遅いもの（`null` は最も遅い）。
-- 書く値: `active` 1／0、`trial = status === "trialing"`、`will_renew = ["will_renew","will_change_product","has_already_renewed"].includes(autoRenewal)`、`store` は `rc_billing` と `stripe` → `'stripe'`、`app_store`・`play_store` はそのまま、ほかは NULL。
+- 書く値: `active` 1／0、`trial = status === "trialing"`、`will_renew = ["will_renew","will_change_product","has_already_renewed"].includes(autoRenewal)`、`store` は `rc_billing` → `'stripe'`、`app_store`・`play_store` はそのまま、ほか（売っていない `stripe` も）は NULL。Web の契約とストアの契約が両方あれば、期限は長いほう、`store` は Web（解約の入り口を出せるのは、こちらだけのため）。
 - `updated_at` は**問い合わせを始めた時刻**。`ON CONFLICT … WHERE excluded.updated_at >= subscriptions.updated_at` で、古い結果では上書きしない。
 - 有効な契約が無いときは `active` を 0 にする（`expires_at` は残す）。行が無くても `active=0` の行を作る（あとから届いた古い「契約あり」に上書きされないため）。同じミリ秒に始めた問い合わせどうしでは、プラスを残す（間違って残っても見直しで終わるが、間違って外れると戻らないため）。
 - 404（`null`）で、手元の行が `active=1` のときは投げる（プロジェクト ID の間違いで全員のプラスを外さないため）。
@@ -426,7 +426,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
   - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする
   - 退会 → 契約が解約され、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
-- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID` か `REVENUECAT_WEB_KEY` の行が無ければ、公開を止める（販売だけを止める `""` は通す）
+- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID` か `REVENUECAT_WEB_KEY` の行が無ければ、公開を止める（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
 - [ ] **Step 5: コミットし、`/code-review` → PR D** — `feat: start selling Plus on the web`
 - [ ] **Step 6: 知らせた日のあとに、`docs/OPERATIONS.md` の手順でマージする** — 持ち主のアカウントに手でプラスを付ける → バックアップ → Step 1 の SQL → マージ

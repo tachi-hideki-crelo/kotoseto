@@ -168,7 +168,7 @@ describe("購入の状態の書き込み", () => {
 
   it.each([
     ["rc_billing", "stripe"],
-    ["stripe", "stripe"],
+    ["stripe", null],
     ["app_store", "app_store"],
     ["play_store", "play_store"],
     ["promotional", null],
@@ -1046,6 +1046,27 @@ describe("購入のページの API", () => {
       waitUntil: () => {},
     }) as unknown as Context;
 
+  it("残り 1 回に同時に来ても、1 件だけが通る", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      revenueCat.set(USER, [rcSubscription()]);
+      for (let i = 0; i < 9; i++) await refreshPlan(context(USER));
+      const asked = revenueCat.calls.length;
+      const results = await Promise.allSettled(
+        [refreshPlan, refreshPlan, refreshPlan, refreshPlan].map((call) =>
+          call(context(USER)),
+        ),
+      );
+      const refused = results.filter((r) => r.status === "rejected");
+      expect(refused.map(({ reason }) => reason)).toEqual(
+        Array(3).fill(messageOf("TOO_MANY_REQUESTS")),
+      );
+      expect(revenueCat.calls).toHaveLength(asked + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refresh と manage は、合わせて 1 分に 10 回まで", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     try {
@@ -1202,6 +1223,34 @@ describe("購入のページの API", () => {
     await setPlus(remote, USER);
     expect(await manageOnWeb()).toBe(true);
   });
+
+  it.each([
+    ["使える", {}],
+    [
+      "支払いをやり直している",
+      { status: "in_billing_retry", gives_access: false },
+    ],
+  ])(
+    "より長い App Store の契約があっても、%s Web の契約の解約の入り口を残す",
+    async (_name, over) => {
+      const end = Date.now() + 300 * DAY;
+      revenueCat.set(USER, [
+        rcSubscription(over),
+        rcSubscription({
+          id: "apple",
+          store: "app_store",
+          current_period_ends_at: end,
+        }),
+      ]);
+      await api.client().plan.refresh();
+      expect(await api.client().plan.status()).toMatchObject({
+        plan: "plus",
+        expiresAt: iso(end),
+        store: "web",
+        manageOnWeb: true,
+      });
+    },
+  );
 
   it.each([
     ["App Store の契約", "app_store", 1, 1, false],
