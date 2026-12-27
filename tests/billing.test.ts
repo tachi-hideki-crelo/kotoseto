@@ -949,7 +949,10 @@ describe("購入のページの API", () => {
         unpaid: false,
       });
       await expect(other.client().plan.manage()).rejects.toEqual(
-        messageOf("NOT_FOUND", "Web で購入した契約が見つかりません"),
+        messageOf(
+          "NOT_FOUND",
+          "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
+        ),
       );
       expect(revenueCat.calls).toHaveLength(0);
       expect(
@@ -1152,7 +1155,10 @@ describe("購入のページの API", () => {
   ])("%sなら manage は 404", async (_name, subscriptions) => {
     revenueCat.set(USER, subscriptions);
     await expect(api.client().plan.manage()).rejects.toEqual(
-      messageOf("NOT_FOUND", "Web で購入した契約が見つかりません"),
+      messageOf(
+        "NOT_FOUND",
+        "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
+      ),
     );
   });
 

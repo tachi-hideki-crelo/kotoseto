@@ -213,7 +213,8 @@ export async function manageSubscription(
 ): Promise<{ url: string }> {
   const notFound = () =>
     new ORPCError("NOT_FOUND", {
-      message: "Web で購入した契約が見つかりません",
+      message:
+        "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
     });
   if (!billingReady(ctx.env)) throw notFound();
   await countRevenueCatUse(ctx);

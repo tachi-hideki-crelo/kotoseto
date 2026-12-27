@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PlusCheckout } from "@taskroom/shared";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { api, errorMessage, unauthorized } from "../lib/api";
+import { api, errorMessage, tooManyRequests, unauthorized } from "../lib/api";
 import {
   closePurchases,
   loadOffer,
@@ -25,6 +25,27 @@ const CONFIRM_WAIT_MS = 2000;
 // The same for a form that was left after a payment was tried in it.
 const LEFT_TRIES = 3;
 const LEFT_WAIT_MS = 3000;
+// Several refused cards in a row do reach that limit. It ends with the minute.
+const LIMIT_TRIES = 7;
+const LIMIT_WAIT_MS = 10_000;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The plan as RevenueCat has it now; null when that could not be found out, or
+ * once `over`. Being asked to wait says nothing about a payment, so it waits.
+ */
+async function check(over: () => boolean) {
+  for (let i = 1; ; i++) {
+    try {
+      return await api.plan.refresh();
+    } catch (error) {
+      if (!tooManyRequests(error) || i === LIMIT_TRIES || over()) return null;
+    }
+    await wait(LIMIT_WAIT_MS);
+    if (over()) return null;
+  }
+}
 
 // checking: asking whether the person has Plus already, before the form opens.
 // Of the rest, only two lead back to the button to buy: confirming, when nothing
@@ -275,11 +296,10 @@ function Purchase({
   async function confirm(tries: number) {
     setStep("confirming");
     for (let i = 0; i < tries; i++) {
-      if (i)
-        await new Promise((resolve) => setTimeout(resolve, CONFIRM_WAIT_MS));
+      if (i) await wait(CONFIRM_WAIT_MS);
       if (left.current) return;
       // A failed check only means that it is not known yet.
-      const answer = await api.plan.refresh().catch(() => null);
+      const answer = await check(() => left.current);
       if (left.current) return;
       if (answer?.plan === "plus") return setStep("done");
       // The contract RevenueCat speaks of is the one that is not paid.
@@ -289,13 +309,14 @@ function Purchase({
     setStep(ended.current === "done" ? "unconfirmed" : "unknown");
   }
   async function checkLeft(open: () => boolean) {
+    // The form may still end in a purchase, which has its own check.
+    const over = () => left.current || ended.current !== null;
     setStep("confirming");
     for (let i = 0; i < LEFT_TRIES; i++) {
-      if (i) await new Promise((resolve) => setTimeout(resolve, LEFT_WAIT_MS));
-      // The form may still end in a purchase, which has its own check.
-      if (left.current || ended.current) return;
-      const answer = await api.plan.refresh().catch(() => null);
-      if (left.current || ended.current) return;
+      if (i) await wait(LEFT_WAIT_MS);
+      if (over()) return;
+      const answer = await check(over);
+      if (over()) return;
       if (!answer) {
         ended.current = "unknown";
         return setStep("unknown");

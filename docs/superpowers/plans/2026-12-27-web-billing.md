@@ -247,7 +247,7 @@ export type PlusCheckout = { userId: string; email: string; key: string; plan: P
 - `plan.refresh` は `syncBilling` のあと、今のプランを返す。RevenueCat の枠（1 分 480 回）を 1 人で使い切らないよう、`request_limits` に `billing:<利用者 ID>` で 1 分 10 回まで。超えたら `TOO_MANY_REQUESTS`。
 - `plan.status` の `store` は、手で付けたプラスの行があっても、有効な `revenuecat` の行から読む（手のプラスと Web の契約が両方ある人にも、解約の入り口を出すため）。`subscriptions.store` の `'stripe'` は、RevenueCat の Web の契約（`rc_billing`）を指す。
 - `unpaid` は、フリーで、Web の契約の支払いのやり直しが続いているとき（`in_billing_retry`）だけ true。RevenueCat は、猶予の 14 日を過ぎても最長 30 日まで請求をやり直す。その間に新しく買うと、前の契約が生き返って二重に請求されうるため、購入のページは買わせずに、契約の管理へ案内する。`plan.manage` も、この契約の URL を返す。
-- `plan.manage` は、有効な Web の契約（`rc_billing`）の URL を返す。無ければ `NOT_FOUND`「Web で購入した契約が見つかりません」。URL は 1 回だけ・5 分だけ有効なので、保存も記録もしない。`https:` 以外なら投げる。
+- `plan.manage` は、有効な Web の契約（`rc_billing`）の URL を返す。無ければ `NOT_FOUND`「Web で購入した契約が見つかりません。すでに終了している可能性があります。」。URL は 1 回だけ・5 分だけ有効なので、保存も記録もしない。`https:` 以外なら投げる。
 - `preflight`: `REVENUECAT_WEB_KEY` が `rcb_sb_` で始まる、または `REVENUECAT_ENVIRONMENT` が `"sandbox"` なら公開を止める。
 
 - PR A からの持ち越し（別のコミットにする）: 終わった契約（`active=0`）の人に RevenueCat が 404 を返したら、`updated_at` だけを問い合わせの開始時刻に進める（新しい行には負ける。有効な行と、行の無い人は今のまま）。進めないと、1 日 1 回の見直しが 5 分ごとになる。あわせて、`tests/billing.test.ts` の「契約が終わったら active だけ 0 にする」は、2 回の同期の時刻を固定して分ける。
@@ -296,7 +296,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 - 値段は `price.amountMicros / 1_000_000` と `currency === "JPY"` を `PLUS_PRICE` と比べ、請求の周期（`period`）が 1 か月・1 年であることと、初回だけの値段や値引きが無いことも見て、違えば売らない（「準備中」と出し、`console.error`）。お試しは `freeTrialPhase !== null`（使い終えた人には null が返る）。
 - `ErrorCode.UserCancelledError` → `"cancelled"`、`ProductAlreadyPurchasedError` → `"already"`。ほかのエラーは、カードの入力欄（Stripe の iframe）が一度も出ていなければ投げ、出たあとなら `"unknown"`。カードが通ったあとでも、SDK は結果を読めないとエラーにするため。
 - SDK は、エラーのとき自分のエラー画面に切り替え、そのボタンが押されるまで `purchase()` の結果を返さない。そこで、入力欄が出たあとに消え、フォームに中身が残っている状態が 1 秒続いたら `"unknown"` にする。その間に「購入をやめる」を押したときも同じ。入力欄は、支払いの処理中も残る。
-- フォームの中に出るエラー（カードが断られたなど）では、入力欄が残る。支払いを試したあとに「購入をやめる」を押したら、すぐには購入のボタンに戻さず、`plan.refresh` を 3 秒おきに 3 回呼んで、反映が無いことを確かめてから戻す。確かめられなければ `"unknown"` と同じ画面にする。
+- フォームの中に出るエラー（カードが断られたなど）では、入力欄が残る。支払いを試したあとに「購入をやめる」を押したら、すぐには購入のボタンに戻さず、`plan.refresh` を 3 秒おきに 3 回呼んで、反映が無いことを確かめてから戻す。確かめられなければ `"unknown"` と同じ画面にする。1 分 10 回の上限に当たったとき（続けて断られたときなど）は「確かめられなかった」に入れず、10 秒おきに最大 1 分待って、続きから確かめる。
 - 支払いの途中で「購入をやめる」を押したときは、3 回確かめて反映が無くても、購入のボタンに戻さず `"unknown"` と同じ画面にする（「まだ見つからない」は「支払っていない」ではないため）。あとで支払いが済んだと分かれば「お申し込みは完了しています」に替える。
 - 支払いの途中かどうかは、SDK が入力欄に重ねる読み込み中の印（`.rcb-modal-loader`）で見分ける。Apple Pay などのウォレットは `submit` を送らないが、この印は出る。SDK の版を上げるときは、この印が残っているかを E2E で確かめる。
 - フォームを開くたびに、SDK のインスタンスを新しく作る。1 つのインスタンスは最後に始めた手続きしか覚えず、前のフォームと取り違えるため。`close()` をしても、前のフォームの支払いの確認は続く。`Package` は別のインスタンスで読んだものを渡してよい。

@@ -374,11 +374,23 @@ const formOpened = (calls: string[]) =>
 /** Answers plan.refresh in turn, the last answer for good. */
 async function mockRefresh(
   page: Page,
-  answers: ("free" | "plus" | "unpaid" | "fail")[],
+  answers: ("free" | "plus" | "unpaid" | "fail" | "limit")[],
 ) {
   const count = { refreshes: 0 };
   await page.route("**/api/rpc/plan/refresh", (route) => {
     const answer = answers[Math.min(count.refreshes++, answers.length - 1)];
+    if (answer === "limit")
+      return route.fulfill({
+        status: 429,
+        json: {
+          json: {
+            defined: false,
+            code: "TOO_MANY_REQUESTS",
+            status: 429,
+            message: "購入の状態の確認が続いています。",
+          },
+        },
+      });
     return answer === "fail"
       ? route.fulfill({
           status: 503,
@@ -855,6 +867,24 @@ test("the button comes back after a card that was refused", async ({
   expect(count.refreshes).toBe(4);
 });
 
+// Two refused cards take 8 of the 10 checks a minute that the server allows.
+test("the limit of the checks is waited for, not taken for an unknown payment", async ({
+  page,
+}) => {
+  await fakeSdk(page);
+  const count = await mockRefresh(page, ["free", "free", "limit", "free"]);
+  await page.goto("/plus");
+  await openForm(page, 0);
+  await inForm(page, 0, (form) => form.enterCard());
+  await inForm(page, 0, (form) => form.submit());
+  await closeForm(page);
+  await expect.poll(() => count.refreshes).toBe(3);
+  await page.waitForTimeout(1000);
+  await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+  await expect(buyButton(page)).toBeEnabled({ timeout: 25000 });
+  expect(count.refreshes).toBe(5);
+});
+
 test("the page says that the form is loading until it has something", async ({
   page,
 }) => {
@@ -1177,14 +1207,15 @@ test("on Plus, signed out or while not on sale there is nothing to buy", async (
           defined: false,
           code: "NOT_FOUND",
           status: 404,
-          message: "Web で購入した契約が見つかりません",
+          message:
+            "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
         },
       },
     }),
   );
   await manageButton(page).click();
   await expect(page.getByRole("alert")).toHaveText(
-    "Web で購入した契約が見つかりません",
+    "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
   );
   await page.unroute("**/api/rpc/plan/checkout");
   await signIn(page, "logged-out");

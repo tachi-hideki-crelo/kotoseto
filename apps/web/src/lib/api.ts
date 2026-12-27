@@ -20,6 +20,9 @@ export function errorMessage(error: unknown): string {
     ? error.message
     : "処理に失敗しました。再試行してください。";
 }
+export function tooManyRequests(error: unknown) {
+  return (error as { code?: unknown } | null)?.code === "TOO_MANY_REQUESTS";
+}
 export function unauthorized(error: unknown) {
   return (
     !!error &&
