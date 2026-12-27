@@ -35,7 +35,7 @@ import {
 } from "@taskroom/shared";
 import { and, desc, sql as drizzleSql, inArray, ne } from "drizzle-orm";
 import { completionNotice } from "./completion-notifications";
-import type { Context } from "./context";
+import type { Context, Env } from "./context";
 import { queueCalendarProject } from "./google-calendar";
 import { readGuides } from "./guides";
 import {
@@ -194,17 +194,31 @@ export function writeGuard(
   }
   return guard;
 }
-export function notify(ctx: Context, scope: string) {
-  ctx.waitUntil(
-    ctx.env.SYNC.get(ctx.env.SYNC.idFromName(scope))
+/** Tells the open screens of `scope` to load again. */
+export function publish(
+  env: Pick<Env, "SYNC">,
+  waitUntil: Context["waitUntil"],
+  scope: string,
+) {
+  waitUntil(
+    env.SYNC.get(env.SYNC.idFromName(scope))
       .fetch("https://sync.internal/publish", { method: "POST" })
       .then((response) => {
         if (!response.ok) throw new Error("SyncUnavailable");
       })
       .catch(() => {
-        console.warn(JSON.stringify({ event: "sync_delivery_failed", scope }));
+        console.warn(
+          JSON.stringify({
+            event: "sync_delivery_failed",
+            // Logs must not hold a user id.
+            scope: scope.startsWith("user:") ? "user" : scope,
+          }),
+        );
       }),
   );
+}
+export function notify(ctx: Context, scope: string) {
+  publish(ctx.env, (promise) => ctx.waitUntil(promise), scope);
 }
 export const OPERATION_REUSED = OPERATION_REUSED_MESSAGE;
 export async function replayOperation<T>(
