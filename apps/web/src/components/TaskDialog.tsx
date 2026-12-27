@@ -48,6 +48,42 @@ function dateTimeInput(value: string | null | undefined) {
         .slice(0, 16)
     : "";
 }
+type TaskFormValues = {
+  project: string;
+  title: string;
+  description: string;
+  status: Status;
+  priority: string;
+  assignee: string;
+  dueMode: string;
+  date: string;
+  time: string;
+  startMode: string;
+  startDate: string;
+  startTime: string;
+  recurrence: RecurrenceRule | null;
+  completionNotificationOverride: boolean | undefined;
+  files: string[];
+};
+// Equal for two forms that would save the same task.
+function comparable(values: TaskFormValues) {
+  return JSON.stringify({
+    ...values,
+    // The form keeps a date it no longer shows, for switching back to it.
+    date: values.dueMode === "date" ? values.date : "",
+    time: values.dueMode === "time" ? values.time : "",
+    startDate: values.startMode === "date" ? values.startDate : "",
+    startTime: values.startMode === "time" ? values.startTime : "",
+    // The same repeat setting compares equal whatever its key order.
+    recurrence: values.recurrence
+      ? Object.fromEntries(
+          Object.entries(values.recurrence).sort(([a], [b]) =>
+            a < b ? -1 : 1,
+          ),
+        )
+      : null,
+  });
+}
 export default function TaskDialog({
   snapshot,
   task,
@@ -147,37 +183,8 @@ export default function TaskDialog({
   // save runs, its buttons wait instead of disappearing.
   const canDraft = draftable && !disabled && !uploading;
   const deleteButton = useRef<HTMLButtonElement>(null);
-  // What a new task starts with, to tell whether closing would lose input.
-  // The form's values in a comparable form, to tell whether closing loses input.
-  const formState = (values: {
-    project: string;
-    title: string;
-    description: string;
-    status: Status;
-    priority: string;
-    assignee: string;
-    dueMode: string;
-    date: string;
-    time: string;
-    startMode: string;
-    startDate: string;
-    startTime: string;
-    recurrence: RecurrenceRule | null;
-    completionNotificationOverride: boolean | undefined;
-    files: string[];
-  }) =>
-    JSON.stringify({
-      ...values,
-      // The same repeat setting compares equal whatever its key order.
-      recurrence: values.recurrence
-        ? Object.fromEntries(
-            Object.entries(values.recurrence).sort(([a], [b]) =>
-              a < b ? -1 : 1,
-            ),
-          )
-        : null,
-    });
-  const draft = formState({
+  // The form's values, to tell whether closing loses input.
+  const formValues: TaskFormValues = {
     project,
     title,
     description,
@@ -193,11 +200,13 @@ export default function TaskDialog({
     recurrence,
     completionNotificationOverride,
     files: files.map((file) => file.id),
-  });
-  // What the form started with; a loaded draft becomes the new start.
-  const [initialDraft, setInitialDraft] = useState(draft);
+  };
+  // What the form started with; a loaded draft or the reloaded latest
+  // content becomes the new start.
+  const [startedValues, setStartedValues] = useState(formValues);
   // A file still uploading counts as input: it is not in `files` until done.
-  const unsaved = !task && (draft !== initialDraft || uploading);
+  const unsaved =
+    uploading || comparable(formValues) !== comparable(startedValues);
   function close() {
     // A running save closes the dialog when it finishes; closing now would
     // let it close another one later. Say why the dialog stays.
@@ -300,7 +309,7 @@ export default function TaskDialog({
       setDraftRecord(saved);
       // What was saved is now the starting point: closing without further
       // changes does not ask again.
-      setInitialDraft(draft);
+      setStartedValues(formValues);
       toast.success(savedMessage(separate));
       if (then === "close") onClose();
       return true;
@@ -364,7 +373,7 @@ export default function TaskDialog({
     setError("");
     setDraftRecord(next);
     // In the same update as the values: closing right away asks nothing.
-    setInitialDraft(formState(values));
+    setStartedValues(values);
   }
   const people = snapshot.people.filter((p) => p.projectId === project);
   // An existing task can be moved to another project by picking one.
@@ -472,39 +481,48 @@ export default function TaskDialog({
     }
   }
   function reload() {
-    if (!task || busy || disabled || retryingRead) return;
+    // An upload still running would bring the replaced attachments back.
+    if (!task || busy || disabled || uploading || retryingRead) return;
     // The latest content includes the task's project: a chosen move is undone.
-    setProject(task.projectId);
-    setTitle(task.title);
-    setDescription(task.description);
-    setStatus(task.status);
-    setPriority(task.priority);
-    setAssignee(task.assigneeId ?? "");
-    setDueMode(task.dueAt ? "time" : task.dueDate ? "date" : "none");
-    setDate(task.dueDate ?? "");
-    setTime(
-      task.dueAt
-        ? new Date(new Date(task.dueAt).getTime() + 9 * 3600000)
-            .toISOString()
-            .slice(0, 16)
-        : "",
+    const values = {
+      project: task.projectId,
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      assignee: task.assigneeId ?? "",
+      dueMode: task.dueAt ? "time" : task.dueDate ? "date" : "none",
+      date: task.dueDate ?? "",
+      time: dateTimeInput(task.dueAt),
+      startMode: task.startAt ? "time" : task.startDate ? "date" : "none",
+      startDate: task.startDate ?? "",
+      startTime: dateTimeInput(task.startAt),
+      recurrence,
+      completionNotificationOverride,
+    };
+    const latestFiles = snapshot.attachments.filter(
+      (a) => a.targetType === "task" && a.targetId === task.id,
     );
-    setFiles(
-      snapshot.attachments.filter(
-        (a) => a.targetType === "task" && a.targetId === task.id,
-      ),
-    );
-    setStartMode(task.startAt ? "time" : task.startDate ? "date" : "none");
-    setStartDate(task.startDate ?? "");
-    setStartTime(
-      task.startAt
-        ? new Date(new Date(task.startAt).getTime() + 9 * 3600000)
-            .toISOString()
-            .slice(0, 16)
-        : "",
-    );
+    setProject(values.project);
+    setTitle(values.title);
+    setDescription(values.description);
+    setStatus(values.status);
+    setPriority(values.priority);
+    setAssignee(values.assignee);
+    setDueMode(values.dueMode);
+    setDate(values.date);
+    setTime(values.time);
+    setFiles(latestFiles);
+    setStartMode(values.startMode);
+    setStartDate(values.startDate);
+    setStartTime(values.startTime);
     setVersion(task.version);
     setError("");
+    // The latest content is the new starting point: closing asks nothing.
+    setStartedValues({
+      ...values,
+      files: latestFiles.map((file) => file.id),
+    });
   }
   async function remove() {
     if (!task || !confirmDelete || disabled || busy || uploading) return;
@@ -546,6 +564,8 @@ export default function TaskDialog({
       });
       setVersion(result.version);
       setStatus(target);
+      // Already saved, so it is not a change to lose; the other fields are.
+      setStartedValues((values) => ({ ...values, status: target }));
       toast.success(
         target === "done"
           ? "タスクを完了しました"
@@ -634,7 +654,7 @@ export default function TaskDialog({
           placeholder="何をしますか？"
           maxLength={200}
           required
-          disabled={disabled}
+          disabled={disabled || busy}
         />
         <Field label="説明">
           <textarea
@@ -644,7 +664,7 @@ export default function TaskDialog({
             placeholder="補足や、進めるために必要なことを…"
             rows={6}
             maxLength={10000}
-            disabled={disabled}
+            disabled={disabled || busy}
           />
         </Field>
         <div className="task-properties">
@@ -700,7 +720,7 @@ export default function TaskDialog({
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as typeof status)}
-              disabled={disabled}
+              disabled={disabled || busy}
             >
               {Object.entries(STATUS_LABELS).map(([v, l]) => (
                 <option value={v} key={v}>
@@ -713,7 +733,7 @@ export default function TaskDialog({
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value as typeof priority)}
-              disabled={disabled}
+              disabled={disabled || busy}
             >
               {Object.entries(PRIORITY_LABELS).map(([v, l]) => (
                 <option value={v} key={v}>
@@ -726,7 +746,7 @@ export default function TaskDialog({
             <select
               value={assignee}
               onChange={(e) => setAssignee(e.target.value)}
-              disabled={disabled}
+              disabled={disabled || busy}
             >
               <option value="">未割り当て</option>
               {people.map((p) => (
@@ -741,7 +761,7 @@ export default function TaskDialog({
               <select
                 value={startMode}
                 onChange={(e) => setStartMode(e.target.value)}
-                disabled={disabled}
+                disabled={disabled || busy}
               >
                 <option value="none">開始日なし</option>
                 <option value="date">日付を指定</option>
@@ -755,7 +775,7 @@ export default function TaskDialog({
                     setStartDate(value);
                     if (!value) setStartMode("none");
                   }}
-                  disabled={disabled}
+                  disabled={disabled || busy}
                 />
               )}{" "}
               {startMode === "time" && (
@@ -769,7 +789,7 @@ export default function TaskDialog({
                       );
                       if (!date) setStartMode("none");
                     }}
-                    disabled={disabled}
+                    disabled={disabled || busy}
                   />
                   <input
                     aria-label="開始の時刻（日本時間）"
@@ -781,7 +801,7 @@ export default function TaskDialog({
                       )
                     }
                     required
-                    disabled={disabled || !startTime.slice(0, 10)}
+                    disabled={disabled || busy || !startTime.slice(0, 10)}
                   />
                 </div>
               )}
@@ -792,7 +812,7 @@ export default function TaskDialog({
               <select
                 value={dueMode}
                 onChange={(e) => setDueMode(e.target.value)}
-                disabled={disabled}
+                disabled={disabled || busy}
               >
                 <option value="none">期限なし</option>
                 <option value="date">日付を指定</option>
@@ -805,7 +825,7 @@ export default function TaskDialog({
                     setDate(value);
                     if (!value) setDueMode("none");
                   }}
-                  disabled={disabled}
+                  disabled={disabled || busy}
                 />
               )}{" "}
               {dueMode === "time" && (
@@ -819,7 +839,7 @@ export default function TaskDialog({
                       );
                       if (!date) setDueMode("none");
                     }}
-                    disabled={disabled}
+                    disabled={disabled || busy}
                   />
                   <input
                     aria-label="期限の時刻（日本時間）"
@@ -829,7 +849,7 @@ export default function TaskDialog({
                       setTime(`${time.slice(0, 10)}T${event.target.value}`)
                     }
                     required
-                    disabled={disabled || !time.slice(0, 10)}
+                    disabled={disabled || busy || !time.slice(0, 10)}
                   />
                 </div>
               )}
@@ -924,7 +944,7 @@ export default function TaskDialog({
             type="button"
             className="source-link"
             onClick={() => onSource(linkedSourceId)}
-            disabled={disabled}
+            disabled={disabled || busy}
           >
             <ArrowUpRight size={15} />
             元のチャットを開く
@@ -942,7 +962,7 @@ export default function TaskDialog({
               <button
                 type="button"
                 onClick={reload}
-                disabled={busy || disabled || retryingRead}
+                disabled={busy || disabled || uploading || retryingRead}
               >
                 最新の内容を読み込む（入力内容は置き換わります）
               </button>
@@ -1004,7 +1024,9 @@ export default function TaskDialog({
               </p>
             )}
             <p>
-              入力した内容を保存せずにタスクの作成をやめますか？
+              {task
+                ? "変更を保存せずに閉じますか？"
+                : "入力した内容を保存せずにタスクの作成をやめますか？"}
               {canDraft ? "下書きに保存すると、あとで続きを書けます。" : ""}
               {canDraft && files.length
                 ? "添付ファイルは下書きに保存されません。"
