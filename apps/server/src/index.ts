@@ -332,8 +332,9 @@ app.all("/api/rpc/*", async (c) => {
     c.executionCtx.waitUntil(p),
   );
   const result = await rpc.handle(c.req.raw, { prefix: "/api/rpc", context });
+  // Returned as it is, the response would lose the headers set above.
   return result.matched
-    ? result.response
+    ? c.newResponse(result.response.body, result.response)
     : c.json({ message: "Not found" }, 404);
 });
 app.post("/api/files/:projectId", async (c) => {

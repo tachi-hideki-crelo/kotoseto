@@ -1166,6 +1166,24 @@ describe("購入のページの API", () => {
     },
   );
 
+  it("管理の URL を含む応答を、保存させない", async () => {
+    revenueCat.set(USER, [rcSubscription()]);
+    const response = await api.mf.dispatchFetch(
+      "http://localhost/api/rpc/plan/manage",
+      {
+        method: "POST",
+        headers: {
+          Cookie: `taskroom_dev=${USER}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      },
+    );
+    expect(await response.text()).toContain("https://billing.revenuecat.com/");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
   it("status の store と canBuy", async () => {
     const status = async () => {
       const { plan, store, canBuy } = (await api.client().plan.status()) ?? {};
