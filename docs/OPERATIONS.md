@@ -409,16 +409,18 @@ RevenueCat の値段・通貨・請求の周期・お試しの日数がコトセ
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "UPDATE billing_closures SET next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE attempts>0"
    ```
 
-`REVENUECAT_PROJECT_ID` が間違っていると、RevenueCat は全員を「知らない人」と答えます。退会した人は解約が済んだものとして扱い、約1日で行を消すので、**`billing_closure_failed` と `billing_closure_stuck` は出ません**。代わりに、次の2つが間違いの印です（原因はどちらも `unexpected`。プラスの契約がある人がいるときだけ出ます）。
+`REVENUECAT_PROJECT_ID` が間違っていると、RevenueCat は全員を「知らない人」と答えます。退会した人は解約が済んだものとして扱い、約1日で行を消すので、**`billing_closure_failed` と `billing_closure_stuck` は出ません**。代わりに、次の2つが間違いの印です（原因はどちらも `unexpected`）。
 
-- `billing_resync_failed`: 有効な契約があるはずの人が見つからないため、1日に1回の見直しで失敗します。ふつうは約1日のうちに出ます。
+- `billing_resync_failed`: 有効な契約があるはずの人が見つからないため、1日に1回の見直しで失敗します。ふつうは約1日のうちに出ます。プラスの契約がある人がいるときだけ出ます。
 - `revenuecat_webhook_failed`: 退会していない人の知らせが、すべて失敗します。
 
-ID を変えたときは、この2つが出ないことを確かめます。間違っていた間に退会した人は、次の方法で確かめます。
+ID を変えたときは、この2つが出ないことを確かめます。間違っていたときは、次の方法で、退会した人の契約を確かめます。**間違った値が入る前に退会した人も、確かめる相手に入ります。** 約1日後の確認や、失敗のやり直しが、間違っていた間に当たると、その人も「知らない人」として行が消えるためです。
 
-退会した人の契約を1人ずつ確かめるとき（設定の値が無かった、またはプロジェクトの ID が間違っていた間に、退会した人がいるとき）:
+退会した人の契約を1人ずつ確かめるとき（設定の値が無い間に退会した人がいるとき、またはプロジェクトの ID が間違っていたとき）:
 
-1. `apps/server` で、その間に退会した人の ID を調べます。日時は UTC です。
+1. `apps/server` で、確かめる期間に退会した人の ID を調べます。日時は UTC です。`<終わり>` は、値を直した時刻です。`<始まり>` は、次のとおりです。
+   - 値が無かったとき: 値が無くなった時刻
+   - ID が間違っていたとき: 間違った値が入った時刻の1日以上前（2日前など、余裕を持たせます）。その時点で `billing_closure_failed` がすでに出ていたときは、続けて出始めた時刻の、さらに1日以上前
 
    ```bash
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT user_id,created_at FROM operations WHERE kind='account.delete' AND created_at>='<始まり、例 2027-01-31T00:00:00.000Z>' AND created_at<'<終わり>' ORDER BY created_at"
