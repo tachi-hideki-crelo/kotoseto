@@ -209,6 +209,7 @@ test("the plan row opens the plan screen, and back returns to the settings", asy
 test("on Plus the plan screen shows the end date and no limit", async ({
   page,
 }) => {
+  await page.clock.setFixedTime("2027-01-18T00:00:00.000Z");
   let willRenew = true;
   await page.route("**/api/rpc/plan/status", async (route) => {
     const body = (await (await route.fetch()).json()) as { json: PlanStatus };

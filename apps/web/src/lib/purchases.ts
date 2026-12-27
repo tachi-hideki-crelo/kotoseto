@@ -14,6 +14,8 @@ type Sdk = Awaited<ReturnType<typeof loadSdk>>;
 const REDRAW_MS = 1000;
 // How long a new form waits for one that was closed while it was loading.
 const LOADING_MS = 10_000;
+// What the SDK shows in its form while something is loading or being paid.
+const LOADER = ".rcb-modal-loader";
 
 export type PlusOffer = { month: PlusChoice; year: PlusChoice };
 export type PlusChoice = { yen: number; trial: boolean; pkg: Package };
@@ -43,17 +45,21 @@ function configure({ Purchases }: Sdk, checkout: PlusCheckout): Purchases {
   return purchases;
 }
 
-function trialDays({ period }: PricingPhase): number | null {
-  if (period?.unit === "day") return period.number;
-  return period?.unit === "week" ? period.number * 7 : null;
+function trialDays({ period, cycleCount }: PricingPhase): number | null {
+  // The SDK's 0 means that nothing is repeated.
+  const cycles = Math.max(1, cycleCount);
+  if (period?.unit === "day") return period.number * cycles;
+  return period?.unit === "week" ? period.number * 7 * cycles : null;
 }
 
 function readChoice(
   pkg: Package | null | undefined,
-  yen: number,
+  unit: keyof typeof PLUS_PRICE,
 ): PlusChoice | null {
   if (!pkg) return null;
-  const { price, freeTrialPhase } = pkg.product;
+  const yen = PLUS_PRICE[unit];
+  const { price, period, freeTrialPhase } = pkg.product;
+  if (period?.number !== 1 || period.unit !== unit) return null;
   if (price.currency !== "JPY" || price.amountMicros / 1_000_000 !== yen)
     return null;
   // null too for a person who has used the trial.
@@ -62,12 +68,12 @@ function readChoice(
   return { yen, trial, pkg };
 }
 
-/** Reads the prices in yen. Throws when they are not those of PLUS_PRICE. */
+/** Reads what is sold, in yen. Throws when it is not what PLUS_PRICE says. */
 export async function loadOffer(checkout: PlusCheckout): Promise<PlusOffer> {
   const purchases = configure(await loadSdk(), checkout);
   const { current } = await purchases.getOfferings({ currency: "JPY" });
-  const month = readChoice(current?.monthly, PLUS_PRICE.month);
-  const year = readChoice(current?.annual, PLUS_PRICE.year);
+  const month = readChoice(current?.monthly, "month");
+  const year = readChoice(current?.annual, "year");
   if (!month || !year) {
     console.error("plus_offer_mismatch");
     throw new OfferMismatchError();
@@ -85,12 +91,15 @@ export async function loadOffer(checkout: PlusCheckout): Promise<PlusOffer> {
  */
 function watchForm(target: HTMLElement) {
   let cardShown = false;
-  let submitted = false;
-  // Pressing the button to pay. A wallet, like Apple Pay, sends no such event,
-  // so a payment by one shows only in how the form ends.
+  // The card has been ready to use, and a payment was tried after that.
+  let ready = false;
+  let tried = false;
   target.addEventListener("submit", () => {
-    submitted = true;
+    tried = true;
   });
+  // From the moment a payment starts, by card or by a wallet like Apple Pay,
+  // the SDK covers the card with the same loader as before it was ready.
+  const paying = () => ready && target.querySelector(LOADER) !== null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const errorShown = () =>
     cardShown &&
@@ -104,10 +113,13 @@ function watchForm(target: HTMLElement) {
   const loading = new Promise<void>((resolve) => {
     loaded = resolve;
   });
+  let stop = () => {};
   const ended = new Promise<"done" | "unknown">((resolve) => {
     const observer = new MutationObserver(() => {
       if (target.hasChildNodes()) drawn();
       cardShown ||= target.querySelector("iframe") !== null;
+      tried ||= paying();
+      ready ||= cardShown && target.querySelector(LOADER) === null;
       // Its place for the card, or the button of the page for an error.
       if (target.querySelector("#payment-element, button:not(form button)"))
         loaded();
@@ -124,6 +136,10 @@ function watchForm(target: HTMLElement) {
         timer = setTimeout(() => resolve("unknown"), REDRAW_MS);
     });
     observer.observe(target, { childList: true, subtree: true });
+    stop = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
   });
   return {
     ended,
@@ -131,8 +147,9 @@ function watchForm(target: HTMLElement) {
     loading,
     errorShown,
     cardShown: () => cardShown,
-    submitted: () => submitted,
-  };
+    payment: () => (paying() ? "running" : tried ? "tried" : "none"),
+    stop,
+  } as const;
 }
 
 export type PaymentForm = {
@@ -145,8 +162,11 @@ export type PaymentForm = {
   leave: () => void;
   /** Until the SDK has drawn anything. */
   drawing: Promise<void>;
-  /** Whether the button to pay was pressed, whatever came of it. */
-  submitted: () => boolean;
+  /**
+   * running: started, and not ended yet. tried: ended in an error inside the
+   * form, though the payment may have arrived.
+   */
+  payment: () => "none" | "running" | "tried";
   /** Whether it shows an error after which the money may have been taken. */
   errorShown: () => boolean;
 };
@@ -210,6 +230,8 @@ export function openForm(
       // The SDK also gives up when it cannot read how a payment ended.
       console.error("plus_purchase_unknown", purchaseErrorCode(error));
       return "unknown";
+    } finally {
+      form.stop();
     }
   }
   const outcome = run();
@@ -223,7 +245,7 @@ export function openForm(
       left = true;
     },
     drawing: form.drawing,
-    submitted: form.submitted,
+    payment: form.payment,
     errorShown: form.errorShown,
   };
 }

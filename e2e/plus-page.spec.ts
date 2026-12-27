@@ -94,7 +94,7 @@ const product = (id: string, yen: number, period: string, trial: boolean) => ({
  */
 async function mockRevenueCat(
   page: Page,
-  { trial = true, monthYen = 480 } = {},
+  { trial = true, monthYen = 480, yearPeriod = "P1Y" } = {},
 ) {
   const calls: string[] = [];
   await page.route(
@@ -135,7 +135,7 @@ async function mockRevenueCat(
         json: {
           product_details: [
             product("plus_month", monthYen, "P1M", trial),
-            product("plus_year", 4800, "P1Y", trial),
+            product("plus_year", 4800, yearPeriod, trial),
           ],
         },
       });
@@ -172,6 +172,11 @@ async function mockCheckouts(page: Page, answers: Partial<Checkouts> = {}) {
       body: `
         const create = (type) => {
           const listeners = {};
+          if (type === "expressCheckout")
+            window.payByWallet = () => listeners.confirm({
+              expressPaymentType: "apple_pay",
+              billingDetails: { email: "buyer@example.com" },
+            });
           let frame;
           return {
             // As Stripe does it: found in the whole page, and whatever was
@@ -197,7 +202,9 @@ async function mockCheckouts(page: Page, answers: Partial<Checkouts> = {}) {
         window.Stripe = () => ({
           elements: () => ({ create, update() {}, submit: async () => ({}) }),
           createConfirmationToken: async () => ({ confirmationToken: { id: "token" } }),
-          confirmSetup: async () => ({}),
+          confirmSetup: async () => window.refuseCard
+            ? { error: { type: "card_error", code: "card_declined", message: "declined" } }
+            : {},
           confirmPayment: async () => ({}),
         });`,
     }),
@@ -297,7 +304,8 @@ async function fakeSdk(page: Page) {
         export class PurchasesError extends Error {
           constructor(errorCode) { super("fake"); this.errorCode = errorCode; }
         }
-        const pkg = (yen) => ({ product: {
+        const pkg = (yen, unit) => ({ product: {
+          period: { number: 1, unit },
           price: { amountMicros: yen * 1000000, currency: "JPY" }, freeTrialPhase: null } });
         window.forms = [];
         const purchase = ({ htmlTarget }) => new Promise((resolve, reject) => {
@@ -325,7 +333,7 @@ async function fakeSdk(page: Page) {
         });
         export const Purchases = { configure: () => ({
           close() {}, purchase,
-          getOfferings: async () => ({ current: { monthly: pkg(480), annual: pkg(4800) } }),
+          getOfferings: async () => ({ current: { monthly: pkg(480, "month"), annual: pkg(4800, "year") } }),
         }) };`,
     }),
   );
@@ -467,12 +475,16 @@ test("a person who has used the trial pays today", async ({ page }) => {
   );
 });
 
-test("another price at RevenueCat is not sold", async ({ page }) => {
-  await mockRevenueCat(page, { monthYen: 500 });
-  await page.goto("/plus");
-  await expect(page.getByRole("alert")).toContainText("準備中");
-  await expect(buyButton(page)).toHaveCount(0);
-});
+for (const [name, offer] of [
+  ["price", { monthYen: 500 }],
+  ["billing period", { yearPeriod: "P1M" }],
+] as const)
+  test(`another ${name} at RevenueCat is not sold`, async ({ page }) => {
+    await mockRevenueCat(page, offer);
+    await page.goto("/plus");
+    await expect(page.getByRole("alert")).toContainText("準備中");
+    await expect(buyButton(page)).toHaveCount(0);
+  });
 
 test("bought in another tab, the form does not open", async ({ page }) => {
   const calls = await mockRevenueCat(page);
@@ -711,21 +723,55 @@ test("a purchase that ends during that check is not lost", async ({ page }) => {
   await expect(buyButton(page)).toHaveCount(0);
 });
 
-test("the button comes back once nothing was found of a card sent", async ({
+for (const [name, pay] of [
+  ["by card", (page: Page) => payButton(page).click()],
+  [
+    "by a wallet",
+    async (page: Page) => {
+      await expect(payButton(page)).toBeEnabled();
+      await page.evaluate("void window.payByWallet()");
+    },
+  ],
+] as const)
+  test(`a form left during a payment ${name} does not sell again`, async ({
+    page,
+  }) => {
+    await mockRevenueCat(page);
+    // The connection is lost during the confirmation, in the real SDK's form.
+    const lost = gate();
+    const asked = await mockCheckouts(page, { complete: () => lost.passed });
+    const count = await mockRefresh(page, ["free"]);
+    await page.goto("/plus");
+    await buyButton(page).click();
+    await pay(page);
+    await expect.poll(() => asked).toContain("complete session-1");
+    await closeForm(page);
+    await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
+    await expect(page.getByText(UNKNOWN, { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(buyButton(page)).toHaveCount(0);
+    expect(count.refreshes).toBe(4);
+    // It went through after all.
+    lost.open();
+    await expect(page.getByText(PAID, { exact: true })).toBeVisible();
+    await expect(buyButton(page)).toHaveCount(0);
+  });
+
+test("the button comes back after a card that was refused", async ({
   page,
 }) => {
   await mockRevenueCat(page);
-  // The connection is lost during the confirmation, in the real SDK's form.
-  const lost = gate();
-  const asked = await mockCheckouts(page, { complete: () => lost.passed });
+  const asked = await mockCheckouts(page);
   const count = await mockRefresh(page, ["free"]);
   await page.goto("/plus");
+  await page.evaluate("window.refuseCard = true");
   await buyButton(page).click();
   await payButton(page).click();
   await expect.poll(() => asked).toContain("complete session-1");
+  await expect(payButton(page)).toBeEnabled();
   await closeForm(page);
   await expect(page.getByText(CONFIRMING, { exact: true })).toBeVisible();
-  await expect(buyButton(page)).toHaveCount(0);
   await expect(buyButton(page)).toBeEnabled({ timeout: 15000 });
   expect(count.refreshes).toBe(4);
 });
@@ -974,35 +1020,31 @@ test("a form closed while it loads leaves the next one its own session", async (
   ]);
 });
 
-test("a payment under way is followed when another form opens", async ({
+test("a payment under way is followed after its form was left", async ({
   page,
 }) => {
   await mockRevenueCat(page);
-  const paying = gate();
   let status = "in_progress";
-  const asked = await mockCheckouts(page, {
-    complete: () => paying.passed,
-    status: () => status,
-  });
+  const asked = await mockCheckouts(page, { status: () => status });
   await mockRefresh(page, [
-    // Before the first form, three times after it, and before the second.
-    ...Array<"free">(5).fill("free"),
+    // Before the form and three times after it.
+    ...Array<"free">(4).fill("free"),
     "plus",
   ]);
   await page.goto("/plus");
   await buyButton(page).click();
   await payButton(page).click();
-  await expect.poll(() => asked).toContain("complete session-1");
+  await expect.poll(() => asked).toContain("status session-1");
   await closeForm(page);
-  await buyButton(page).click();
-  await expect(payButton(page)).toBeEnabled();
-  paying.open();
-  await expect
-    .poll(() => asked.filter((call) => call === "status session-1").length)
-    .toBeGreaterThan(1);
+  await expect(page.getByText(UNKNOWN, { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
   status = "succeeded";
+  await expect(page.getByText(PAID, { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "もう一度確かめる", exact: true })
+    .click();
   await expect(page.getByText(DONE)).toBeVisible();
-  expect(asked).not.toContain("status session-2");
 });
 
 test("the SDK's own error page after a payment is noticed", async ({

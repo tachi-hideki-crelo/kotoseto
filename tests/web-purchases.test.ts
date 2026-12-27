@@ -36,10 +36,18 @@ const checkout: PlusCheckout = {
   key: "rcb_fake",
   plan: "free",
 };
-const TWO_WEEKS = { period: { number: 2, unit: "week" } };
-const pkg = (yen: number, { currency = "JPY", trial = null as unknown } = {}) =>
+const TWO_WEEKS = { period: { number: 2, unit: "week" }, cycleCount: 1 };
+const pkg = (
+  yen: number,
+  {
+    currency = "JPY",
+    trial = null as unknown,
+    period = { number: 1, unit: yen === 4800 ? "year" : "month" } as unknown,
+  } = {},
+) =>
   ({
     product: {
+      period,
       price: { amountMicros: yen * 1_000_000, currency },
       freeTrialPhase: trial,
     },
@@ -48,7 +56,14 @@ const offer = (monthly: Package | null, annual: Package | null) =>
   sdk.getOfferings.mockResolvedValue({ current: { monthly, annual } });
 
 // Stands in for the element the SDK draws its form in.
-type Content = "" | "loading" | "card" | "error";
+type Content = "" | "loading" | "card" | "paying" | "error";
+const FOUND: Record<Content, string[]> = {
+  "": [],
+  loading: [".rcb-modal-loader"],
+  card: ["iframe", "#payment-element"],
+  paying: ["iframe", "#payment-element", ".rcb-modal-loader"],
+  error: ["button:not(form button)"],
+};
 function element() {
   let content: Content = "";
   const events = new EventTarget();
@@ -56,8 +71,7 @@ function element() {
     addEventListener: events.addEventListener.bind(events),
     hasChildNodes: () => content !== "",
     querySelector: (selector: string) =>
-      content === (selector === "iframe" ? "card" : "error") ||
-      (selector !== "iframe" && content === "card")
+      selector.split(", ").some((part) => FOUND[content].includes(part))
         ? {}
         : null,
   } as unknown as HTMLElement;
@@ -114,12 +128,34 @@ it("reads the prices in yen and who still has a trial", async () => {
 
 it.each([
   ["another price", pkg(500), pkg(4800)],
-  ["another yearly price", pkg(480), pkg(480)],
+  [
+    "another yearly price",
+    pkg(480),
+    pkg(480, { period: { number: 1, unit: "year" } }),
+  ],
+  [
+    "a year's price every month",
+    pkg(480),
+    pkg(4800, { period: { number: 1, unit: "month" } }),
+  ],
+  [
+    "a month's price every three months",
+    pkg(480, { period: { number: 3, unit: "month" } }),
+    pkg(4800),
+  ],
+  ["no billing period", pkg(480, { period: null }), pkg(4800)],
   ["another currency", pkg(480, { currency: "USD" }), pkg(4800)],
   ["no yearly plan", pkg(480), null],
   [
     "another length of the trial",
-    pkg(480, { trial: { period: { number: 7, unit: "day" } } }),
+    pkg(480, {
+      trial: { period: { number: 7, unit: "day" }, cycleCount: 1 },
+    }),
+    pkg(4800),
+  ],
+  [
+    "a trial that is given twice in a row",
+    pkg(480, { trial: { ...TWO_WEEKS, cycleCount: 2 } }),
     pkg(4800),
   ],
 ])("does not sell with %s", async (_, monthly, annual) => {
@@ -246,12 +282,37 @@ it("does not take a card that is drawn again for an error", async () => {
   expect(ended).not.toHaveBeenCalled();
 });
 
-it("knows whether the button to pay was pressed", async () => {
+it("knows whether a payment is under way or was tried", async () => {
+  const form = await open(never);
+  // The card is loading, which looks the same as a payment.
+  await form.draw("paying");
+  expect(form.payment()).toBe("none");
+  await form.draw("card");
+  expect(form.payment()).toBe("none");
+  // A wallet sends no "submit".
+  await form.draw("paying");
+  expect(form.payment()).toBe("running");
+  await form.draw("card");
+  expect(form.payment()).toBe("tried");
+});
+
+it("counts the button to pay as a try, whatever comes of it", async () => {
   const form = await open(never);
   await form.draw("card");
-  expect(form.submitted()).toBe(false);
   form.submit();
-  expect(form.submitted()).toBe(true);
+  expect(form.payment()).toBe("tried");
+});
+
+it("says nothing more once the form has ended", async () => {
+  vi.useFakeTimers();
+  const form = await open(async ({ draw }) => {
+    await draw("card");
+    await draw("error");
+    return {};
+  });
+  await expect(form.outcome).resolves.toBe("done");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(console.error).not.toHaveBeenCalled();
 });
 
 it("counts as bought when the SDK never answers after the payment", async () => {

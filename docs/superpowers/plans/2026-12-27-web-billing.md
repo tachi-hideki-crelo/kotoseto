@@ -283,8 +283,8 @@ export type PaymentForm = {
   leave: () => void;
   /** SDK が何かを描くまで。 */
   drawing: Promise<void>;
-  /** 支払いのボタンが押されたか。 */
-  submitted: () => boolean;
+  /** running: 支払いの途中。tried: フォームの中のエラーで終わったが、支払いが届いた可能性はある。 */
+  payment: () => "none" | "running" | "tried";
   /** 支払いが済んだかもしれないエラーを、SDK が表示しているか。 */
   errorShown: () => boolean;
 };
@@ -293,10 +293,12 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 
 決めたこと:
 - SDK は `await import("@revenuecat/purchases-js")` で、`/plus` を開いたときだけ読む（圧縮後 約 330KB）。`Purchases.configure({ apiKey, appUserId })`、`getOfferings({ currency: "JPY" })` の `current.monthly`・`current.annual`、`purchase({ rcPackage, htmlTarget, customerEmail, selectedLocale: "ja", defaultLocale: "ja", skipSuccessPage: true })`。
-- 値段は `price.amountMicros / 1_000_000` と `currency === "JPY"` を `PLUS_PRICE` と比べ、違えば売らない（「準備中」と出し、`console.error`）。お試しは `freeTrialPhase !== null`（使い終えた人には null が返る）。
+- 値段は `price.amountMicros / 1_000_000` と `currency === "JPY"` を `PLUS_PRICE` と比べ、請求の周期（`period`）が 1 か月・1 年であることも見て、違えば売らない（「準備中」と出し、`console.error`）。お試しは `freeTrialPhase !== null`（使い終えた人には null が返る）。
 - `ErrorCode.UserCancelledError` → `"cancelled"`、`ProductAlreadyPurchasedError` → `"already"`。ほかのエラーは、カードの入力欄（Stripe の iframe）が一度も出ていなければ投げ、出たあとなら `"unknown"`。カードが通ったあとでも、SDK は結果を読めないとエラーにするため。
 - SDK は、エラーのとき自分のエラー画面に切り替え、そのボタンが押されるまで `purchase()` の結果を返さない。そこで、入力欄が出たあとに消え、フォームに中身が残っている状態が 1 秒続いたら `"unknown"` にする。その間に「購入をやめる」を押したときも同じ。入力欄は、支払いの処理中も残る。
-- フォームの中に出るエラー（確認の途中で通信が切れたなど）では、入力欄が残る。支払いのボタンが押されたあとに「購入をやめる」を押したら、すぐには購入のボタンに戻さず、`plan.refresh` を 3 秒おきに 3 回呼んで、反映が無いことを確かめてから戻す。確かめられなければ `"unknown"` と同じ画面にする。Apple Pay などのウォレットでは、ボタンが押されたことが分からない。
+- フォームの中に出るエラー（カードが断られたなど）では、入力欄が残る。支払いを試したあとに「購入をやめる」を押したら、すぐには購入のボタンに戻さず、`plan.refresh` を 3 秒おきに 3 回呼んで、反映が無いことを確かめてから戻す。確かめられなければ `"unknown"` と同じ画面にする。
+- 支払いの途中で「購入をやめる」を押したときは、3 回確かめて反映が無くても、購入のボタンに戻さず `"unknown"` と同じ画面にする（「まだ見つからない」は「支払っていない」ではないため）。あとで支払いが済んだと分かれば「お申し込みは完了しています」に替える。
+- 支払いの途中かどうかは、SDK が入力欄に重ねる読み込み中の印（`.rcb-modal-loader`）で見分ける。Apple Pay などのウォレットは `submit` を送らないが、この印は出る。SDK の版を上げるときは、この印が残っているかを E2E で確かめる。
 - フォームを開くたびに、SDK のインスタンスを新しく作る。1 つのインスタンスは最後に始めた手続きしか覚えず、前のフォームと取り違えるため。`close()` をしても、前のフォームの支払いの確認は続く。`Package` は別のインスタンスで読んだものを渡してよい。
 - 読み込み中に閉じたフォームがあれば、その読み込みが終わるまで次を開かない（最大 10 秒。過ぎたら失敗とする）。SDK はカードの入力欄の場所をページ全体から探すので、前のフォームが、次のフォームの場所に自分の入力欄を出してしまうため。
 - 購入のボタンを押したら、先に `plan.refresh` を呼ぶ。もうプラスなら SDK を開かず、「すでにプラスです」と出す。`unpaid` なら SDK を開かず、「前の契約のお支払いを確認できていません。「お支払いと解約」で、カードの変更か解約をしてください。」と「お支払いと解約」を出す（もう一度買うと、二重に請求されうるため）。

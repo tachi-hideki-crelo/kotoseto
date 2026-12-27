@@ -22,7 +22,7 @@ const TITLE = "プラスの購入";
 // server allows.
 const CONFIRM_TRIES = 5;
 const CONFIRM_WAIT_MS = 2000;
-// The same for a form that was left after the button to pay was pressed.
+// The same for a form that was left after a payment was tried in it.
 const LEFT_TRIES = 3;
 const LEFT_WAIT_MS = 3000;
 
@@ -99,8 +99,9 @@ function PaymentArea({
   checkout: PlusCheckout;
   choice: PlusChoice;
   onEnd: (ending: Ending) => void;
-  // Left by the person, with a payment perhaps on its way.
-  onLeave: () => void;
+  // Left by the person after a payment was tried. `paying` tells whether it is
+  // still under way.
+  onLeave: (paying: () => boolean) => void;
   onClose: (failed: boolean) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
@@ -133,10 +134,10 @@ function PaymentArea({
       <Button
         variant="outline"
         onClick={() => {
-          if (form.current?.errorShown()) onEnd("unknown");
-          // An error inside the form leaves it as it was, though the payment
-          // may have arrived.
-          else if (form.current?.submitted()) onLeave();
+          const left = form.current;
+          if (left?.errorShown()) onEnd("unknown");
+          else if (left && left.payment() !== "none")
+            onLeave(() => left.payment() === "running");
           else onClose(false);
         }}
       >
@@ -267,6 +268,7 @@ function Purchase({
       if (left.current) return;
       // A failed check only means that it is not known yet.
       const answer = await api.plan.refresh().catch(() => null);
+      if (left.current) return;
       if (answer?.plan === "plus") return setStep("done");
       // The contract RevenueCat speaks of is the one that is not paid.
       if (answer?.unpaid && ended.current === "already")
@@ -274,7 +276,7 @@ function Purchase({
     }
     setStep(ended.current === "done" ? "unconfirmed" : "unknown");
   }
-  async function checkLeft() {
+  async function checkLeft(paying: () => boolean) {
     setStep("confirming");
     for (let i = 0; i < LEFT_TRIES; i++) {
       if (i) await new Promise((resolve) => setTimeout(resolve, LEFT_WAIT_MS));
@@ -291,6 +293,11 @@ function Purchase({
         return setStep("done");
       }
       if (answer.unpaid) return setStep("unpaid");
+    }
+    // Not found yet is not the same as not paid while the SDK is still at it.
+    if (paying()) {
+      ended.current = "unknown";
+      return setStep("unknown");
     }
     setStep("choose");
   }
@@ -386,7 +393,7 @@ function Purchase({
             checkout={checkout}
             choice={choice}
             onEnd={onEnd}
-            onLeave={() => void checkLeft()}
+            onLeave={(paying) => void checkLeft(paying)}
             onClose={onClose}
           />
         )}
