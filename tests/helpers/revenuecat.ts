@@ -61,6 +61,19 @@ export function fakeRevenueCat() {
     if (failure && typeof failure === "object")
       return Response.json(failure.body);
     const url = new URL(request.url);
+    const [, subscription] =
+      url.pathname.match(
+        /^\/v2\/projects\/[^/]+\/subscriptions\/([^/]+)\/authenticated_management_url$/,
+      ) ?? [];
+    if (subscription && request.method === "GET") {
+      const name = decodeURIComponent(subscription);
+      return [...customers.values()].flat().some((item) => item.id === name)
+        ? Response.json({
+            object: "authenticated_management_url",
+            management_url: `https://billing.revenuecat.com/${name}?token=test-only`,
+          })
+        : Response.json({ type: "resource_missing" }, { status: 404 });
+    }
     const [, id] =
       url.pathname.match(
         /^\/v2\/projects\/[^/]+\/customers\/([^/]+)\/subscriptions$/,

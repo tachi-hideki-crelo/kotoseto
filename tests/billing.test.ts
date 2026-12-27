@@ -9,12 +9,20 @@ import {
   it,
   vi,
 } from "vitest";
-import { resyncBilling, syncBilling } from "../packages/api/src/billing";
+import {
+  manageSubscription,
+  refreshPlan,
+  resyncBilling,
+  syncBilling,
+} from "../packages/api/src/billing";
+import type { Context } from "../packages/api/src/context";
 import {
   billingReady,
   listSubscriptions,
+  managementUrl,
   RevenueCatError,
 } from "../packages/api/src/revenuecat";
+import { billingConfigFailures } from "../scripts/billing-config";
 import { addUsers, setPlus, startPlanWorker } from "./helpers/plan-worker";
 import {
   fakeRevenueCat,
@@ -40,6 +48,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.batch([
     db.prepare("DELETE FROM subscriptions"),
+    db.prepare("DELETE FROM request_limits"),
     db.prepare(
       "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL",
     ),
@@ -71,7 +80,7 @@ const env = (over: Partial<Env> = {}) =>
   }) as Env;
 async function sync(userId = USER, over: Partial<Env> = {}) {
   const pending: Promise<unknown>[] = [];
-  const plus = await syncBilling(env(over), userId, (p) => pending.push(p));
+  const { plus } = await syncBilling(env(over), userId, (p) => pending.push(p));
   await Promise.all(pending);
   return plus;
 }
@@ -159,7 +168,7 @@ describe("購入の状態の書き込み", () => {
 
   it.each([
     ["rc_billing", "stripe"],
-    ["stripe", "stripe"],
+    ["stripe", null],
     ["app_store", "app_store"],
     ["play_store", "play_store"],
     ["promotional", null],
@@ -171,19 +180,26 @@ describe("購入の状態の書き込み", () => {
   });
 
   it("契約が終わったら active だけ 0 にする", async () => {
-    revenueCat.set(USER, [rcSubscription()]);
-    await sync();
-    const before = await row();
-    revenueCat.set(USER, [
-      rcSubscription({ gives_access: false, status: "expired" }),
-    ]);
-    expect(await sync()).toBe(false);
-    expect(await row()).toEqual({
-      ...before,
-      active: 0,
-      updated_at: expect.any(String),
-    });
-    expect(published).toHaveLength(2);
+    const first = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: first });
+    try {
+      revenueCat.set(USER, [rcSubscription()]);
+      await sync();
+      const before = await row();
+      revenueCat.set(USER, [
+        rcSubscription({ gives_access: false, status: "expired" }),
+      ]);
+      vi.setSystemTime(first + 1000);
+      expect(await sync()).toBe(false);
+      expect(await row()).toEqual({
+        ...before,
+        active: 0,
+        updated_at: iso(first + 1000),
+      });
+      expect(published).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("契約が無ければ active=0 と書き、RevenueCat が知らない人の行は作らない", async () => {
@@ -296,7 +312,7 @@ describe("購入の状態の書き込み", () => {
   // Starts a sync whose answer is held back, runs another one to its end after
   // RevenueCat has changed, and only then lets the first one finish.
   async function overtaken(
-    older: ReturnType<typeof rcSubscription>[],
+    older: ReturnType<typeof rcSubscription>[] | null,
     newer: ReturnType<typeof rcSubscription>[],
   ) {
     revenueCat.set(USER, older);
@@ -331,6 +347,12 @@ describe("購入の状態の書き込み", () => {
     const { after, plus } = await overtaken([], [rcSubscription()]);
     expect(plus).toBe(true);
     expect(after).toMatchObject({ active: 1 });
+    expect(await row()).toEqual(after);
+  });
+
+  it("古い「知らない人」は、新しい行の確認の時刻を戻さない", async () => {
+    await setPlus(db, USER, { source: "revenuecat", active: 0 });
+    const { after } = await overtaken(null, []);
     expect(await row()).toEqual(after);
   });
 
@@ -707,6 +729,18 @@ describe("期限を過ぎた契約の見直し", () => {
     expect(revenueCat.calls).toHaveLength(0);
   });
 
+  it("RevenueCat が知らない終わった契約は、確かめた時刻だけを進め、次は呼ばない", async () => {
+    await seed(USER, { active: 0, updatedAt: NOW - DAY });
+    const before = await row();
+    revenueCat.set(USER, null);
+    expect(await resync()).toBe(1);
+    const after = await row();
+    expect(after).toEqual({ ...before, updated_at: expect.any(String) });
+    expect(String(after?.updated_at) >= iso(NOW)).toBe(true);
+    expect(await resync()).toBe(0);
+    expect(published).toEqual([]);
+  });
+
   it("返金の知らせが届かなくても、期限の前にプラスを終える", async () => {
     await seed(USER, { expiresAt: NOW + 300 * DAY, updatedAt: NOW - DAY });
     revenueCat.set(USER, [
@@ -831,5 +865,470 @@ describe("期限を過ぎた契約の見直し", () => {
     await seed(USER);
     expect(await resync({ REVENUECAT_SECRET_KEY: undefined })).toBe(0);
     expect(revenueCat.calls).toHaveLength(0);
+  });
+});
+
+const WEB_KEY = "rcb_test_only_web_key";
+const rpcVars = {
+  REVENUECAT_PROJECT_ID: "proj-test",
+  REVENUECAT_SECRET_KEY: KEY,
+  REVENUECAT_WEB_KEY: WEB_KEY,
+};
+
+describe("購入のページの API", () => {
+  let api: Awaited<ReturnType<typeof startPlanWorker>>;
+  let remote: D1Database;
+  beforeAll(async () => {
+    api = await startPlanWorker({
+      vars: rpcVars,
+      // The fake of the test that is running.
+      outbound: (request) => revenueCat.handle(request),
+    });
+    remote = api.db;
+  });
+  afterAll(async () => {
+    await api?.dispose();
+  });
+  beforeEach(async () => {
+    await remote.batch([
+      remote.prepare("DELETE FROM subscriptions"),
+      remote.prepare("DELETE FROM request_limits"),
+    ]);
+  });
+  const messageOf = (code: string, message?: string) =>
+    expect.objectContaining({ code, ...(message && { message }) });
+  const RETRY =
+    "購入の状態を確認できませんでした。時間をおいて再試行してください。";
+
+  it("checkout は本人の ID とメール、公開の鍵、今のプランを返す", async () => {
+    const owner = await remote
+      .prepare("SELECT email FROM user WHERE id=?")
+      .bind(USER)
+      .first<{ email: string }>();
+    const expected = {
+      userId: USER,
+      email: owner?.email,
+      key: WEB_KEY,
+      plan: "free",
+    };
+    expect(await api.client().plan.checkout()).toEqual(expected);
+    await setPlus(remote, USER);
+    expect(await api.client().plan.checkout()).toEqual({
+      ...expected,
+      plan: "plus",
+    });
+  });
+
+  it.each([
+    ["切り替えが切れている", { enabled: false, vars: rpcVars }],
+    ["公開の鍵が無い", { vars: { ...rpcVars, REVENUECAT_WEB_KEY: "" } }],
+    ["秘密の鍵が無い", { vars: { ...rpcVars, REVENUECAT_SECRET_KEY: "" } }],
+    [
+      "プロジェクトの ID が無い",
+      { vars: { ...rpcVars, REVENUECAT_PROJECT_ID: "" } },
+    ],
+  ])("%sと checkout は null で、canBuy は false", async (_name, options) => {
+    const other = await startPlanWorker(options);
+    try {
+      expect(await other.client().plan.checkout()).toBeNull();
+      const status = await other.client().plan.status();
+      expect(status?.canBuy ?? false).toBe(false);
+    } finally {
+      await other.dispose();
+    }
+  });
+
+  it("鍵が無いときの refresh と manage は、問い合わせも数えもしない", async () => {
+    const other = await startPlanWorker({
+      outbound: (request) => revenueCat.handle(request),
+    });
+    try {
+      await setPlus(other.db, USER);
+      expect(await other.client().plan.refresh()).toEqual({
+        plan: "plus",
+        unpaid: false,
+      });
+      await expect(other.client().plan.manage()).rejects.toEqual(
+        messageOf("NOT_FOUND", "Web で購入した契約が見つかりません"),
+      );
+      expect(revenueCat.calls).toHaveLength(0);
+      expect(
+        await other.db
+          .prepare("SELECT key FROM request_limits WHERE key LIKE 'billing:%'")
+          .first(),
+      ).toBeNull();
+    } finally {
+      await other.dispose();
+    }
+  });
+
+  it("refresh で、買った直後の状態がすぐプラスになる", async () => {
+    revenueCat.set(USER, null);
+    const refresh = () => api.client().plan.refresh();
+    expect(await refresh()).toEqual({ plan: "free", unpaid: false });
+    revenueCat.set(USER, [rcSubscription()]);
+    expect(await refresh()).toEqual({ plan: "plus", unpaid: false });
+    expect(await api.client().plan.status()).toMatchObject({
+      plan: "plus",
+      store: "web",
+      canBuy: false,
+    });
+  });
+
+  // A renewal that failed: no access while the payment is tried again.
+  const retrying = (over: Record<string, unknown> = {}) =>
+    rcSubscription({
+      status: "in_billing_retry",
+      gives_access: false,
+      ...over,
+    });
+
+  it("支払いをやり直している Web の契約があれば、refresh はフリーで unpaid にする", async () => {
+    revenueCat.set(USER, [retrying()]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "free",
+      unpaid: true,
+    });
+    expect(revenueCat.calls).toHaveLength(1);
+  });
+
+  it("ほかでプラスなら unpaid にしない", async () => {
+    await setPlus(remote, USER);
+    revenueCat.set(USER, [retrying()]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "plus",
+      unpaid: false,
+    });
+  });
+
+  it.each([
+    ["終わった契約", { status: "expired" }],
+    ["App Store の契約", { store: "app_store" }],
+    ["Google Play の契約", { store: "play_store" }],
+    ["Stripe の契約", { store: "stripe" }],
+    ["plus の無い契約", { entitlements: rcEntitlements("other") }],
+  ])("%sでは unpaid にしない", async (_name, over) => {
+    revenueCat.set(USER, [retrying(over)]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "free",
+      unpaid: false,
+    });
+  });
+
+  it("manage は、支払いをやり直している契約のうち、最後に終わるものを返す", async () => {
+    revenueCat.set(USER, [
+      retrying({ id: "older", current_period_ends_at: Date.now() - 2 * DAY }),
+      retrying({ id: "later", current_period_ends_at: Date.now() - DAY }),
+      retrying({ id: "apple", store: "app_store" }),
+    ]);
+    expect(await api.client().plan.manage()).toEqual({
+      url: "https://billing.revenuecat.com/later?token=test-only",
+    });
+  });
+
+  it("manage は、使える契約を、支払いをやり直している契約より先にする", async () => {
+    revenueCat.set(USER, [
+      retrying({
+        id: "retry",
+        current_period_ends_at: Date.now() + 300 * DAY,
+      }),
+      rcSubscription({ id: "active" }),
+    ]);
+    expect(await api.client().plan.manage()).toEqual({
+      url: "https://billing.revenuecat.com/active?token=test-only",
+    });
+  });
+
+  const context = (id: string) =>
+    ({
+      env: env(),
+      user: { id },
+      waitUntil: () => {},
+    }) as unknown as Context;
+
+  it("残り 1 回に同時に来ても、1 件だけが通る", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      revenueCat.set(USER, [rcSubscription()]);
+      for (let i = 0; i < 9; i++) await refreshPlan(context(USER));
+      const asked = revenueCat.calls.length;
+      const results = await Promise.allSettled(
+        [refreshPlan, refreshPlan, refreshPlan, refreshPlan].map((call) =>
+          call(context(USER)),
+        ),
+      );
+      const refused = results.filter((r) => r.status === "rejected");
+      expect(refused.map(({ reason }) => reason)).toEqual(
+        Array(3).fill(messageOf("TOO_MANY_REQUESTS")),
+      );
+      expect(revenueCat.calls).toHaveLength(asked + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refresh と manage は、合わせて 1 分に 10 回まで", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      revenueCat.set(USER, [rcSubscription()]);
+      for (let i = 0; i < 5; i++) {
+        await refreshPlan(context(USER));
+        await manageSubscription(context(USER));
+      }
+      const asked = revenueCat.calls.length;
+      for (const call of [refreshPlan, manageSubscription])
+        await expect(call(context(USER))).rejects.toEqual(
+          messageOf("TOO_MANY_REQUESTS"),
+        );
+      expect(revenueCat.calls).toHaveLength(asked);
+      // Counted per user, and again in the next minute.
+      revenueCat.set("demo-member", []);
+      await refreshPlan(context("demo-member"));
+      vi.setSystemTime(Date.now() + 60_000);
+      await refreshPlan(context(USER));
+      await manageSubscription(context(USER));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["refresh", refreshPlan],
+    ["manage", manageSubscription],
+  ])("%s の失敗は、決まった名前と原因だけを記録する", async (_name, call) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    revenueCat.fail(500);
+    await expect(call(context(USER))).rejects.toEqual(
+      messageOf("SERVICE_UNAVAILABLE", RETRY),
+    );
+    expect(error.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          event: "billing_request_failed",
+          reason: "unexpected",
+        }),
+      ],
+    ]);
+  });
+
+  it("manage は、長く続く Web の契約の URL を返し、保存しない", async () => {
+    revenueCat.set(USER, [
+      rcSubscription({ id: "short" }),
+      rcSubscription({
+        id: "long",
+        current_period_ends_at: Date.now() + 300 * DAY,
+      }),
+      rcSubscription({
+        id: "apple",
+        store: "app_store",
+        current_period_ends_at: null,
+      }),
+      rcSubscription({ id: "ended", gives_access: false }),
+    ]);
+    await setPlus(remote, USER, { source: "revenuecat" });
+    const saved = () =>
+      remote.prepare("SELECT * FROM subscriptions").all<object>();
+    const { results: before } = await saved();
+    expect(await api.client().plan.manage()).toEqual({
+      url: "https://billing.revenuecat.com/long?token=test-only",
+    });
+    expect((await saved()).results).toEqual(before);
+  });
+
+  it.each([
+    ["App Store の契約だけ", [rcSubscription({ store: "app_store" })]],
+    ["終わった Web の契約だけ", [rcSubscription({ gives_access: false })]],
+    [
+      "支払いをやり直している App Store の契約だけ",
+      [
+        rcSubscription({
+          store: "app_store",
+          status: "in_billing_retry",
+          gives_access: false,
+        }),
+      ],
+    ],
+    ["知らない人", null],
+  ])("%sなら manage は 404", async (_name, subscriptions) => {
+    revenueCat.set(USER, subscriptions);
+    await expect(api.client().plan.manage()).rejects.toEqual(
+      messageOf("NOT_FOUND", "Web で購入した契約が見つかりません"),
+    );
+  });
+
+  it.each(["refresh", "manage"] as const)(
+    "%s は、RevenueCat の失敗をやり直せるエラーにする",
+    async (name) => {
+      revenueCat.fail(500);
+      await expect(api.client().plan[name]()).rejects.toEqual(
+        messageOf("SERVICE_UNAVAILABLE", RETRY),
+      );
+    },
+  );
+
+  it("status の store と canBuy", async () => {
+    const status = async () => {
+      const { plan, store, canBuy } = (await api.client().plan.status()) ?? {};
+      return { plan, store, canBuy };
+    };
+    expect(await status()).toEqual({
+      plan: "free",
+      store: null,
+      canBuy: true,
+    });
+    await setPlus(remote, USER);
+    const manual = { plan: "plus", store: null, canBuy: false };
+    expect(await status()).toEqual(manual);
+    await setPlus(remote, USER, { source: "revenuecat" });
+    for (const [saved, store] of [
+      ["stripe", "web"],
+      ["app_store", "app_store"],
+      ["play_store", "play_store"],
+      [null, null],
+    ]) {
+      await remote
+        .prepare(
+          "UPDATE subscriptions SET store=? WHERE user_id=? AND source='revenuecat'",
+        )
+        .bind(saved, USER)
+        .run();
+      // The manual row lasts as long; the way to cancel is still offered.
+      expect(await status()).toEqual({ ...manual, store });
+    }
+    await remote
+      .prepare(
+        "UPDATE subscriptions SET active=0,store='stripe' WHERE source='revenuecat'",
+      )
+      .run();
+    expect(await status()).toEqual(manual);
+  });
+
+  it("支払いをやり直している間は、フリーでも、手のプラスがあっても manageOnWeb にする", async () => {
+    const manageOnWeb = async () =>
+      (await api.client().plan.status())?.manageOnWeb;
+    const refresh = () => api.client().plan.refresh();
+    expect(await manageOnWeb()).toBe(false);
+    const ended = { current_period_ends_at: Date.now() - 15 * DAY };
+    // Within the grace, then after it.
+    revenueCat.set(USER, [rcSubscription(ended)]);
+    await refresh();
+    expect(await manageOnWeb()).toBe(true);
+    revenueCat.set(USER, [retrying(ended)]);
+    expect(await refresh()).toEqual({ plan: "free", unpaid: true });
+    expect(await api.client().plan.status()).toMatchObject({
+      plan: "free",
+      store: null,
+      manageOnWeb: true,
+    });
+    await setPlus(remote, USER);
+    expect(await manageOnWeb()).toBe(true);
+  });
+
+  it.each([
+    ["使える", {}],
+    [
+      "支払いをやり直している",
+      { status: "in_billing_retry", gives_access: false },
+    ],
+  ])(
+    "より長い App Store の契約があっても、%s Web の契約の解約の入り口を残す",
+    async (_name, over) => {
+      const end = Date.now() + 300 * DAY;
+      revenueCat.set(USER, [
+        rcSubscription(over),
+        rcSubscription({
+          id: "apple",
+          store: "app_store",
+          current_period_ends_at: end,
+        }),
+      ]);
+      await api.client().plan.refresh();
+      expect(await api.client().plan.status()).toMatchObject({
+        plan: "plus",
+        expiresAt: iso(end),
+        store: "web",
+        manageOnWeb: true,
+      });
+    },
+  );
+
+  it("行が無い人でも、支払いのやり直し中なら解約の入り口を出し、見直しの対象に残す", async () => {
+    const end = Date.now() - 15 * DAY;
+    revenueCat.set(USER, [
+      rcSubscription({ status: "expired", gives_access: false }),
+      retrying({ current_period_ends_at: end }),
+    ]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "free",
+      unpaid: true,
+    });
+    expect(await api.client().plan.status()).toMatchObject({
+      plan: "free",
+      manageOnWeb: true,
+    });
+    // An end is what keeps an ended row in the recheck.
+    expect(
+      await remote
+        .prepare("SELECT active,store,expires_at FROM subscriptions")
+        .first(),
+    ).toEqual({ active: 0, store: "stripe", expires_at: iso(end) });
+  });
+
+  it.each([
+    ["App Store の契約", "app_store", 1, 1, false],
+    ["終わったばかりの Web の契約", "stripe", 0, -59, true],
+    ["とうに終わった Web の契約", "stripe", 0, -61, false],
+    ["一度も買っていない人", null, 0, null, false],
+  ] as const)(
+    "%sの manageOnWeb",
+    async (_name, store, active, days, expected) => {
+      await setPlus(remote, USER, {
+        source: "revenuecat",
+        active,
+        expiresAt: days === null ? null : iso(Date.now() + days * DAY),
+      });
+      await remote
+        .prepare("UPDATE subscriptions SET store=?")
+        .bind(store)
+        .run();
+      expect((await api.client().plan.status())?.manageOnWeb).toBe(expected);
+    },
+  );
+});
+
+describe("管理の URL の確認", () => {
+  it.each([
+    ["URL が無い", null],
+    ["https でない", "http://billing.example.test/manage"],
+    ["URL でない", "manage"],
+  ])("%s応答は unexpected にする", async (_name, management_url) => {
+    revenueCat.fail({ body: { management_url } });
+    expect(await reasonOf(managementUrl(env(), "sub-1"))).toBe("unexpected");
+  });
+
+  it("知らない契約は unexpected にする", async () => {
+    expect(await reasonOf(managementUrl(env(), "a/b"))).toBe("unexpected");
+    expect(revenueCat.calls[0].url).toBe(
+      "https://api.revenuecat.com/v2/projects/proj-test/subscriptions/a%2Fb/authenticated_management_url",
+    );
+  });
+});
+
+describe("公開の前の確認", () => {
+  it.each([
+    ["鍵も環境も無い", {}],
+    [
+      "本番の鍵",
+      { REVENUECAT_WEB_KEY: WEB_KEY, REVENUECAT_ENVIRONMENT: "production" },
+    ],
+  ])("%sなら公開できる", (_name, vars) => {
+    expect(billingConfigFailures(vars)).toEqual([]);
+  });
+
+  it.each([
+    ["sandbox の鍵", { REVENUECAT_WEB_KEY: "rcb_sb_test_only" }],
+    ["sandbox の環境", { REVENUECAT_ENVIRONMENT: "sandbox" }],
+  ])("%sは公開を止める", (_name, vars) => {
+    expect(billingConfigFailures(vars)).toHaveLength(1);
   });
 });

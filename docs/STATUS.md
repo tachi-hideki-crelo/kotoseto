@@ -21,10 +21,10 @@
 
 ## Web での購入のサーバー側（2026-12-27。まだ使えません）
 
-- 課金の PR 2 の 1 つ目（PR A）。計画は `docs/superpowers/plans/2026-12-27-web-billing.md`、運用は `docs/OPERATIONS.md` の「RevenueCat の知らせと見直し」。
-- 入れたもの: RevenueCat の知らせ（Webhook）の受け口、今の状態を読み直して `subscriptions` に反映する処理、届かなかった知らせを拾う 5 分ごとの見直し。
+- 課金の PR 2 の 1 つ目と 2 つ目（PR A = #132、PR B1）。計画は `docs/superpowers/plans/2026-12-27-web-billing.md`、運用は `docs/OPERATIONS.md` の「RevenueCat の知らせと見直し」。
+- 入れたもの: RevenueCat の知らせ（Webhook）の受け口、今の状態を読み直して `subscriptions` に反映する処理、届かなかった知らせを拾う 5 分ごとの見直し。購入のページが使う API（申し込みに要る情報、購入の直後の反映、「お支払いと解約」の URL）。
 - **持ち主のアカウントと設定が揃うまで使えません。** 購入のページもまだ無いので、利用者から見た動きは変わりません。
-- 次: 購入のページと契約の管理（PR B）、退会のときの解約（PR C）、規約などの公開ページと販売の開始（PR D）。
+- 次: 購入のページと、契約の管理への入り口（PR B2）、退会のときの解約（PR C）、規約などの公開ページと販売の開始（PR D）。
 - 確かめたこと: 単体テスト（RevenueCat はテスト用の代わりを使用）。未確認: 本物の RevenueCat との通信、本番での動き。
 
 ## Android 0.1.59: Expo SDK 58 と、使い方の案内・お問い合わせ（2026-12-27）

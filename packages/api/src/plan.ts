@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  type BillingStore,
   DEFAULT_LAYOUT,
   PLAN_LIMITS,
   type Plan,
@@ -8,6 +9,7 @@ import {
   type PlanStatus,
 } from "@taskroom/shared";
 import type { Context, Env } from "./context";
+import { billingReady } from "./revenuecat";
 
 // Stands in for "unlimited" so callers can always compare against a number.
 const UNLIMITED = 1000000000;
@@ -27,6 +29,13 @@ export function planLimitsEnabled(
   env: Pick<Env, "PLAN_LIMITS_ENABLED">,
 ): boolean {
   return env.PLAN_LIMITS_ENABLED === "true";
+}
+
+/** The public key to sell Plus on the Web with, or null while it is not sold. */
+export function webCheckoutKey(env: Env): string | null {
+  return planLimitsEnabled(env) && billingReady(env)
+    ? env.REVENUECAT_WEB_KEY || null
+    : null;
 }
 
 /*
@@ -49,6 +58,15 @@ export function givesPlusSql(now?: Date): string {
       : `strftime('%Y-%m-%dT%H:%M:%fZ','now','-${days} days')`;
   return `sub.active=1 AND (sub.expires_at IS NULL OR sub.expires_at>CASE sub.source WHEN 'revenuecat' THEN ${daysAgo(RENEWAL_SLACK_DAYS)} ELSE ${daysAgo(0)} END)`;
 }
+// A failed renewal on the Web is retried for up to 30 days, the last ones
+// without Plus. The rest is margin: a button too many only finds no contract.
+const WEB_RETRY_DAYS = 60;
+// RevenueCat's Web purchases are saved as 'stripe'.
+const BILLING_STORES = new Map<string | null, BillingStore>([
+  ["stripe", "web"],
+  ["app_store", "app_store"],
+  ["play_store", "play_store"],
+]);
 // The rows that give the user Plus.
 const currentPlusSql = (userExpr: string, now?: Date) =>
   `sub.user_id=${userExpr} AND ${givesPlusSql(now)}`;
@@ -136,18 +154,25 @@ export async function planStatus(
   // The layout the snapshot shows: that of the user's first workspace.
   const views = (table: "page_layouts" | "mobile_page_layouts") =>
     `(SELECT json_array_length(data,'$.views') FROM ${table} WHERE user_id=?1 AND workspace_id=(SELECT MIN(workspace_id) FROM workspace_members WHERE user_id=?1))`;
-  const [plus, counts, storage] = await Promise.all([
-    // With several sources, the one that lasts longest.
+  const [{ results: sources }, counts, storage] = await Promise.all([
+    // With several sources, the one that lasts longest comes first.
     ctx.env.DB.prepare(
-      `SELECT expires_at AS expiresAt,trial,will_renew AS willRenew FROM subscriptions sub WHERE ${currentPlusSql("?")} ORDER BY expires_at IS NULL DESC,expires_at DESC LIMIT 1`,
+      `SELECT source,expires_at AS expiresAt,trial,will_renew AS willRenew,store FROM subscriptions sub WHERE ${currentPlusSql("?")} ORDER BY expires_at IS NULL DESC,expires_at DESC`,
     )
       .bind(ctx.user.id)
-      .first<{ expiresAt: string | null; trial: number; willRenew: number }>(),
+      .all<{
+        source: string;
+        expiresAt: string | null;
+        trial: number;
+        willRenew: number;
+        store: string | null;
+      }>(),
     ctx.env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM projects WHERE host_id=?1) AS projects,
         (SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.host_id=?1) AS recurring,
         ${views("page_layouts")} AS webViews,
-        ${views("mobile_page_layouts")} AS mobileViews`,
+        ${views("mobile_page_layouts")} AS mobileViews,
+        EXISTS(SELECT 1 FROM subscriptions WHERE user_id=?1 AND source='revenuecat' AND store='stripe' AND (active=1 OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-${WEB_RETRY_DAYS} days'))) AS manageOnWeb`,
     )
       .bind(ctx.user.id)
       .first<{
@@ -155,14 +180,21 @@ export async function planStatus(
         recurring: number;
         webViews: number | null;
         mobileViews: number | null;
+        manageOnWeb: number;
       }>(),
     readStorage(ctx),
   ]);
+  const plus = sources[0];
+  // A purchase has to stay cancellable when a Plus added by hand outlasts it.
+  const bought = sources.find(({ source }) => source === "revenuecat");
   return {
     plan: plus ? "plus" : "free",
     expiresAt: plus?.expiresAt ?? null,
     trial: plus?.trial === 1,
     willRenew: plus?.willRenew === 1,
+    store: BILLING_STORES.get(bought?.store ?? null) ?? null,
+    manageOnWeb: counts?.manageOnWeb === 1,
+    canBuy: !plus && webCheckoutKey(ctx.env) !== null,
     usage: {
       projects: counts?.projects ?? 0,
       recurring: counts?.recurring ?? 0,

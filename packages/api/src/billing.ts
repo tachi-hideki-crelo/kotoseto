@@ -1,21 +1,25 @@
-import type { Env } from "./context";
+import { ORPCError } from "@orpc/server";
+import type { Plan, PlusCheckout } from "@taskroom/shared";
+import type { Context, Env } from "./context";
 import {
   planLimitsEnabled,
   planSql,
   RENEWAL_SLACK_DAYS,
   readPlan,
+  webCheckoutKey,
 } from "./plan";
 import {
   billingReady,
   listSubscriptions,
+  managementUrl,
   RevenueCatError,
   type RevenueCatSubscription,
 } from "./revenuecat";
 import { publish } from "./services";
 
+// "stripe" is a contract we do not sell and could not open: none of these.
 const STORES = new Map([
   ["rc_billing", "stripe"],
-  ["stripe", "stripe"],
   ["app_store", "app_store"],
   ["play_store", "play_store"],
 ]);
@@ -26,23 +30,35 @@ const RECHECK_LIMIT = 10;
 const RECHECK_LIMIT_OTHERS = 2;
 // Apple goes on trying to collect a failed payment for this long.
 const RECHECK_ENDED_DAYS = 60;
+// RevenueCat allows 480 requests a minute to all of us together.
+const REQUESTS_PER_MINUTE = 10;
 
-/** Of the subscriptions giving Plus now, the one that lasts longest. */
-function longestPlus(subscriptions: RevenueCatSubscription[]) {
+function lastToEnd(subscriptions: RevenueCatSubscription[]) {
   const end = (s: RevenueCatSubscription) =>
     s.endsAt ?? Number.POSITIVE_INFINITY;
-  return subscriptions
-    .filter((s) => s.givesAccess && s.plus)
-    .reduce<RevenueCatSubscription | null>(
-      (best, s) => (best && end(best) >= end(s) ? best : s),
-      null,
-    );
+  return subscriptions.reduce<RevenueCatSubscription | null>(
+    (best, s) => (best && end(best) >= end(s) ? best : s),
+    null,
+  );
 }
+
+/** Of the subscriptions giving Plus now, the one that lasts longest. */
+const longestPlus = (subscriptions: RevenueCatSubscription[]) =>
+  lastToEnd(subscriptions.filter((s) => s.givesAccess && s.plus));
+
+// Saved as "stripe".
+const soldOnWeb = (s: RevenueCatSubscription) => s.store === "rc_billing";
+
+// A renewal that failed on the Web is retried for longer than our grace, with
+// the access suspended: not Plus, yet it can still charge and start again.
+const retryingPayment = (s: RevenueCatSubscription) =>
+  soldOnWeb(s) && s.plus && s.status === "in_billing_retry";
 
 /**
  * Reads the user's subscriptions from RevenueCat again and writes the result.
- * Returns whether the user has Plus after that, from any source. Throws a
- * RevenueCatError, leaving the row as it was, when they cannot be read.
+ * Returns whether the user has Plus after that, from any source, and if not,
+ * whether a payment on the Web is being retried. Throws a RevenueCatError,
+ * leaving the row as it was, when they cannot be read.
  * expectCustomer: the caller knows RevenueCat has this user, so not being
  * found is such an error too.
  */
@@ -51,7 +67,7 @@ export async function syncBilling(
   userId: string,
   waitUntil: (promise: Promise<unknown>) => void,
   { expectCustomer = false }: { expectCustomer?: boolean } = {},
-): Promise<boolean> {
+): Promise<{ plus: boolean; unpaid: boolean }> {
   // Of two syncs at once, the one that asked later knows better, whichever is
   // answered first. So a row is as old as its question, and "nothing" is
   // written too, or an older answer would find no trace of it. When both asked
@@ -68,9 +84,24 @@ export async function syncBilling(
       .bind(userId)
       .first();
     if (active) throw new RevenueCatError("unexpected");
-    return (await readPlan(env, userId)) === "plus";
+    // Still a check of an ended purchase: without a new time the daily recheck
+    // would come back to it on every run.
+    await env.DB.prepare(
+      "UPDATE subscriptions SET updated_at=?1 WHERE user_id=?2 AND source='revenuecat' AND active=0 AND updated_at<?1",
+    )
+      .bind(asked, userId)
+      .run();
+    return { plus: (await readPlan(env, userId)) === "plus", unpaid: false };
   }
   const current = longestPlus(subscriptions);
+  // Beside a contract of an app store, the one on the Web is the one to keep
+  // in the row: only we can show the way to cancel it.
+  const onWeb = subscriptions.some(
+    (s) => (soldOnWeb(s) && s.givesAccess && s.plus) || retryingPayment(s),
+  );
+  // A contract being retried is written even without Plus: the way to cancel and
+  // the daily recheck go by the store and the end in the row.
+  const retried = lastToEnd(subscriptions.filter(retryingPayment));
   const statements = current
     ? [
         env.DB.prepare(
@@ -83,7 +114,7 @@ export async function syncBilling(
             ? null
             : new Date(current.endsAt).toISOString(),
           current.status === "trialing" ? 1 : 0,
-          STORES.get(current.store) ?? null,
+          STORES.get(onWeb ? "rc_billing" : current.store) ?? null,
           RENEWING.includes(current.autoRenewal) ? 1 : 0,
           asked,
           userId,
@@ -91,11 +122,16 @@ export async function syncBilling(
       ]
     : [
         env.DB.prepare(
-          `INSERT INTO subscriptions(user_id,source,active,updated_at)
-          SELECT id,'revenuecat',0,? FROM user WHERE id=? AND deleted_at IS NULL
-          ON CONFLICT(user_id,source) DO UPDATE SET active=0,updated_at=excluded.updated_at
+          `INSERT INTO subscriptions(user_id,source,active,store,expires_at,updated_at)
+          SELECT id,'revenuecat',0,?,?,? FROM user WHERE id=? AND deleted_at IS NULL
+          ON CONFLICT(user_id,source) DO UPDATE SET active=0,store=COALESCE(excluded.store,subscriptions.store),expires_at=COALESCE(excluded.expires_at,subscriptions.expires_at),updated_at=excluded.updated_at
           WHERE excluded.updated_at>subscriptions.updated_at`,
-        ).bind(asked, userId),
+        ).bind(
+          retried ? "stripe" : null,
+          retried?.endsAt ? new Date(retried.endsAt).toISOString() : null,
+          asked,
+          userId,
+        ),
       ];
   // Without this, a Plus that ends before the nightly cleanup has seen it would
   // leave the projects without their grace period. The plan is read in SQL, as
@@ -108,7 +144,89 @@ export async function syncBilling(
     );
   const [written] = await env.DB.batch(statements);
   if (written.meta.changes) publish(env, waitUntil, `user:${userId}`);
-  return (await readPlan(env, userId)) === "plus";
+  const plus = (await readPlan(env, userId)) === "plus";
+  return { plus, unpaid: !plus && subscriptions.some(retryingPayment) };
+}
+
+/** What the purchase page needs, or null while Plus is not sold on the Web. */
+export async function plusCheckout(ctx: Context): Promise<PlusCheckout | null> {
+  const key = webCheckoutKey(ctx.env);
+  if (!key) return null;
+  return {
+    userId: ctx.user.id,
+    email: ctx.user.email,
+    key,
+    plan: await readPlan(ctx.env, ctx.user.id),
+  };
+}
+
+// A failure of RevenueCat is for the user to retry; only its reason is logged.
+async function askRevenueCat<T>(action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (!(error instanceof RevenueCatError)) throw error;
+    console.error(
+      JSON.stringify({
+        event: "billing_request_failed",
+        reason: error.reason,
+      }),
+    );
+    throw new ORPCError("SERVICE_UNAVAILABLE", {
+      message:
+        "購入の状態を確認できませんでした。時間をおいて再試行してください。",
+    });
+  }
+}
+
+// One count for everything a user can do that asks RevenueCat.
+async function countRevenueCatUse(ctx: Context) {
+  const window = Math.floor(Date.now() / 60_000);
+  const counted = await ctx.env.DB.prepare(
+    "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+  )
+    .bind(`billing:${ctx.user.id}:${window}`, Date.now() + 120_000)
+    .first<{ count: number }>();
+  if (counted && counted.count > REQUESTS_PER_MINUTE)
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message:
+        "購入の状態の確認が続いています。1分ほど待って再試行してください。",
+    });
+}
+
+/** Reads the purchase again now, so that a new one shows without the webhook. */
+export async function refreshPlan(
+  ctx: Context,
+): Promise<{ plan: Plan; unpaid: boolean }> {
+  if (!billingReady(ctx.env))
+    return { plan: await readPlan(ctx.env, ctx.user.id), unpaid: false };
+  await countRevenueCatUse(ctx);
+  const { plus, unpaid } = await askRevenueCat(() =>
+    syncBilling(ctx.env, ctx.user.id, ctx.waitUntil),
+  );
+  return { plan: plus ? "plus" : "free", unpaid };
+}
+
+/** Where to change or cancel the subscription bought on the Web. */
+export async function manageSubscription(
+  ctx: Context,
+): Promise<{ url: string }> {
+  const notFound = () =>
+    new ORPCError("NOT_FOUND", {
+      message: "Web で購入した契約が見つかりません",
+    });
+  if (!billingReady(ctx.env)) throw notFound();
+  await countRevenueCatUse(ctx);
+  const url = await askRevenueCat(async () => {
+    const subscriptions = await listSubscriptions(ctx.env, ctx.user.id);
+    const bought = (subscriptions ?? []).filter(soldOnWeb);
+    // One being retried has to stay reachable, to fix the card or to cancel.
+    const web =
+      longestPlus(bought) ?? lastToEnd(bought.filter(retryingPayment));
+    return web && managementUrl(ctx.env, web.id);
+  });
+  if (!url) throw notFound();
+  return { url };
 }
 
 /**

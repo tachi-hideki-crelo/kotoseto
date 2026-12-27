@@ -84,16 +84,26 @@ async function request(env: BillingEnv, path: string) {
   }
 }
 
-function parse(body: string): RevenueCatSubscription[] {
+// Any host: RevenueCat does not document which it uses, and refusing a new one
+// would take away the only way to cancel.
+const managementSchema = z.object({
+  management_url: z.url({ protocol: /^https$/ }),
+});
+
+function parse<T>(schema: z.ZodType<T>, body: string): T {
   let json: unknown;
   try {
     json = JSON.parse(body);
   } catch {
     throw new RevenueCatError("unexpected");
   }
-  const parsed = responseSchema.safeParse(json);
+  const parsed = schema.safeParse(json);
   if (!parsed.success) throw new RevenueCatError("unexpected");
-  return parsed.data.items.map((item) => ({
+  return parsed.data;
+}
+
+const toSubscriptions = (body: string): RevenueCatSubscription[] =>
+  parse(responseSchema, body).items.map((item) => ({
     id: item.id,
     store: item.store,
     givesAccess: item.gives_access,
@@ -104,7 +114,15 @@ function parse(body: string): RevenueCatSubscription[] {
     autoRenewal: item.auto_renewal_status,
     endsAt: item.ends_at ?? item.current_period_ends_at,
   }));
-}
+
+const failure = (status: number) =>
+  new RevenueCatError(
+    status === 401 || status === 403
+      ? "unauthorized"
+      : status === 429
+        ? "rate_limited"
+        : "unexpected",
+  );
 
 /**
  * The user's subscriptions, or null when RevenueCat does not know the user.
@@ -124,17 +142,27 @@ export async function listSubscriptions(
         env,
         `/customers/${encodeURIComponent(userId)}/subscriptions?limit=100&environment=${name}`,
       );
-      if (status === 200) return parse(body);
+      if (status === 200) return toSubscriptions(body);
       if (status === 404) return null;
-      throw new RevenueCatError(
-        status === 401 || status === 403
-          ? "unauthorized"
-          : status === 429
-            ? "rate_limited"
-            : "unexpected",
-      );
+      throw failure(status);
     }),
   );
   const known = lists.filter((list) => list !== null);
   return known.length ? known.flat() : null;
+}
+
+/**
+ * A link that signs the user in to manage a Web subscription. It works once and
+ * for a few minutes, and lets its holder cancel: never save or log it.
+ */
+export async function managementUrl(
+  env: BillingEnv,
+  subscriptionId: string,
+): Promise<string> {
+  const { status, body } = await request(
+    env,
+    `/subscriptions/${encodeURIComponent(subscriptionId)}/authenticated_management_url`,
+  );
+  if (status !== 200) throw failure(status);
+  return parse(managementSchema, body).management_url;
 }
