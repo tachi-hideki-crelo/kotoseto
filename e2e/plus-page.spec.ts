@@ -67,7 +67,13 @@ const phase = (yen: number, period: string) => ({
   price: { amount_micros: yen * 1_000_000, currency: "JPY" },
   cycle_count: 1,
 });
-const product = (id: string, yen: number, period: string, trial: boolean) => ({
+const product = (
+  id: string,
+  yen: number,
+  period: string,
+  trial: boolean,
+  firstYen = 0,
+) => ({
   identifier: id,
   product_type: "subscription",
   title: "コトセト プラス",
@@ -81,7 +87,7 @@ const product = (id: string, yen: number, period: string, trial: boolean) => ({
       trial: trial
         ? { period_duration: "P2W", price: null, cycle_count: 1 }
         : null,
-      intro_price: null,
+      intro_price: firstYen ? phase(firstYen, period) : null,
       discount: null,
     },
   },
@@ -94,7 +100,7 @@ const product = (id: string, yen: number, period: string, trial: boolean) => ({
  */
 async function mockRevenueCat(
   page: Page,
-  { trial = true, monthYen = 480, yearPeriod = "P1Y" } = {},
+  { trial = true, monthYen = 480, yearPeriod = "P1Y", firstYen = 0 } = {},
 ) {
   const calls: string[] = [];
   await page.route(
@@ -134,7 +140,7 @@ async function mockRevenueCat(
         headers,
         json: {
           product_details: [
-            product("plus_month", monthYen, "P1M", trial),
+            product("plus_month", monthYen, "P1M", trial, firstYen),
             product("plus_year", 4800, yearPeriod, trial),
           ],
         },
@@ -478,6 +484,7 @@ test("a person who has used the trial pays today", async ({ page }) => {
 for (const [name, offer] of [
   ["price", { monthYen: 500 }],
   ["billing period", { yearPeriod: "P1M" }],
+  ["price at first", { firstYen: 100 }],
 ] as const)
   test(`another ${name} at RevenueCat is not sold`, async ({ page }) => {
     await mockRevenueCat(page, offer);
@@ -631,7 +638,7 @@ test("an error before the card could be entered is a failure", async ({
   await inForm(page, 0, (form) => form.fail(10));
   await closeError(page);
   await expect(page.getByRole("alert")).toHaveText(
-    "購入の手続きを完了できませんでした。時間をおいて、もう一度お試しください。",
+    "購入の手続きを完了できませんでした。時間をおいてページを読み込み直し、もう一度お試しください。",
   );
   await expect(buyButton(page)).toBeEnabled();
   expect(count.refreshes).toBe(1);

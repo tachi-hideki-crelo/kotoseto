@@ -60,6 +60,13 @@ function readChoice(
   const yen = PLUS_PRICE[unit];
   const { price, period, freeTrialPhase } = pkg.product;
   if (period?.number !== 1 || period.unit !== unit) return null;
+  // The first payment would be lower than the page says. The SDK's types leave
+  // discountPhase out.
+  const { introPricePhase, discountPhase } =
+    pkg.product as Package["product"] & {
+      discountPhase?: unknown;
+    };
+  if (introPricePhase || discountPhase) return null;
   if (price.currency !== "JPY" || price.amountMicros / 1_000_000 !== yen)
     return null;
   // null too for a person who has used the trial.
@@ -230,11 +237,9 @@ export function openForm(
       // The SDK also gives up when it cannot read how a payment ended.
       console.error("plus_purchase_unknown", purchaseErrorCode(error));
       return "unknown";
-    } finally {
-      form.stop();
     }
   }
-  const outcome = run();
+  const outcome = run().finally(form.stop);
   earlierForms = Promise.all([
     earlier,
     Promise.race([form.loading, outcome.catch(() => {})]),

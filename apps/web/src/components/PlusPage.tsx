@@ -318,7 +318,7 @@ function Purchase({
     if (ended.current) return;
     if (failed)
       setError(
-        "購入の手続きを完了できませんでした。時間をおいて、もう一度お試しください。",
+        "購入の手続きを完了できませんでした。時間をおいてページを読み込み直し、もう一度お試しください。",
       );
     setStep("choose");
   }

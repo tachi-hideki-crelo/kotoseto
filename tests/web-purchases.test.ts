@@ -43,6 +43,7 @@ const pkg = (
     currency = "JPY",
     trial = null as unknown,
     period = { number: 1, unit: yen === 4800 ? "year" : "month" } as unknown,
+    more = {},
   } = {},
 ) =>
   ({
@@ -50,6 +51,7 @@ const pkg = (
       period,
       price: { amountMicros: yen * 1_000_000, currency },
       freeTrialPhase: trial,
+      ...more,
     },
   }) as unknown as Package;
 const offer = (monthly: Package | null, annual: Package | null) =>
@@ -99,7 +101,10 @@ beforeEach(() => {
       observe(target: unknown) {
         observers.set(target, this.callback);
       }
-      disconnect() {}
+      disconnect() {
+        for (const [target, callback] of observers)
+          if (callback === this.callback) observers.delete(target);
+      }
     },
   );
 });
@@ -143,6 +148,12 @@ it.each([
     pkg(480, { period: { number: 3, unit: "month" } }),
     pkg(4800),
   ],
+  [
+    "another price at first",
+    pkg(480, { more: { introPricePhase: {} } }),
+    pkg(4800),
+  ],
+  ["a discount", pkg(480), pkg(4800, { more: { discountPhase: {} } })],
   ["no billing period", pkg(480, { period: null }), pkg(4800)],
   ["another currency", pkg(480, { currency: "USD" }), pkg(4800)],
   ["no yearly plan", pkg(480), null],
@@ -342,6 +353,7 @@ it("does not open a form that was closed before the SDK was ready", async () => 
   const form = await open(never);
   form.leave();
   await expect(form.outcome).resolves.toBe("cancelled");
+  expect(observers.size).toBe(0);
   expect(sdk.purchase).not.toHaveBeenCalled();
 });
 
