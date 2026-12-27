@@ -1252,6 +1252,28 @@ describe("購入のページの API", () => {
     },
   );
 
+  it("行が無い人でも、支払いのやり直し中なら解約の入り口を出し、見直しの対象に残す", async () => {
+    const end = Date.now() - 15 * DAY;
+    revenueCat.set(USER, [
+      rcSubscription({ status: "expired", gives_access: false }),
+      retrying({ current_period_ends_at: end }),
+    ]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "free",
+      unpaid: true,
+    });
+    expect(await api.client().plan.status()).toMatchObject({
+      plan: "free",
+      manageOnWeb: true,
+    });
+    // An end is what keeps an ended row in the recheck.
+    expect(
+      await remote
+        .prepare("SELECT active,store,expires_at FROM subscriptions")
+        .first(),
+    ).toEqual({ active: 0, store: "stripe", expires_at: iso(end) });
+  });
+
   it.each([
     ["App Store の契約", "app_store", 1, 1, false],
     ["終わったばかりの Web の契約", "stripe", 0, -59, true],
