@@ -136,7 +136,7 @@ export async function resyncBilling(
         FROM subscriptions s JOIN user u ON u.id=s.user_id
         WHERE u.deleted_at IS NULL AND s.source='revenuecat' AND (s.expires_at>?3 OR (s.expires_at IS NULL AND s.active=1))
       ) WHERE updatedAt<=CASE WHEN overdue THEN ?4 ELSE ?5 END
-    ) ORDER BY CASE WHEN overdue THEN 1 WHEN place<=?6 THEN 0 ELSE 2 END LIMIT ?7`,
+    ) ORDER BY CASE WHEN overdue THEN 1 WHEN place<=?6 THEN 0 ELSE 2 END,place LIMIT ?7`,
   )
     .bind(
       now.toISOString(),

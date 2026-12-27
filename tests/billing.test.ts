@@ -763,10 +763,11 @@ describe("期限を過ぎた契約の見直し", () => {
 
   it("失敗し続ける 10 人がいても、ほかの人の番が来る", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const [healthy, ...failing] = await addUsers(db, "project-web", 11);
-    // Checked more recently than the others: an order by age never gets here.
-    await seed(healthy);
+    const failing = (await addUsers(db, "project-web", 11)).sort();
+    const healthy = failing.pop() as string;
+    // Last in every fixed order, by age or as stored: only chance gets here.
     for (const id of failing) await seed(id, { updatedAt: NOW - 3 * HOUR });
+    await seed(healthy);
     revenueCat.set(healthy, []);
     const real = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
@@ -774,7 +775,7 @@ describe("期限を過ぎた契約の見直し", () => {
         ? real(input, init)
         : Promise.resolve(new Response(null, { status: 500 })),
     );
-    // Missed by chance all 200 times: (10/11)^200, about 5e-9.
+    // Missed by chance all 200 times: (1/11)^200.
     for (let run = 0; run < 200; run++) {
       await resync().catch(() => {});
       if ((await row(healthy))?.active === 0) break;
