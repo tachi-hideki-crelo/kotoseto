@@ -352,16 +352,16 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 - Test: `tests/billing-closure.test.ts`、`tests/account-deletion.test.ts`
 
 **Interfaces:**
-- Produces: 表 `billing_closures(user_id text primary key, created_at text not null, attempts integer not null default 0, next_attempt_at text not null)`。`user` への外部キーは付けない（退会した人の ID だけを、解約が済むまで持つ）。
+- Produces: 表 `billing_closures(user_id text primary key, created_at text not null, attempts integer not null default 0, next_attempt_at text not null, known integer not null default 0)`。`user` への外部キーは付けない（退会した人の ID と `known` だけを、解約が済むまで持つ）。`known` は、退会のときに `subscriptions` に `revenuecat` の行があったこと（行は、RevenueCat がその利用者を知っていると答えたときにだけできる）。
 - Produces（`revenuecat.ts`）: `cancelSubscription(env, subscriptionId): Promise<void>`（`POST /projects/{project}/subscriptions/{id}/actions/cancel`）、`deleteCustomer(env, userId): Promise<void>`（`DELETE /projects/{project}/customers/{id}`。404 は成功）
-- Produces（`billing.ts`）: `closureStatement(env, userId, now): D1PreparedStatement`、`closeBilling(env, userId, now = new Date()): Promise<void>`、`closeDueBilling(env, now = new Date()): Promise<number>`
+- Produces（`billing.ts`）: `closureStatement(env, userId, now, { delayMs, known, renew }): D1PreparedStatement`、`closeBilling(env, userId, now = new Date()): Promise<void>`、`closeDueBilling(env, now = new Date()): Promise<number>`
 
 決めたこと:
-- `billingReady` なら、退会のバッチに `closureStatement` を**いつも**入れる（買った直後で、まだ行が無い人も拾うため）。
-- `closeBilling`: `listSubscriptions(env, userId, "all")` → `store === "rc_billing"` で、`status` が `expired` でなく、`autoRenewal` が `will_not_renew` でないか、`status` が `in_billing_retry`・`in_grace_period` のもの（支払いに失敗し、カードへの請求をやり直している間は、`will_not_renew` でも請求が通りうる）をすべて解約。ふつうに解約済みの `will_not_renew` は飛ばす。退会していない人（`user` の行があり、`deleted_at` が無い）の行は、`closeBilling` も `closeDueBilling` も飛ばす（復元のあとに ID を手で入れ直すため）。`user` の行ごと消えた人は解約する。`created_at` から 1 日たつ前なら、ここまでで行を残し、次を `created_at` の 1 日後にする。1 日後からの回だけ、続けて利用者を消す → 表から消す。`null`（いない）なら解約と利用者の削除は無く、行の扱いは同じ。
+- `billingReady` なら、退会のバッチに `closureStatement` を**いつも**入れる（買った直後で、まだ行が無い人も拾うため）。`billingReady` でなくても、`subscriptions` に `revenuecat` の行がある人は入れる（値が戻ったら Cron が解約する）。
+- `closeBilling`: `listSubscriptions(env, userId, "all")` → `store === "rc_billing"` で、`status` が `expired` でなく、`autoRenewal` が `will_not_renew` でないか、`status` が `in_billing_retry`・`in_grace_period` のもの（支払いに失敗し、カードへの請求をやり直している間は、`will_not_renew` でも請求が通りうる）をすべて解約。ふつうに解約済みの `will_not_renew` は飛ばす。退会していない人（`user` の行があり、`deleted_at` が無い）の行は、`closeBilling` も `closeDueBilling` も飛ばす（復元のあとに ID を手で入れ直すため）。`user` の行ごと消えた人は解約する。`created_at` から 1 日たつ前なら、ここまでで行を残し、次を `created_at` の 1 日後にする。1 日後からの回だけ、続けて利用者を消す → 表から消す。`null`（いない）なら解約と利用者の削除は無く、行の扱いは同じ。ただし `known` が 1 の間の `null` は失敗とする（ID の間違いでも 404 になるため）。成功したら `known` を 0 にし、1 だった回は、1 日たっていても利用者と行を消さず、次の回に回す。利用者を消す直前に行の `created_at` を確かめ、途中の知らせで新しくなっていたら消さない。
 - 失敗したら `attempts` を 1 増やし、次は `min(5分 × 2^attempts, 24時間)` 後。あきらめない。10 回目からは `billing_closure_stuck` を `console.error`（`attempts` だけを書く）。
 - 退会が確定したあと `ctx.waitUntil(closeBilling(…))` で 1 回試し、退会の応答は待たせない。残りは Cron が 1 回 10 人ずつ。
-- Webhook の対象が退会済みの人（`deleted_at` がある）なら、`closureStatement` を入れ直して 200。
+- Webhook の対象が退会済みの人（`deleted_at` がある）なら、`closureStatement` で `created_at` と `next_attempt_at` を新しくして 200（`attempts` と `known` はそのまま。新しい行の `known` は 0）。`CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE` では、待っている行を変えず、無い行だけを足す（解約の知らせで、解約をやり直し続けないため）。
 - App Store・Google Play の契約は解約できないので触らない。
 - RevenueCat の枠（全員で 1 分 480 回）を、全体でも守る（PR B1 のレビューからの持ち越し。販売を始める前に要る）。1 人の上限（1 分 10 操作、最大 20 回の問い合わせ）だけでは、24 人が同時に使い切ると枠が尽き、Webhook・見直し・退会のときの解約まで 429 になる。本人の操作の合計に上限（1 分 240 回。`manage` は 2 回と数える）を設け、残りをサーバーの処理に空けておく。超えたら、今と同じ `TOO_MANY_REQUESTS`。別々の利用者が同時に呼んでも超えないテストを足す。数えるのは分ごとの固定の窓なので、境目では数秒に 2 分ぶんが通りうる。240 は、それでも 480 に収まる値。
 - 退会の直後に成立した購入は、Webhook でしか拾えない。知らせが届かないと請求が続くため、初めの解約が済んでも表からは消さず、約 1 日後にもう一度確かめてから消す（テストの「表が空になる」も、2 回目のあとと読む）。RevenueCat の利用者も、その回まで消さない。先に消すと、カードの本人確認の途中だった購入があとから成立したとき、一覧が 404 になって済んだものと数えられ、請求がずっと続くため。利用者の記録は、退会から約 1 日 RevenueCat に残る。
@@ -444,7 +444,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
   - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする。同じページで、閉じたフォームと開き直したフォームの両方でも試す → RevenueCat が 2 つ目の購入を断るか
   - 退会 → 契約がすぐ解約され、約 1 日後に RevenueCat の利用者が消え、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。** 資料では、利用者を消すと RevenueCat Billing の契約はすぐ解約される。削除はあとから処理される）
   - 支払いをやり直している契約を解約すると、カードへの請求のやり直しが本当に止まるか（止まらないなら、資料にある止め方は利用者を消すことだけなので、1 日待ってから消す今の作りを考え直す）
-  - その解約のたびに知らせ（Webhook）が届くか（届くと、退会した人が Cron のたびに表へ入れ直され、終わらない）
+  - その解約で届く知らせ（Webhook）の種類が `CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE` のどれかか（ほかの種類だと、解約のたびに約 1 日後の確認が延び、終わらない）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
 - [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。行が無いと、前に公開した sandbox の値が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
