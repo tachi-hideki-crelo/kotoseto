@@ -330,16 +330,26 @@ export function closureStatement(
 }
 
 // Only what we sold can be cancelled by us, and what is cancelled already is
-// left alone, so a retry goes on where the last try stopped.
-const renewsOnWeb = (s: RevenueCatSubscription) =>
-  soldOnWeb(s) && s.status !== "expired" && s.autoRenewal !== "will_not_renew";
+// left alone, so a retry goes on where the last try stopped. But a failed
+// renewal can show as will_not_renew while the card is still being tried.
+const canStillCharge = (s: RevenueCatSubscription) =>
+  soldOnWeb(s) &&
+  s.status !== "expired" &&
+  (s.autoRenewal !== "will_not_renew" ||
+    s.status === "in_billing_retry" ||
+    s.status === "in_grace_period");
+
+// An ID can be put on the list by hand, so somebody who has not left is passed
+// over. No user row at all counts as left: the nightly cleanup may remove it.
+const HAS_LEFT =
+  "NOT EXISTS(SELECT 1 FROM user u WHERE u.id=billing_closures.user_id AND u.deleted_at IS NULL)";
 
 async function stopWebBilling(env: Env, userId: string, last: boolean) {
   const subscriptions = await listSubscriptions(env, userId, "all");
   if (!subscriptions) return;
   const cancelled = await Promise.allSettled(
     subscriptions
-      .filter(renewsOnWeb)
+      .filter(canStillCharge)
       .map(({ id }) => cancelSubscription(env, id)),
   );
   const failed = cancelled.find((result) => result.status === "rejected");
@@ -361,7 +371,7 @@ export async function closeBilling(
 ): Promise<void> {
   if (!billingReady(env)) return;
   const row = await env.DB.prepare(
-    "SELECT created_at AS createdAt,attempts FROM billing_closures WHERE user_id=?",
+    `SELECT created_at AS createdAt,attempts FROM billing_closures WHERE user_id=? AND ${HAS_LEFT}`,
   )
     .bind(userId)
     .first<{ createdAt: string; attempts: number }>();
@@ -414,7 +424,7 @@ export async function closeDueBilling(
 ): Promise<number> {
   if (!billingReady(env)) return 0;
   const { results } = await env.DB.prepare(
-    "SELECT user_id AS id FROM billing_closures WHERE next_attempt_at<=? ORDER BY next_attempt_at LIMIT ?",
+    `SELECT user_id AS id FROM billing_closures WHERE next_attempt_at<=? AND ${HAS_LEFT} ORDER BY next_attempt_at LIMIT ?`,
   )
     .bind(now.toISOString(), CLOSING_LIMIT)
     .all<{ id: string }>();

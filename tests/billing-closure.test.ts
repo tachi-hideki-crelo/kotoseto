@@ -85,6 +85,8 @@ const closures = async () =>
       .prepare("SELECT * FROM billing_closures ORDER BY user_id")
       .all<Closure>()
   ).results;
+const left = () =>
+  db.prepare("UPDATE user SET deleted_at=? WHERE id=?").bind(NOW, USER).run();
 const pending = (userId: string, now = NOW) =>
   closureStatement(env(), userId, new Date(now)).run();
 const requests = () =>
@@ -255,7 +257,9 @@ describe("退会", () => {
 });
 
 describe("closeBilling", () => {
-  it("自動で更新される Web の契約だけを、環境によらず解約する", async () => {
+  beforeEach(left);
+
+  it("自動で更新されるか、支払いをやり直している Web の契約だけを、環境によらず解約する", async () => {
     revenueCat.set(USER, [
       rcSubscription({ id: "trial", status: "trialing" }),
       rcSubscription({ id: "sandbox", environment: "sandbox" }),
@@ -263,6 +267,17 @@ describe("closeBilling", () => {
         id: "retry",
         status: "in_billing_retry",
         gives_access: false,
+      }),
+      rcSubscription({
+        id: "retry-stopped",
+        status: "in_billing_retry",
+        gives_access: false,
+        auto_renewal_status: "will_not_renew",
+      }),
+      rcSubscription({
+        id: "grace-stopped",
+        status: "in_grace_period",
+        auto_renewal_status: "will_not_renew",
       }),
       rcSubscription({ id: "ended", status: "expired" }),
       rcSubscription({ id: "stopped", auto_renewal_status: "will_not_renew" }),
@@ -273,10 +288,33 @@ describe("closeBilling", () => {
     await pending(USER);
     await closeBilling(env(), USER, at(0));
     expect(changes().sort()).toEqual([
+      "POST /subscriptions/grace-stopped/actions/cancel",
+      "POST /subscriptions/retry-stopped/actions/cancel",
       "POST /subscriptions/retry/actions/cancel",
       "POST /subscriptions/sandbox/actions/cancel",
       "POST /subscriptions/trial/actions/cancel",
     ]);
+  });
+
+  it("支払いをやり直している契約は、1 日後にもう一度解約してから、利用者と行を消す", async () => {
+    revenueCat.set(USER, [
+      rcSubscription({
+        id: "retry",
+        status: "in_billing_retry",
+        gives_access: false,
+        auto_renewal_status: "will_not_renew",
+      }),
+    ]);
+    await pending(USER);
+    await closeBilling(env(), USER, at(0));
+    expect(await closures()).toMatchObject([{ attempts: 0 }]);
+    await closeBilling(env(), USER, at(DAY));
+    expect(changes()).toEqual([
+      "POST /subscriptions/retry/actions/cancel",
+      "POST /subscriptions/retry/actions/cancel",
+      `DELETE /customers/${USER}`,
+    ]);
+    expect(await closures()).toEqual([]);
   });
 
   it("App Store の契約だけなら、解約を呼ばずに利用者を消す", async () => {
@@ -410,6 +448,30 @@ describe("closeBilling", () => {
     ]);
   });
 
+  it("退会していない人は、表にあっても何もせず、行も変えない", async () => {
+    await db
+      .prepare("UPDATE user SET deleted_at=NULL WHERE id=?")
+      .bind(USER)
+      .run();
+    revenueCat.set(USER, [rcSubscription()]);
+    await pending(USER);
+    const before = await closures();
+    await closeBilling(env(), USER, at(DAY));
+    expect(revenueCat.calls).toHaveLength(0);
+    expect(await closures()).toEqual(before);
+  });
+
+  it("利用者の行ごと消えた人も、解約して終わる", async () => {
+    revenueCat.set("gone", [rcSubscription({ id: "web" })]);
+    await pending("gone");
+    await closeBilling(env(), "gone", at(DAY));
+    expect(changes()).toEqual([
+      "POST /subscriptions/web/actions/cancel",
+      "DELETE /customers/gone",
+    ]);
+    expect(await closures()).toEqual([]);
+  });
+
   it("表に無い人には、何もしない", async () => {
     revenueCat.set(USER, [rcSubscription()]);
     await closeBilling(env(), USER);
@@ -425,6 +487,20 @@ describe("closeDueBilling", () => {
     expect(await closures()).toMatchObject([{ user_id: "gone-0" }]);
     expect(await closeDueBilling(env(), at(0))).toBe(1);
     expect(await closures()).toEqual([]);
+  });
+
+  it("退会していない人は飛ばし、10 人の枠にも数えない", async () => {
+    revenueCat.set(USER, [rcSubscription()]);
+    // The longest waiting, so it would be the first of the ten.
+    await pending(USER, NOW - 2 * DAY);
+    const [before] = await closures();
+    for (let i = 0; i < 10; i++) await pending(`gone-${i}`, NOW - DAY);
+    expect(await closeDueBilling(env(), at(0))).toBe(10);
+    expect(await closures()).toEqual([before]);
+    expect(changes()).toEqual([]);
+    expect(
+      requests().filter((name) => name.includes(`/customers/${USER}/`)),
+    ).toEqual([]);
   });
 
   it("1 人が失敗しても、ほかの人は終わる", async () => {

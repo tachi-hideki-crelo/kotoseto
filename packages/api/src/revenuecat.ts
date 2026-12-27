@@ -174,8 +174,7 @@ export async function managementUrl(
 
 /**
  * Stops the renewal of a Web subscription; the paid period runs to its end.
- * What RevenueCat answers for one already cancelled is not documented, so that
- * is a failure here: the next listSubscriptions shows that it is cancelled.
+ * One already cancelled or expired is returned unchanged, which is no failure.
  */
 export async function cancelSubscription(
   env: BillingEnv,

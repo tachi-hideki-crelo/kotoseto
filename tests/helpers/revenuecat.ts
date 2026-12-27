@@ -72,12 +72,11 @@ export function fakeRevenueCat() {
       const item = [...customers.values()]
         .flat()
         .find(({ id }) => id === decodeURIComponent(cancelled));
-      // Its answer to a second cancel is not documented: here it refuses.
-      if (item?.auto_renewal_status === "will_not_renew")
-        return Response.json({ type: "conflict" }, { status: 409 });
       if (!item)
         return Response.json({ type: "resource_missing" }, { status: 404 });
-      item.auto_renewal_status = "will_not_renew";
+      // One already cancelled or expired is documented to come back unchanged.
+      if (item.status !== "expired")
+        item.auto_renewal_status = "will_not_renew";
       return Response.json(item);
     }
     const [, removed] =
