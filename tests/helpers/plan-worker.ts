@@ -1,13 +1,22 @@
 import { readdir, readFile } from "node:fs/promises";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import { Miniflare } from "miniflare";
+import {
+  Miniflare,
+  type Request as RuntimeRequest,
+  Response as RuntimeResponse,
+} from "miniflare";
 import type { AppRouterClient } from "../../packages/api/src/routers/index";
 
 export async function startPlanWorker(
-  options: { enabled?: boolean; vars?: Record<string, string> } = {},
+  options: {
+    enabled?: boolean;
+    vars?: Record<string, string>;
+    // Answers the Worker's requests to other servers.
+    outbound?: (request: Request) => Promise<Response>;
+  } = {},
 ) {
-  const { enabled = true, vars = {} } = options;
+  const { enabled = true, vars = {}, outbound } = options;
   const mf = new Miniflare({
     modules: [{ type: "ESModule", path: "apps/server/dist/index.js" }],
     compatibilityDate: "2026-07-30",
@@ -23,6 +32,24 @@ export async function startPlanWorker(
       ...(enabled ? { PLAN_LIMITS_ENABLED: "true" } : {}),
       ...vars,
     },
+    ...(outbound && {
+      outboundService: async (request: RuntimeRequest) => {
+        const response = await outbound(
+          new Request(request.url, {
+            method: request.method,
+            headers: [...request.headers],
+            body: ["GET", "HEAD"].includes(request.method)
+              ? undefined
+              : await request.arrayBuffer(),
+          }),
+        );
+        const body = response.body ? await response.arrayBuffer() : null;
+        return new RuntimeResponse(body, {
+          status: response.status,
+          headers: [...response.headers],
+        });
+      },
+    }),
   });
   const db = (await mf.getD1Database("DB")) as unknown as D1Database;
   const run = async (sql: string, separator: string) => {
