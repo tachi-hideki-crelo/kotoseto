@@ -501,6 +501,13 @@ export async function deleteAccount(
     JSON.stringify(shown),
     ctx.user.id,
   );
+  // The batch deletes this record, so without the settings of RevenueCat nobody
+  // would find the buyer again once they are back.
+  const bought = !!(await sql(
+    ctx,
+    "SELECT 1 FROM subscriptions WHERE user_id=? AND source='revenuecat'",
+    ctx.user.id,
+  ).first());
   const now = new Date();
   const statements = () => [
     // Each transfer has its own event_key (host:<operationId>:<projectId>).
@@ -528,8 +535,13 @@ export async function deleteAccount(
     ...personalDataStatements(ctx, input.operationId, now),
     // For everyone, as a purchase just made may have no row yet. Due after the
     // try below has ended, so that the Cron does not run beside it.
-    ...(billingReady(ctx.env)
-      ? [closureStatement(ctx.env, ctx.user.id, now, CLOSING_RETRY_MS)]
+    ...(billingReady(ctx.env) || bought
+      ? [
+          closureStatement(ctx.env, ctx.user.id, now, {
+            delayMs: CLOSING_RETRY_MS,
+            known: bought,
+          }),
+        ]
       : []),
   ];
   let result: { deleted: true } | undefined;

@@ -347,6 +347,16 @@
       "table": "billing_closures"
     },
     {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "known",
+      "entityType": "columns",
+      "table": "billing_closures"
+    },
+    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,

@@ -312,20 +312,32 @@ export async function resyncBilling(
 /**
  * Puts a deleted account on the list closeBilling works through, or back at its
  * start: a purchase that went through after the deletion needs a new closing.
- * Only with billingReady: the table may not exist before.
+ * The failures stay counted, or repeated events would hide them. With `renew`
+ * false an account already on the list is left as it is. `known`: a purchase
+ * is on record. Only with billingReady or such a record: the table may not
+ * exist before.
  */
 export function closureStatement(
   env: Env,
   userId: string,
   now: Date,
-  delayMs = 0,
+  {
+    delayMs = 0,
+    known = false,
+    renew = true,
+  }: { delayMs?: number; known?: boolean; renew?: boolean } = {},
 ): D1PreparedStatement {
   return env.DB.prepare(
-    "INSERT INTO billing_closures(user_id,created_at,attempts,next_attempt_at) VALUES(?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET created_at=excluded.created_at,attempts=0,next_attempt_at=excluded.next_attempt_at",
+    `INSERT INTO billing_closures(user_id,created_at,attempts,next_attempt_at,known) VALUES(?,?,0,?,?) ON CONFLICT(user_id) DO ${
+      renew
+        ? "UPDATE SET created_at=excluded.created_at,next_attempt_at=excluded.next_attempt_at,known=max(known,excluded.known)"
+        : "NOTHING"
+    }`,
   ).bind(
     userId,
     now.toISOString(),
     new Date(now.getTime() + delayMs).toISOString(),
+    known ? 1 : 0,
   );
 }
 
@@ -344,9 +356,14 @@ const canStillCharge = (s: RevenueCatSubscription) =>
 const HAS_LEFT =
   "NOT EXISTS(SELECT 1 FROM user u WHERE u.id=billing_closures.user_id AND u.deleted_at IS NULL)";
 
-async function stopWebBilling(env: Env, userId: string, last: boolean) {
+// Returns whether RevenueCat has the customer.
+async function stopWebBilling(env: Env, userId: string, known: boolean) {
   const subscriptions = await listSubscriptions(env, userId, "all");
-  if (!subscriptions) return;
+  if (!subscriptions) {
+    // A wrong project id also answers 404, and would leave a buyer charged.
+    if (known) throw new RevenueCatError("unexpected");
+    return false;
+  }
   const cancelled = await Promise.allSettled(
     subscriptions
       .filter(canStillCharge)
@@ -354,10 +371,7 @@ async function stopWebBilling(env: Env, userId: string, last: boolean) {
   );
   const failed = cancelled.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;
-  // Lets the person's next account restore a purchase from an app store. Not
-  // before the last look: without the customer, a purchase that goes through
-  // late could not be found any more, and would charge for good.
-  if (last) await deleteCustomer(env, userId);
+  return true;
 }
 
 /**
@@ -371,24 +385,44 @@ export async function closeBilling(
 ): Promise<void> {
   if (!billingReady(env)) return;
   const row = await env.DB.prepare(
-    `SELECT created_at AS createdAt,attempts FROM billing_closures WHERE user_id=? AND ${HAS_LEFT}`,
+    `SELECT created_at AS createdAt,attempts,known FROM billing_closures WHERE user_id=? AND ${HAS_LEFT}`,
   )
     .bind(userId)
-    .first<{ createdAt: string; attempts: number }>();
+    .first<{ createdAt: string; attempts: number; known: number }>();
   if (!row) return;
   // A webhook may put the person back on the list meanwhile. That row has
   // another created_at, and has to stay as it is.
-  const schedule = (attempts: number, next: number) =>
+  const schedule = (attempts: number, next: number, known: number) =>
     env.DB.prepare(
-      "UPDATE billing_closures SET attempts=?,next_attempt_at=? WHERE user_id=? AND created_at=?",
-    ).bind(attempts, new Date(next).toISOString(), userId, row.createdAt);
+      "UPDATE billing_closures SET attempts=?,next_attempt_at=?,known=? WHERE user_id=? AND created_at=?",
+    ).bind(
+      attempts,
+      new Date(next).toISOString(),
+      known,
+      userId,
+      row.createdAt,
+    );
   // A purchase under way during the deletion can go through after the first
   // closing, and its webhook can get lost, so everyone is looked at again a day
-  // later. Only that ends it.
+  // later. Only that ends it, and not before a buyer has been found once: after
+  // that a 404 is taken for a customer we have deleted.
   const lastLook = Date.parse(row.createdAt) + DAY_MS;
-  const last = now.getTime() >= lastLook;
+  const last = !row.known && now.getTime() >= lastLook;
   try {
-    await stopWebBilling(env, userId, last);
+    const found = await stopWebBilling(env, userId, !!row.known);
+    // Lets the person's next account restore a purchase from an app store. Not
+    // before the last look, nor when a webhook came meanwhile: without the
+    // customer, a purchase that goes through late could not be found any more,
+    // and would charge for good.
+    if (last && found) {
+      const same = await env.DB.prepare(
+        "SELECT 1 FROM billing_closures WHERE user_id=? AND created_at=?",
+      )
+        .bind(userId, row.createdAt)
+        .first();
+      if (!same) return;
+      await deleteCustomer(env, userId);
+    }
   } catch (error) {
     const attempts = row.attempts + 1;
     console.warn(
@@ -402,14 +436,14 @@ export async function closeBilling(
         JSON.stringify({ event: "billing_closure_stuck", attempts }),
       );
     const wait = Math.min(CLOSING_RETRY_MS * 2 ** row.attempts, DAY_MS);
-    await schedule(attempts, now.getTime() + wait).run();
+    await schedule(attempts, now.getTime() + wait, row.known).run();
     return;
   }
   await (last
     ? env.DB.prepare(
         "DELETE FROM billing_closures WHERE user_id=? AND created_at=?",
       ).bind(userId, row.createdAt)
-    : schedule(0, lastLook)
+    : schedule(0, lastLook, 0)
   ).run();
 }
 
