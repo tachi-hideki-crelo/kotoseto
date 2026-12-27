@@ -90,7 +90,7 @@ async function syncUsers(
   )
     .bind(JSON.stringify(ids))
     .all<{ id: string }>();
-  const synced: PromiseSettledResult<boolean>[] = [];
+  const synced: PromiseSettledResult<unknown>[] = [];
   for (let i = 0; i < results.length; i += SYNCS_AT_ONCE)
     synced.push(
       ...(await Promise.allSettled(

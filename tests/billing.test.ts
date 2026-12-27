@@ -80,7 +80,7 @@ const env = (over: Partial<Env> = {}) =>
   }) as Env;
 async function sync(userId = USER, over: Partial<Env> = {}) {
   const pending: Promise<unknown>[] = [];
-  const plus = await syncBilling(env(over), userId, (p) => pending.push(p));
+  const { plus } = await syncBilling(env(over), userId, (p) => pending.push(p));
   await Promise.all(pending);
   return plus;
 }
@@ -944,7 +944,10 @@ describe("購入のページの API", () => {
     });
     try {
       await setPlus(other.db, USER);
-      expect(await other.client().plan.refresh()).toEqual({ plan: "plus" });
+      expect(await other.client().plan.refresh()).toEqual({
+        plan: "plus",
+        unpaid: false,
+      });
       expect(revenueCat.calls).toHaveLength(0);
       expect(
         await other.db
@@ -958,13 +961,78 @@ describe("購入のページの API", () => {
 
   it("refresh で、買った直後の状態がすぐプラスになる", async () => {
     revenueCat.set(USER, null);
-    expect(await api.client().plan.refresh()).toEqual({ plan: "free" });
+    const refresh = () => api.client().plan.refresh();
+    expect(await refresh()).toEqual({ plan: "free", unpaid: false });
     revenueCat.set(USER, [rcSubscription()]);
-    expect(await api.client().plan.refresh()).toEqual({ plan: "plus" });
+    expect(await refresh()).toEqual({ plan: "plus", unpaid: false });
     expect(await api.client().plan.status()).toMatchObject({
       plan: "plus",
       store: "web",
       canBuy: false,
+    });
+  });
+
+  // A renewal that failed: no access while the payment is tried again.
+  const retrying = (over: Record<string, unknown> = {}) =>
+    rcSubscription({
+      status: "in_billing_retry",
+      gives_access: false,
+      ...over,
+    });
+
+  it("支払いをやり直している Web の契約があれば、refresh はフリーで unpaid にする", async () => {
+    revenueCat.set(USER, [retrying()]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "free",
+      unpaid: true,
+    });
+    expect(revenueCat.calls).toHaveLength(1);
+  });
+
+  it("ほかでプラスなら unpaid にしない", async () => {
+    await setPlus(remote, USER);
+    revenueCat.set(USER, [retrying()]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "plus",
+      unpaid: false,
+    });
+  });
+
+  it.each([
+    ["終わった契約", { status: "expired" }],
+    ["App Store の契約", { store: "app_store" }],
+    ["Google Play の契約", { store: "play_store" }],
+    ["Stripe の契約", { store: "stripe" }],
+    ["plus の無い契約", { entitlements: rcEntitlements("other") }],
+  ])("%sでは unpaid にしない", async (_name, over) => {
+    revenueCat.set(USER, [retrying(over)]);
+    expect(await api.client().plan.refresh()).toEqual({
+      plan: "free",
+      unpaid: false,
+    });
+  });
+
+  it("manage は、支払いをやり直している契約のうち、最後に終わるものを返す", async () => {
+    revenueCat.set(USER, [
+      retrying({ id: "older", current_period_ends_at: Date.now() - 2 * DAY }),
+      retrying({ id: "later", current_period_ends_at: Date.now() - DAY }),
+      retrying({ id: "apple", store: "app_store" }),
+    ]);
+    expect(await api.client().plan.manage()).toEqual({
+      url: "https://billing.revenuecat.com/later?token=test-only",
+    });
+  });
+
+  it("manage は、使える契約を、支払いをやり直している契約より先にする", async () => {
+    revenueCat.set(USER, [
+      retrying({
+        id: "retry",
+        current_period_ends_at: Date.now() + 300 * DAY,
+      }),
+      rcSubscription({ id: "active" }),
+    ]);
+    expect(await api.client().plan.manage()).toEqual({
+      url: "https://billing.revenuecat.com/active?token=test-only",
     });
   });
 
@@ -1046,6 +1114,16 @@ describe("購入のページの API", () => {
   it.each([
     ["App Store の契約だけ", [rcSubscription({ store: "app_store" })]],
     ["終わった Web の契約だけ", [rcSubscription({ gives_access: false })]],
+    [
+      "支払いをやり直している App Store の契約だけ",
+      [
+        rcSubscription({
+          store: "app_store",
+          status: "in_billing_retry",
+          gives_access: false,
+        }),
+      ],
+    ],
     ["知らない人", null],
   ])("%sなら manage は 404", async (_name, subscriptions) => {
     revenueCat.set(USER, subscriptions);

@@ -15,11 +15,12 @@
 | PR | 中身 | タスク | マージしたときの変化 |
 |---|---|---|---|
 | A | 購入の状態をサーバーに反映する | 1〜4 | 無し（鍵を入れるまで動かない） |
-| B | Web の購入のページと、契約の管理 | 5〜6 | 無し（同上） |
+| B1 | 購入のページの API | 5 | 無し（同上） |
+| B2 | Web の購入のページと、契約の管理への入り口 | 6 | 無し（同上） |
 | C | 退会のときの解約 | 7〜8 | 無し（同上） |
 | D | 規約・特定商取引法の表記・切り替え | 9〜10 | **公開ページが変わる。最後の 1 行で販売を始める** |
 
-1 つの PR は差分 300〜1,000 行を目安にし、前の PR をマージしてから次を出す。A〜C は、持ち主のアカウントの準備ができる前に作ってマージできる。D の切り替えの前に、テスト環境での購入の確認（タスク 10）を済ませる。
+1 つの PR は差分 300〜1,000 行を目安にし、前の PR をマージしてから次を出す。B は、2 つ合わせると 2,000 行を超えたため、API とページに分けた。A〜C は、持ち主のアカウントの準備ができる前に作ってマージできる。D の切り替えの前に、テスト環境での購入の確認（タスク 10）を済ませる。
 
 ## Global Constraints
 
@@ -238,12 +239,13 @@ canBuy: boolean; // plan.checkout が null でなく、今がフリー
 export type PlusCheckout = { userId: string; email: string; key: string; plan: Plan };
 ```
 
-- Produces（RPC）: `plan.checkout(): PlusCheckout | null`（切り替えが切れている・鍵が無いときは null）、`plan.refresh(): { plan: Plan }`、`plan.manage(): { url: string }`
+- Produces（RPC）: `plan.checkout(): PlusCheckout | null`（切り替えが切れている・鍵が無いときは null）、`plan.refresh(): { plan: Plan; unpaid: boolean }`、`plan.manage(): { url: string }`
 - Produces（`revenuecat.ts`）: `managementUrl(env, subscriptionId): Promise<string>`（`GET /projects/{project}/subscriptions/{id}/authenticated_management_url`）
 
 決めたこと:
 - `plan.refresh` は `syncBilling` のあと、今のプランを返す。RevenueCat の枠（1 分 480 回）を 1 人で使い切らないよう、`request_limits` に `billing:<利用者 ID>` で 1 分 10 回まで。超えたら `TOO_MANY_REQUESTS`。
 - `plan.status` の `store` は、手で付けたプラスの行があっても、有効な `revenuecat` の行から読む（手のプラスと Web の契約が両方ある人にも、解約の入り口を出すため）。`subscriptions.store` の `'stripe'` は、RevenueCat の Web の契約（`rc_billing`）を指す。
+- `unpaid` は、フリーで、Web の契約の支払いのやり直しが続いているとき（`in_billing_retry`）だけ true。RevenueCat は、猶予の 14 日を過ぎても最長 30 日まで請求をやり直す。その間に新しく買うと、前の契約が生き返って二重に請求されうるため、購入のページは買わせずに、契約の管理へ案内する。`plan.manage` も、この契約の URL を返す。
 - `plan.manage` は、有効な Web の契約（`rc_billing`）の URL を返す。無ければ `NOT_FOUND`「Web で購入した契約が見つかりません」。URL は 1 回だけ・5 分だけ有効なので、保存も記録もしない。`https:` 以外なら投げる。
 - `preflight`: `REVENUECAT_WEB_KEY` が `rcb_sb_` で始まる、または `REVENUECAT_ENVIRONMENT` が `"sandbox"` なら公開を止める。
 
@@ -335,6 +337,7 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
 - 退会が確定したあと `ctx.waitUntil(closeBilling(…))` で 1 回試し、退会の応答は待たせない。残りは Cron が 1 回 10 人ずつ。
 - Webhook の対象が退会済みの人（`deleted_at` がある）なら、`closureStatement` を入れ直して 200。
 - App Store・Google Play の契約は解約できないので触らない。
+- 退会の直後に成立した購入は、Webhook でしか拾えない。知らせが届かないと請求が続くため、初めの解約が済んでも表からは消さず、約 1 日後にもう一度確かめてから消す（テストの「表が空になる」も、2 回目のあとと読む）。
 
 - [ ] **Step 1: 失敗するテストを書く** — 退会で Web の契約が解約され、利用者が消え、表が空になる／解約が 500 なら退会は成功し、表に残り、5 分後の `closeDueBilling` で終わる／退会のバッチが失敗したら、解約を呼ばない／App Store の契約だけなら解約を呼ばず、利用者を消す／行が無い人（買った直後）でも解約される／退会のあとに届いた Webhook で、もう一度解約される／鍵が無ければ表に何も入らない／11 人いれば 10 人ずつ
 - [ ] **Step 2: 失敗を確かめる** — `bun run --cwd apps/server build && bunx vitest run tests/billing-closure.test.ts`
@@ -400,13 +403,16 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
   - 日本語の購入画面、円の表示、3D セキュアのテスト用カード、断られるカード
   - お試しを使った人の 2 回目（月 → 年でも）にお試しが付かない
   - 管理の画面での解約 → 期限まではプラス → 期限のあとフリー
-  - 支払いの失敗 → 猶予の間はプラス
+  - 支払いの失敗 → 猶予の間はプラス → 猶予のあと、やり直しが続く間は、購入のページが買わせずに「お支払いと解約」を出す（資料では、やり直しの間の `status` がはっきりしない。`in_billing_retry` 以外が返るなら `unpaid` の条件を直す。管理の URL が開けることも見る）
+  - カードを送ったあとに RevenueCat の画面がエラーになる／確認の途中で「購入をやめる」を押す → 二重に支払えない
+  - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする
   - 退会 → 契約が解約され、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
+- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID` か `REVENUECAT_WEB_KEY` の行が無ければ、公開を止める（販売だけを止める `""` は通す）
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
 - [ ] **Step 5: コミットし、`/code-review` → PR D** — `feat: start selling Plus on the web`
 - [ ] **Step 6: 知らせた日のあとに、`docs/OPERATIONS.md` の手順でマージする** — 持ち主のアカウントに手でプラスを付ける → バックアップ → Step 1 の SQL → マージ
-- [ ] **Step 7: 公開のあとを、すぐに確かめる** — RevenueCat の「テストを送る」で Webhook が 200 を返す（プロジェクト ID が本番に入るのがこの PR なので、マージの前には確かめられない）／持ち主の画面がプラス／別のアカウントで購入のページが開く／次の朝の整理のログ。「テストを送る」は RevenueCat への問い合わせをしないので、プロジェクト ID と鍵は、これだけでは確かめられない。`plan.refresh` か実際の購入で、本番の RevenueCat から 1 回読めることも確かめる。どちらかが失敗したら、`PLAN_LIMITS_ENABLED` を `"false"` に戻して公開し、原因を直す
+- [ ] **Step 7: 公開のあとを、すぐに確かめる** — RevenueCat の「テストを送る」で Webhook が 200 を返す（プロジェクト ID が本番に入るのがこの PR なので、マージの前には確かめられない）／持ち主の画面がプラス／別のアカウントで購入のページが開く／次の朝の整理のログ。「テストを送る」は RevenueCat への問い合わせをしないので、プロジェクト ID と鍵は、これだけでは確かめられない。`plan.refresh` か実際の購入で、本番の RevenueCat から 1 回読めることも確かめる。どちらかが失敗したら、まだ誰も買っていなければ `PLAN_LIMITS_ENABLED` を `"false"` に戻し、買った人がいれば `REVENUECAT_WEB_KEY` を `""` にして（解約の入り口を残すため）公開し、原因を直す
 
 ---
 
