@@ -29,6 +29,12 @@ export const PLAN_LIMITS = {
 // Plus, in yen with tax. The same wherever it is sold.
 export const PLUS_PRICE = { month: 480, year: 4800 } as const;
 
+// The free trial of Plus, once per person.
+export const TRIAL_DAYS = 14;
+
+// Where a subscription was bought, and so where it is cancelled.
+export type BillingStore = "web" | "app_store" | "play_store";
+
 // The most views any layout may hold, whatever the plan.
 export const MAX_VIEWS = 12;
 
@@ -38,6 +44,10 @@ export interface PlanStatus {
   expiresAt: string | null;
   trial: boolean;
   willRenew: boolean;
+  // null on Free and for a Plus added by hand.
+  store: BillingStore | null;
+  // Plus can be bought on the Web now, and the user does not have it.
+  canBuy: boolean;
   usage: {
     projects: number;
     recurring: number;
@@ -47,6 +57,15 @@ export interface PlanStatus {
     mobileViews: number;
   };
 }
+
+/** What the purchase page needs. */
+export type PlusCheckout = {
+  userId: string;
+  email: string;
+  // RevenueCat's public key for the Web.
+  key: string;
+  plan: Plan;
+};
 
 /*
  * `plan` below is Snapshot.plan: undefined means the plan limits are switched

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
+import { billingConfigFailures } from "./billing-config";
 
 const config = z
   .object({
@@ -18,6 +19,8 @@ const config = z
         .regex(/^[a-f0-9]{32}$/)
         .optional(),
       D1_DATABASE_ID: z.uuid().optional(),
+      REVENUECAT_WEB_KEY: z.string().optional(),
+      REVENUECAT_ENVIRONMENT: z.string().optional(),
     }),
     d1_databases: z
       .array(z.object({ binding: z.string(), database_id: z.uuid() }))
@@ -70,6 +73,7 @@ if (
 for (const name of ["FILES", "BACKUPS"])
   if (!config.r2_buckets.some((b) => b.binding === name))
     failures.push(`${name}用の非公開R2バケットを設定してください。`);
+failures.push(...billingConfigFailures(config.vars));
 if (failures.length) {
   console.error(
     `公開設定が未完了です。\n${failures.join("\n")}\ndocs/DEPLOYMENT.md を確認してください。`,

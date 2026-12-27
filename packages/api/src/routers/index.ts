@@ -24,6 +24,7 @@ import {
 } from "@taskroom/shared";
 import { z } from "zod";
 import { deleteAccount, prepareDeletion } from "../account";
+import { manageSubscription, plusCheckout, refreshPlan } from "../billing";
 import { addBlock, listBlocks, removeBlock } from "../blocks";
 import {
   listChatThreads,
@@ -421,6 +422,15 @@ export const appRouter = {
       runService("plan.status", context, () =>
         planStatus(context, storageUsage),
       ),
+    ),
+    checkout: p.handler(({ context }) =>
+      runService("plan.checkout", context, () => plusCheckout(context)),
+    ),
+    refresh: p.handler(({ context }) =>
+      runService("plan.refresh", context, () => refreshPlan(context)),
+    ),
+    manage: p.handler(({ context }) =>
+      runService("plan.manage", context, () => manageSubscription(context)),
     ),
   },
   snapshot: p

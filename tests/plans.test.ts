@@ -271,6 +271,9 @@ describe("plan.status", () => {
       expiresAt: null,
       trial: false,
       willRenew: false,
+      store: null,
+      // No keys to sell with.
+      canBuy: false,
       usage: {
         projects: 3,
         recurring: 0,

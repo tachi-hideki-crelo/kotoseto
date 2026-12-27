@@ -1,13 +1,17 @@
-import type { Env } from "./context";
+import { ORPCError } from "@orpc/server";
+import type { Plan, PlusCheckout } from "@taskroom/shared";
+import type { Context, Env } from "./context";
 import {
   planLimitsEnabled,
   planSql,
   RENEWAL_SLACK_DAYS,
   readPlan,
+  webCheckoutKey,
 } from "./plan";
 import {
   billingReady,
   listSubscriptions,
+  managementUrl,
   RevenueCatError,
   type RevenueCatSubscription,
 } from "./revenuecat";
@@ -26,6 +30,8 @@ const RECHECK_LIMIT = 10;
 const RECHECK_LIMIT_OTHERS = 2;
 // Apple goes on trying to collect a failed payment for this long.
 const RECHECK_ENDED_DAYS = 60;
+// RevenueCat allows 480 requests a minute to all of us together.
+const REFRESHES_PER_MINUTE = 10;
 
 /** Of the subscriptions giving Plus now, the one that lasts longest. */
 function longestPlus(subscriptions: RevenueCatSubscription[]) {
@@ -116,6 +122,76 @@ export async function syncBilling(
   const [written] = await env.DB.batch(statements);
   if (written.meta.changes) publish(env, waitUntil, `user:${userId}`);
   return (await readPlan(env, userId)) === "plus";
+}
+
+/** What the purchase page needs, or null while Plus is not sold on the Web. */
+export async function plusCheckout(ctx: Context): Promise<PlusCheckout | null> {
+  const key = webCheckoutKey(ctx.env);
+  if (!key) return null;
+  return {
+    userId: ctx.user.id,
+    email: ctx.user.email,
+    key,
+    plan: await readPlan(ctx.env, ctx.user.id),
+  };
+}
+
+// A failure of RevenueCat is for the user to retry; only its reason is logged.
+async function askRevenueCat<T>(action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (!(error instanceof RevenueCatError)) throw error;
+    console.error(
+      JSON.stringify({
+        event: "billing_request_failed",
+        reason: error.reason,
+      }),
+    );
+    throw new ORPCError("SERVICE_UNAVAILABLE", {
+      message:
+        "購入の状態を確認できませんでした。時間をおいて再試行してください。",
+    });
+  }
+}
+
+/** Reads the purchase again now, so that a new one shows without the webhook. */
+export async function refreshPlan(ctx: Context): Promise<{ plan: Plan }> {
+  if (!billingReady(ctx.env))
+    return { plan: await readPlan(ctx.env, ctx.user.id) };
+  const window = Math.floor(Date.now() / 60_000);
+  const counted = await ctx.env.DB.prepare(
+    "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+  )
+    .bind(`billing:${ctx.user.id}:${window}`, Date.now() + 120_000)
+    .first<{ count: number }>();
+  if (counted && counted.count > REFRESHES_PER_MINUTE)
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message:
+        "購入の状態の確認が続いています。1分ほど待って再試行してください。",
+    });
+  const plus = await askRevenueCat(() =>
+    syncBilling(ctx.env, ctx.user.id, ctx.waitUntil),
+  );
+  return { plan: plus ? "plus" : "free" };
+}
+
+/** Where to change or cancel the subscription bought on the Web. */
+export async function manageSubscription(
+  ctx: Context,
+): Promise<{ url: string }> {
+  const url = await askRevenueCat(async () => {
+    const subscriptions = await listSubscriptions(ctx.env, ctx.user.id);
+    const web = longestPlus(
+      (subscriptions ?? []).filter(({ store }) => store === "rc_billing"),
+    );
+    return web && managementUrl(ctx.env, web.id);
+  });
+  if (!url)
+    throw new ORPCError("NOT_FOUND", {
+      message: "Web で購入した契約が見つかりません",
+    });
+  return { url };
 }
 
 /**
