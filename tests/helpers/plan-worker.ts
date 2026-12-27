@@ -43,7 +43,8 @@ export async function startPlanWorker(
               : await request.arrayBuffer(),
           }),
         );
-        return new RuntimeResponse(await response.arrayBuffer(), {
+        const body = response.body ? await response.arrayBuffer() : null;
+        return new RuntimeResponse(body, {
           status: response.status,
           headers: [...response.headers],
         });

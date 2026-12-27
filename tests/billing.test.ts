@@ -635,10 +635,25 @@ describe("期限を過ぎた契約の見直し", () => {
       { expiresAt: null, updatedAt: NOW - DAY + 1 },
     ],
     [
-      "期限が 16 日以上前で、長く確かめていない",
-      { expiresAt: NOW - 16 * DAY, updatedAt: NOW - 16 * DAY },
+      "終わって 1 日以内に確かめた",
+      { active: 0 as const, updatedAt: NOW - DAY + 1 },
     ],
-    ["終わった", { active: 0 as const, updatedAt: NOW - 2 * DAY }],
+    [
+      "終わって 60 日たった",
+      {
+        active: 0 as const,
+        expiresAt: NOW - 60 * DAY,
+        updatedAt: NOW - 9 * DAY,
+      },
+    ],
+    [
+      "有効のまま期限から 60 日たった",
+      { expiresAt: NOW - 60 * DAY, updatedAt: NOW - 60 * DAY },
+    ],
+    [
+      "契約したことの無い",
+      { active: 0 as const, expiresAt: null, updatedAt: NOW - 9 * DAY },
+    ],
     ["手で付けた", { source: "manual" as const, updatedAt: NOW - 2 * DAY }],
   ])("%s行は呼ばない", async (_name, over) => {
     await seed(USER, over);
@@ -657,6 +672,22 @@ describe("期限を過ぎた契約の見直し", () => {
     [
       "期限が無く、ちょうど 1 日前に確かめた",
       { expiresAt: null, updatedAt: NOW - DAY },
+    ],
+    [
+      "終わって 60 日たっていない",
+      {
+        active: 0 as const,
+        expiresAt: NOW - 60 * DAY + 1,
+        updatedAt: NOW - DAY,
+      },
+    ],
+    [
+      "期限より前に終わった",
+      { active: 0 as const, expiresAt: NOW + 300 * DAY, updatedAt: NOW - DAY },
+    ],
+    [
+      "有効のまま期限から 16 日を過ぎた",
+      { expiresAt: NOW - 16 * DAY, updatedAt: NOW - DAY },
     ],
   ])("%s行は呼ぶ", async (_name, over) => {
     await seed(USER, over);
@@ -685,21 +716,38 @@ describe("期限を過ぎた契約の見直し", () => {
     expect(await row()).toMatchObject({ active: 0 });
   });
 
-  it("期限を過ぎた人を、期限前の人より先に見直す", async () => {
-    const ids = await addUsers(db, "project-web", 20);
-    const overdue = ids.slice(0, 9);
-    for (const [i, id] of ids.entries()) {
-      await seed(
-        id,
-        i < 9
-          ? {}
-          : { expiresAt: i % 2 ? null : NOW + DAY, updatedAt: NOW - 9 * DAY },
-      );
-      revenueCat.set(id, []);
-    }
-    expect(await resync()).toBe(10);
-    expect(asked()).toEqual(expect.arrayContaining(overdue));
+  it("終わったあとに契約し直した知らせが届かなくても、プラスに戻す", async () => {
+    await seed(USER, {
+      active: 0,
+      expiresAt: NOW - 20 * DAY,
+      updatedAt: NOW - DAY,
+    });
+    revenueCat.set(USER, [rcSubscription()]);
+    expect(await resync()).toBe(1);
+    expect(await row()).toMatchObject({ active: 1 });
   });
+
+  // overdue: past the end and still Plus only by the slack.
+  it.each([
+    ["どちらも多いときは 8 人と 2 人", 12, 12, 8],
+    ["期限を過ぎた人が少ないときは、全員と残りの枠", 3, 12, 3],
+    ["ほかの人が少ないときは、残りの枠を期限を過ぎた人に", 12, 1, 9],
+  ])(
+    "期限を過ぎた人を優先し、ほかの人の枠も残す（%s）",
+    async (_name, overdue, others, expected) => {
+      const ids = await addUsers(db, "project-web", overdue + others);
+      for (const [i, id] of ids.entries()) {
+        await seed(
+          id,
+          i < overdue ? {} : { expiresAt: NOW + DAY, updatedAt: NOW - 9 * DAY },
+        );
+        revenueCat.set(id, []);
+      }
+      expect(await resync()).toBe(10);
+      const first = new Set(ids.slice(0, overdue));
+      expect(asked().filter((id) => first.has(id))).toHaveLength(expected);
+    },
+  );
 
   it("1 回に見直すのは 10 人まで", async () => {
     const ids = await addUsers(db, "project-web", 11);
