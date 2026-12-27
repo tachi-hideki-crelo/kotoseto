@@ -3,14 +3,18 @@ import type { PlusCheckout } from "@taskroom/shared";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorMessage, unauthorized } from "../lib/api";
 import {
-  buy,
   closePurchases,
   loadOffer,
   OfferMismatchError,
+  openForm,
+  type PaymentForm,
   type PlusChoice,
+  type PurchaseOutcome,
   purchaseErrorCode,
 } from "../lib/purchases";
+import { reloadNewest } from "../lib/reload";
 import { Button } from "./common";
+import ManageButton from "./ManageButton";
 import { type Period, PeriodChoice, Terms } from "./PlusTerms";
 
 const TITLE = "プラスの購入";
@@ -20,9 +24,10 @@ const CONFIRM_TRIES = 5;
 const CONFIRM_WAIT_MS = 2000;
 
 // checking: asking whether the person has Plus already, before the form opens.
-// The rest come after a purchase and never lead back to the button to buy.
-// unconfirmed: paid, but Plus has not shown up yet. unknown: the same, but it
-// is not known whether it was paid.
+// None of the rest leads back to the button to buy.
+// unconfirmed: bought, but Plus has not shown up yet. unknown: the same, but it
+// is not known whether it was bought. unpaid: the renewal of an earlier
+// contract failed and is being tried again, so another one could be paid twice.
 type Step =
   | "choose"
   | "checking"
@@ -30,13 +35,45 @@ type Step =
   | "confirming"
   | "unconfirmed"
   | "unknown"
+  | "unpaid"
   | "done"
   | "already";
 
-// How sure it is that a purchase was paid.
-type Paid = "sure" | "unknown";
+// How a form ended that may have been a purchase.
+type Ending = Exclude<PurchaseOutcome, "cancelled">;
 
-const NotOnSale = () => <p>今は購入できません</p>;
+const NotOnSale = () => (
+  <>
+    <p>今は購入できません</p>
+    {/* While a failed renewal is tried again the plan is free, and the plan
+        screen has no way to the contract. */}
+    <ManageButton />
+  </>
+);
+const SignIn = () => (
+  <>
+    <p>このページを使うには、ログインしてください。</p>
+    <p>
+      <a href="/">ログインの画面へ</a>
+    </p>
+  </>
+);
+
+function ReloadButton() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      variant="outline"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void reloadNewest();
+      }}
+    >
+      再読み込み
+    </Button>
+  );
+}
 
 function LoadFailure() {
   return (
@@ -44,35 +81,33 @@ function LoadFailure() {
       <p className="form-error" role="alert">
         読み込めませんでした。接続を確かめて、もう一度お試しください。
       </p>
-      {/* A whole reload also gets the new files after an update of the app. */}
-      <Button variant="outline" onClick={() => location.reload()}>
-        再読み込み
-      </Button>
+      <ReloadButton />
     </>
   );
 }
 
-function PaymentForm({
+function PaymentArea({
+  checkout,
   choice,
-  email,
   onEnd,
   onClose,
 }: {
+  checkout: PlusCheckout;
   choice: PlusChoice;
-  email: string;
-  onEnd: (paid: Paid) => void;
+  onEnd: (ending: Ending) => void;
   onClose: (failed: boolean) => void;
 }) {
   const target = useRef<HTMLDivElement>(null);
+  const form = useRef<PaymentForm | null>(null);
   useEffect(() => {
     if (!target.current) return;
     let shown = true;
-    buy(choice, email, target.current).then(
+    const opened = openForm(checkout, choice, target.current);
+    form.current = opened;
+    opened.outcome.then(
       (outcome) => {
-        // The SDK cannot be told to stop, so a payment that was on its way when
-        // the person closed the form still counts.
-        if (outcome !== "cancelled")
-          onEnd(outcome === "unknown" ? "unknown" : "sure");
+        // Also after the person closed the form.
+        if (outcome !== "cancelled") onEnd(outcome);
         else if (shown) onClose(false);
       },
       (error) => {
@@ -82,11 +117,17 @@ function PaymentForm({
     );
     return () => {
       shown = false;
+      opened.leave();
     };
   }, []);
   return (
     <>
-      <Button variant="outline" onClick={() => onClose(false)}>
+      <Button
+        variant="outline"
+        onClick={() =>
+          form.current?.errorShown() ? onEnd("unknown") : onClose(false)
+        }
+      >
         購入をやめる
       </Button>
       <div ref={target} className="plus-checkout" />
@@ -97,11 +138,14 @@ function PaymentForm({
 function Purchase({
   checkout,
   onSale,
+  signedIn,
   reload,
 }: {
   checkout: PlusCheckout;
   // false once the sale has ended while the page was open.
   onSale: boolean;
+  // false once the session has ended while the page was open.
+  signedIn: boolean;
   // Reads the checkout again and returns it.
   reload: () => Promise<PlusCheckout | null | undefined>;
 }) {
@@ -111,7 +155,7 @@ function Purchase({
   const [now, setNow] = useState(Date.now);
   const left = useRef(false);
   const starting = useRef(false);
-  const paid = useRef<Paid | null>(null);
+  const ended = useRef<Ending | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const focusedStep = useRef<Step | null>(null);
 
@@ -121,7 +165,7 @@ function Purchase({
     step === "choose" || step === "checking" || step === "form";
   const step = !plus
     ? saved
-    : beforePaying(saved) || saved === "already"
+    : beforePaying(saved) || saved === "already" || saved === "unpaid"
       ? "already"
       : "done";
   const selling = beforePaying(step);
@@ -137,7 +181,7 @@ function Purchase({
     enabled: selling,
     retry: false,
     networkMode: "always",
-    // Reading it again would replace the SDK under an open form.
+    // The terms must not change under an open form.
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
@@ -168,16 +212,17 @@ function Purchase({
     setNow(Date.now());
     setStep("checking");
     try {
-      const { plan } = await api.plan.refresh();
+      const { plan, unpaid } = await api.plan.refresh();
       // The session may belong to another person by now, while the SDK would
       // still buy for this one.
       const current = await reload();
       // A form closed before this may have ended in a purchase meanwhile.
-      if (paid.current) return;
+      if (ended.current) return;
       if (plan === "plus") setStep("already");
+      else if (unpaid) setStep("unpaid");
       else setStep(current?.userId === checkout.userId ? "form" : "choose");
     } catch (error) {
-      if (paid.current) return;
+      if (ended.current) return;
       setError(errorMessage(error));
       setStep("choose");
       if (unauthorized(error)) void reload().catch(() => {});
@@ -194,21 +239,27 @@ function Purchase({
       // A failed check only means that it is not known yet.
       const answer = await api.plan.refresh().catch(() => null);
       if (answer?.plan === "plus") return setStep("done");
+      // The contract RevenueCat speaks of is the one that is not paid.
+      if (answer?.unpaid && ended.current === "already")
+        return setStep("unpaid");
     }
-    setStep(paid.current === "sure" ? "unconfirmed" : "unknown");
+    setStep(ended.current === "done" ? "unconfirmed" : "unknown");
   }
-  function onEnd(result: Paid) {
+  function onEnd(ending: Ending) {
     if (left.current) return;
-    const first = !paid.current;
-    // Of two forms, one that was surely paid decides what the page says.
-    if (paid.current !== "sure") paid.current = result;
-    if (first) void confirm(CONFIRM_TRIES);
-    else if (result === "sure")
-      setStep((step) => (step === "unknown" ? "unconfirmed" : step));
+    const before = ended.current;
+    // Of two forms, the one that says more decides what the page says.
+    if (!before || ending === "done" || before === "unknown")
+      ended.current = ending;
+    if (!before) void confirm(CONFIRM_TRIES);
+    else if (ending === "done")
+      setStep((step) =>
+        step === "unknown" || step === "unpaid" ? "unconfirmed" : step,
+      );
   }
   function onClose(failed: boolean) {
     // Not after another form has already ended in a purchase.
-    if (paid.current) return;
+    if (ended.current) return;
     if (failed)
       setError(
         "購入の手続きを完了できませんでした。時間をおいて、もう一度お試しください。",
@@ -216,7 +267,15 @@ function Purchase({
     setStep("choose");
   }
 
-  // A form that is open stays: the person may be paying.
+  // A form that is open and what follows it stay: the person may have paid.
+  if (
+    !signedIn &&
+    (step === "choose" ||
+      step === "checking" ||
+      step === "already" ||
+      step === "unpaid")
+  )
+    return <SignIn />;
   if (!onSale && (step === "choose" || step === "checking"))
     return <NotOnSale />;
   if (selling && offer.isError)
@@ -274,9 +333,9 @@ function Purchase({
           </>
         )}
         {step === "form" && choice && (
-          <PaymentForm
+          <PaymentArea
+            checkout={checkout}
             choice={choice}
-            email={checkout.email}
             onEnd={onEnd}
             onClose={onClose}
           />
@@ -284,11 +343,16 @@ function Purchase({
         <div role="status">
           {step === "confirming" && <p>お支払いを確認しています…</p>}
           {step === "unconfirmed" && (
-            <p>お支払いは完了しています。反映まで数分かかることがあります</p>
+            <p>お申し込みは完了しています。反映まで数分かかることがあります</p>
           )}
           {step === "unknown" && (
             <p>
               お支払いが完了したか、確認できませんでした。数分待ってから「もう一度確かめる」を押してください。プラスにならないときは、ページを読み込み直すと、もう一度申し込めます。
+            </p>
+          )}
+          {step === "unpaid" && (
+            <p>
+              前の契約のお支払いを確認できていません。「お支払いと解約」で、カードの変更か解約をしてください。
             </p>
           )}
           {step === "done" && <p>プラスになりました。ありがとうございます。</p>}
@@ -299,9 +363,15 @@ function Purchase({
             もう一度確かめる
           </Button>
         )}
-        {(step === "done" || step === "already") && (
+        {step === "unpaid" && <ManageButton />}
+        {step === "done" && (
           <p className="form-hint">
             お支払いの変更と解約は、「設定」→「プラン」からできます。
+          </p>
+        )}
+        {step === "already" && (
+          <p className="form-hint">
+            今のプランは、「設定」→「プラン」で確かめられます。
           </p>
         )}
       </div>
@@ -328,24 +398,17 @@ export default function PlusPage() {
   if (query.data) last.current = query.data;
   const checkout = query.data === null ? last.current : query.data;
   let content: ReactNode;
-  if (unauthorized(query.error))
-    content = (
-      <>
-        <p>プラスを購入するには、ログインしてください。</p>
-        <p>
-          <a href="/">ログインの画面へ</a>
-        </p>
-      </>
-    );
-  else if (checkout)
+  if (checkout)
     content = (
       <Purchase
         key={checkout.userId}
         checkout={checkout}
         onSale={query.data !== null}
+        signedIn={!unauthorized(query.error)}
         reload={async () => (await query.refetch({ throwOnError: true })).data}
       />
     );
+  else if (unauthorized(query.error)) content = <SignIn />;
   else if (query.data === null) content = <NotOnSale />;
   else if (query.isPending) content = <p role="status">読み込み中…</p>;
   else content = <LoadFailure />;

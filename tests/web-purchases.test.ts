@@ -24,10 +24,10 @@ vi.mock("@revenuecat/purchases-js", () => ({
 
 import { ErrorCode, PurchasesError } from "@revenuecat/purchases-js";
 import {
-  buy,
   closePurchases,
   loadOffer,
   OfferMismatchError,
+  openForm,
 } from "../apps/web/src/lib/purchases";
 
 const checkout: PlusCheckout = {
@@ -48,35 +48,46 @@ const offer = (monthly: Package | null, annual: Package | null) =>
   sdk.getOfferings.mockResolvedValue({ current: { monthly, annual } });
 
 // Stands in for the element the SDK draws its form in.
-let content: "" | "form" | "card" = "";
-let changed = () => {};
-const target = {
-  hasChildNodes: () => content !== "",
-  querySelector: (selector: string) =>
-    selector === "iframe" && content === "card" ? {} : null,
-} as unknown as HTMLElement;
-async function draw(next: typeof content) {
-  await Promise.resolve();
-  content = next;
-  changed();
+type Content = "" | "loading" | "card" | "error";
+function element() {
+  let content: Content = "";
+  const target = {
+    hasChildNodes: () => content !== "",
+    querySelector: (selector: string) =>
+      content === (selector === "iframe" ? "card" : "error") ||
+      (selector !== "iframe" && content === "card")
+        ? {}
+        : null,
+  } as unknown as HTMLElement;
+  return {
+    target,
+    async draw(next: Content) {
+      await Promise.resolve();
+      content = next;
+      observers.get(target)?.();
+    },
+  };
 }
+let observers = new Map<unknown, () => void>();
 
 beforeEach(() => {
   vi.resetAllMocks();
+  observers = new Map();
   sdk.configure.mockReturnValue(sdk);
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal(
     "MutationObserver",
     class {
-      constructor(callback: () => void) {
-        changed = callback;
+      constructor(readonly callback: () => void) {}
+      observe(target: unknown) {
+        observers.set(target, this.callback);
       }
-      observe() {}
       disconnect() {}
     },
   );
 });
 afterEach(() => {
+  vi.useRealTimers();
   closePurchases();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -133,16 +144,21 @@ it("closes the SDK before it is set up for another user", async () => {
   expect(sdk.close).toHaveBeenCalledTimes(2);
 });
 
-async function buyMonth() {
-  const month = pkg(480);
-  offer(month, pkg(4800));
-  const choice = (await loadOffer(checkout)).month;
-  return buy(choice, checkout.email, target);
+type Drawn = ReturnType<typeof element>;
+/** Opens a form in which the SDK does what `purchase` says. */
+async function open(purchase: (form: Drawn) => Promise<unknown>) {
+  offer(pkg(480), pkg(4800));
+  const { month } = await loadOffer(checkout);
+  const form = element();
+  sdk.purchase.mockImplementationOnce(() => purchase(form));
+  return { ...form, ...openForm(checkout, month, form.target) };
 }
+const never = () => new Promise(() => {});
+const failed = (code: number) => Promise.reject(new PurchasesError(code));
 
 it("opens the form in Japanese, in the page, with the email", async () => {
-  sdk.purchase.mockResolvedValue({});
-  await expect(buyMonth()).resolves.toBe("done");
+  const { outcome, target } = await open(async () => ({}));
+  await expect(outcome).resolves.toBe("done");
   expect(sdk.purchase).toHaveBeenCalledExactlyOnceWith({
     rcPackage: expect.objectContaining({ product: expect.anything() }),
     htmlTarget: target,
@@ -153,52 +169,117 @@ it("opens the form in Japanese, in the page, with the email", async () => {
   });
 });
 
+it("gives every form an instance of its own", async () => {
+  await (await open(async () => ({}))).outcome;
+  await (await open(async () => ({}))).outcome;
+  // One for each of the two offers and the two forms.
+  expect(sdk.configure).toHaveBeenCalledTimes(4);
+  expect(sdk.close).toHaveBeenCalledTimes(3);
+});
+
 it.each([
   ["cancelled", "UserCancelledError"],
   ["already", "ProductAlreadyPurchasedError"],
 ] as const)(
   "answers %s, though the form is emptied first",
   async (outcome, code) => {
-    sdk.purchase.mockImplementation(async () => {
-      await draw("form");
+    const form = await open(async ({ draw }) => {
+      await draw("loading");
       await draw("");
-      throw new PurchasesError(ErrorCode[code]);
+      return failed(ErrorCode[code]);
     });
-    await expect(buyMonth()).resolves.toBe(outcome);
+    await expect(form.outcome).resolves.toBe(outcome);
   },
 );
 
 it("passes an error on that came before the card could be entered", async () => {
-  const error = new PurchasesError(ErrorCode.NetworkError);
-  sdk.purchase.mockImplementation(async () => {
-    await draw("form");
+  const form = await open(async ({ draw }) => {
+    await draw("loading");
+    await draw("error");
     await draw("");
-    throw error;
+    return failed(ErrorCode.NetworkError);
   });
-  await expect(buyMonth()).rejects.toBe(error);
+  await expect(form.outcome).rejects.toMatchObject({
+    errorCode: ErrorCode.NetworkError,
+  });
+  expect(form.errorShown()).toBe(false);
 });
 
 it("does not know what an error after that means", async () => {
-  sdk.purchase.mockImplementation(async () => {
-    await draw("form");
+  const form = await open(async ({ draw }) => {
     await draw("card");
-    // The SDK's own error page, then nothing.
-    await draw("form");
+    await draw("error");
     await draw("");
-    throw new PurchasesError(ErrorCode.NetworkError);
+    return failed(ErrorCode.NetworkError);
   });
-  await expect(buyMonth()).resolves.toBe("unknown");
+  await expect(form.outcome).resolves.toBe("unknown");
   expect(console.error).toHaveBeenCalledExactlyOnceWith(
     "plus_purchase_unknown",
     ErrorCode.NetworkError,
   );
 });
 
-it("counts as bought when the SDK never answers after the payment", async () => {
-  sdk.purchase.mockImplementation(async () => {
-    await draw("form");
-    await draw("");
-    await new Promise(() => {});
+it("does not wait for the button on the SDK's page for an error", async () => {
+  const form = await open(async ({ draw }) => {
+    await draw("card");
+    await draw("error");
+    return never();
   });
-  await expect(buyMonth()).resolves.toBe("done");
+  await vi.waitFor(() => expect(form.errorShown()).toBe(true));
+  await expect(form.outcome).resolves.toBe("unknown");
+});
+
+it("does not take a card that is drawn again for an error", async () => {
+  vi.useFakeTimers();
+  const form = await open(never);
+  const ended = vi.fn();
+  void form.outcome.then(ended);
+  await form.draw("card");
+  expect(form.errorShown()).toBe(false);
+  await form.draw("loading");
+  await vi.advanceTimersByTimeAsync(500);
+  await form.draw("card");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(ended).not.toHaveBeenCalled();
+});
+
+it("counts as bought when the SDK never answers after the payment", async () => {
+  const form = await open(async ({ draw }) => {
+    await draw("card");
+    await draw("");
+    return never();
+  });
+  await expect(form.outcome).resolves.toBe("done");
+});
+
+it("opens no form while one that was closed is still loading", async () => {
+  const first = await open(async ({ draw }) => {
+    await draw("loading");
+    return never();
+  });
+  await vi.waitFor(() => expect(sdk.purchase).toHaveBeenCalledOnce());
+  first.leave();
+  const second = await open(async () => ({}));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sdk.purchase).toHaveBeenCalledOnce();
+  await first.draw("error");
+  await expect(second.outcome).resolves.toBe("done");
+});
+
+it("does not open a form that was closed before the SDK was ready", async () => {
+  const form = await open(never);
+  form.leave();
+  await expect(form.outcome).resolves.toBe("cancelled");
+  expect(sdk.purchase).not.toHaveBeenCalled();
+});
+
+it("gives up on a new form when an earlier one never loads", async () => {
+  vi.useFakeTimers();
+  await open(never);
+  await vi.advanceTimersByTimeAsync(0);
+  const second = await open(async () => ({}));
+  const refused = expect(second.outcome).rejects.toThrow("still loading");
+  await vi.advanceTimersByTimeAsync(10_000);
+  await refused;
+  expect(sdk.purchase).toHaveBeenCalledOnce();
 });

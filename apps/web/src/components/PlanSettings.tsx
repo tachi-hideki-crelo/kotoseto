@@ -9,10 +9,10 @@ import {
   type Snapshot,
 } from "@taskroom/shared";
 import { buttonVariants } from "@taskroom/ui/components/button";
-import { useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { japanDate, yen } from "../lib/format";
 import { Button } from "./common";
+import ManageButton from "./ManageButton";
 
 const PLAN_NAMES: Record<Plan, string> = { free: "フリー", plus: "プラス" };
 type Limits = (typeof PLAN_LIMITS)[Plan];
@@ -56,48 +56,11 @@ function expiry(status: PlanStatus): string | null {
   if (status.plan === "free") return null;
   if (!status.expiresAt) return "期限なし";
   // Plus goes on for a while when a renewal is late or its payment failed.
-  if (Date.parse(status.expiresAt) <= Date.now())
+  const past = Date.parse(status.expiresAt) <= Date.now();
+  if (past && status.willRenew)
     return "お支払いを確認しています。カードの期限切れなどがないか、お確かめください";
   const date = japanDate(new Date(status.expiresAt));
-  return `${status.willRenew ? "次の更新日" : "期限"}：${date}${status.trial ? "（無料のお試し中）" : ""}`;
-}
-
-function ManageButton() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  // The Back button may show this page again just as it was left.
-  useEffect(() => {
-    const shown = () => setBusy(false);
-    window.addEventListener("pageshow", shown);
-    return () => window.removeEventListener("pageshow", shown);
-  }, []);
-  async function open() {
-    setBusy(true);
-    setError("");
-    try {
-      location.assign((await api.plan.manage()).url);
-    } catch (error) {
-      setError(errorMessage(error));
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <Button
-        variant="outline"
-        className="justify-self-start"
-        disabled={busy}
-        onClick={() => void open()}
-      >
-        お支払いと解約
-      </Button>
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
-    </>
-  );
+  return `${status.willRenew ? "次の更新日" : "期限"}：${date}${status.trial && !past ? "（無料のお試し中）" : ""}`;
 }
 
 /** Where Plus is bought or cancelled, by where it was bought. */
