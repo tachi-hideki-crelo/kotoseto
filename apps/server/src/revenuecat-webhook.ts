@@ -1,4 +1,4 @@
-import { syncBilling } from "@taskroom/api/billing";
+import { closureStatement, syncBilling } from "@taskroom/api/billing";
 import type { Env } from "@taskroom/api/context";
 import {
   billingReady,
@@ -85,11 +85,18 @@ async function syncUsers(
   ids: string[],
   waitUntil: (promise: Promise<unknown>) => void,
 ) {
-  const { results } = await env.DB.prepare(
-    "SELECT id FROM user WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))",
+  const { results: known } = await env.DB.prepare(
+    "SELECT id,deleted_at IS NOT NULL AS deleted FROM user WHERE id IN (SELECT value FROM json_each(?))",
   )
     .bind(JSON.stringify(ids))
-    .all<{ id: string }>();
+    .all<{ id: string; deleted: number }>();
+  // A purchase that went through after the deletion would go on charging. First,
+  // so that a failure below does not lose it.
+  const deleted = known.filter((user) => user.deleted);
+  const now = new Date();
+  if (deleted.length)
+    await env.DB.batch(deleted.map(({ id }) => closureStatement(env, id, now)));
+  const results = known.filter((user) => !user.deleted);
   const synced: PromiseSettledResult<unknown>[] = [];
   for (let i = 0; i < results.length; i += SYNCS_AT_ONCE)
     synced.push(

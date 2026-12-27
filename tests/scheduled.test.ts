@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../packages/api/src/billing", async (original) => ({
   ...(await original<typeof import("../packages/api/src/billing")>()),
   resyncBilling: vi.fn(async () => 0),
+  closeDueBilling: vi.fn(async () => 0),
 }));
 vi.mock("../apps/server/src/jobs", () => ({
   dailyMaintenance: vi.fn(async () => {}),
@@ -32,7 +33,7 @@ import {
 } from "../apps/server/src/jobs";
 import { dispatchPush } from "../apps/server/src/push";
 import { generateRecurringTasks } from "../apps/server/src/recurring";
-import { resyncBilling } from "../packages/api/src/billing";
+import { closeDueBilling, resyncBilling } from "../packages/api/src/billing";
 
 const env = {} as Env;
 async function run(
@@ -196,13 +197,14 @@ it("runs recurring task generation separately without consuming the reminder/pus
     expect.any(Function),
     new Date(time),
   );
+  expect(closeDueBilling).toHaveBeenCalledExactlyOnceWith(env, new Date(time));
   expect(reminders).not.toHaveBeenCalled();
   expect(dispatchPush).not.toHaveBeenCalled();
   expect(dailyMaintenance).not.toHaveBeenCalled();
   expect(weeklyBackup).not.toHaveBeenCalled();
 });
 
-it.each(["recurring", "files", "billing"])(
+it.each(["recurring", "files", "billing", "closures"])(
   "keeps the other job running when %s fails and redacts its error",
   async (job) => {
     const logs = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -211,7 +213,9 @@ it.each(["recurring", "files", "billing"])(
       vi.mocked(generateRecurringTasks).mockRejectedValueOnce(failure);
     else if (job === "files")
       vi.mocked(cleanupDeletedFiles).mockRejectedValueOnce(failure);
-    else vi.mocked(resyncBilling).mockRejectedValueOnce(failure);
+    else if (job === "billing")
+      vi.mocked(resyncBilling).mockRejectedValueOnce(failure);
+    else vi.mocked(closeDueBilling).mockRejectedValueOnce(failure);
     try {
       await expect(run("*/5 * * * *")).rejects.toThrow(
         "RecurringOrFileCleanupFailed",
@@ -219,6 +223,7 @@ it.each(["recurring", "files", "billing"])(
       expect(generateRecurringTasks).toHaveBeenCalledOnce();
       expect(cleanupDeletedFiles).toHaveBeenCalledOnce();
       expect(resyncBilling).toHaveBeenCalledOnce();
+      expect(closeDueBilling).toHaveBeenCalledOnce();
       expect(logs).toHaveBeenCalledWith(
         JSON.stringify({
           event: "scheduled_job_failed",

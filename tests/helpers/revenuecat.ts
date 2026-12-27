@@ -47,6 +47,7 @@ export function fakeRevenueCat() {
   const calls: Request[] = [];
   const strays: string[] = [];
   let failure: Failure | null = null;
+  let failing = /./;
   let held: Promise<void> | null = null;
 
   // The code under test may swallow the error, so restore() repeats it.
@@ -56,11 +57,35 @@ export function fakeRevenueCat() {
     return new Error(`Unexpected request in a RevenueCat test: ${what}`);
   };
   const answer = (request: Request): Response => {
-    if (typeof failure === "number")
-      return Response.json({ message: "failed" }, { status: failure });
-    if (failure && typeof failure === "object")
-      return Response.json(failure.body);
     const url = new URL(request.url);
+    if (failing.test(`${request.method} ${url.pathname}`)) {
+      if (typeof failure === "number")
+        return Response.json({ message: "failed" }, { status: failure });
+      if (failure && typeof failure === "object")
+        return Response.json(failure.body);
+    }
+    const [, cancelled] =
+      url.pathname.match(
+        /^\/v2\/projects\/[^/]+\/subscriptions\/([^/]+)\/actions\/cancel$/,
+      ) ?? [];
+    if (cancelled && request.method === "POST") {
+      const item = [...customers.values()]
+        .flat()
+        .find(({ id }) => id === decodeURIComponent(cancelled));
+      // Its answer to a second cancel is not documented: here it refuses.
+      if (item?.auto_renewal_status === "will_not_renew")
+        return Response.json({ type: "conflict" }, { status: 409 });
+      if (!item)
+        return Response.json({ type: "resource_missing" }, { status: 404 });
+      item.auto_renewal_status = "will_not_renew";
+      return Response.json(item);
+    }
+    const [, removed] =
+      url.pathname.match(/^\/v2\/projects\/[^/]+\/customers\/([^/]+)$/) ?? [];
+    if (removed && request.method === "DELETE")
+      return customers.delete(decodeURIComponent(removed))
+        ? Response.json({ object: "customer", deleted_at: Date.now() })
+        : Response.json({ type: "resource_missing" }, { status: 404 });
     const [, subscription] =
       url.pathname.match(
         /^\/v2\/projects\/[^/]+\/subscriptions\/([^/]+)\/authenticated_management_url$/,
@@ -124,9 +149,13 @@ export function fakeRevenueCat() {
       if (subscriptions) customers.set(userId, subscriptions);
       else customers.delete(userId);
     },
-    /** Every request fails this way until fail(null). */
-    fail(how: Failure | null) {
+    /**
+     * Every request fails this way until fail(null). `only` picks some of them,
+     * by "METHOD /path"; a timeout is always for all.
+     */
+    fail(how: Failure | null, only = /./) {
       failure = how;
+      failing = only;
     },
     /** Holds back the next answer until the returned function is called. */
     hold(): () => void {

@@ -10,6 +10,8 @@ import {
 } from "./plan";
 import {
   billingReady,
+  cancelSubscription,
+  deleteCustomer,
   listSubscriptions,
   managementUrl,
   RevenueCatError,
@@ -24,14 +26,21 @@ const STORES = new Map([
   ["play_store", "play_store"],
 ]);
 const RENEWING = ["will_renew", "will_change_product", "has_already_renewed"];
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const RECHECK_LIMIT = 10;
 const RECHECK_LIMIT_OTHERS = 2;
 // Apple goes on trying to collect a failed payment for this long.
 const RECHECK_ENDED_DAYS = 60;
-// RevenueCat allows 480 requests a minute to all of us together.
-const REQUESTS_PER_MINUTE = 10;
+// RevenueCat allows 480 requests a minute to all of us together. What people do
+// gets half, so that two windows of a minute that meet still fit, and the
+// webhook, the rechecks and the closing of deleted accounts are not refused.
+const USES_PER_MINUTE = 10;
+const REQUESTS_PER_MINUTE_ALL = 240;
+const CLOSING_LIMIT = 10;
+export const CLOSING_RETRY_MS = 5 * MINUTE_MS;
+const CLOSING_STUCK_ATTEMPTS = 10;
 
 function lastToEnd(subscriptions: RevenueCatSubscription[]) {
   const end = (s: RevenueCatSubscription) =>
@@ -53,6 +62,9 @@ const soldOnWeb = (s: RevenueCatSubscription) => s.store === "rc_billing";
 // the access suspended: not Plus, yet it can still charge and start again.
 const retryingPayment = (s: RevenueCatSubscription) =>
   soldOnWeb(s) && s.plus && s.status === "in_billing_retry";
+
+const reasonOf = (error: unknown) =>
+  error instanceof RevenueCatError ? error.reason : "unexpected";
 
 /**
  * Reads the user's subscriptions from RevenueCat again and writes the result.
@@ -179,15 +191,25 @@ async function askRevenueCat<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
-// One count for everything a user can do that asks RevenueCat.
-async function countRevenueCatUse(ctx: Context) {
-  const window = Math.floor(Date.now() / 60_000);
+async function countRequests(ctx: Context, key: string, requests: number) {
+  const window = Math.floor(Date.now() / MINUTE_MS);
   const counted = await ctx.env.DB.prepare(
-    "INSERT INTO request_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count",
+    "INSERT INTO request_limits(key,count,expires_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET count=count+?2 RETURNING count",
   )
-    .bind(`billing:${ctx.user.id}:${window}`, Date.now() + 120_000)
+    .bind(`${key}:${window}`, requests, Date.now() + 2 * MINUTE_MS)
     .first<{ count: number }>();
-  if (counted && counted.count > REQUESTS_PER_MINUTE)
+  return counted?.count ?? 0;
+}
+
+// One count for everything a user can do that asks RevenueCat, and one of the
+// requests of all users. The user's own goes first: someone over it must not
+// use up what the others share.
+async function countRevenueCatUse(ctx: Context, requests: number) {
+  if (
+    (await countRequests(ctx, `billing:${ctx.user.id}`, 1)) > USES_PER_MINUTE ||
+    (await countRequests(ctx, "billing-all", requests)) >
+      REQUESTS_PER_MINUTE_ALL
+  )
     throw new ORPCError("TOO_MANY_REQUESTS", {
       message:
         "購入の状態の確認が続いています。1分ほど待って再試行してください。",
@@ -200,7 +222,7 @@ export async function refreshPlan(
 ): Promise<{ plan: Plan; unpaid: boolean }> {
   if (!billingReady(ctx.env))
     return { plan: await readPlan(ctx.env, ctx.user.id), unpaid: false };
-  await countRevenueCatUse(ctx);
+  await countRevenueCatUse(ctx, 1);
   const { plus, unpaid } = await askRevenueCat(() =>
     syncBilling(ctx.env, ctx.user.id, ctx.waitUntil),
   );
@@ -217,7 +239,7 @@ export async function manageSubscription(
         "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
     });
   if (!billingReady(ctx.env)) throw notFound();
-  await countRevenueCatUse(ctx);
+  await countRevenueCatUse(ctx, 2);
   const url = await askRevenueCat(async () => {
     const subscriptions = await listSubscriptions(ctx.env, ctx.user.id);
     const bought = (subscriptions ?? []).filter(soldOnWeb);
@@ -272,9 +294,7 @@ export async function resyncBilling(
   );
   const reasons = synced
     .filter((result) => result.status === "rejected")
-    .map(({ reason }) =>
-      reason instanceof RevenueCatError ? reason.reason : "unexpected",
-    );
+    .map(({ reason }) => reasonOf(reason));
   if (reasons.length) {
     // The reasons only: the rest could hold a user id or a response.
     console.error(
@@ -286,5 +306,118 @@ export async function resyncBilling(
     );
     throw new Error("BillingResyncFailed");
   }
+  return results.length;
+}
+
+/**
+ * Puts a deleted account on the list closeBilling works through, or back at its
+ * start: a purchase that went through after the deletion needs a new closing.
+ * Only with billingReady: the table may not exist before.
+ */
+export function closureStatement(
+  env: Env,
+  userId: string,
+  now: Date,
+  delayMs = 0,
+): D1PreparedStatement {
+  return env.DB.prepare(
+    "INSERT INTO billing_closures(user_id,created_at,attempts,next_attempt_at) VALUES(?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET created_at=excluded.created_at,attempts=0,next_attempt_at=excluded.next_attempt_at",
+  ).bind(
+    userId,
+    now.toISOString(),
+    new Date(now.getTime() + delayMs).toISOString(),
+  );
+}
+
+// Only what we sold can be cancelled by us, and what is cancelled already is
+// left alone, so a retry goes on where the last try stopped.
+const renewsOnWeb = (s: RevenueCatSubscription) =>
+  soldOnWeb(s) && s.status !== "expired" && s.autoRenewal !== "will_not_renew";
+
+async function stopWebBilling(env: Env, userId: string) {
+  const subscriptions = await listSubscriptions(env, userId, "all");
+  if (!subscriptions) return;
+  const cancelled = await Promise.allSettled(
+    subscriptions
+      .filter(renewsOnWeb)
+      .map(({ id }) => cancelSubscription(env, id)),
+  );
+  const failed = cancelled.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+  // Lets the person's next account restore a purchase from an app store.
+  await deleteCustomer(env, userId);
+}
+
+/**
+ * Stops what a deleted account still pays for on the Web, if it is on the list.
+ * A failure of RevenueCat is not thrown: the list says when to try again.
+ */
+export async function closeBilling(
+  env: Env,
+  userId: string,
+  now = new Date(),
+): Promise<void> {
+  if (!billingReady(env)) return;
+  const row = await env.DB.prepare(
+    "SELECT created_at AS createdAt,attempts FROM billing_closures WHERE user_id=?",
+  )
+    .bind(userId)
+    .first<{ createdAt: string; attempts: number }>();
+  if (!row) return;
+  // A webhook may put the person back on the list meanwhile. That row has
+  // another created_at, and has to stay as it is.
+  const schedule = (attempts: number, next: number) =>
+    env.DB.prepare(
+      "UPDATE billing_closures SET attempts=?,next_attempt_at=? WHERE user_id=? AND created_at=?",
+    ).bind(attempts, new Date(next).toISOString(), userId, row.createdAt);
+  try {
+    await stopWebBilling(env, userId);
+  } catch (error) {
+    const attempts = row.attempts + 1;
+    console.warn(
+      JSON.stringify({
+        event: "billing_closure_failed",
+        reason: reasonOf(error),
+      }),
+    );
+    if (attempts >= CLOSING_STUCK_ATTEMPTS)
+      console.error(
+        JSON.stringify({ event: "billing_closure_stuck", attempts }),
+      );
+    const wait = Math.min(CLOSING_RETRY_MS * 2 ** row.attempts, DAY_MS);
+    await schedule(attempts, now.getTime() + wait).run();
+    return;
+  }
+  // A purchase under way during the deletion can go through after this, and its
+  // webhook can get lost, so everyone is looked at again a day later.
+  const again = Date.parse(row.createdAt) + DAY_MS;
+  await (now.getTime() < again
+    ? schedule(0, again)
+    : env.DB.prepare(
+        "DELETE FROM billing_closures WHERE user_id=? AND created_at=?",
+      ).bind(userId, row.createdAt)
+  ).run();
+}
+
+/**
+ * Closes the billing of the deleted accounts whose time has come, the longest
+ * waiting first. Returns how many were tried, and throws once all of them have
+ * been when the list itself could not be read or written for any.
+ */
+export async function closeDueBilling(
+  env: Env,
+  now = new Date(),
+): Promise<number> {
+  if (!billingReady(env)) return 0;
+  const { results } = await env.DB.prepare(
+    "SELECT user_id AS id FROM billing_closures WHERE next_attempt_at<=? ORDER BY next_attempt_at LIMIT ?",
+  )
+    .bind(now.toISOString(), CLOSING_LIMIT)
+    .all<{ id: string }>();
+  const closed = await Promise.allSettled(
+    results.map(({ id }) => closeBilling(env, id, now)),
+  );
+  if (closed.some((result) => result.status === "rejected"))
+    throw new Error("BillingClosureFailed");
   return results.length;
 }

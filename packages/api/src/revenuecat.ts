@@ -61,7 +61,11 @@ export function revenueCatEnvironment(env: BillingEnv) {
   return env.REVENUECAT_ENVIRONMENT === "sandbox" ? "sandbox" : "production";
 }
 
-async function request(env: BillingEnv, path: string) {
+async function request(
+  env: BillingEnv,
+  path: string,
+  method: "GET" | "POST" | "DELETE" = "GET",
+) {
   // Without the project id the answer would be 404, as for an unknown user.
   if (!env.REVENUECAT_PROJECT_ID || !env.REVENUECAT_SECRET_KEY)
     throw new RevenueCatError("unauthorized");
@@ -69,6 +73,7 @@ async function request(env: BillingEnv, path: string) {
     const response = await fetch(
       `https://api.revenuecat.com/v2/projects/${encodeURIComponent(env.REVENUECAT_PROJECT_ID)}${path}`,
       {
+        method,
         headers: { Authorization: `Bearer ${env.REVENUECAT_SECRET_KEY}` },
         redirect: "manual",
         signal: AbortSignal.timeout(10_000),
@@ -165,4 +170,34 @@ export async function managementUrl(
   );
   if (status !== 200) throw failure(status);
   return parse(managementSchema, body).management_url;
+}
+
+/**
+ * Stops the renewal of a Web subscription; the paid period runs to its end.
+ * What RevenueCat answers for one already cancelled is not documented, so that
+ * is a failure here: the next listSubscriptions shows that it is cancelled.
+ */
+export async function cancelSubscription(
+  env: BillingEnv,
+  subscriptionId: string,
+): Promise<void> {
+  const { status } = await request(
+    env,
+    `/subscriptions/${encodeURIComponent(subscriptionId)}/actions/cancel`,
+    "POST",
+  );
+  if (status < 200 || status > 299) throw failure(status);
+}
+
+/** Removes the customer; one RevenueCat does not know is already removed. */
+export async function deleteCustomer(
+  env: BillingEnv,
+  userId: string,
+): Promise<void> {
+  const { status } = await request(
+    env,
+    `/customers/${encodeURIComponent(userId)}`,
+    "DELETE",
+  );
+  if (status !== 404 && (status < 200 || status > 299)) throw failure(status);
 }

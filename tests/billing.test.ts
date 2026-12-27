@@ -1095,6 +1095,77 @@ describe("購入のページの API", () => {
     }
   });
 
+  // What everybody together has used of this minute, once anyone has asked.
+  const others = "WHERE key NOT LIKE 'billing:%'";
+  const sharedCount = async () =>
+    (
+      await db
+        .prepare(`SELECT count FROM request_limits ${others}`)
+        .first<{ count: number }>()
+    )?.count;
+  const useShared = async (count: number) => {
+    await refreshPlan(context("first"));
+    await db
+      .prepare(`UPDATE request_limits SET count=? ${others}`)
+      .bind(count)
+      .run();
+    revenueCat.calls.length = 0;
+  };
+
+  it("別々の人が同時に呼んでも、全員で 1 分に 240 回まで", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      await useShared(235);
+      const results = await Promise.allSettled(
+        Array.from({ length: 12 }, (_, i) => refreshPlan(context(`user-${i}`))),
+      );
+      const refused = results.filter((r) => r.status === "rejected");
+      expect(refused.map(({ reason }) => reason)).toEqual(
+        Array(7).fill(
+          messageOf(
+            "TOO_MANY_REQUESTS",
+            "購入の状態の確認が続いています。1分ほど待って再試行してください。",
+          ),
+        ),
+      );
+      expect(revenueCat.calls).toHaveLength(5);
+      vi.setSystemTime(Date.now() + 60_000);
+      await refreshPlan(context("user-0"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("全員の回数では、manage を 2 回と数える", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      revenueCat.set(USER, [rcSubscription()]);
+      await useShared(237);
+      await manageSubscription(context(USER));
+      expect(await sharedCount()).toBe(239);
+      await expect(manageSubscription(context(USER))).rejects.toEqual(
+        messageOf("TOO_MANY_REQUESTS"),
+      );
+      expect(revenueCat.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("自分の上限を超えた人は、全員の回数を使わない", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      for (let i = 0; i < 10; i++) await refreshPlan(context(USER));
+      expect(await sharedCount()).toBe(10);
+      await expect(refreshPlan(context(USER))).rejects.toEqual(
+        messageOf("TOO_MANY_REQUESTS"),
+      );
+      expect(await sharedCount()).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["refresh", refreshPlan],
     ["manage", manageSubscription],

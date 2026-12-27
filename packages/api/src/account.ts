@@ -15,12 +15,14 @@ import {
 } from "@taskroom/shared";
 import { symmetricDecrypt } from "better-auth/crypto";
 import type { z } from "zod";
+import { CLOSING_RETRY_MS, closeBilling, closureStatement } from "./billing";
 import type { Context, Env } from "./context";
 import {
   departureStatements,
   projectDeletionStatements,
   transferStatements,
 } from "./projects";
+import { billingReady } from "./revenuecat";
 import {
   atomic,
   notify,
@@ -522,6 +524,11 @@ export async function deleteAccount(
       ctx.user.id,
     ),
     ...personalDataStatements(ctx, input.operationId, now),
+    // For everyone, as a purchase just made may have no row yet. Due after the
+    // try below has ended, so that the Cron does not run beside it.
+    ...(billingReady(ctx.env)
+      ? [closureStatement(ctx.env, ctx.user.id, now, CLOSING_RETRY_MS)]
+      : []),
   ];
   let result: { deleted: true } | undefined;
   let tokens: string[] = [];
@@ -564,6 +571,18 @@ export async function deleteAccount(
       throw error;
     }
   }
+  // Not awaited: the person need not wait for RevenueCat, and the Cron goes on
+  // with whatever is left.
+  ctx.waitUntil(
+    closeBilling(ctx.env, ctx.user.id).catch(() => {
+      console.warn(
+        JSON.stringify({
+          event: "billing_closure_failed",
+          reason: "unexpected",
+        }),
+      );
+    }),
+  );
   // Only after the deletion committed, so a failed batch leaves Google and Apple
   // access in place together with the account. Awaited so the result is deterministic.
   await revokeProviderTokens(ctx.env, { google: tokens, apple: appleAccounts });
