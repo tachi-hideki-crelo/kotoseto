@@ -235,6 +235,7 @@ export type BillingStore = "web" | "app_store" | "play_store";
 export const TRIAL_DAYS = 14;
 // PlanStatus に足す
 store: BillingStore | null; // 手で付けたプラスとフリーは null
+manageOnWeb: boolean; // Web の契約が、フリーでもまだ請求しうる（支払いのやり直し）。「お支払いと解約」を出す
 canBuy: boolean; // plan.checkout が null でなく、今がフリー
 export type PlusCheckout = { userId: string; email: string; key: string; plan: Plan };
 ```

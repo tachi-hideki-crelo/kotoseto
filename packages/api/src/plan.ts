@@ -58,6 +58,9 @@ export function givesPlusSql(now?: Date): string {
       : `strftime('%Y-%m-%dT%H:%M:%fZ','now','-${days} days')`;
   return `sub.active=1 AND (sub.expires_at IS NULL OR sub.expires_at>CASE sub.source WHEN 'revenuecat' THEN ${daysAgo(RENEWAL_SLACK_DAYS)} ELSE ${daysAgo(0)} END)`;
 }
+// A failed renewal on the Web is retried for up to 30 days, the last ones
+// without Plus. The rest is margin: a button too many only finds no contract.
+const WEB_RETRY_DAYS = 60;
 // RevenueCat's Web purchases are saved as 'stripe'.
 const BILLING_STORES = new Map<string | null, BillingStore>([
   ["stripe", "web"],
@@ -168,7 +171,8 @@ export async function planStatus(
       `SELECT (SELECT COUNT(*) FROM projects WHERE host_id=?1) AS projects,
         (SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.host_id=?1) AS recurring,
         ${views("page_layouts")} AS webViews,
-        ${views("mobile_page_layouts")} AS mobileViews`,
+        ${views("mobile_page_layouts")} AS mobileViews,
+        EXISTS(SELECT 1 FROM subscriptions WHERE user_id=?1 AND source='revenuecat' AND store='stripe' AND (active=1 OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-${WEB_RETRY_DAYS} days'))) AS manageOnWeb`,
     )
       .bind(ctx.user.id)
       .first<{
@@ -176,6 +180,7 @@ export async function planStatus(
         recurring: number;
         webViews: number | null;
         mobileViews: number | null;
+        manageOnWeb: number;
       }>(),
     readStorage(ctx),
   ]);
@@ -188,6 +193,7 @@ export async function planStatus(
     trial: plus?.trial === 1,
     willRenew: plus?.willRenew === 1,
     store: BILLING_STORES.get(bought?.store ?? null) ?? null,
+    manageOnWeb: counts?.manageOnWeb === 1,
     canBuy: !plus && webCheckoutKey(ctx.env) !== null,
     usage: {
       projects: counts?.projects ?? 0,
