@@ -17,9 +17,9 @@ import {
 } from "./revenuecat";
 import { publish } from "./services";
 
+// "stripe" is a contract we do not sell and could not open: none of these.
 const STORES = new Map([
   ["rc_billing", "stripe"],
-  ["stripe", "stripe"],
   ["app_store", "app_store"],
   ["play_store", "play_store"],
 ]);
@@ -46,7 +46,7 @@ function lastToEnd(subscriptions: RevenueCatSubscription[]) {
 const longestPlus = (subscriptions: RevenueCatSubscription[]) =>
   lastToEnd(subscriptions.filter((s) => s.givesAccess && s.plus));
 
-// "stripe" is saved as a Web purchase too, but we sell by Web Billing only.
+// Saved as "stripe".
 const soldOnWeb = (s: RevenueCatSubscription) => s.store === "rc_billing";
 
 // A renewal that failed on the Web is retried for longer than our grace, with
@@ -94,6 +94,11 @@ export async function syncBilling(
     return { plus: (await readPlan(env, userId)) === "plus", unpaid: false };
   }
   const current = longestPlus(subscriptions);
+  // Beside a contract of an app store, the one on the Web is the one to keep
+  // in the row: only we can show the way to cancel it.
+  const onWeb = subscriptions.some(
+    (s) => (soldOnWeb(s) && s.givesAccess && s.plus) || retryingPayment(s),
+  );
   const statements = current
     ? [
         env.DB.prepare(
@@ -106,7 +111,7 @@ export async function syncBilling(
             ? null
             : new Date(current.endsAt).toISOString(),
           current.status === "trialing" ? 1 : 0,
-          STORES.get(current.store) ?? null,
+          STORES.get(onWeb ? "rc_billing" : current.store) ?? null,
           RENEWING.includes(current.autoRenewal) ? 1 : 0,
           asked,
           userId,
