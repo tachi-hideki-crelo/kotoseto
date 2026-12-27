@@ -45,8 +45,7 @@ type Ending = Exclude<PurchaseOutcome, "cancelled">;
 const NotOnSale = () => (
   <>
     <p>今は購入できません</p>
-    {/* While a failed renewal is tried again the plan is free, and the plan
-        screen has no way to the contract. */}
+    {/* Someone whose renewal failed may come here to put it right. */}
     <ManageButton />
   </>
 );

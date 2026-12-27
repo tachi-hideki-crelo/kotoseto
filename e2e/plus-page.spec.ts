@@ -985,7 +985,12 @@ test("the plan screen leads to the purchase page", async ({ page }) => {
 
 test("Plus bought on the Web is managed in the same tab", async ({ page }) => {
   await page.setViewportSize(PHONE);
-  await mockStatus(page, () => ({ plan: "plus", canBuy: false, store: "web" }));
+  await mockStatus(page, () => ({
+    plan: "plus",
+    canBuy: false,
+    store: "web",
+    manageOnWeb: true,
+  }));
   let fail = true;
   await page.route("**/api/rpc/plan/manage", (route) =>
     fail
@@ -1024,6 +1029,47 @@ test("Plus bought on the Web is managed in the same tab", async ({ page }) => {
   await manage.click();
   await expect(page).toHaveURL("https://manage.example/contract");
   expect(page.context().pages()).toHaveLength(1);
+});
+
+for (const [name, status, buy, manage] of [
+  ["Free with a failed renewal", { canBuy: true, manageOnWeb: true }, 1, 1],
+  ["the same while not on sale", { canBuy: false, manageOnWeb: true }, 0, 1],
+  ["Free without a contract", { canBuy: true, manageOnWeb: false }, 1, 0],
+  ["nothing to buy or manage", { canBuy: false, manageOnWeb: false }, 0, 0],
+  [
+    "Plus added by hand beside a contract",
+    { plan: "plus", canBuy: false, store: null, manageOnWeb: true },
+    0,
+    1,
+  ],
+] as const)
+  test(`the plan screen offers what applies: ${name}`, async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await mockStatus(page, () => status);
+    const dialog = await openPlan(page);
+    await expect(
+      dialog.getByRole("link", { name: "プラスにする", exact: true }),
+    ).toHaveCount(buy);
+    await expect(
+      dialog.getByRole("button", { name: "お支払いと解約", exact: true }),
+    ).toHaveCount(manage);
+    if (buy && manage) await shotBothWidths(page, "plan-free-manage");
+  });
+
+test("a store's hint may stand beside the contract on the Web", async ({
+  page,
+}) => {
+  await mockStatus(page, () => ({
+    plan: "plus",
+    canBuy: false,
+    store: "app_store",
+    manageOnWeb: true,
+  }));
+  const dialog = await openPlan(page);
+  await expect(dialog.getByText(/^App Store で購入しています/)).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "お支払いと解約", exact: true }),
+  ).toBeVisible();
 });
 
 for (const [store, name] of [

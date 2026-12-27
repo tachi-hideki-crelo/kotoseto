@@ -33,7 +33,7 @@ export default function ManageButton() {
         お支払いと解約
       </Button>
       {error && (
-        <p className="form-error" role="alert">
+        <p className="form-error basis-full" role="alert">
           {error}
         </p>
       )}

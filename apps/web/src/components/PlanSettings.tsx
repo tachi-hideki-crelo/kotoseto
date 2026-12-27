@@ -63,26 +63,32 @@ function expiry(status: PlanStatus): string | null {
   return `${status.willRenew ? "次の更新日" : "期限"}：${date}${status.trial && !past ? "（無料のお試し中）" : ""}`;
 }
 
-/** Where Plus is bought or cancelled, by where it was bought. */
+const STORE_NAMES = { app_store: "App Store", play_store: "Google Play" };
+
+/** Where Plus is bought or cancelled. More than one of these may apply. */
 function PlanActions({ status }: { status: PlanStatus }) {
-  if (status.canBuy)
-    return (
-      <a
-        className={buttonVariants({
-          className: "primary-button justify-self-start",
-        })}
-        href="/plus"
-      >
-        プラスにする
-      </a>
-    );
-  if (!status.store) return null;
-  if (status.store === "web") return <ManageButton />;
-  const store = status.store === "app_store" ? "App Store" : "Google Play";
+  const { canBuy, manageOnWeb, store } = status;
   return (
-    <p className="form-hint">
-      {`${store} で購入しています。解約は、ストアの設定から行ってください`}
-    </p>
+    <>
+      {(canBuy || manageOnWeb) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {canBuy && (
+            <a
+              className={buttonVariants({ className: "primary-button" })}
+              href="/plus"
+            >
+              プラスにする
+            </a>
+          )}
+          {manageOnWeb && <ManageButton />}
+        </div>
+      )}
+      {store && store !== "web" && (
+        <p className="form-hint">
+          {`${STORE_NAMES[store]} で購入しています。解約は、ストアの設定から行ってください`}
+        </p>
+      )}
+    </>
   );
 }
 

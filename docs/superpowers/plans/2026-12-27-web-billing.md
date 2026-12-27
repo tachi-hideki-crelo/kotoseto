@@ -318,8 +318,8 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 
 プランの画面（`PlanSettings.tsx`）:
 - `canBuy` → 「プラスにする」（`/plus` へのリンク）
-- `store === "web"` → 「お支払いと解約」（`plan.manage` の URL を同じタブで開く）
-- `app_store`／`play_store` → 「App Store（Google Play）で購入しています。解約は、ストアの設定から行ってください」
+- `manageOnWeb` → 「お支払いと解約」（`plan.manage` の URL を同じタブで開く）。フリーでも出し、`canBuy` なら「プラスにする」と並べる。ストアの案内とも、両方当てはまれば並ぶ
+- `store` が `app_store`／`play_store` → 「App Store（Google Play）で購入しています。解約は、ストアの設定から行ってください」
 - `expiresAt` が過去なのにプラスで、`willRenew` → 期限の代わりに「お支払いを確認しています。カードの期限切れなどがないか、お確かめください」。`willRenew` でなければ「期限：…」のまま
 - `apps/web/src/lib/workspace.ts` の `refresh()` で `plan-status` も読み直す（プラスのまま更新・解約したとき、開いている画面の期限と自動更新の表示が古いまま残るため）。E2E で確かめる
 
