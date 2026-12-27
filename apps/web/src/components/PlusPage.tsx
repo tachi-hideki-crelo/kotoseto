@@ -264,8 +264,12 @@ function Purchase({
     setStep("checking");
     try {
       const { plan, unpaid } = await api.plan.refresh();
-      // The session may belong to another person by now, while the SDK would
-      // still buy for this one.
+      // The trial may have been used on another device since the page was
+      // opened, and the terms above the button are what the person agreed to.
+      const latest = await offer.refetch();
+      // Last, as nothing stops a form that is open: the sale may have ended, or
+      // the session may be over or belong to another person by now, while the
+      // SDK would still buy for this one.
       const current = await reload();
       // A form closed before this may have ended in a purchase meanwhile.
       if (ended.current) return;
@@ -273,10 +277,6 @@ function Purchase({
         return setStep("already");
       if (unpaid) return setStep("unpaid");
       if (current?.userId !== checkout.userId) return setStep("choose");
-      // The trial may have been used on another device since the page was
-      // opened, and the terms above the button are what the person agreed to.
-      const latest = await offer.refetch();
-      if (ended.current) return;
       const changed =
         latest.data?.[period].trial !== offer.data?.[period].trial;
       if (changed && latest.isSuccess)

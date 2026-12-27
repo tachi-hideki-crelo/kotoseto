@@ -561,6 +561,42 @@ test("a trial that was used meanwhile is not promised any more", async ({
   await expect(page.locator(".plus-checkout")).toBeVisible();
 });
 
+for (const [name, answer, shown] of [
+  ["session", unauthorized, SIGN_IN],
+  ["sale", rpc(null), "今は購入できません"],
+] as const)
+  test(`the form does not open once the ${name} has ended`, async ({
+    page,
+  }) => {
+    const calls = await mockRevenueCat(page);
+    await mockRefresh(page, ["free"]);
+    await page.goto("/plus");
+    await expect(buyButton(page)).toBeVisible();
+    const products = gate();
+    let asked = false;
+    await page.route(
+      "https://api.revenuecat.com/**/products*",
+      async (route) => {
+        asked = true;
+        await products.passed;
+        await route.fallback();
+      },
+    );
+    await buyButton(page).click();
+    await expect.poll(() => asked).toBe(true);
+    // It ends at the last moment, and coming back to the page finds it out.
+    await page.route("**/api/rpc/plan/checkout", (route) =>
+      route.fulfill(answer),
+    );
+    await comeBack(page);
+    await page.waitForTimeout(500);
+    products.open();
+    await expect(page.getByText(shown, { exact: true })).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(page.locator(".plus-checkout")).toHaveCount(0);
+    expect(formOpened(calls)).toBe(false);
+  });
+
 test("a failed check does not open the form, and can be tried again", async ({
   page,
 }) => {
