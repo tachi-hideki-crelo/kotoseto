@@ -334,7 +334,7 @@ export function closureStatement(
 const renewsOnWeb = (s: RevenueCatSubscription) =>
   soldOnWeb(s) && s.status !== "expired" && s.autoRenewal !== "will_not_renew";
 
-async function stopWebBilling(env: Env, userId: string) {
+async function stopWebBilling(env: Env, userId: string, last: boolean) {
   const subscriptions = await listSubscriptions(env, userId, "all");
   if (!subscriptions) return;
   const cancelled = await Promise.allSettled(
@@ -344,8 +344,10 @@ async function stopWebBilling(env: Env, userId: string) {
   );
   const failed = cancelled.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;
-  // Lets the person's next account restore a purchase from an app store.
-  await deleteCustomer(env, userId);
+  // Lets the person's next account restore a purchase from an app store. Not
+  // before the last look: without the customer, a purchase that goes through
+  // late could not be found any more, and would charge for good.
+  if (last) await deleteCustomer(env, userId);
 }
 
 /**
@@ -370,8 +372,13 @@ export async function closeBilling(
     env.DB.prepare(
       "UPDATE billing_closures SET attempts=?,next_attempt_at=? WHERE user_id=? AND created_at=?",
     ).bind(attempts, new Date(next).toISOString(), userId, row.createdAt);
+  // A purchase under way during the deletion can go through after the first
+  // closing, and its webhook can get lost, so everyone is looked at again a day
+  // later. Only that ends it.
+  const lastLook = Date.parse(row.createdAt) + DAY_MS;
+  const last = now.getTime() >= lastLook;
   try {
-    await stopWebBilling(env, userId);
+    await stopWebBilling(env, userId, last);
   } catch (error) {
     const attempts = row.attempts + 1;
     console.warn(
@@ -388,14 +395,11 @@ export async function closeBilling(
     await schedule(attempts, now.getTime() + wait).run();
     return;
   }
-  // A purchase under way during the deletion can go through after this, and its
-  // webhook can get lost, so everyone is looked at again a day later.
-  const again = Date.parse(row.createdAt) + DAY_MS;
-  await (now.getTime() < again
-    ? schedule(0, again)
-    : env.DB.prepare(
+  await (last
+    ? env.DB.prepare(
         "DELETE FROM billing_closures WHERE user_id=? AND created_at=?",
       ).bind(userId, row.createdAt)
+    : schedule(0, lastLook)
   ).run();
 }
 

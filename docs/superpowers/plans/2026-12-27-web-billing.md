@@ -358,15 +358,15 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 
 決めたこと:
 - `billingReady` なら、退会のバッチに `closureStatement` を**いつも**入れる（買った直後で、まだ行が無い人も拾うため）。
-- `closeBilling`: `listSubscriptions(env, userId, "all")` → `store === "rc_billing"` で、`status` が `expired` でなく、`autoRenewal` が `will_not_renew` でないものをすべて解約 → 利用者を消す → 表から消す。`null`（いない）なら、そのまま表から消す。
+- `closeBilling`: `listSubscriptions(env, userId, "all")` → `store === "rc_billing"` で、`status` が `expired` でなく、`autoRenewal` が `will_not_renew` でないものをすべて解約。`created_at` から 1 日たつ前なら、ここまでで行を残し、次を `created_at` の 1 日後にする。1 日後からの回だけ、続けて利用者を消す → 表から消す。`null`（いない）なら解約と利用者の削除は無く、行の扱いは同じ。
 - 失敗したら `attempts` を 1 増やし、次は `min(5分 × 2^attempts, 24時間)` 後。あきらめない。10 回目からは `billing_closure_stuck` を `console.error`（`attempts` だけを書く）。
 - 退会が確定したあと `ctx.waitUntil(closeBilling(…))` で 1 回試し、退会の応答は待たせない。残りは Cron が 1 回 10 人ずつ。
 - Webhook の対象が退会済みの人（`deleted_at` がある）なら、`closureStatement` を入れ直して 200。
 - App Store・Google Play の契約は解約できないので触らない。
 - RevenueCat の枠（全員で 1 分 480 回）を、全体でも守る（PR B1 のレビューからの持ち越し。販売を始める前に要る）。1 人の上限（1 分 10 操作、最大 20 回の問い合わせ）だけでは、24 人が同時に使い切ると枠が尽き、Webhook・見直し・退会のときの解約まで 429 になる。本人の操作の合計に上限（1 分 240 回。`manage` は 2 回と数える）を設け、残りをサーバーの処理に空けておく。超えたら、今と同じ `TOO_MANY_REQUESTS`。別々の利用者が同時に呼んでも超えないテストを足す。数えるのは分ごとの固定の窓なので、境目では数秒に 2 分ぶんが通りうる。240 は、それでも 480 に収まる値。
-- 退会の直後に成立した購入は、Webhook でしか拾えない。知らせが届かないと請求が続くため、初めの解約が済んでも表からは消さず、約 1 日後にもう一度確かめてから消す（テストの「表が空になる」も、2 回目のあとと読む）。
+- 退会の直後に成立した購入は、Webhook でしか拾えない。知らせが届かないと請求が続くため、初めの解約が済んでも表からは消さず、約 1 日後にもう一度確かめてから消す（テストの「表が空になる」も、2 回目のあとと読む）。RevenueCat の利用者も、その回まで消さない。先に消すと、カードの本人確認の途中だった購入があとから成立したとき、一覧が 404 になって済んだものと数えられ、請求がずっと続くため。利用者の記録は、退会から約 1 日 RevenueCat に残る。
 
-- [ ] **Step 1: 失敗するテストを書く** — 退会で Web の契約が解約され、利用者が消え、表が空になる／解約が 500 なら退会は成功し、表に残り、5 分後の `closeDueBilling` で終わる／退会のバッチが失敗したら、解約を呼ばない／App Store の契約だけなら解約を呼ばず、利用者を消す／行が無い人（買った直後）でも解約される／退会のあとに届いた Webhook で、もう一度解約される／鍵が無ければ表に何も入らない／11 人いれば 10 人ずつ
+- [ ] **Step 1: 失敗するテストを書く** — 退会で Web の契約がすぐ解約され、1 日後に利用者が消え、表が空になる／1 日たつまでは利用者を消さない／初めの解約が一覧を読んだあとに成立した購入も、次の回に解約される／解約が 500 なら退会は成功し、表に残り、5 分後の `closeDueBilling` で終わる／退会のバッチが失敗したら、解約を呼ばない／App Store の契約だけなら解約を呼ばず、1 日後に利用者を消す／行が無い人（買った直後）でも解約される／退会のあとに届いた Webhook で、もう一度解約される／鍵が無ければ表に何も入らない／11 人いれば 10 人ずつ
 - [ ] **Step 2: 失敗を確かめる** — `bun run --cwd apps/server build && bunx vitest run tests/billing-closure.test.ts`
 - [ ] **Step 3: マイグレーションと実装を書く**
 - [ ] **Step 4: 通ることを確かめる** — `tests/account-deletion.test.ts tests/account-deletion-schema.test.ts tests/plans-migration.test.ts` も一緒に
@@ -437,7 +437,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
   - 支払いの確認の途中でフォームをページから外しても、確認が最後まで進むか（進まないと、支払いが済んだかどうかをページが知れない）
   - カードの入力欄を読み込んでいる途中で「購入をやめる」を押すと、支払っていないのに「確認できませんでした」になるか
   - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする。同じページで、閉じたフォームと開き直したフォームの両方でも試す → RevenueCat が 2 つ目の購入を断るか
-  - 退会 → 契約が解約され、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
+  - 退会 → 契約がすぐ解約され、約 1 日後に RevenueCat の利用者が消え、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
 - [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。行が無いと、前に公開した sandbox の値が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）

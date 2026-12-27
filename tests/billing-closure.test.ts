@@ -117,15 +117,12 @@ const mute = () => ({
 });
 
 describe("退会", () => {
-  it("Web の契約を解約し、利用者を消し、1 日後に確かめてから表を空にする", async () => {
+  it("Web の契約を解約し、1 日後に確かめてから、利用者を消して表を空にする", async () => {
     await setPlus(db, USER, { source: "revenuecat" });
     revenueCat.set(USER, [rcSubscription({ id: "web" })]);
     expect(await leave()).toEqual({ deleted: true });
     await vi.waitFor(() =>
-      expect(changes()).toEqual([
-        "POST /subscriptions/web/actions/cancel",
-        `DELETE /customers/${USER}`,
-      ]),
+      expect(changes()).toEqual(["POST /subscriptions/web/actions/cancel"]),
     );
     const created = await vi.waitFor(async () => {
       const [row] = await closures();
@@ -138,9 +135,10 @@ describe("退会", () => {
       return start;
     });
     expect(await closeDueBilling(env(), new Date(created + DAY - 1))).toBe(0);
+    expect(changes()).toHaveLength(1);
     expect(await closeDueBilling(env(), new Date(created + DAY))).toBe(1);
     expect(await closures()).toEqual([]);
-    expect(changes()).toHaveLength(2);
+    expect(changes().slice(1)).toEqual([`DELETE /customers/${USER}`]);
   });
 
   it("買った直後で行が無い人も解約する", async () => {
@@ -165,7 +163,7 @@ describe("退会", () => {
     });
     expect(await closeDueBilling(env(), new Date())).toBe(0);
     release();
-    await vi.waitFor(() => expect(changes()).toHaveLength(2));
+    await vi.waitFor(() => expect(changes()).toHaveLength(1));
   });
 
   it("解約できなくても退会は成功し、5 分後の Cron で終わる", async () => {
@@ -184,7 +182,6 @@ describe("退会", () => {
     expect(await closeDueBilling(env(), new Date(due))).toBe(1);
     expect(changes().slice(1)).toEqual([
       "POST /subscriptions/web/actions/cancel",
-      `DELETE /customers/${USER}`,
     ]);
     expect(await closures()).toMatchObject([{ attempts: 0 }]);
   });
@@ -246,10 +243,7 @@ describe("退会", () => {
       (await db.prepare("SELECT * FROM subscriptions").all()).results,
     ).toEqual([]);
     expect(await closeDueBilling(env())).toBe(1);
-    expect(changes()).toEqual([
-      "POST /subscriptions/late/actions/cancel",
-      `DELETE /customers/${USER}`,
-    ]);
+    expect(changes()).toEqual(["POST /subscriptions/late/actions/cancel"]);
   });
 
   it("退会していない人の知らせでは、表に入れない", async () => {
@@ -278,19 +272,40 @@ describe("closeBilling", () => {
     ]);
     await pending(USER);
     await closeBilling(env(), USER, at(0));
-    expect(changes().slice(0, 3).sort()).toEqual([
+    expect(changes().sort()).toEqual([
       "POST /subscriptions/retry/actions/cancel",
       "POST /subscriptions/sandbox/actions/cancel",
       "POST /subscriptions/trial/actions/cancel",
     ]);
-    expect(changes().slice(3)).toEqual([`DELETE /customers/${USER}`]);
   });
 
   it("App Store の契約だけなら、解約を呼ばずに利用者を消す", async () => {
     revenueCat.set(USER, [rcSubscription({ store: "app_store" })]);
     await pending(USER);
     await closeBilling(env(), USER, at(0));
+    expect(changes()).toEqual([]);
+    await closeBilling(env(), USER, at(DAY));
     expect(changes()).toEqual([`DELETE /customers/${USER}`]);
+  });
+
+  it("初めの解約が一覧を読んだあとに成立した購入も、次に解約してから利用者を消す", async () => {
+    const early = rcSubscription({ id: "early" });
+    revenueCat.set(USER, [early]);
+    await pending(USER);
+    const release = revenueCat.hold();
+    const closing = closeBilling(env(), USER, at(0));
+    // Both lists, of production and of sandbox, have been read.
+    await vi.waitFor(() => expect(revenueCat.calls).toHaveLength(2));
+    revenueCat.set(USER, [early, rcSubscription({ id: "late" })]);
+    release();
+    await closing;
+    expect(changes()).toEqual(["POST /subscriptions/early/actions/cancel"]);
+    await closeBilling(env(), USER, at(DAY));
+    expect(changes().slice(1)).toEqual([
+      "POST /subscriptions/late/actions/cancel",
+      `DELETE /customers/${USER}`,
+    ]);
+    expect(await closures()).toEqual([]);
   });
 
   it("1 つの解約に失敗しても残りを解約し、利用者は消さず、次は失敗した分だけを解約する", async () => {
@@ -301,7 +316,7 @@ describe("closeBilling", () => {
     ]);
     revenueCat.fail(500, /\/a\/actions\/cancel$/);
     await pending(USER);
-    await closeBilling(env(), USER, at(0));
+    await closeBilling(env(), USER, at(DAY));
     expect(changes().sort()).toEqual([
       "POST /subscriptions/a/actions/cancel",
       "POST /subscriptions/b/actions/cancel",
@@ -309,14 +324,12 @@ describe("closeBilling", () => {
     expect(await closures()).toMatchObject([{ attempts: 1 }]);
     revenueCat.fail(null);
     revenueCat.calls.length = 0;
-    await closeBilling(env(), USER, at(5 * MINUTE));
+    await closeBilling(env(), USER, at(DAY + 5 * MINUTE));
     expect(changes()).toEqual([
       "POST /subscriptions/a/actions/cancel",
       `DELETE /customers/${USER}`,
     ]);
-    expect(await closures()).toMatchObject([
-      { attempts: 0, next_attempt_at: at(DAY).toISOString() },
-    ]);
+    expect(await closures()).toEqual([]);
   });
 
   it("解約が済んで利用者を消せなかったときは、消すところだけをやり直す", async () => {
@@ -324,13 +337,15 @@ describe("closeBilling", () => {
     revenueCat.set(USER, [rcSubscription()]);
     revenueCat.fail(500, /^DELETE/);
     await pending(USER);
-    await closeBilling(env(), USER, at(0));
-    expect(await closures()).toMatchObject([{ attempts: 1 }]);
+    await closeBilling(env(), USER, at(DAY));
+    expect(await closures()).toMatchObject([
+      { attempts: 1, next_attempt_at: at(DAY + 5 * MINUTE).toISOString() },
+    ]);
     revenueCat.fail(null);
     revenueCat.calls.length = 0;
-    await closeBilling(env(), USER, at(5 * MINUTE));
+    await closeBilling(env(), USER, at(DAY + 5 * MINUTE));
     expect(changes()).toEqual([`DELETE /customers/${USER}`]);
-    expect(await closures()).toMatchObject([{ attempts: 0 }]);
+    expect(await closures()).toEqual([]);
   });
 
   it("RevenueCat が知らない人は、1 日たつまで残し、そのあと表から消す", async () => {
