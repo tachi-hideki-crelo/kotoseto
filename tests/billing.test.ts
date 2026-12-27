@@ -938,7 +938,7 @@ describe("購入のページの API", () => {
     }
   });
 
-  it("鍵が無いときの refresh は、問い合わせも数えもせず今のプランを返す", async () => {
+  it("鍵が無いときの refresh と manage は、問い合わせも数えもしない", async () => {
     const other = await startPlanWorker({
       outbound: (request) => revenueCat.handle(request),
     });
@@ -948,6 +948,9 @@ describe("購入のページの API", () => {
         plan: "plus",
         unpaid: false,
       });
+      await expect(other.client().plan.manage()).rejects.toEqual(
+        messageOf("NOT_FOUND", "Web で購入した契約が見つかりません"),
+      );
       expect(revenueCat.calls).toHaveLength(0);
       expect(
         await other.db
@@ -1178,6 +1181,48 @@ describe("購入のページの API", () => {
       .run();
     expect(await status()).toEqual(manual);
   });
+
+  it("支払いをやり直している間は、フリーでも、手のプラスがあっても manageOnWeb にする", async () => {
+    const manageOnWeb = async () =>
+      (await api.client().plan.status())?.manageOnWeb;
+    const refresh = () => api.client().plan.refresh();
+    expect(await manageOnWeb()).toBe(false);
+    const ended = { current_period_ends_at: Date.now() - 15 * DAY };
+    // Within the grace, then after it.
+    revenueCat.set(USER, [rcSubscription(ended)]);
+    await refresh();
+    expect(await manageOnWeb()).toBe(true);
+    revenueCat.set(USER, [retrying(ended)]);
+    expect(await refresh()).toEqual({ plan: "free", unpaid: true });
+    expect(await api.client().plan.status()).toMatchObject({
+      plan: "free",
+      store: null,
+      manageOnWeb: true,
+    });
+    await setPlus(remote, USER);
+    expect(await manageOnWeb()).toBe(true);
+  });
+
+  it.each([
+    ["App Store の契約", "app_store", 1, 1, false],
+    ["終わったばかりの Web の契約", "stripe", 0, -59, true],
+    ["とうに終わった Web の契約", "stripe", 0, -61, false],
+    ["一度も買っていない人", null, 0, null, false],
+  ] as const)(
+    "%sの manageOnWeb",
+    async (_name, store, active, days, expected) => {
+      await setPlus(remote, USER, {
+        source: "revenuecat",
+        active,
+        expiresAt: days === null ? null : iso(Date.now() + days * DAY),
+      });
+      await remote
+        .prepare("UPDATE subscriptions SET store=?")
+        .bind(store)
+        .run();
+      expect((await api.client().plan.status())?.manageOnWeb).toBe(expected);
+    },
+  );
 });
 
 describe("管理の URL の確認", () => {

@@ -198,6 +198,11 @@ export async function refreshPlan(
 export async function manageSubscription(
   ctx: Context,
 ): Promise<{ url: string }> {
+  const notFound = () =>
+    new ORPCError("NOT_FOUND", {
+      message: "Web で購入した契約が見つかりません",
+    });
+  if (!billingReady(ctx.env)) throw notFound();
   await countRevenueCatUse(ctx);
   const url = await askRevenueCat(async () => {
     const subscriptions = await listSubscriptions(ctx.env, ctx.user.id);
@@ -207,10 +212,7 @@ export async function manageSubscription(
       longestPlus(bought) ?? lastToEnd(bought.filter(retryingPayment));
     return web && managementUrl(ctx.env, web.id);
   });
-  if (!url)
-    throw new ORPCError("NOT_FOUND", {
-      message: "Web で購入した契約が見つかりません",
-    });
+  if (!url) throw notFound();
   return { url };
 }
 

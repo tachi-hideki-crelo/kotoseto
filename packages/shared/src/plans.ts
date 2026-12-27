@@ -46,6 +46,9 @@ export interface PlanStatus {
   willRenew: boolean;
   // null on Free and for a Plus added by hand.
   store: BillingStore | null;
+  // A contract bought on the Web may still charge, even on Free: a failed
+  // renewal is retried after Plus has stopped. Offer the way to cancel.
+  manageOnWeb: boolean;
   // Plus can be bought on the Web now, and the user does not have it.
   canBuy: boolean;
   usage: {

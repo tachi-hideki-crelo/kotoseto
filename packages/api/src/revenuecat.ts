@@ -84,6 +84,8 @@ async function request(env: BillingEnv, path: string) {
   }
 }
 
+// Any host: RevenueCat does not document which it uses, and refusing a new one
+// would take away the only way to cancel.
 const managementSchema = z.object({
   management_url: z.url({ protocol: /^https$/ }),
 });

@@ -272,6 +272,7 @@ describe("plan.status", () => {
       trial: false,
       willRenew: false,
       store: null,
+      manageOnWeb: false,
       // No keys to sell with.
       canBuy: false,
       usage: {
