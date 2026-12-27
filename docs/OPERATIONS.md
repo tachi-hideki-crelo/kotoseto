@@ -310,9 +310,9 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 反映するきっかけは次の2つです。どちらも RevenueCat から今の状態を読み直して、`subscriptions` の `revenuecat` の行を書き換えます（`manual` の行は変えません）。
 
 - **知らせ（Webhook）**: RevenueCat が `POST /api/webhooks/revenuecat` に送ります。失敗したときの RevenueCat のやり直しは、約80分で終わります。本番では sandbox の知らせは無視します（逆も同じです）。
-- **見直し**: 5分ごとの Cron が、届かなかった知らせを拾います。対象は、有効のまま期限を過ぎて16日以内の購入の行で、最後に確かめてから1時間たったものです。対象から無作為に、1回に10人まで読み直します。確かめられなかった人は、対象に残ります（対象が10人を超えるときは、次の回に選ばれるとは限りません）。
-  - **期限の前の行と、行がまだ無い人は見直しません。** 契約が終わった（`active=0`）あとに契約し直した人と、期限から16日を超えた行も同じです。これらの人の知らせが届かなかったときは、下の「手で直す方法」で知らせを送り直します。
-  - 返金や即時の解約の知らせが届かなかったときは、もとの期限までプラスのままです（年払いでは最長1年）。
+- **見直し**: 5分ごとの Cron が、届かなかった知らせを拾います。対象は有効な購入の行で、期限を過ぎて16日以内なら最後に確かめてから1時間、期限の前（期限が無い行も）なら1日たったものです。期限を過ぎた人を先に、その中では無作為に、1回に10人まで読み直します。確かめられなかった人は、対象に残ります（対象が10人を超えるときは、次の回に選ばれるとは限りません）。
+  - **行がまだ無い人は見直しません。** 契約が終わった（`active=0`）あとに契約し直した人と、期限から16日を超えた行も同じです。これらの人の知らせが届かなかったときは、下の「手で直す方法」で知らせを送り直します。
+  - 返金や即時の解約の知らせが届かなかったときは、期限の前の見直し（1日に1回）でプラスが終わります。
 
 ### 設定する値
 
@@ -326,14 +326,14 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 | `REVENUECAT_SECRET_KEY` | `wrangler secret` | RevenueCat の API v2 の秘密の鍵 |
 | `REVENUECAT_WEBHOOK_SECRET` | `wrangler secret` | RevenueCat の Webhook に設定する `Authorization` ヘッダーの値（全体が同じでないと断ります） |
 
-`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` のどちらかが無ければ、見直しは何もしません。知らせの受け口は、`REVENUECAT_WEBHOOK_SECRET` も揃うまで 404 を返します。秘密の値は、`apps/server` で `bunx wrangler secret put <名前>` を実行して入れます（本番の変更なので、持ち主の許可を得てから行います）。値をファイル・ログ・PR に書きません。
+`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` のどちらかが無ければ、見直しは何もしません。知らせの受け口は、`REVENUECAT_WEBHOOK_SECRET` も揃うまで 404 を返します。秘密の値は、`apps/server` で `bunx wrangler secret put <名前>` を実行して入れます（本番の変更なので、持ち主の許可を得てから行います）。`REVENUECAT_WEBHOOK_SECRET` は、推測されないよう `openssl rand -hex 32` で作った値を使います（この受け口には回数制限がありません）。値をファイル・ログ・PR に書きません。
 
 ### ログの読み方
 
 `bunx wrangler tail`（「ログ」の節）で確認します。利用者の ID と RevenueCat の応答は、ログに出しません。
 
 - `revenuecat_webhook_failed`: 知らせを反映できませんでした。500 を返すので、RevenueCat がやり直します。
-- `billing_resync_failed`: 見直しで確かめられない人がいました。`failed` は人数、`reasons` は原因の種類です。このとき、同じ Cron の `scheduled_job_failed`（`RecurringOrFileCleanupFailed`）も出ます。定期タスクと添付の削除が失敗したとは限りません。
+- `billing_resync_failed`: 見直しで確かめられない人がいました。`failed` は人数、`reasons` は原因の種類です。このとき、同じ Cron の `scheduled_job_failed`（`RecurringOrFileCleanupFailed`）も出ます。定期タスクと添付の削除が失敗したとは限りません。`scheduled_job_failed` だけのときは、定期タスク・添付の削除か、見直しの対象を D1 から読む処理の失敗です。
 
 | 原因 | 意味 |
 |---|---|

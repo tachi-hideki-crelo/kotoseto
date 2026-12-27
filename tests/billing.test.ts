@@ -626,8 +626,20 @@ describe("期限を過ぎた契約の見直し", () => {
     ["期限が 16 日以上前の", { expiresAt: NOW - 16 * DAY }],
     ["期限前の", { expiresAt: NOW + 1 }],
     ["期限の無い", { expiresAt: null }],
-    ["終わった", { active: 0 as const }],
-    ["手で付けた", { source: "manual" as const }],
+    [
+      "期限前で、1 日以内に確かめた",
+      { expiresAt: NOW + 1, updatedAt: NOW - DAY + 1 },
+    ],
+    [
+      "期限が無く、1 日以内に確かめた",
+      { expiresAt: null, updatedAt: NOW - DAY + 1 },
+    ],
+    [
+      "期限が 16 日以上前で、長く確かめていない",
+      { expiresAt: NOW - 16 * DAY, updatedAt: NOW - 16 * DAY },
+    ],
+    ["終わった", { active: 0 as const, updatedAt: NOW - 2 * DAY }],
+    ["手で付けた", { source: "manual" as const, updatedAt: NOW - 2 * DAY }],
   ])("%s行は呼ばない", async (_name, over) => {
     await seed(USER, over);
     expect(await resync()).toBe(0);
@@ -638,6 +650,14 @@ describe("期限を過ぎた契約の見直し", () => {
     ["ちょうど 1 時間前に確かめた", { updatedAt: NOW - HOUR }],
     ["期限がちょうど今の", { expiresAt: NOW }],
     ["期限が 16 日より少し後の", { expiresAt: NOW - 16 * DAY + 1 }],
+    [
+      "期限前で、ちょうど 1 日前に確かめた",
+      { expiresAt: NOW + 1, updatedAt: NOW - DAY },
+    ],
+    [
+      "期限が無く、ちょうど 1 日前に確かめた",
+      { expiresAt: null, updatedAt: NOW - DAY },
+    ],
   ])("%s行は呼ぶ", async (_name, over) => {
     await seed(USER, over);
     revenueCat.set(USER, []);
@@ -654,6 +674,31 @@ describe("期限を過ぎた契約の見直し", () => {
     await seed(gone);
     expect(await resync()).toBe(0);
     expect(revenueCat.calls).toHaveLength(0);
+  });
+
+  it("返金の知らせが届かなくても、期限の前にプラスを終える", async () => {
+    await seed(USER, { expiresAt: NOW + 300 * DAY, updatedAt: NOW - DAY });
+    revenueCat.set(USER, [
+      rcSubscription({ gives_access: false, status: "expired" }),
+    ]);
+    expect(await resync()).toBe(1);
+    expect(await row()).toMatchObject({ active: 0 });
+  });
+
+  it("期限を過ぎた人を、期限前の人より先に見直す", async () => {
+    const ids = await addUsers(db, "project-web", 20);
+    const overdue = ids.slice(0, 9);
+    for (const [i, id] of ids.entries()) {
+      await seed(
+        id,
+        i < 9
+          ? {}
+          : { expiresAt: i % 2 ? null : NOW + DAY, updatedAt: NOW - 9 * DAY },
+      );
+      revenueCat.set(id, []);
+    }
+    expect(await resync()).toBe(10);
+    expect(asked()).toEqual(expect.arrayContaining(overdue));
   });
 
   it("1 回に見直すのは 10 人まで", async () => {

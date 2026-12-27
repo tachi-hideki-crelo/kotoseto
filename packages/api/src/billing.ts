@@ -21,6 +21,7 @@ const STORES = new Map([
 ]);
 const RENEWING = ["will_renew", "will_change_product", "has_already_renewed"];
 const RECHECK_AFTER_MS = 60 * 60 * 1000;
+const RECHECK_CURRENT_AFTER_MS = 24 * 60 * 60 * 1000;
 const RECHECK_LIMIT = 10;
 
 /** Of the subscriptions giving Plus now, the one that lasts longest. */
@@ -108,9 +109,10 @@ export async function syncBilling(
 }
 
 /**
- * Asks again about the purchases past their end, for the news that never
- * arrived. Returns how many people were checked, and throws once all of them
- * have been tried when any could not be.
+ * Asks again about the purchases, for the news that never arrived: soon after
+ * their end, and once a day before it, as a refund ends one early. Returns how
+ * many people were checked, and throws once all of them have been tried when
+ * any could not be.
  */
 export async function resyncBilling(
   env: Env,
@@ -121,15 +123,20 @@ export async function resyncBilling(
   const before = (ms: number) => new Date(now.getTime() - ms).toISOString();
   // Past the slack a row gives no Plus, so it is left alone: a person who
   // keeps failing does not hold a place for ever.
-  // At random: a failure leaves updated_at as it was, so by age the same ten
-  // could fill every run.
+  // Those past their end go first, as they are about to lose Plus. Then at
+  // random: a failure leaves updated_at as it was, so by age the same ten could
+  // fill every run.
   const { results } = await env.DB.prepare(
-    "SELECT s.user_id AS id FROM subscriptions s JOIN user u ON u.id=s.user_id WHERE u.deleted_at IS NULL AND s.source='revenuecat' AND s.active=1 AND s.expires_at<=? AND s.expires_at>? AND s.updated_at<=? ORDER BY random() LIMIT ?",
+    `SELECT s.user_id AS id FROM subscriptions s JOIN user u ON u.id=s.user_id
+    WHERE u.deleted_at IS NULL AND s.source='revenuecat' AND s.active=1
+      AND CASE WHEN s.expires_at<=?1 THEN s.expires_at>?2 AND s.updated_at<=?3 ELSE s.updated_at<=?4 END
+    ORDER BY COALESCE(s.expires_at<=?1,0) DESC,random() LIMIT ?5`,
   )
     .bind(
       now.toISOString(),
       before(RENEWAL_SLACK_DAYS * 86_400_000),
       before(RECHECK_AFTER_MS),
+      before(RECHECK_CURRENT_AFTER_MS),
       RECHECK_LIMIT,
     )
     .all<{ id: string }>();

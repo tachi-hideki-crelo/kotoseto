@@ -201,7 +201,7 @@ it("sandbox の設定では environment=sandbox で問い合わせる", …)
 **Interfaces:**
 - Produces: `export async function resyncBilling(env: Env, waitUntil, now = new Date()): Promise<number>`（確かめた人数）
 
-対象は `source='revenuecat' AND active=1 AND expires_at<=now AND updated_at<=now-1時間`、無作為に 10 人（古い順だと、失敗し続ける人が枠を埋め、ほかの人に順番が回らない）。1 人の失敗でほかを止めず、最後にまとめて投げる。失敗した人は `updated_at` を変えず、余裕の 16 日を過ぎた行は対象から外す。`billingReady` でなければ何もしない。
+対象は `source='revenuecat' AND active=1` のうち、期限を過ぎた行（`expires_at<=now`）は `updated_at<=now-1時間`、期限の前か期限の無い行は `updated_at<=now-1日`（返金の知らせが届かないと、年払いで最長 1 年プラスが残るため）。期限を過ぎた人を先に、その中では無作為に、合わせて 10 人（古い順だと、失敗し続ける人が枠を埋め、ほかの人に順番が回らない）。1 人の失敗でほかを止めず、最後にまとめて投げる。失敗した人は `updated_at` を変えず、余裕の 16 日を過ぎた行は対象から外す。`billingReady` でなければ何もしない。
 
 - [ ] **Step 1: 失敗するテストを書く** — 更新済みの人は新しい期限になる／終わった人は `active=0` になる／1 時間以内に確かめた人は呼ばない／期限が 16 日より前の行は呼ばない／1 人が 500 でも次の人は直り、関数は投げる／鍵が無ければ呼び出し 0 回
 - [ ] **Step 2: 失敗を確かめる** — `bunx vitest run tests/billing.test.ts`

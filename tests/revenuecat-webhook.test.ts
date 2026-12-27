@@ -350,6 +350,16 @@ describe("revenueCatWebhook", () => {
     expect(response.status).toBe(200);
   });
 
+  it("本番の設定では、環境の書き方が違っても反映する", async () => {
+    revenueCat.set(USER, [rcSubscription()]);
+    const response = await call(
+      request(JSON.stringify(payload({ environment: "Production" }))),
+      stored(),
+    );
+    expect(response.status).toBe(200);
+    expect(await rows()).toMatchObject([{ user_id: USER, active: 1 }]);
+  });
+
   it("失敗のログは 1 件で、分類だけを残す", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const response = await call(
