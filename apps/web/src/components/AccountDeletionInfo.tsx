@@ -3,7 +3,6 @@ import {
   ACCOUNT_DELETION_ERASED,
   ACCOUNT_DELETION_GOOGLE_NOTE,
   ACCOUNT_DELETION_KEPT,
-  accountDeletionBillingNote,
 } from "@taskroom/shared";
 import { useEffect } from "react";
 
@@ -53,15 +52,6 @@ export default function AccountDeletionInfo() {
         </ul>
         <h2>残るもの</h2>
         <p>{ACCOUNT_DELETION_KEPT}</p>
-        <h2>プラスを契約している場合</h2>
-        <ul>
-          {/* The dialog knows where Plus was bought; here the text has to say. */}
-          <li>
-            ウェブ版で購入したプラスは、{accountDeletionBillingNote("web")}
-          </li>
-          <li>{accountDeletionBillingNote("app_store")}</li>
-          <li>{accountDeletionBillingNote("play_store")}</li>
-        </ul>
         <h2>Google カレンダー</h2>
         <p>{ACCOUNT_DELETION_GOOGLE_NOTE}</p>
         <h2>バックアップ</h2>

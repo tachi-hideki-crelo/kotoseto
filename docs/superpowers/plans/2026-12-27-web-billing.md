@@ -377,7 +377,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 `prepareDeletion` の `billing` も、手で付けたプラスの有無によらず、有効な `revenuecat` の行から読む。
 
 **Files:**
-- Modify: `packages/shared/src/index.ts`（`AccountDeletionPlan` に `billing?: BillingStore`）、`packages/shared/src/account-deletion.ts`、`packages/api/src/account.ts`（`prepareDeletion`）、`apps/web/src/components/AccountDeletionDialog.tsx`、`apps/web/src/components/AccountDeletionInfo.tsx`、`apps/native/src/app/account-deletion.tsx`、`docs/STATUS.md`
+- Modify: `packages/shared/src/index.ts`（`AccountDeletionPlan` に `billing?: BillingStore`）、`packages/shared/src/account-deletion.ts`、`packages/api/src/account.ts`（`prepareDeletion`）、`apps/web/src/components/AccountDeletionDialog.tsx`、`apps/native/src/app/account-deletion.tsx`、`docs/STATUS.md`
 - Test: `tests/account-deletion-steps.test.ts`、`tests/native-account-deletion.test.ts`、`e2e/account-deletion.spec.ts`
 
 **Interfaces:**
@@ -388,7 +388,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 - `app_store`: 「App Store で購入したプラスは、退会しても解約されません。先に、iPhone の「設定」→ 自分の名前 →「サブスクリプション」から解約してください。」
 - `play_store`: 「Google Play で購入したプラスは、退会しても解約されません。先に、Google Play の「定期購入」から解約してください。」
 
-案内のページ（`/account-deletion`）には、3 つをまとめて「プラスを契約している場合」として出す。
+案内のページ（`/account-deletion`）は、だれにでも見えるので、販売の前にはプラスのことを書かない。タスク 9（PR D）に移した。
 
 - [ ] **Step 1: 失敗するテストを書く** — `prepareDeletion` の `billing`（Web・App Store・手動は undefined・フリーは undefined）／3 つの文／アプリの画面が文を出す／E2E で、Web の契約がある人の確認の段階に文が出る
 - [ ] **Step 2: 失敗を確かめる → 実装 → 通す**
@@ -402,18 +402,23 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 ### Task 9: 公開ページ
 
 **Files:**
-- Modify: `apps/web/src/components/LegalPages.tsx`、`apps/web/src/components/PlanSettings.tsx`、`apps/web/src/main.tsx`（`/legal/commerce`）、`apps/web/public/sitemap.xml`
-- Test: `e2e/legal-pages.spec.ts`
+- Modify: `apps/web/src/components/LegalPages.tsx`、`apps/web/src/components/AccountDeletionInfo.tsx`、`apps/web/src/components/PlanSettings.tsx`、`apps/web/src/main.tsx`（`/legal/commerce`）、`apps/web/public/sitemap.xml`
+- Test: `e2e/legal-pages.spec.ts`、`e2e/account-deletion.spec.ts`
 
 文は設計書の「規約と表記」に従って案を書き、**持ち主が確認してからマージする**。
 
 - 特定商取引法に基づく表記（`/legal/commerce`）: 販売事業者、運営責任者、所在地、電話番号、メール、価格（税込）、価格のほかにかかるもの（通信料）、支払い方法、支払いの時期、提供の時期（購入のすぐあと）、解約、返金、動作環境。販売事業者・所在地・電話番号の書き方は持ち主が決める。
 - 利用規約 第 6 条: 有料プランの内容、自動の更新、お試し（1 人 1 回、終わると自動で有料）、解約（期間の終わりまで使える）、返金、値段を変えるときの事前の知らせ、フリーに戻ったときの扱い（新しく増やせない。30 日の猶予のあと、半年を過ぎた完了タスクが消える）。
-- プライバシーポリシー: 2 節に購入の状態（プラン、期限、売り場。カードの番号は受け取らない）。6 節に RevenueCat, Inc.（米国。購入の管理。渡すもの: 利用者 ID、メールアドレス、購入の記録）と Stripe（米国。支払いの処理）。8 節に、完了したタスクはホストのプランにより「半年または 3 年」、退会のあとの売上の記録。
+- プライバシーポリシー: 2 節に購入の状態（プラン、期限、売り場。カードの番号は受け取らない）。6 節に RevenueCat, Inc.（米国。購入の管理。渡すもの: 利用者 ID、メールアドレス、購入の記録）と Stripe（米国。支払いの処理）。8 節に、完了したタスクはホストのプランにより「半年または 3 年」、退会のあとの売上の記録、RevenueCat には利用者 ID とメールアドレスが退会から約 1 日残ること。
+- 案内のページ（`/account-deletion`。タスク 8 から移した）: 「残るもの」と「Google カレンダー」の間に、見出し「プラスを契約している場合」で、次の 3 つを箇条書きで出す。文は `accountDeletionBillingNote` から出し、Web の文だけは、前に「ウェブ版で購入したプラスは、」を付ける（付けないと、どこで買った分のことか分からない）。作ったものは `.superpowers/sdd/2026-12-27-web-billing/public-deletion-section.patch` にある（git の対象外。無ければ、ここから作り直す）。
+  - 「ウェブ版で購入したプラスは、退会と同時に解約します。残りの期間は使えなくなり、返金はありません。」
+  - 「App Store で購入したプラスは、退会しても解約されません。先に、iPhone の「設定」→ 自分の名前 →「サブスクリプション」から解約してください。」
+  - 「Google Play で購入したプラスは、退会しても解約されません。先に、Google Play の「定期購入」から解約してください。」
+- 案内のページの「消えるもの」も、メールアドレスなどが RevenueCat に約 1 日残ることと食い違わないようにする（一覧 `ACCOUNT_DELETION_ERASED` は、退会の画面とアプリでも使っている）。
 - どのページの下部にも「特定商取引法に基づく表記」のリンクを足す。プランの画面（`PlanSettings.tsx`）にも、利用規約・プライバシーポリシー・この表記へのリンクを置く。
 
-- [ ] **Step 1: E2E に足す** — `/legal/commerce` がログインなしで開く／購入のページの 3 つのリンクが開く／プライバシーポリシーに「完了から1年で削除」が残っていない
-- [ ] **Step 2: 失敗を確かめる → 文を書く → 通す** — `bunx playwright test e2e/legal-pages.spec.ts`
+- [ ] **Step 1: E2E に足す** — `/legal/commerce` がログインなしで開く／購入のページの 3 つのリンクが開く／プライバシーポリシーに「完了から1年で削除」が残っていない／`/account-deletion` に「プラスを契約している場合」と 3 つの文が出る
+- [ ] **Step 2: 失敗を確かめる → 文を書く → 通す** — `bunx playwright test e2e/legal-pages.spec.ts e2e/account-deletion.spec.ts`
 - [ ] **Step 3: 文の案を持ち主に見せ、直す**
 - [ ] **Step 4: コミット** — `feat(web): add the commerce disclosure and paid plan terms`
 
