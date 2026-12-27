@@ -234,7 +234,7 @@ export type BillingStore = "web" | "app_store" | "play_store";
 export const TRIAL_DAYS = 14;
 // PlanStatus に足す
 store: BillingStore | null; // 手で付けたプラスとフリーは null
-canBuy: boolean; // フリーで、公開の鍵と billingReady がそろっている
+canBuy: boolean; // plan.checkout が null でなく、今がフリー
 export type PlusCheckout = { userId: string; email: string; key: string; plan: Plan };
 ```
 
@@ -247,6 +247,9 @@ export type PlusCheckout = { userId: string; email: string; key: string; plan: P
 - `plan.manage` は、有効な Web の契約（`rc_billing`）の URL を返す。無ければ `NOT_FOUND`「Web で購入した契約が見つかりません」。URL は 1 回だけ・5 分だけ有効なので、保存も記録もしない。`https:` 以外なら投げる。
 - `preflight`: `REVENUECAT_WEB_KEY` が `rcb_sb_` で始まる、または `REVENUECAT_ENVIRONMENT` が `"sandbox"` なら公開を止める。
 
+- PR A からの持ち越し（別のコミットにする）: 終わった契約（`active=0`）の人に RevenueCat が 404 を返したら、`updated_at` だけを問い合わせの開始時刻に進める（新しい行には負ける。有効な行と、行の無い人は今のまま）。進めないと、1 日 1 回の見直しが 5 分ごとになる。あわせて、`tests/billing.test.ts` の「契約が終わったら active だけ 0 にする」は、2 回の同期の時刻を固定して分ける。
+
+- [ ] **Step 0: 持ち越しを直す** — 404 のあと、次の見直しでその人を呼ばないテストを書き、失敗を確かめてから直す。コミット — `fix(api): count a 404 as a check of an ended purchase`
 - [ ] **Step 1: 失敗するテストを書く** — `checkout` が切り替えオフ・鍵なしで null、そろえば本人の ID とメール／`refresh` で買った直後の状態がすぐ `plus` になる／11 回目の `refresh` は 429／`manage` は Web の契約の URL を返し、App Store の契約だけなら 404／`plan.status` の `store` と `canBuy`（フリー・手動・Web・App Store）／preflight が sandbox の鍵を断る
 - [ ] **Step 2: 失敗を確かめる** — `bun run --cwd apps/server build && bunx vitest run tests/billing.test.ts tests/plans.test.ts`
 - [ ] **Step 3: 実装する**
