@@ -231,6 +231,13 @@ test("the latest content cannot be loaded over an upload still running", async (
     .click();
   finish();
   await expect(reload).toBeEnabled();
+  // Uploaded but not saved with the task yet: still something to lose.
+  await expect(form.getByText("memo.pdf").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await question(page)
+    .getByRole("button", { name: "保存せずに閉じる", exact: true })
+    .click();
+  await expect(form).toBeHidden();
 });
 
 test("nothing can be typed while a save runs, so nothing typed is lost", async ({

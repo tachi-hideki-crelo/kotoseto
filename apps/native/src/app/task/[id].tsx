@@ -673,11 +673,13 @@ function TaskEditor({
     setError(null);
     try {
       // Read now: the reads after the conflict may have failed, and an older
-      // copy must never replace the input. The workspace comes first, as the
-      // attachments and the project shown come from it.
+      // copy must never replace the input. The task comes first: the
+      // attachments and the project shown come from the workspace, and a change
+      // made between the two reads then leaves the version here behind it, so
+      // saving is refused as a conflict instead of mixing the two.
+      const latest = await api.tasks.get({ id: task.id });
       if (!(await workspace.refresh(true)))
         throw new Error("The workspace could not be refreshed");
-      const latest = await api.tasks.get({ id: task.id });
       setFetchedTask(latest);
       showTask(latest.task);
       setAddedFiles([]);
