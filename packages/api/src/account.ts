@@ -17,6 +17,7 @@ import { symmetricDecrypt } from "better-auth/crypto";
 import type { z } from "zod";
 import { CLOSING_RETRY_MS, closeBilling, closureStatement } from "./billing";
 import type { Context, Env } from "./context";
+import { purchasedFrom } from "./plan";
 import {
   departureStatements,
   projectDeletionStatements,
@@ -81,6 +82,7 @@ export async function prepareDeletion(
         members: members.get(project.projectId) ?? [],
       })),
     solo: hosted.filter((project) => !members.has(project.projectId)),
+    billing: (await purchasedFrom(ctx.env, ctx.user.id)) ?? undefined,
   };
 }
 

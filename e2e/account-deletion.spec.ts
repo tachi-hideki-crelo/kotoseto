@@ -2,6 +2,7 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
+import { accountDeletionBillingNote } from "../packages/shared/src/account-deletion";
 import { openSettings } from "./settings-helper";
 
 function client(user = "demo-owner"): AppRouterClient {
@@ -59,10 +60,36 @@ test("the info page is readable without logging in and links to the deletion scr
   ).toBeVisible();
   await expect(page.getByText("約35日")).toBeVisible();
   await expect(page.getByText("Google カレンダー").first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "プラスを契約している場合", level: 2 }),
+  ).toBeVisible();
+  for (const store of ["web", "app_store", "play_store"] as const)
+    await expect(page.locator(".info-card")).toContainText(
+      accountDeletionBillingNote(store),
+    );
   await expect(page.locator(".login-screen")).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "ログインして退会する", exact: true }),
   ).toHaveAttribute("href", "/?settings=account-deletion");
+});
+
+test("someone who bought Plus on the Web reads what leaving does to it", async ({
+  page,
+}) => {
+  await page.route("**/api/rpc/account/prepareDeletion", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.json.billing = "web";
+    await route.fulfill({ response, json: body });
+  });
+  await login(page, "demo-leaver");
+  await page.goto("/?settings=account-deletion");
+  const dialog = page.getByRole("dialog", { name: "退会", exact: true });
+  await dialog.getByRole("button", { name: "次へ", exact: true }).click();
+  const section = dialog.locator("section").filter({
+    has: page.getByRole("heading", { name: "プラスの契約", exact: true }),
+  });
+  await expect(section).toContainText(accountDeletionBillingNote("web"));
 });
 
 test("a network failure keeps the dialog open and a changed membership sends it back to step 1", async ({
@@ -208,6 +235,7 @@ test("an account is deleted after choosing what happens to each shared project",
   await expect(dialog).toContainText("Google カレンダー");
   await expect(dialog).toContainText("専用カレンダー");
   await expect(dialog).toContainText("約35日");
+  await expect(dialog).not.toContainText("プラス");
   await dialog.getByRole("button", { name: "次へ", exact: true }).click();
 
   const confirm = dialog.getByRole("button", { name: "退会する", exact: true });

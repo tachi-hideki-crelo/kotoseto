@@ -143,6 +143,9 @@ export type AccountDeletionPlan = {
   }[];
   // Hosted projects with no other member: deleted with the account.
   solo: { projectId: string; name: string }[];
+  // Where a Plus in force was bought. Absent without a purchase, and from
+  // servers that do not send it yet.
+  billing?: import("./plans").BillingStore;
 };
 export const accountDeletionInput = z
   .object({
