@@ -17,6 +17,7 @@ import {
   SupportPage,
   TermsOfUse,
 } from "./components/LegalPages";
+import PlusPage from "./components/PlusPage";
 import UpdateNotice from "./components/UpdateNotice";
 import "./index.css";
 
@@ -59,6 +60,11 @@ const supportRoute = createRoute({
   path: "/support",
   component: SupportPage,
 });
+const plusRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/plus",
+  component: PlusPage,
+});
 const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
@@ -68,6 +74,7 @@ const router = createRouter({
     termsRoute,
     helpRoute,
     supportRoute,
+    plusRoute,
   ]),
 });
 declare module "@tanstack/react-router" {

@@ -949,7 +949,10 @@ describe("購入のページの API", () => {
         unpaid: false,
       });
       await expect(other.client().plan.manage()).rejects.toEqual(
-        messageOf("NOT_FOUND", "Web で購入した契約が見つかりません"),
+        messageOf(
+          "NOT_FOUND",
+          "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
+        ),
       );
       expect(revenueCat.calls).toHaveLength(0);
       expect(
@@ -1152,7 +1155,10 @@ describe("購入のページの API", () => {
   ])("%sなら manage は 404", async (_name, subscriptions) => {
     revenueCat.set(USER, subscriptions);
     await expect(api.client().plan.manage()).rejects.toEqual(
-      messageOf("NOT_FOUND", "Web で購入した契約が見つかりません"),
+      messageOf(
+        "NOT_FOUND",
+        "Web で購入した契約が見つかりません。すでに終了している可能性があります。",
+      ),
     );
   });
 
@@ -1165,6 +1171,24 @@ describe("購入のページの API", () => {
       );
     },
   );
+
+  it("管理の URL を含む応答を、保存させない", async () => {
+    revenueCat.set(USER, [rcSubscription()]);
+    const response = await api.mf.dispatchFetch(
+      "http://localhost/api/rpc/plan/manage",
+      {
+        method: "POST",
+        headers: {
+          Cookie: `taskroom_dev=${USER}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      },
+    );
+    expect(await response.text()).toContain("https://billing.revenuecat.com/");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
 
   it("status の store と canBuy", async () => {
     const status = async () => {

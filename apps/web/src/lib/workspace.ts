@@ -59,6 +59,7 @@ export function useWorkspace() {
       client.invalidateQueries({ queryKey: ["task-detail"] }),
       client.invalidateQueries({ queryKey: ["chat-recent"] }),
       client.invalidateQueries({ queryKey: ["completion-preference"] }),
+      client.invalidateQueries({ queryKey: ["plan-status"] }),
     ]);
   }, [client]);
   useEffect(() => {
@@ -174,6 +175,7 @@ export function useWorkspace() {
                         "calendar-day",
                         "task-detail",
                         "chat-recent",
+                        "plan-status",
                       ].includes(String(query.queryKey[0]))),
                 },
                 { cancelRefetch: false },

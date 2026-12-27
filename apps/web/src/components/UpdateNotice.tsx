@@ -1,5 +1,6 @@
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useLoginScreenVisible } from "../lib/login-screen";
+import { confirmReload } from "../lib/reload";
 import { Button } from "./common";
 export default function UpdateNotice() {
   const {
@@ -16,12 +17,7 @@ export default function UpdateNotice() {
         size="sm"
         className="primary-button"
         onClick={() => {
-          if (
-            window.confirm(
-              "再読み込みします。入力中の内容がある場合は先に保存してください。",
-            )
-          )
-            void updateServiceWorker(true);
+          if (confirmReload()) void updateServiceWorker(true);
         }}
       >
         更新する

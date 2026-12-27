@@ -247,7 +247,7 @@ export type PlusCheckout = { userId: string; email: string; key: string; plan: P
 - `plan.refresh` は `syncBilling` のあと、今のプランを返す。RevenueCat の枠（1 分 480 回）を 1 人で使い切らないよう、`request_limits` に `billing:<利用者 ID>` で 1 分 10 回まで。超えたら `TOO_MANY_REQUESTS`。
 - `plan.status` の `store` は、手で付けたプラスの行があっても、有効な `revenuecat` の行から読む（手のプラスと Web の契約が両方ある人にも、解約の入り口を出すため）。`subscriptions.store` の `'stripe'` は、RevenueCat の Web の契約（`rc_billing`）を指す。
 - `unpaid` は、フリーで、Web の契約の支払いのやり直しが続いているとき（`in_billing_retry`）だけ true。RevenueCat は、猶予の 14 日を過ぎても最長 30 日まで請求をやり直す。その間に新しく買うと、前の契約が生き返って二重に請求されうるため、購入のページは買わせずに、契約の管理へ案内する。`plan.manage` も、この契約の URL を返す。
-- `plan.manage` は、有効な Web の契約（`rc_billing`）の URL を返す。無ければ `NOT_FOUND`「Web で購入した契約が見つかりません」。URL は 1 回だけ・5 分だけ有効なので、保存も記録もしない。`https:` 以外なら投げる。
+- `plan.manage` は、有効な Web の契約（`rc_billing`）の URL を返す。無ければ `NOT_FOUND`「Web で購入した契約が見つかりません。すでに終了している可能性があります。」。URL は 1 回だけ・5 分だけ有効なので、保存も記録もしない。`https:` 以外なら投げる。
 - `preflight`: `REVENUECAT_WEB_KEY` が `rcb_sb_` で始まる、または `REVENUECAT_ENVIRONMENT` が `"sandbox"` なら公開を止める。
 
 - PR A からの持ち越し（別のコミットにする）: 終わった契約（`active=0`）の人に RevenueCat が 404 を返したら、`updated_at` だけを問い合わせの開始時刻に進める（新しい行には負ける。有効な行と、行の無い人は今のまま）。進めないと、1 日 1 回の見直しが 5 分ごとになる。あわせて、`tests/billing.test.ts` の「契約が終わったら active だけ 0 にする」は、2 回の同期の時刻を固定して分ける。
@@ -262,7 +262,7 @@ export type PlusCheckout = { userId: string; email: string; key: string; plan: P
 ### Task 6: 購入のページと、プランの画面からの入り口
 
 **Files:**
-- Create: `apps/web/src/lib/purchases.ts`、`apps/web/src/components/PlusPage.tsx`、`e2e/plus-page.spec.ts`、`tests/web-purchases.test.ts`
+- Create: `apps/web/src/lib/purchases.ts`、`apps/web/src/lib/format.ts`、`apps/web/src/lib/reload.ts`、`apps/web/src/components/PlusPage.tsx`、`PlusTerms.tsx`、`ManageButton.tsx`、`e2e/plus-page.spec.ts`、`tests/web-purchases.test.ts`、`tests/web-reload.test.ts`
 - Modify: `apps/web/src/main.tsx`（`/plus`）、`apps/web/src/components/PlanSettings.tsx`、`apps/web/src/index.css`、`apps/web/package.json`（`@revenuecat/purchases-js` を `1.84.2` で固定）、`apps/web/vite.config.ts`（PWA の事前の保存から SDK の塊を外す）、`scripts/e2e-server.ts`（`E2E_PLAN_LIMITS=1` のとき、偽の公開の鍵とプロジェクト ID を渡す）
 
 **Interfaces:**
@@ -274,17 +274,42 @@ export type PlusOffer = { month: PlusChoice; year: PlusChoice };
 export type PlusChoice = { yen: number; trial: boolean; pkg: Package };
 /** 円の値段で読む。値段が PLUS_PRICE と違えば投げる。 */
 export async function loadOffer(checkout: PlusCheckout): Promise<PlusOffer>;
-export type PurchaseOutcome = "done" | "cancelled" | "already";
-export async function buy(choice: PlusChoice, email: string, target: HTMLElement): Promise<PurchaseOutcome>;
+/** unknown: 支払いが済んだかどうか分からない。 */
+export type PurchaseOutcome = "done" | "cancelled" | "already" | "unknown";
+export type PaymentForm = {
+  /** 支払いがありえないときだけ投げる。 */
+  outcome: Promise<PurchaseOutcome>;
+  /** フォームをページから外すときに呼ぶ。 */
+  leave: () => void;
+  /** SDK が何かを描くまで。 */
+  drawing: Promise<void>;
+  /** running: 支払いの途中。tried: フォームの中のエラーで終わったが、支払いが届いた可能性はある。 */
+  payment: () => "none" | "running" | "tried";
+  /** 支払いが済んだかもしれないエラーを、SDK が表示しているか。 */
+  errorShown: () => boolean;
+};
+export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTMLElement): PaymentForm;
 ```
 
 決めたこと:
 - SDK は `await import("@revenuecat/purchases-js")` で、`/plus` を開いたときだけ読む（圧縮後 約 330KB）。`Purchases.configure({ apiKey, appUserId })`、`getOfferings({ currency: "JPY" })` の `current.monthly`・`current.annual`、`purchase({ rcPackage, htmlTarget, customerEmail, selectedLocale: "ja", defaultLocale: "ja", skipSuccessPage: true })`。
-- 値段は `price.amountMicros / 1_000_000` と `currency === "JPY"` を `PLUS_PRICE` と比べ、違えば売らない（「準備中」と出し、`console.error`）。お試しは `freeTrialPhase !== null`（使い終えた人には null が返る）。
-- `ErrorCode.UserCancelledError` → `"cancelled"`、`ProductAlreadyPurchasedError` → `"already"`、ほかは投げる。
-- 購入のボタンを押したら、先に `plan.refresh` を呼ぶ。もうプラスなら SDK を開かず、「すでにプラスです」と出す。
-- `"done"` と `"already"` のあとは `plan.refresh` を 2 秒おきに最大 5 回。反映されなければ「お支払いは完了しています。反映まで数分かかることがあります」と「もう一度確かめる」を出す。**この間は、購入のボタンを出さない。**
-- ログインしていなければ、ログインの画面（`/`）への案内だけを出す。`checkout` が null なら「今は購入できません」。
+- 値段は `price.amountMicros / 1_000_000` と `currency === "JPY"` を `PLUS_PRICE` と比べ、請求の周期（`period`）が 1 か月・1 年であることと、初回だけの値段や値引きが無いことも見て、違えば売らない（「準備中」と出し、`console.error`）。お試しは `freeTrialPhase !== null`（使い終えた人には null が返る）。
+- `ErrorCode.UserCancelledError` → `"cancelled"`、`ProductAlreadyPurchasedError` → `"already"`。ほかのエラーは、カードの入力欄（Stripe の iframe）が一度も出ていなければ投げ、出たあとなら `"unknown"`。カードが通ったあとでも、SDK は結果を読めないとエラーにするため。
+- SDK は、エラーのとき自分のエラー画面に切り替え、そのボタンが押されるまで `purchase()` の結果を返さない。そこで、入力欄が出たあとに消え、フォームに中身が残っている状態が 1 秒続いたら `"unknown"` にする。その間に「購入をやめる」を押したときも同じ。入力欄は、支払いの処理中も残る。
+- フォームの中に出るエラー（カードが断られたなど）では、入力欄が残る。支払いを試したあとに「購入をやめる」を押したら、すぐには購入のボタンに戻さず、`plan.refresh` を 3 秒おきに 3 回呼んで、反映が無いことを確かめてから戻す。確かめられなければ `"unknown"` と同じ画面にする。1 分 10 回の上限に当たったとき（続けて断られたときなど）は「確かめられなかった」に入れず、10 秒おきに最大 1 分待って、続きから確かめる。
+- 支払いの途中で「購入をやめる」を押したときは、3 回確かめて反映が無くても、購入のボタンに戻さず `"unknown"` と同じ画面にする（「まだ見つからない」は「支払っていない」ではないため）。あとで支払いが済んだと分かれば「お申し込みは完了しています」に替える。
+- 支払いの途中かどうかは、SDK が入力欄に重ねる読み込み中の印（`.rcb-modal-loader`）で見分ける。Apple Pay などのウォレットは `submit` を送らないが、この印は出る。SDK の版を上げるときは、この印が残っているかを E2E で確かめる。
+- フォームを開くたびに、SDK のインスタンスを新しく作る。1 つのインスタンスは最後に始めた手続きしか覚えず、前のフォームと取り違えるため。`close()` をしても、前のフォームの支払いの確認は続く。`Package` は別のインスタンスで読んだものを渡してよい。
+- 読み込み中に閉じたフォームがあれば、その読み込みが終わるまで次を開かない（最大 10 秒。過ぎたら失敗とする）。SDK はカードの入力欄の場所をページ全体から探すので、前のフォームが、次のフォームの場所に自分の入力欄を出してしまうため。
+- 購入のボタンを押したら、先に `plan.refresh` を呼ぶ。もうプラスなら SDK を開かず、「すでにプラスです」と出す。`unpaid` なら SDK を開かず、「前の契約のお支払いを確認できていません。「お支払いと解約」で、カードの変更か解約をしてください。」と「お支払いと解約」を出す（もう一度買うと、二重に請求されうるため）。
+- フォームを開く直前に、商品（お試しの有無）と `checkout` も、この順に読み直す。`checkout` が最後なのは、待っている間にログインが切れたり販売が終わったりしても、フォームを開かないため。お試しの有無が画面と違えば開かず、新しい内容と「お申し込みの内容が変わりました。確かめてから、もう一度押してください。」を出す（別の端末でお試しを使ったあとに、「14 日間無料」のまま申し込ませないため）。
+- `"done"`・`"already"`・`"unknown"` のあとは `plan.refresh` を 2 秒おきに最大 5 回。反映されなければ、次の文と「もう一度確かめる」を出す。**購入のボタンは、ページを読み込み直すまで出さない。**
+  - `"done"`: 「お申し込みは完了しています。反映まで数分かかることがあります」（お試しでは支払いがまだ無いので、「お支払い」と書かない）
+  - `"already"`・`"unknown"`: 「お支払いが完了したか、確認できませんでした。数分待ってから「もう一度確かめる」を押してください。プラスにならないときは、ページを読み込み直すと、もう一度申し込めます。」
+  - `"already"` で `unpaid` が返ったら、上の「前の契約の…」に切り替える
+- ログインしていなければ、「このページを使うには、ログインしてください。」とログインの画面（`/`）への案内だけを出す。`checkout` が null なら「今は購入できません」と「お支払いと解約」（販売を止めている間も、支払いに失敗した契約に行けるように）。
+- フォームを開いたあとは、`checkout` の読み直しが null や 401 になっても、購入の画面を残す。
+- 読み込みに失敗したときの「再読み込み」は、新しい版の Service Worker があれば切り替えてから読み込み直す。ただの再読み込みでは古い版が開き、公開で消えた SDK のファイルを探し続けるため。切り替えの確認で「キャンセル」を押したら、読み込み直さない。
 
 購入のボタンの上に、必ず出す内容（月／年と、お試しの有無で変わる）:
 
@@ -301,15 +326,15 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
 
 プランの画面（`PlanSettings.tsx`）:
 - `canBuy` → 「プラスにする」（`/plus` へのリンク）
-- `store === "web"` → 「お支払いと解約」（`plan.manage` の URL を同じタブで開く）
-- `app_store`／`play_store` → 「App Store（Google Play）で購入しています。解約は、ストアの設定から行ってください」
-- `expiresAt` が過去なのにプラス → 期限の代わりに「お支払いを確認しています。カードの期限切れなどがないか、お確かめください」
+- `manageOnWeb` → 「お支払いと解約」（`plan.manage` の URL を同じタブで開く）。フリーでも出し、`canBuy` なら「プラスにする」と並べる。ストアの案内とも、両方当てはまれば並ぶ
+- `store` が `app_store`／`play_store` → 「App Store（Google Play）で購入しています。解約は、ストアの設定から行ってください」
+- `expiresAt` が過去なのにプラスで、`willRenew` → 期限の代わりに「お支払いを確認しています。カードの期限切れなどがないか、お確かめください」。`willRenew` でなければ「期限：…」のまま
 - `apps/web/src/lib/workspace.ts` の `refresh()` で `plan-status` も読み直す（プラスのまま更新・解約したとき、開いている画面の期限と自動更新の表示が古いまま残るため）。E2E で確かめる
 
-- [ ] **Step 1: `tests/web-purchases.test.ts` を書く**（SDK は `vi.mock`）— 円の値段とお試しの有無を読む／値段が ¥500 なら投げる／通貨が USD なら投げる／`purchase` に `selectedLocale: "ja"` とメールが渡る／中止・購入済みの結果
+- [ ] **Step 1: `tests/web-purchases.test.ts` を書く**（SDK は `vi.mock`）— 円の値段とお試しの有無を読む／値段が ¥500 なら投げる／通貨が USD なら投げる／`purchase` に `selectedLocale: "ja"` とメールが渡る／中止・購入済み・結果が分からないとき／フォームごとに新しいインスタンス
 - [ ] **Step 2: 失敗を確かめる** — `bunx vitest run tests/web-purchases.test.ts`
 - [ ] **Step 3: `purchases.ts` を実装し、通す**
-- [ ] **Step 4: `e2e/plus-page.spec.ts` を書く**（`api.revenuecat.com` の応答は `page.route` で返し、カードの入力の手前まで）— 月と年で文と日付が変わる／お試しを使った人には「今日が最初のお支払い」／別のタブで買った（`refresh` が `plus`）なら SDK を開かず「すでにプラスです」／購入のあと反映が遅れても、購入のボタンが戻らない／ログアウト中／375px の幅で横にはみ出さない／プランの画面の 4 通りの入り口
+- [ ] **Step 4: `e2e/plus-page.spec.ts` を書く**（`api.revenuecat.com` の応答は `page.route` で返す。カードの入力より先は、代わりの SDK か、本物の SDK と代わりの Stripe で確かめる）— 月と年で文と日付が変わる／お試しを使った人には「今日が最初のお支払い」／別のタブで買った（`refresh` が `plus`）なら SDK を開かず「すでにプラスです」／購入のあと反映が遅れても、購入のボタンが戻らない／ログアウト中／375px の幅で横にはみ出さない／プランの画面の 4 通りの入り口
 - [ ] **Step 5: ページと入り口を実装し、通す** — `E2E_PLAN_LIMITS=1 bunx playwright test e2e/plus-page.spec.ts e2e/plan-limits.spec.ts` → PASS
 - [ ] **Step 6: 全体を確かめる**（タスク 4 の Step 6 と同じ）。ビルドの結果で、SDK が最初に読む JS に入っていないことも見る
 - [ ] **Step 7: コミットし、`/code-review` → PR B** — `feat(web): sell Plus on its own page`
@@ -338,6 +363,7 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
 - 退会が確定したあと `ctx.waitUntil(closeBilling(…))` で 1 回試し、退会の応答は待たせない。残りは Cron が 1 回 10 人ずつ。
 - Webhook の対象が退会済みの人（`deleted_at` がある）なら、`closureStatement` を入れ直して 200。
 - App Store・Google Play の契約は解約できないので触らない。
+- RevenueCat の枠（全員で 1 分 480 回）を、全体でも守る（PR B1 のレビューからの持ち越し。販売を始める前に要る）。1 人の上限（1 分 10 操作、最大 20 回の問い合わせ）だけでは、24 人が同時に使い切ると枠が尽き、Webhook・見直し・退会のときの解約まで 429 になる。本人の操作の合計に上限（1 分 240 回。`manage` は 2 回と数える）を設け、残りをサーバーの処理に空けておく。超えたら、今と同じ `TOO_MANY_REQUESTS`。別々の利用者が同時に呼んでも超えないテストを足す。数えるのは分ごとの固定の窓なので、境目では数秒に 2 分ぶんが通りうる。240 は、それでも 480 に収まる値。
 - 退会の直後に成立した購入は、Webhook でしか拾えない。知らせが届かないと請求が続くため、初めの解約が済んでも表からは消さず、約 1 日後にもう一度確かめてから消す（テストの「表が空になる」も、2 回目のあとと読む）。
 
 - [ ] **Step 1: 失敗するテストを書く** — 退会で Web の契約が解約され、利用者が消え、表が空になる／解約が 500 なら退会は成功し、表に残り、5 分後の `closeDueBilling` で終わる／退会のバッチが失敗したら、解約を呼ばない／App Store の契約だけなら解約を呼ばず、利用者を消す／行が無い人（買った直後）でも解約される／退会のあとに届いた Webhook で、もう一度解約される／鍵が無ければ表に何も入らない／11 人いれば 10 人ずつ
@@ -405,11 +431,15 @@ export async function buy(choice: PlusChoice, email: string, target: HTMLElement
   - お試しを使った人の 2 回目（月 → 年でも）にお試しが付かない
   - 管理の画面での解約 → 期限まではプラス → 期限のあとフリー
   - 支払いの失敗 → 猶予の間はプラス → 猶予のあと、やり直しが続く間は、購入のページが買わせずに「お支払いと解約」を出す（資料では、やり直しの間の `status` がはっきりしない。`in_billing_retry` 以外が返るなら `unpaid` の条件を直す。管理の URL が開けることも見る）
+  - 支払いに失敗している間、`auto_renewal_status` が `will_renew` のままか（変わると、プランの画面の「お支払いを確認しています」が出ない）
+  - やり直しの間に解約した契約の `status` が、`in_billing_retry` から変わるか（`unpaid` は `status` だけを見るので、変わらないと、解約した人がもう一度買えない）
   - カードを送ったあとに RevenueCat の画面がエラーになる／確認の途中で「購入をやめる」を押す → 二重に支払えない
-  - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする
+  - 支払いの確認の途中でフォームをページから外しても、確認が最後まで進むか（進まないと、支払いが済んだかどうかをページが知れない）
+  - カードの入力欄を読み込んでいる途中で「購入をやめる」を押すと、支払っていないのに「確認できませんでした」になるか
+  - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする。同じページで、閉じたフォームと開き直したフォームの両方でも試す → RevenueCat が 2 つ目の購入を断るか
   - 退会 → 契約が解約され、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
-- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID` か `REVENUECAT_WEB_KEY` の行が無ければ、公開を止める（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
+- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。行が無いと、前に公開した sandbox の値が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
 - [ ] **Step 5: コミットし、`/code-review` → PR D** — `feat: start selling Plus on the web`
 - [ ] **Step 6: 知らせた日のあとに、`docs/OPERATIONS.md` の手順でマージする** — 持ち主のアカウントに手でプラスを付ける → バックアップ → Step 1 の SQL → マージ

@@ -56,6 +56,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // RevenueCat's SDK: large, and used by the purchase page only.
+        globIgnores: ["**/Purchases*.js"],
         navigateFallbackDenylist: [/^\/api\//],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
