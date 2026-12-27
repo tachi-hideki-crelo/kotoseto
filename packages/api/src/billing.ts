@@ -33,22 +33,32 @@ const RECHECK_ENDED_DAYS = 60;
 // RevenueCat allows 480 requests a minute to all of us together.
 const REQUESTS_PER_MINUTE = 10;
 
-/** Of the subscriptions giving Plus now, the one that lasts longest. */
-function longestPlus(subscriptions: RevenueCatSubscription[]) {
+function lastToEnd(subscriptions: RevenueCatSubscription[]) {
   const end = (s: RevenueCatSubscription) =>
     s.endsAt ?? Number.POSITIVE_INFINITY;
-  return subscriptions
-    .filter((s) => s.givesAccess && s.plus)
-    .reduce<RevenueCatSubscription | null>(
-      (best, s) => (best && end(best) >= end(s) ? best : s),
-      null,
-    );
+  return subscriptions.reduce<RevenueCatSubscription | null>(
+    (best, s) => (best && end(best) >= end(s) ? best : s),
+    null,
+  );
 }
+
+/** Of the subscriptions giving Plus now, the one that lasts longest. */
+const longestPlus = (subscriptions: RevenueCatSubscription[]) =>
+  lastToEnd(subscriptions.filter((s) => s.givesAccess && s.plus));
+
+// "stripe" is saved as a Web purchase too, but we sell by Web Billing only.
+const soldOnWeb = (s: RevenueCatSubscription) => s.store === "rc_billing";
+
+// A renewal that failed on the Web is retried for longer than our grace, with
+// the access suspended: not Plus, yet it can still charge and start again.
+const retryingPayment = (s: RevenueCatSubscription) =>
+  soldOnWeb(s) && s.plus && s.status === "in_billing_retry";
 
 /**
  * Reads the user's subscriptions from RevenueCat again and writes the result.
- * Returns whether the user has Plus after that, from any source. Throws a
- * RevenueCatError, leaving the row as it was, when they cannot be read.
+ * Returns whether the user has Plus after that, from any source, and if not,
+ * whether a payment on the Web is being retried. Throws a RevenueCatError,
+ * leaving the row as it was, when they cannot be read.
  * expectCustomer: the caller knows RevenueCat has this user, so not being
  * found is such an error too.
  */
@@ -57,7 +67,7 @@ export async function syncBilling(
   userId: string,
   waitUntil: (promise: Promise<unknown>) => void,
   { expectCustomer = false }: { expectCustomer?: boolean } = {},
-): Promise<boolean> {
+): Promise<{ plus: boolean; unpaid: boolean }> {
   // Of two syncs at once, the one that asked later knows better, whichever is
   // answered first. So a row is as old as its question, and "nothing" is
   // written too, or an older answer would find no trace of it. When both asked
@@ -81,7 +91,7 @@ export async function syncBilling(
     )
       .bind(asked, userId)
       .run();
-    return (await readPlan(env, userId)) === "plus";
+    return { plus: (await readPlan(env, userId)) === "plus", unpaid: false };
   }
   const current = longestPlus(subscriptions);
   const statements = current
@@ -121,7 +131,8 @@ export async function syncBilling(
     );
   const [written] = await env.DB.batch(statements);
   if (written.meta.changes) publish(env, waitUntil, `user:${userId}`);
-  return (await readPlan(env, userId)) === "plus";
+  const plus = (await readPlan(env, userId)) === "plus";
+  return { plus, unpaid: !plus && subscriptions.some(retryingPayment) };
 }
 
 /** What the purchase page needs, or null while Plus is not sold on the Web. */
@@ -171,14 +182,16 @@ async function countRevenueCatUse(ctx: Context) {
 }
 
 /** Reads the purchase again now, so that a new one shows without the webhook. */
-export async function refreshPlan(ctx: Context): Promise<{ plan: Plan }> {
+export async function refreshPlan(
+  ctx: Context,
+): Promise<{ plan: Plan; unpaid: boolean }> {
   if (!billingReady(ctx.env))
-    return { plan: await readPlan(ctx.env, ctx.user.id) };
+    return { plan: await readPlan(ctx.env, ctx.user.id), unpaid: false };
   await countRevenueCatUse(ctx);
-  const plus = await askRevenueCat(() =>
+  const { plus, unpaid } = await askRevenueCat(() =>
     syncBilling(ctx.env, ctx.user.id, ctx.waitUntil),
   );
-  return { plan: plus ? "plus" : "free" };
+  return { plan: plus ? "plus" : "free", unpaid };
 }
 
 /** Where to change or cancel the subscription bought on the Web. */
@@ -188,10 +201,10 @@ export async function manageSubscription(
   await countRevenueCatUse(ctx);
   const url = await askRevenueCat(async () => {
     const subscriptions = await listSubscriptions(ctx.env, ctx.user.id);
-    // "stripe" is saved as a Web purchase too, but we sell by Web Billing only.
-    const web = longestPlus(
-      (subscriptions ?? []).filter(({ store }) => store === "rc_billing"),
-    );
+    const bought = (subscriptions ?? []).filter(soldOnWeb);
+    // One being retried has to stay reachable, to fix the card or to cancel.
+    const web =
+      longestPlus(bought) ?? lastToEnd(bought.filter(retryingPayment));
     return web && managementUrl(ctx.env, web.id);
   });
   if (!url)
