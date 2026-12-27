@@ -22,7 +22,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.59\",\"versionCode\":60,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.59/827597cc810a293972ce8724f657b3b5bc79e3eff1aaf618000f2135644cd68a.apk\",\"sha256\":\"827597cc810a293972ce8724f657b3b5bc79e3eff1aaf618000f2135644cd68a\",\"notes\":\"はじめての方への説明と使い方ガイド、お問い合わせの入口を足しました。アプリの土台も新しくしました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.60\",\"versionCode\":61,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.60/09a35f9e0e120643a909fbbd7582165d07048a82b707c496e45525f043621da9.apk\",\"sha256\":\"09a35f9e0e120643a909fbbd7582165d07048a82b707c496e45525f043621da9\",\"notes\":\"タスクの編集を保存せずに閉じるとき、確認を出すようにしました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },
