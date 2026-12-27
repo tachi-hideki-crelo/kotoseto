@@ -641,7 +641,7 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 バックアップから戻す場合は、復元の前に、退会済みのアカウントのIDだけを控えます（`SELECT user_id FROM operations WHERE kind='account.delete'`。個人情報は含まれません）。復元のあと、控えたIDごとに退会の処理をやり直します。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
 
-`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` を設定しているときは、匿名化のやり直しが終わってから、控えたIDをすべて `billing_closures` に入れ直します。復元すると、待っていた解約が表から失われ、退会した人の契約が続いて請求され、RevenueCat の利用者も残るためです。解約が済んでいた人のIDを入れても、害はありません。匿名化より先に入れても、退会していない人の行は飛ばすので、解約は進みません。
+`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` を設定しているときは、匿名化のやり直しが終わってから、控えたIDをすべて `billing_closures` に入れ直します。復元すると、待っていた解約が表から失われ、退会した人の契約が続いて請求され、RevenueCat の利用者も残るためです。解約が済んでいた人のIDを入れても、害はありません。匿名化より先に入れても、退会していない人の行は飛ばすので、解約は進みません。`0030` より前のバックアップには、この表がありません。「no such table」と出たら、先に復元先のDBへマイグレーションを当てます。
 
 `apps/server` で次を実行します（本番の変更なので、持ち主の許可を得てから行います）。`<ID1>` などを控えたIDに置き換え、IDの数だけ `('<ID>')` をコンマで並べます。別のDBに復元したときは、`taskroom` を復元先の名前（`taskroom-restored`）にします。
 
