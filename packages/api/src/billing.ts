@@ -68,6 +68,13 @@ export async function syncBilling(
       .bind(userId)
       .first();
     if (active) throw new RevenueCatError("unexpected");
+    // Still a check of an ended purchase: without a new time the daily recheck
+    // would come back to it on every run.
+    await env.DB.prepare(
+      "UPDATE subscriptions SET updated_at=?1 WHERE user_id=?2 AND source='revenuecat' AND active=0 AND updated_at<?1",
+    )
+      .bind(asked, userId)
+      .run();
     return (await readPlan(env, userId)) === "plus";
   }
   const current = longestPlus(subscriptions);

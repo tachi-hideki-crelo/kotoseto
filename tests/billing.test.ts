@@ -171,19 +171,26 @@ describe("購入の状態の書き込み", () => {
   });
 
   it("契約が終わったら active だけ 0 にする", async () => {
-    revenueCat.set(USER, [rcSubscription()]);
-    await sync();
-    const before = await row();
-    revenueCat.set(USER, [
-      rcSubscription({ gives_access: false, status: "expired" }),
-    ]);
-    expect(await sync()).toBe(false);
-    expect(await row()).toEqual({
-      ...before,
-      active: 0,
-      updated_at: expect.any(String),
-    });
-    expect(published).toHaveLength(2);
+    const first = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: first });
+    try {
+      revenueCat.set(USER, [rcSubscription()]);
+      await sync();
+      const before = await row();
+      revenueCat.set(USER, [
+        rcSubscription({ gives_access: false, status: "expired" }),
+      ]);
+      vi.setSystemTime(first + 1000);
+      expect(await sync()).toBe(false);
+      expect(await row()).toEqual({
+        ...before,
+        active: 0,
+        updated_at: iso(first + 1000),
+      });
+      expect(published).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("契約が無ければ active=0 と書き、RevenueCat が知らない人の行は作らない", async () => {
@@ -296,7 +303,7 @@ describe("購入の状態の書き込み", () => {
   // Starts a sync whose answer is held back, runs another one to its end after
   // RevenueCat has changed, and only then lets the first one finish.
   async function overtaken(
-    older: ReturnType<typeof rcSubscription>[],
+    older: ReturnType<typeof rcSubscription>[] | null,
     newer: ReturnType<typeof rcSubscription>[],
   ) {
     revenueCat.set(USER, older);
@@ -331,6 +338,12 @@ describe("購入の状態の書き込み", () => {
     const { after, plus } = await overtaken([], [rcSubscription()]);
     expect(plus).toBe(true);
     expect(after).toMatchObject({ active: 1 });
+    expect(await row()).toEqual(after);
+  });
+
+  it("古い「知らない人」は、新しい行の確認の時刻を戻さない", async () => {
+    await setPlus(db, USER, { source: "revenuecat", active: 0 });
+    const { after } = await overtaken(null, []);
     expect(await row()).toEqual(after);
   });
 
@@ -705,6 +718,18 @@ describe("期限を過ぎた契約の見直し", () => {
     await seed(gone);
     expect(await resync()).toBe(0);
     expect(revenueCat.calls).toHaveLength(0);
+  });
+
+  it("RevenueCat が知らない終わった契約は、確かめた時刻だけを進め、次は呼ばない", async () => {
+    await seed(USER, { active: 0, updatedAt: NOW - DAY });
+    const before = await row();
+    revenueCat.set(USER, null);
+    expect(await resync()).toBe(1);
+    const after = await row();
+    expect(after).toEqual({ ...before, updated_at: expect.any(String) });
+    expect(String(after?.updated_at) >= iso(NOW)).toBe(true);
+    expect(await resync()).toBe(0);
+    expect(published).toEqual([]);
   });
 
   it("返金の知らせが届かなくても、期限の前にプラスを終える", async () => {
