@@ -34,6 +34,9 @@ const DAY = 86_400_000;
 const start = new Date("2027-07-15T18:00:00.000Z");
 const day = (n: number, ms = 0) => new Date(start.getTime() + n * DAY + ms);
 const op = () => crypto.randomUUID();
+// A command of the manual, so that what is tested is what the operator runs.
+const fromManual = async (command: RegExp) =>
+  command.exec(await readFile("docs/OPERATIONS.md", "utf8"))?.[1] ?? "";
 
 let worker: Awaited<ReturnType<typeof startPlanWorker>>;
 let db: D1Database;
@@ -169,11 +172,10 @@ describe("プランごとの保存期間", () => {
   );
 
   it("手順書の確認のコマンドは、整理が日時を読めずに残すタスクだけを数える", async () => {
-    const [, query] =
-      /--remote --command "(SELECT COUNT\(\*\) AS n FROM tasks [^"]+)"/.exec(
-        await readFile("docs/OPERATIONS.md", "utf8"),
-      ) ?? [];
-    expect(query).toBeDefined();
+    const query = await fromManual(
+      /--remote --command "(SELECT COUNT\(\*\) AS n FROM tasks [^"]+)"/,
+    );
+    expect(query).not.toBe("");
     await addTask("empty", "");
     await addTask("date-only", "2020-01-01");
     await addTask("legacy", null, { updated: "invalid" });
@@ -880,6 +882,49 @@ describe("2 回目の知らせが間に合わなかった猶予", () => {
 });
 
 describe("切り替え", () => {
+  // Without the statement the first night deletes them: see the first test.
+  it("手順書の SQL を流してから入れると、フリーの半年を過ぎたタスクは、30 日の猶予と 2 回のお知らせのあとで消える", async () => {
+    const statement = await fromManual(
+      /--remote --command "(UPDATE projects SET retention_tier=[^"]+)"/,
+    );
+    expect(statement).not.toBe("");
+    await setPlus(db, "demo-outsider");
+    // Its grace began the last time the switch was on, and must not start over.
+    await plusTier("project-brand", day(12).toISOString());
+    await addTask("free-7-months", "2026-12-15T18:00:00.000Z");
+    await addTask("plus-7-months", "2026-12-15T18:00:00.000Z", {
+      project: "project-private",
+    });
+    await db.prepare(statement).run();
+    // A night may pass before the switch is on.
+    expect(await clean(day(-1), off())).toBe(0);
+    expect(await notices()).toEqual([]);
+
+    for (let n = 0; n < RETENTION_GRACE_DAYS; n++)
+      expect(await clean(day(n))).toBe(0);
+    expect(await taskIds()).toEqual(["free-7-months", "plus-7-months"]);
+    const until = day(RETENTION_GRACE_DAYS).toISOString();
+    expect(await retention()).toMatchObject({ tier: "plus", until });
+    const list = await notices();
+    expect(list).toHaveLength(4);
+    expect(stage(list, "start").map((n) => n.createdAt)).toEqual(
+      Array(2).fill(day(0).toISOString()),
+    );
+    expect(stage(list, "soon").map((n) => n.createdAt)).toEqual(
+      Array(2).fill(day(22).toISOString()),
+    );
+    expect(await retention("project-brand")).toMatchObject({ tier: "free" });
+
+    expect(await clean(day(RETENTION_GRACE_DAYS))).toBe(1);
+    expect(await taskIds()).toEqual(["plus-7-months"]);
+    expect(await retention()).toMatchObject({ tier: "free", until: null });
+    expect(await retention("project-private")).toMatchObject({
+      tier: "plus",
+      until: null,
+    });
+    expect(await notices("project-private")).toEqual([]);
+  });
+
   it("切り替えを入れたあとに切っても、プラスのプロジェクトの 2 年前のタスクは消えない", async () => {
     await setPlus(db, "demo-outsider");
     await addTask("plus-two-years", "2025-07-15T18:00:00.000Z", {

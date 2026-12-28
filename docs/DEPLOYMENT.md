@@ -34,7 +34,7 @@ bunx wrangler login --device --scopes account:read user:read workers:write worke
 - `vars.CLOUDFLARE_ACCOUNT_ID`: 利用するCloudflareアカウントID
 - `vars.D1_DATABASE_ID`: 同じD1 ID（週次SQLコピー用）
 
-`bun run preflight` は、`account_id` の明示と `vars.CLOUDFLARE_ACCOUNT_ID`・`vars.D1_DATABASE_ID` の一致を確認します。作成・公開前にはCLIの認証先メールアドレスも目視で確認します。
+`bun run preflight` は、`account_id` の明示と `vars.CLOUDFLARE_ACCOUNT_ID`・`vars.D1_DATABASE_ID` の一致を確認します。プランの切り替え（`PLAN_LIMITS_ENABLED`）は、`"true"` か `"false"` で必ず書きます。`"true"` のときは、`REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT` が `vars` に揃っていなければ止まります（[運用と復元](OPERATIONS.md) の「設定する値」）。作成・公開前にはCLIの認証先メールアドレスも目視で確認します。
 
 本番名・バケット名を変更する場合は、設定と以下のコマンドを同じ名前にそろえます。開発用・E2E用の設定ファイルはデプロイしません。
 

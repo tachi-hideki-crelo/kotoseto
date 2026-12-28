@@ -19,6 +19,8 @@ const config = z
         .regex(/^[a-f0-9]{32}$/)
         .optional(),
       D1_DATABASE_ID: z.uuid().optional(),
+      PLAN_LIMITS_ENABLED: z.string().optional(),
+      REVENUECAT_PROJECT_ID: z.string().optional(),
       REVENUECAT_WEB_KEY: z.string().optional(),
       REVENUECAT_ENVIRONMENT: z.string().optional(),
     }),
