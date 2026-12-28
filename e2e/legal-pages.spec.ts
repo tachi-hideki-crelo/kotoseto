@@ -184,9 +184,14 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   await expect(row("価格")).toContainText("月 ¥480（税込）");
   await expect(row("価格")).toContainText("年 ¥4,800（税込）");
   await expect(row("無料のお試し")).toContainText("14 日間");
+  await expect(row("無料のお試し")).toContainText(
+    "前日の 23 時（日本時間）までに解約すれば、料金はかかりません",
+  );
   await expect(row("支払いの時期")).toContainText("お試しが終わる日");
   await expect(row("契約の更新")).toContainText("解約するまで");
-  await expect(row("解約")).toContainText("次の更新日の前日まで");
+  await expect(row("解約")).toContainText(
+    "次の更新日の前日の 23 時（日本時間）まで",
+  );
   await expect(row("解約")).toContainText("解約の手数料はかかりません");
   await expect(row("返金")).toContainText("日割りの返金はありません");
   for (const label of [
@@ -209,6 +214,8 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
     "年 ¥4,800",
     "解約するまで",
     "14 日間無料",
+    "お試しが終わる日の前日の 23 時（日本時間）までに",
+    "次の更新日の前日の 23 時（日本時間）までに",
     "お試しは、1 人 1 回です",
     "日割りの返金はありません",
     "30 日の猶予",
@@ -217,6 +224,20 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
   ])
     await expect(article).toContainText(text);
   await expect(page.getByText("現在は無料で利用できます")).toHaveCount(0);
+  await expect(article).toHaveCSS("list-style-type", "decimal");
+  // What Plus contains can be read without signing in.
+  await article.getByRole("link", { name: /「プランの比較」/ }).click();
+  await expect(page).toHaveURL(/\/legal\/commerce#plans$/);
+  await expect(
+    page.getByRole("heading", { name: "プランの比較" }),
+  ).toBeInViewport();
+  const limits = page.getByRole("table").getByRole("row");
+  await expect(
+    limits.filter({ hasText: "ホストのプロジェクト" }),
+  ).toContainText("3つ無制限");
+  await expect(
+    limits.filter({ hasText: "完了したタスクの保存期間" }),
+  ).toContainText("半年3年");
 });
 
 test("the privacy policy covers purchases and the retention of each plan", async ({
@@ -231,6 +252,11 @@ test("the privacy policy covers purchases and the retention of each plan", async
   await expect(policy).toContainText("Stripe（米国）");
   await expect(policy).toContainText("完了から半年または3年で削除します");
   await expect(policy).not.toContainText("完了から1年で削除");
+  await expect(policy).toContainText(
+    "契約についてのメール（申し込み、更新、支払いの失敗など）",
+  );
+  await expect(policy).toContainText("端末の登録・購入の状態・Google");
+  await expect(policy).toContainText("売上の記録（メールアドレスを含みます）");
 });
 
 test("the login screen states the consent with both links", async ({

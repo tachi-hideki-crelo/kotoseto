@@ -9,11 +9,16 @@ import { type ReactNode, useEffect } from "react";
 import { webContactUrl } from "../lib/contact";
 import { yen } from "../lib/format";
 import LegalLinks from "./LegalLinks";
+import PlanComparison, {
+  HOST_PLAN_NOTE,
+  HOST_TOTAL_NOTE,
+} from "./PlanComparison";
+import { CANCEL_BY } from "./PlusTerms";
 
 const ON_REQUEST = "請求があった場合に、遅滞なく開示します。";
-// Who runs and sells コトセト, on every page here. A trade name alone is not
-// enough for a sole proprietor: the owner's name has to be shown, or this
-// sentence in its place.
+// Who runs and sells コトセト, for every place here that says so. A trade name
+// alone is not enough for a sole proprietor: the owner's name has to be shown,
+// or this sentence in its place.
 const SELLER = {
   name: "Crelo",
   kind: "個人事業主",
@@ -65,7 +70,7 @@ export function PrivacyPolicy() {
   return (
     <LegalPage title="プライバシーポリシー">
       <p>
-        Crelo（以下「運営者」）は、タスク管理サービス「コトセト」（Web
+        {SELLER.name}（以下「運営者」）は、タスク管理サービス「コトセト」（Web
         版とスマートフォンアプリを含みます。以下「本サービス」）での利用者の情報の扱いを、次のとおり定めます。
       </p>
 
@@ -256,7 +261,8 @@ export function PrivacyPolicy() {
           LLC（米国）：スマートフォンへのプッシュ通知の配信
         </li>
         <li>
-          RevenueCat, Inc.（米国）：有料プランの購入の管理。渡すものは、利用者
+          RevenueCat,
+          Inc.（米国）：有料プランの購入の管理と、契約についてのメール（申し込み、更新、支払いの失敗など）の送信。渡すものは、利用者
           ID（購入のページを開いたとき、購入の状態を確かめるとき、退会のあとに契約が残っていないかを確かめるとき）、メールアドレス（支払いの入力へ進んだとき）、購入の記録です。
         </li>
         <li>
@@ -302,7 +308,7 @@ export function PrivacyPolicy() {
           のページで案内しています。
         </li>
         <li>
-          退会すると、名前・メールアドレス・アイコン・プロフィール・個人メモ・表示設定・ウィジェットの設定・通知・ともだちリスト・端末の登録・Google
+          退会すると、名前・メールアドレス・アイコン・プロフィール・個人メモ・表示設定・ウィジェットの設定・通知・ともだちリスト・端末の登録・購入の状態・Google
           カレンダーとの連携の情報を削除します。Google
           から受け取ったトークンは、退会と同時に削除し、そのあとで Google
           に取り消しを依頼します。Apple
@@ -322,8 +328,8 @@ export function PrivacyPolicy() {
           に削除を依頼するためです。確認が続けて失敗した場合は、確認できるまで、それより長く残ることがあります。
         </li>
         <li>
-          プラスの売上の記録は、法令で保存が必要なため、退会のあとも Stripe
-          に残ります。
+          プラスの売上の記録（メールアドレスを含みます）は、法令で保存が必要なため、退会のあとも
+          Stripe に残ります。
         </li>
         <li>
           ログインできないなどの理由でご自身で退会できない場合は、下の
@@ -434,7 +440,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
   ],
   [
     "販売するもの",
-    "コトセト プラス（タスク管理サービス「コトセト」の有料プラン）。使える機能と上限は、Web 版の「設定」→「プラン」に表示しています。",
+    "コトセト プラス（タスク管理サービス「コトセト」の有料プラン）。使える機能と上限は、下の「プランの比較」のとおりです。",
   ],
   [
     "価格",
@@ -454,7 +460,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
   ],
   [
     "無料のお試し",
-    `はじめての方は、${TRIAL_DAYS} 日間無料で使えます（1 人 1 回）。お試しが終わる日の前日までに解約すれば、料金はかかりません。解約しなければ、お試しが終わると、自動で有料の契約になります。`,
+    `はじめての方は、${TRIAL_DAYS} 日間無料で使えます（1 人 1 回）。お試しが終わる日の${CANCEL_BY}に解約すれば、料金はかかりません。解約しなければ、お試しが終わると、自動で有料の契約になります。`,
   ],
   [
     "支払いの時期",
@@ -473,7 +479,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
   ],
   [
     "解約",
-    "Web 版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。次の更新日の前日まで（お試しの間は、お試しが終わる日の前日まで）に解約すれば、次の料金はかかりません。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまで使えます。解約の手数料はかかりません。",
+    `Web 版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。次の更新日の${CANCEL_BY}に解約すれば、次の料金はかかりません（お試しの間は、お試しが終わる日の${CANCEL_BY}）。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまで使えます。解約の手数料はかかりません。`,
   ],
   [
     "返金",
@@ -496,6 +502,15 @@ export function CommerceDisclosure() {
           </div>
         ))}
       </dl>
+      <h2 id="plans">プランの比較</h2>
+      <PlanComparison />
+      <ul>
+        <li>{HOST_PLAN_NOTE}</li>
+        <li>{HOST_TOTAL_NOTE}</li>
+        <li>
+          「無制限」の定期タスクも、1つのプロジェクトに作れるのは100件までです。
+        </li>
+      </ul>
     </LegalPage>
   );
 }
@@ -504,7 +519,8 @@ export function TermsOfUse() {
   return (
     <LegalPage title="利用規約">
       <p>
-        この利用規約（以下「本規約」）は、Crelo（以下「運営者」）が提供するタスク管理サービス「コトセト」（Web
+        この利用規約（以下「本規約」）は、{SELLER.name}
+        （以下「運営者」）が提供するタスク管理サービス「コトセト」（Web
         版とスマートフォンアプリを含みます。以下「本サービス」）の利用の条件を定めるものです。
       </p>
 
@@ -575,8 +591,11 @@ export function TermsOfUse() {
         <li>
           本サービスには、無料の「フリー」と、有料の「プラス」の 2
           つのプランがあります。プラスでは、作れるプロジェクトの数や添付の容量などの上限が増え、Google
-          カレンダー連携などの機能を使えます。それぞれのプランの上限と機能は、Web
-          版の「設定」→「プラン」に表示します。
+          カレンダー連携などの機能を使えます。それぞれのプランの上限と機能は、
+          <a href="/legal/commerce#plans">
+            特定商取引法に基づく表記の「プランの比較」
+          </a>
+          に表示します。
         </li>
         <li>
           プラスは、利用者が Web
@@ -589,12 +608,15 @@ export function TermsOfUse() {
         </li>
         <li>
           はじめてプラスを申し込む方は、{TRIAL_DAYS}{" "}
-          日間無料で試せます。お試しは、1 人 1
-          回です。お試しが終わる日の前日までに解約すれば、料金はかかりません。解約しなければ、お試しが終わると、自動で有料の契約になります。
+          日間無料で試せます。お試しは、1 人 1 回です。お試しが終わる日の
+          {CANCEL_BY}
+          に解約すれば、料金はかかりません。解約しなければ、お試しが終わると、自動で有料の契約になります。
         </li>
         <li>
           プラスは、Web
-          版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。解約の手数料はかかりません。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまでプラスを使えます。
+          版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。次の更新日の
+          {CANCEL_BY}
+          に解約すれば、次の料金はかかりません。解約の手数料はかかりません。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまでプラスを使えます。
         </li>
         <li>
           途中で解約しても、日割りの返金はありません。退会すると、プラスも同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。

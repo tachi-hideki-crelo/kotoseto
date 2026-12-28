@@ -5505,6 +5505,12 @@ dialog::backdrop {
 .legal-document ol {
   padding-left: 1.4em;
 }
+.legal-document ul {
+  list-style: disc;
+}
+.legal-document ol {
+  list-style: decimal;
+}
 .legal-document a {
   color: var(--primary);
 }
@@ -5575,6 +5581,9 @@ dialog::backdrop {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+}
+.plan-comparison + ul {
+  margin-top: 12px;
 }
 .plan-comparison th,
 .plan-comparison td {
@@ -5764,7 +5773,6 @@ a.settings-menu-row {
 .help-toc ol {
   margin: 0;
   padding-left: 1.4em;
-  list-style: decimal;
 }
 .help-section {
   scroll-margin-top: 16px;
@@ -5776,7 +5784,4 @@ a.settings-menu-row {
 .help-faq summary {
   cursor: pointer;
   font-weight: 600;
-}
-.help-document ul {
-  list-style: disc;
 }

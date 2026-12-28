@@ -71,7 +71,9 @@ test("the info page is readable without logging in and links to the deletion scr
     `ウェブ版で購入したプラスは、${accountDeletionBillingNote("web")}`,
   );
   await expect(
-    page.getByText(/RevenueCat に、利用者 ID.*約1日残ります/),
+    page.getByText(
+      /RevenueCat に、利用者 ID.*通常は約1日残ります.*メールアドレスを含みます/,
+    ),
   ).toBeVisible();
   await expect(page.locator(".login-screen")).toHaveCount(0);
   await expect(
