@@ -413,9 +413,11 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 |---|---|---|
 | `REVENUECAT_PROJECT_ID` | `apps/server/wrangler.jsonc` の `vars` | RevenueCat のプロジェクトの ID |
 | `REVENUECAT_WEB_KEY` | 同じ `vars` | Web の購入で使う公開の鍵（購入のページで使います。知らせと見直しには要りません） |
-| `REVENUECAT_ENVIRONMENT` | 同じ `vars` | `sandbox` のときだけテストの購入を読みます。ほかは本番 |
+| `REVENUECAT_ENVIRONMENT` | 同じ `vars` | `sandbox` のときだけテストの購入を読みます。ほかは本番。本番では `production` と書きます |
 | `REVENUECAT_SECRET_KEY` | `wrangler secret` | RevenueCat の API v2 の秘密の鍵 |
 | `REVENUECAT_WEBHOOK_SECRET` | `wrangler secret` | RevenueCat の Webhook に設定する `Authorization` ヘッダーの値（全体が同じでないと断ります） |
+
+切り替え（`PLAN_LIMITS_ENABLED`）が `"true"` のときは、`vars` の3つが揃っていないと、`bun run preflight` が公開を止めます。行が無いと、前に公開した値（テスト用の値など）が残っていても気づけないためです。`REVENUECAT_WEB_KEY` だけは、販売を止めるための `""` も通します。`wrangler secret` の2つは、ここでは確かめません。
 
 `REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` のどちらかが無ければ、見直しと退会のあとの解約は何もしません。ただし、購入の記録がある人が退会したときは `billing_closures` に入れておき、値が戻ったら解約します（記録が無い人の退会では、この表を使いません）。知らせの受け口は、`REVENUECAT_WEBHOOK_SECRET` も揃うまで 404 を返します。
 

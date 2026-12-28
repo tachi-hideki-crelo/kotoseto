@@ -1,3 +1,15 @@
+import { spawnSync } from "node:child_process";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import type { Env } from "@taskroom/api/context";
 import {
   afterAll,
@@ -1410,11 +1422,23 @@ describe("管理の URL の確認", () => {
 });
 
 describe("公開の前の確認", () => {
+  const selling = {
+    PLAN_LIMITS_ENABLED: "true",
+    REVENUECAT_PROJECT_ID: "proj-test",
+    REVENUECAT_WEB_KEY: WEB_KEY,
+    REVENUECAT_ENVIRONMENT: "production",
+  };
   it.each([
     ["鍵も環境も無い", {}],
     [
       "本番の鍵",
       { REVENUECAT_WEB_KEY: WEB_KEY, REVENUECAT_ENVIRONMENT: "production" },
+    ],
+    ["切り替えを切ってあり、値が無い", { PLAN_LIMITS_ENABLED: "false" }],
+    ["切り替えを入れ、値が揃っている", selling],
+    [
+      "切り替えを入れ、販売だけを止めている",
+      { ...selling, REVENUECAT_WEB_KEY: "" },
     ],
   ])("%sなら公開できる", (_name, vars) => {
     expect(billingConfigFailures(vars)).toEqual([]);
@@ -1425,5 +1449,68 @@ describe("公開の前の確認", () => {
     ["sandbox の環境", { REVENUECAT_ENVIRONMENT: "sandbox" }],
   ])("%sは公開を止める", (_name, vars) => {
     expect(billingConfigFailures(vars)).toHaveLength(1);
+  });
+
+  it.each([
+    ["REVENUECAT_PROJECT_ID", undefined],
+    ["REVENUECAT_PROJECT_ID", ""],
+    ["REVENUECAT_WEB_KEY", undefined],
+    ["REVENUECAT_ENVIRONMENT", undefined],
+    ["REVENUECAT_ENVIRONMENT", ""],
+    ["REVENUECAT_ENVIRONMENT", "Production"],
+  ])(
+    "切り替えを入れるとき、%s が %j なら公開を止め、その名前だけを伝える",
+    (name, value) => {
+      const failures = billingConfigFailures({ ...selling, [name]: value });
+      expect(failures).toHaveLength(1);
+      expect(failures[0].match(/REVENUECAT_\w+/g)).toEqual([name]);
+    },
+  );
+
+  // The file itself: a name its schema does not list never reaches the check.
+  describe("preflight", () => {
+    let folder: string;
+    const preflight = async (vars: Record<string, string>) => {
+      const config = JSON.parse(
+        await readFile("apps/server/wrangler.jsonc", "utf8"),
+      );
+      const others = Object.entries(config.vars).filter(
+        ([name]) => !/^(REVENUECAT|PLAN)_/.test(name),
+      );
+      await writeFile(
+        join(folder, "apps/server/wrangler.jsonc"),
+        JSON.stringify({
+          ...config,
+          vars: { ...Object.fromEntries(others), ...vars },
+        }),
+      );
+      return spawnSync("bun", [join(folder, "scripts/preflight.ts")], {
+        encoding: "utf8",
+      });
+    };
+    beforeAll(async () => {
+      folder = await mkdtemp(join(tmpdir(), "preflight-"));
+      await mkdir(join(folder, "apps/server"), { recursive: true });
+      await cp("scripts", join(folder, "scripts"), { recursive: true });
+      await symlink(resolve("node_modules"), join(folder, "node_modules"));
+    });
+    afterAll(() => rm(folder, { recursive: true, force: true }));
+
+    it("足りない値の名前をすべて出して止まる", async () => {
+      const { status, stderr } = await preflight({
+        PLAN_LIMITS_ENABLED: "true",
+      });
+      expect(status).toBe(1);
+      for (const name of [
+        "REVENUECAT_PROJECT_ID",
+        "REVENUECAT_WEB_KEY",
+        "REVENUECAT_ENVIRONMENT",
+      ])
+        expect(stderr).toContain(name);
+    });
+
+    it("値が揃っていれば通る", async () => {
+      expect(await preflight(selling)).toMatchObject({ status: 0, stderr: "" });
+    });
   });
 });
