@@ -12,11 +12,13 @@ export async function startPlanWorker(
   options: {
     enabled?: boolean;
     vars?: Record<string, string>;
+    // False leaves the database without a table.
+    migrated?: boolean;
     // Answers the Worker's requests to other servers.
     outbound?: (request: Request) => Promise<Response>;
   } = {},
 ) {
-  const { enabled = true, vars = {}, outbound } = options;
+  const { enabled = true, vars = {}, migrated = true, outbound } = options;
   const mf = new Miniflare({
     modules: [{ type: "ESModule", path: "apps/server/dist/index.js" }],
     compatibilityDate: "2026-07-30",
@@ -59,15 +61,16 @@ export async function startPlanWorker(
       .filter(Boolean))
       await db.prepare(statement).run();
   };
-  for (const file of (await readdir("packages/db/migrations"))
+  for (const file of (migrated ? await readdir("packages/db/migrations") : [])
     .filter((file) => file.endsWith(".sql"))
     .sort())
     await run(
       await readFile(`packages/db/migrations/${file}`, "utf8"),
       "--> statement-breakpoint",
     );
-  await run(await readFile("scripts/seed.sql", "utf8"), ";");
-  await run(await readFile("scripts/seed-hosts.sql", "utf8"), ";");
+  if (migrated)
+    for (const file of ["scripts/seed.sql", "scripts/seed-hosts.sql"])
+      await run(await readFile(file, "utf8"), ";");
 
   const client = (user = "demo-owner"): AppRouterClient =>
     createORPCClient(

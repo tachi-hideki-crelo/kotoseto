@@ -170,7 +170,12 @@ it.each([
     await run(
       "UPDATE projects SET retention_tier='plus',retention_grace_until='2027-07-10T18:00:00.000Z',retention_warned_at='2027-07-02T18:00:00.000Z',retention_mail='soon' WHERE id='project-web'",
     );
+    await run(
+      "INSERT INTO notifications(id,user_id,project_id,kind,title,event_key,created_at) VALUES('old','demo-owner','project-web','retention','7月10日から','retention:soon:old','2027-07-02T18:00:00.000Z')",
+    );
     await run(command("UPDATE projects SET"));
+    await run(command("DELETE FROM notifications"));
+    expect(await rows("SELECT id FROM notifications")).toEqual([]);
     for (let n = 0; n < onAfter; n++)
       expect(await cleanupCompletedTasks(env, day(n))).toBe(0);
     expect(release).not.toBe("");
@@ -181,3 +186,42 @@ it.each([
     expect(await cleanupCompletedTasks(on, day(end))).toBe(2);
   },
 );
+
+it("表の無い DB につなぐと、知らせも Cron もエラーで止まり、外には何も送らない", async () => {
+  const outside: string[] = [];
+  const paused = await startPlanWorker({
+    migrated: false,
+    vars: {
+      APP_ENV: "production",
+      REVENUECAT_PROJECT_ID: "proj-test",
+      REVENUECAT_SECRET_KEY: "test-only-revenuecat-key",
+      REVENUECAT_WEBHOOK_SECRET: "test-only-webhook-secret",
+    },
+    outbound: async (request) => {
+      outside.push(request.url);
+      return Response.json({});
+    },
+  });
+  try {
+    const event = {
+      type: "INITIAL_PURCHASE",
+      environment: "PRODUCTION",
+      app_user_id: "demo-owner",
+    };
+    const answer = await paused.mf.dispatchFetch(
+      "http://localhost/api/webhooks/revenuecat",
+      {
+        method: "POST",
+        headers: { Authorization: "test-only-webhook-secret" },
+        body: JSON.stringify({ event }),
+      },
+    );
+    expect(answer.status).toBe(500);
+    const server = await paused.mf.getWorker();
+    for (const cron of ["* * * * *", "*/5 * * * *", "0 18 * * *"])
+      expect((await server.scheduled({ cron })).outcome).toBe("exception");
+    expect(outside).toEqual([]);
+  } finally {
+    await paused.dispose();
+  }
+});

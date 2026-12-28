@@ -22,10 +22,12 @@ export function billingConfigFailures(vars: {
       ...failures,
       'PLAN_LIMITS_ENABLEDを"true"か"false"でvarsに書いてください。行を消しても、前に公開した値が残ります。',
     ];
-  // An empty key is how selling alone is stopped; a blank one is a mistake.
+  // An empty key is how selling alone is stopped; a blank one, or the
+  // manual's <placeholder>, is a mistake.
   const missing = [
-    !/^\S+$/.test(vars.REVENUECAT_PROJECT_ID ?? "") && "REVENUECAT_PROJECT_ID",
-    !/^\S*$/.test(vars.REVENUECAT_WEB_KEY ?? " ") &&
+    !/^[^\s<>]+$/.test(vars.REVENUECAT_PROJECT_ID ?? "") &&
+      "REVENUECAT_PROJECT_ID",
+    !/^[^\s<>]*$/.test(vars.REVENUECAT_WEB_KEY ?? " ") &&
       'REVENUECAT_WEB_KEY（販売だけを止めるときは""）',
     vars.REVENUECAT_ENVIRONMENT !== "production" &&
       'REVENUECAT_ENVIRONMENT（"production"）',
