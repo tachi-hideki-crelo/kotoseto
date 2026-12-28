@@ -404,7 +404,7 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 - 購入の記録があった人（`known` が 1）を RevenueCat が「知らない人」と答えたときは、失敗として扱い、行を残します。1回成功すると `known` は 0 になり、利用者を消すのは、そのあとの回です。
 - 退会した人の知らせ（Webhook）が届いたときは、行の時刻を新しくして、次の Cron でもう一度確かめます。利用者と行を消すのは、そこから約1日後になります。失敗の回数は引き継ぎます。解約・終了・支払いの失敗の知らせ（`CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE`）は新しい契約ではないので、待っている行は変えず、行が無いときだけ足します。
 
-**マイグレーション `0030_billing_closures.sql` は、PR をマージする前に、持ち主の許可を得て当てます。** 表が無いまま上の設定の値を入れると、退会が失敗します。
+マイグレーション `0030_billing_closures.sql` は、2026-12-28 に本番に当てました。この表が無いDB（古いバックアップから戻したものなど）に下の設定の値を入れると、退会が失敗します。先にマイグレーションを当てます。
 
 ### 設定する値
 
@@ -565,7 +565,7 @@ CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 time-tra
 CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 time-travel info taskroom --timestamp="2026-10-09T03:00:00+09:00"
 ```
 
-Time Travelでの復元はDB全体を上書きし、復元時点以降の変更も戻します。実行前に対象日時・影響範囲を確認し、アプリへの書き込みを停止します。現在のブックマークと、可能なら現在のSQLを退避してから復元します。復元後にタスク・チャット・参加権限を検証し、書き込みを再開します。特定の行だけを取り戻す場合や別DBへの復元には、下記のSQLコピーを利用します。本番DBを巻き戻す操作は通常の検証では行いません。
+Time Travelでの復元はDB全体を上書きし、復元時点以降の変更も戻します。実行前に対象日時・影響範囲を確認し、アプリへの書き込みを停止します。現在のブックマークと、可能なら現在のSQLを退避してから復元します。**復元の前に控えるものと、復元のあとに戻すものがあります**（「退会とホストの譲渡」の「バックアップ」）。復元後にタスク・チャット・参加権限を検証し、書き込みを再開します。特定の行だけを取り戻す場合や別DBへの復元には、下記のSQLコピーを利用します。本番DBを巻き戻す操作は通常の検証では行いません。
 
 ### R2へ週1回コピーする
 
@@ -612,7 +612,7 @@ rm ".wrangler/backups/$backup_day.sql"
 
 ## SQLコピーから別DBへ復元する手順
 
-本番を直接上書きせず、新しいD1に復元して確認してから接続先を切り替えます。復元中は書き込みを停止し、現在のDBを別途保全します。
+本番を直接上書きせず、新しいD1に復元して確認してから接続先を切り替えます。復元中は書き込みを停止し、現在のDBを別途保全します。**復元の前に控えるものと、復元のあとに戻すものがあります**（「退会とホストの譲渡」の「バックアップ」）。
 
 ```sh
 # apps/server 内。YYYY-MM-DDを実在するバックアップの日付へ置き換える
@@ -723,17 +723,53 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 消したデータは、D1 Time Travel（Workers Paid プランは30日、Free プランは7日）と、R2のSQLコピー（直近4回の週次。最古は約3〜4週間前）の両方から外れるまで残り、最長で約35日後にバックアップからも消えます。案内ページにも同じ期間を載せています。
 
-バックアップから戻す場合は、復元の前に、退会済みのアカウントのIDだけを控えます（`SELECT user_id FROM operations WHERE kind='account.delete'`。個人情報は含まれません）。復元のあと、控えたIDごとに退会の処理をやり直します。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
+バックアップから戻すと、退会した人のデータが戻り、退会のあとの解約を待っている人の表（`billing_closures`）は、古い中身に戻ります。そのままでは、退会した人の契約が続いて請求されることがあります。次の順番で行います。**どのコマンドも本番のDBに触るので、持ち主の許可を得てから実行します。** 実行する場所は `apps/server` です。別のDBに復元したときは、復元のあとのコマンドの `taskroom` を、復元先の名前（`taskroom-restored`）にします。
 
-`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` を設定しているときは、匿名化のやり直しが終わってから、控えたIDをすべて `billing_closures` に入れ直します。復元すると、待っていた解約が表から失われ、退会した人の契約が続いて請求され、RevenueCat の利用者も残るためです。解約が済んでいた人のIDを入れても、害はありません。匿名化より先に入れても、退会していない人の行は飛ばすので、解約は進みません。`0030` より前のバックアップには、この表がありません。「no such table」と出たら、先に復元先のDBへマイグレーションを当てます。
+**復元の前（書き込みを止めたあと）:**
 
-`apps/server` で次を実行します（本番の変更なので、持ち主の許可を得てから行います）。`<ID1>` などを控えたIDに置き換え、IDの数だけ `('<ID>')` をコンマで並べます。別のDBに復元したときは、`taskroom` を復元先の名前（`taskroom-restored`）にします。
+1. 退会した人のIDを控えます（読むだけです。個人情報は含まれません）。
 
-```bash
-CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM (VALUES('<ID1>'),('<ID2>')) WHERE true ON CONFLICT(user_id) DO NOTHING"
-```
+   ```bash
+   bunx wrangler whoami  # 専用アカウントIDを確認。異なる場合はここで停止
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('''||user_id||''')') AS list FROM operations WHERE kind='account.delete'"
+   ```
 
-5分以内に（別のDBに復元したときは、接続先を切り替えたあとに）Cron が10人ずつ始め、約1日後の確認が済むと、行は自動で消えます。
+2. 解約を待っている人を、`known` と一緒に控えます（読むだけです）。`known` は、購入の記録があり、RevenueCat でまだ一度も見つかっていない人が 1 です。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('''||user_id||''','||known||')') AS list FROM billing_closures"
+   ```
+
+どちらも、`"list"` の右の `"` と `"` の間を、そのまま控えます。1は `('<ID>'),('<ID>')`、2は `('<ID>',1),('<ID>',0)` の形です。`null` なら、控えるものはありません。
+
+**復元のあと（書き込みを再開する前）:**
+
+3. マイグレーションを当てます。当て終わったものは飛ばされます。`0030` より前のバックアップには、`billing_closures` の表がありません。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 migrations apply taskroom --remote
+   ```
+
+   復元先が `taskroom-restored` のときは、先に `wrangler.jsonc` の接続先を復元先に変えておきます（まだ公開はしません）。
+
+4. 1で控えたIDごとに、退会の処理をやり直します。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
+5. `REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` を設定しているときだけ、1で控えた全員を `billing_closures` に入れます。待っていた解約が復元で失われていても、もう一度確かめるためです。解約が済んでいた人を入れても、害はありません。`<1で控えたもの>` を置き換えます（1,000人を超えるときは、分けて実行します）。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM (VALUES<1で控えたもの>) WHERE true ON CONFLICT(user_id) DO NOTHING"
+   ```
+
+6. 2で控えた人を、`known` と一緒に戻します。**2つの値を設定していなくても行います。** 購入の記録がある人は、値が無い間もこの表で待っていて、`known` が、請求が残っているかもしれない人の印だからです。古い行が戻っていたときは、控えた `known` に置き換わります。2が `null` だったときは、何もしません。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at,known) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),column2 FROM (VALUES<2で控えたもの>) WHERE true ON CONFLICT(user_id) DO UPDATE SET created_at=excluded.created_at,attempts=0,next_attempt_at=excluded.next_attempt_at,known=excluded.known"
+   ```
+
+7. 切り替え（`PLAN_LIMITS_ENABLED`）を入れたあとに、入れる前の状態へ戻したときは、「切り替えを入れる」の「当日」の3のSQLをもう一度実行します。保存の区分も古い値に戻り、そのままだと、次の午前3時ごろに、フリーのプロジェクトの古いタスクがお知らせなしで消えるためです。
+
+2つの値を設定しているときは、書き込みを再開すると（別のDBに復元したときは、接続先を切り替えて公開したあと）、5分以内に Cron が10人ずつ始めます。約1日後の確認が済むと、行は自動で消えます。退会の処理をやり直していない人の行は、飛ばされて残ります。控えたIDのメモは、行が消えたことを確かめてから捨てます。
+
+**数日たって `billing_closure_stuck` が出たとき:** 復元で、もう片付いていた人の古い行が、`known` が 1 のまま戻ったことが考えられます。RevenueCat の利用者はすでに消えているので、「見つからない」という失敗が続きます。1で控えた中にいて、2で控えた中にいない人なら、これに当たります。上の「手で直す方法」の「退会した人の解約が進まないとき」の3にある、`known` を 0 にする手順で直します（利用者が本当に消えていることを、先に RevenueCat の管理画面で確かめます）。
 
 ### 管理者アカウント
 
