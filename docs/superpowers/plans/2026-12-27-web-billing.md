@@ -446,7 +446,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
   - 退会 → 契約がすぐ解約され、約 1 日後に RevenueCat の利用者が消え、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。** 資料では、利用者を消すと RevenueCat Billing の契約はすぐ解約される。削除はあとから処理される）
   - 支払いをやり直している契約を解約すると、カードへの請求のやり直しが本当に止まるか（止まらないなら、資料にある止め方は利用者を消すことだけなので、1 日待ってから消す今の作りを考え直す）
   - その解約で届く知らせ（Webhook）の種類が `CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE` のどれかか（ほかの種類だと、解約のたびに約 1 日後の確認が延び、終わらない）
-  - **結果（2026-12-29）**: 購入から退会までを通しで確かめ、直す点が 3 つ見つかった（`fix/billing-retry-and-grace` の PR で対応。中身は `docs/STATUS.md`）。やり直しの間の `status` は `in_billing_retry` だが、entitlement が空になる。猶予の間は `will_renew` のままで、期限が猶予の終わりに変わる。やり直しの間に解約すると、すぐ `expired` になる。同じ商品の 2 つ目は断られるが、月と年は両方が契約になる。Webhook は手元に届かないので、公開のときに確かめる
+  - **結果（2026-12-29）**: 購入から退会までを通しで確かめ、直す点が 3 つ見つかった（`fix/billing-retry-and-grace` の PR で対応。中身は `docs/STATUS.md`）。やり直しの間の `status` は `in_billing_retry` だが、entitlement が空になる。猶予の間は `will_renew` のままで、期限が猶予の終わりに変わる。猶予の間ややり直しの間に解約すると、すぐ `expired` になる。同じ商品の 2 つ目は断られるが、月と年は両方が契約になる。Webhook は手元に届かないので、公開のときに確かめる
 - [x] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
   - **結果**: 7 つの状態の応答を `tests/fixtures/revenuecat.ts` に置いた
 - [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。`PLAN_LIMITS_ENABLED` そのものも、`"true"` か `"false"` で書いてあることを必須にする。行が無いと、前に公開した値（切り替えの `"true"` や sandbox の値）が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
