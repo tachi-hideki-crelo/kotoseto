@@ -217,6 +217,22 @@ describe("購入の状態の書き込み", () => {
     expect(await row()).toMatchObject({ active: 1, notice });
   });
 
+  it("さらに長い App Store の契約があっても、Web の長い方だけの解約を書く", async () => {
+    revenueCat.set(USER, [
+      rcSubscription(),
+      rcSubscription({
+        current_period_ends_at: Date.now() + 300 * DAY,
+        ...cancelled,
+      }),
+      rcSubscription({
+        store: "app_store",
+        current_period_ends_at: Date.now() + 360 * DAY,
+      }),
+    ]);
+    expect(await sync()).toBe(true);
+    expect(await row()).toMatchObject({ active: 1, notice: "contracts" });
+  });
+
   it("プラスが終わっていても、2 つの支払いをやり直していれば書く", async () => {
     revenueCat.set(USER, [rcSubscription(retry), rcSubscription(retry)]);
     expect(await sync()).toBe(false);

@@ -98,9 +98,12 @@ function noticeOf(
   // RevenueCat refuses the same product twice, but not a month beside a year.
   // One that goes on beside a longer one that was cancelled is told as well: by
   // the end of the longer one, everything would look cancelled.
-  const charging = webContracts(subscriptions).filter(renews);
-  const hidden = current && soldOnWeb(current) && !charging.includes(current);
-  if (charging.length > (hidden ? 0 : 1)) return "contracts";
+  const contracts = webContracts(subscriptions);
+  const charging = contracts.filter(renews);
+  const hidden = contracts.some(
+    (s) => !renews(s) && charging.some((other) => end(other) < end(s)),
+  );
+  if (charging.length > 1 || hidden) return "contracts";
   // The end is then that of the grace, so it does not show a late payment.
   return current?.status === "in_grace_period" && renews(current)
     ? "payment"
