@@ -38,7 +38,15 @@
        ```
    - 判定が付いたあとに push したときは、自動ではレビューし直さない（Mac のレビューはどれも動かない）。レビューの最中に push されたときだけは、見回りが新しい最新コミットを自動で見直す。
 
-使わないもの: Pullfrog は廃止した（2026-11-17）。`pullfrog.yml` は置かず、`@pullfrog` での依頼もしない。`@codex review`（ChatGPT Codex の GitHub アプリ）も使わない。
+3. **Pullfrog**（`.github/workflows/pullfrog.yml`、投稿者は `pullfrog[bot]`。2026-12-29 に、このリポジトリだけで再開）
+   - このリポジトリを公開している間だけ使う（公開中は Actions の標準のランナーが無料のため。2026-12-28 の持ち主の決定）。**非公開に戻す前に、`pullfrog.yml` を消し、Pullfrog の GitHub アプリからこのリポジトリを外す。**
+   - PR の作成時（と、下書きを外したとき）に、自動でレビューする。push のたびには動かさない（Pullfrog の画面の「Re-review when new commits are pushed」はオフ）。
+   - 判定マーカーは付かない。指摘の扱いはほかのレビュー役と同じ（blocker / major は、直すか、理由を PR コメントに残して棄却する）。**マージの条件には入れない**（止まっているときや、アプリを入れる前は、待たずに進めてよい）。届いている指摘には、マージの前に対応する。
+   - 起動条件が `workflow_dispatch` だけなのは正しい。Pullfrog の GitHub アプリが起動する。ファイルだけを見て「PR では起動しない」と判断しない。
+   - 再レビューは、持ち主が明示したときだけ頼む（`gh pr comment <PR番号> --body "@pullfrog この PR の最新コミットまでの変更をレビューしてください"`）。
+   - 公開リポジトリなので、外部の人の操作では動かさない。Pullfrog の画面の「Include mentions from non-collaborators」「Include PRs from external contributors」「Include issues from non-collaborators」は、すべてオフにする。
+
+使わないもの: `@codex review`（ChatGPT Codex の GitHub アプリ）は使わない。
 
 ### 流れ
 1. **PR を作る:** Claude レビューと、Mac のレビュー 3 組（Gemini、Sol か Codex のどちらか、SWE-2）が揃うまで待つ（対象外のレビュー役は待たない）。

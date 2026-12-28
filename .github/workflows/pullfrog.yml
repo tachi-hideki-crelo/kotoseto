@@ -1,0 +1,48 @@
+# Pullfrog（PR のレビュー役の 1 つ）。リポジトリを公開している間だけ使う。非公開に戻す前に、このファイルを消す
+# （公開リポジトリでは標準のランナーが無料だが、非公開では Actions の無料枠を使うため）。
+# 起動するのは Pullfrog の GitHub アプリ（PR の作成時と、持ち主の @pullfrog）。だから起動条件は workflow_dispatch だけでよい。
+# 更新するときは、アクションの SHA を変えるだけでよい（CLI も同じコミットのものが使われる）。
+name: Pullfrog
+run-name: ${{ inputs.name || github.workflow }}
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        type: string
+        description: Agent prompt
+      name:
+        type: string
+        description: Run name
+
+permissions:
+  contents: read
+
+jobs:
+  pullfrog:
+    runs-on: ubuntu-latest
+    # 止まったまま動き続けないよう、上限を付ける（普段は数分、長くても 20 分ほどで終わる）
+    timeout-minutes: 30
+    permissions:
+      # Pullfrog に保存した認証情報（ChatGPT の定額認証）を、OIDC で受け取るために要る
+      id-token: write
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Run agent
+        uses: pullfrog/pullfrog@11e08f7ac34d3a6357c718a50229bea83e32587a # v0.1.210
+        with:
+          prompt: ${{ inputs.prompt }}
+          # レビューだけに使う。コードの push はさせない。
+          push: disabled
+          # シェルには、鍵などの環境変数を渡さない。
+          shell: restricted
+        env:
+          # 付けないと、実行のたびに npm から新しい版の CLI を取ってくる。上の SHA と同じコミットの CLI に固定する。
+          PULLFROG_FORCE_LOCAL_CLI: "1"
+          # モデルは、Pullfrog に保存した ChatGPT の定額認証で動かす。
+          # GitHub の Secrets（ANTHROPIC_API_KEY・CLOUDFLARE_API_TOKEN など）は、意図して渡していない。
