@@ -13,6 +13,7 @@
     "run_worker_first": ["/api/*"]
   },
   "vars": {
+    "PLAN_LIMITS_ENABLED": "false",
     "APP_ENV": "production",
     "APP_ORIGIN": "https://kotoseto.com",
     "STORAGE_TOTAL_LIMIT_BYTES": "107374182400",

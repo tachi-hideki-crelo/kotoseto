@@ -1429,10 +1429,9 @@ describe("公開の前の確認", () => {
     REVENUECAT_ENVIRONMENT: "production",
   };
   it.each([
-    ["鍵も環境も無い", {}],
     [
-      "本番の鍵",
-      { REVENUECAT_WEB_KEY: WEB_KEY, REVENUECAT_ENVIRONMENT: "production" },
+      "切り替えを切ってあり、本番の鍵がある",
+      { ...selling, PLAN_LIMITS_ENABLED: "false" },
     ],
     ["切り替えを切ってあり、値が無い", { PLAN_LIMITS_ENABLED: "false" }],
     ["切り替えを入れ、値が揃っている", selling],
@@ -1448,13 +1447,21 @@ describe("公開の前の確認", () => {
     ["sandbox の鍵", { REVENUECAT_WEB_KEY: "rcb_sb_test_only" }],
     ["sandbox の環境", { REVENUECAT_ENVIRONMENT: "sandbox" }],
   ])("%sは公開を止める", (_name, vars) => {
-    expect(billingConfigFailures(vars)).toHaveLength(1);
+    expect(
+      billingConfigFailures({ PLAN_LIMITS_ENABLED: "false", ...vars }),
+    ).toHaveLength(1);
   });
 
   it.each([
     ["REVENUECAT_PROJECT_ID", undefined],
     ["REVENUECAT_PROJECT_ID", ""],
+    ["REVENUECAT_PROJECT_ID", " "],
+    ["REVENUECAT_PROJECT_ID", "proj-test "],
+    ["REVENUECAT_PROJECT_ID", "<プロジェクトのID>"],
     ["REVENUECAT_WEB_KEY", undefined],
+    ["REVENUECAT_WEB_KEY", " "],
+    ["REVENUECAT_WEB_KEY", "<Webの公開の鍵>"],
+    ["REVENUECAT_WEB_KEY", `${WEB_KEY}\n`],
     ["REVENUECAT_ENVIRONMENT", undefined],
     ["REVENUECAT_ENVIRONMENT", ""],
     ["REVENUECAT_ENVIRONMENT", "Production"],
@@ -1464,6 +1471,18 @@ describe("公開の前の確認", () => {
       const failures = billingConfigFailures({ ...selling, [name]: value });
       expect(failures).toHaveLength(1);
       expect(failures[0].match(/REVENUECAT_\w+/g)).toEqual([name]);
+    },
+  );
+
+  it.each([undefined, "", "True", "true "])(
+    "切り替えの値が %j なら公開を止める",
+    (value) => {
+      const failures = billingConfigFailures({
+        ...selling,
+        PLAN_LIMITS_ENABLED: value,
+      });
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toContain("PLAN_LIMITS_ENABLED");
     },
   );
 
