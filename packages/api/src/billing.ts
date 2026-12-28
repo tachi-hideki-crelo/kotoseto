@@ -83,20 +83,26 @@ const webContracts = (subscriptions: RevenueCatSubscription[]) =>
     (s) => (soldOnWeb(s) && s.givesAccess && s.plus) || retryingPayment(s),
   );
 
-/** What the person should be told about the contracts that give them Plus. */
+// For the person themselves. canStillCharge also takes what was cancelled during
+// the grace: that would go on hiding the contract they still have to cancel.
+const renews = (s: RevenueCatSubscription) => RENEWING.includes(s.autoRenewal);
+
+/**
+ * What the person should be told about their contracts. current: the one that
+ * gives them Plus, null when they are on Free.
+ */
 function noticeOf(
   subscriptions: RevenueCatSubscription[],
-  current: RevenueCatSubscription,
+  current: RevenueCatSubscription | null,
 ): PlanNotice | null {
   // RevenueCat refuses the same product twice, but not a month beside a year.
   // One that goes on beside a longer one that was cancelled is told as well: by
   // the end of the longer one, everything would look cancelled.
-  const charging = webContracts(subscriptions).filter(canStillCharge);
-  const hidden = soldOnWeb(current) && !charging.includes(current);
+  const charging = webContracts(subscriptions).filter(renews);
+  const hidden = current && soldOnWeb(current) && !charging.includes(current);
   if (charging.length > (hidden ? 0 : 1)) return "contracts";
   // The end is then that of the grace, so it does not show a late payment.
-  return current.status === "in_grace_period" &&
-    RENEWING.includes(current.autoRenewal)
+  return current?.status === "in_grace_period" && renews(current)
     ? "payment"
     : null;
 }
@@ -150,6 +156,7 @@ export async function syncBilling(
   // A contract being retried is written even without Plus: the way to cancel and
   // the daily recheck go by the store and the end in the row.
   const retried = lastToEnd(subscriptions.filter(retryingPayment));
+  const notice = noticeOf(subscriptions, current);
   const statements = current
     ? [
         env.DB.prepare(
@@ -163,21 +170,22 @@ export async function syncBilling(
             : new Date(current.endsAt).toISOString(),
           current.status === "trialing" ? 1 : 0,
           STORES.get(onWeb ? "rc_billing" : current.store) ?? null,
-          RENEWING.includes(current.autoRenewal) ? 1 : 0,
-          noticeOf(subscriptions, current),
+          renews(current) ? 1 : 0,
+          notice,
           asked,
           userId,
         ),
       ]
     : [
         env.DB.prepare(
-          `INSERT INTO subscriptions(user_id,source,active,store,expires_at,updated_at)
-          SELECT id,'revenuecat',0,?,?,? FROM user WHERE id=? AND deleted_at IS NULL
-          ON CONFLICT(user_id,source) DO UPDATE SET active=0,notice=NULL,store=COALESCE(excluded.store,subscriptions.store),expires_at=COALESCE(excluded.expires_at,subscriptions.expires_at),updated_at=excluded.updated_at
+          `INSERT INTO subscriptions(user_id,source,active,store,expires_at,notice,updated_at)
+          SELECT id,'revenuecat',0,?,?,?,? FROM user WHERE id=? AND deleted_at IS NULL
+          ON CONFLICT(user_id,source) DO UPDATE SET active=0,notice=excluded.notice,store=COALESCE(excluded.store,subscriptions.store),expires_at=COALESCE(excluded.expires_at,subscriptions.expires_at),updated_at=excluded.updated_at
           WHERE excluded.updated_at>subscriptions.updated_at`,
         ).bind(
           retried ? "stripe" : null,
           retried?.endsAt ? new Date(retried.endsAt).toISOString() : null,
+          notice,
           asked,
           userId,
         ),
@@ -284,7 +292,9 @@ export async function manageSubscription(
     // end: once that is cancelled, the next one opens.
     const contracts = webContracts(subscriptions ?? []);
     const web =
-      firstToEnd(contracts.filter(canStillCharge)) ?? lastToEnd(contracts);
+      firstToEnd(contracts.filter(renews)) ??
+      firstToEnd(contracts.filter(canStillCharge)) ??
+      lastToEnd(contracts);
     return web && managementUrl(ctx.env, web.id);
   });
   if (!url) throw notFound();

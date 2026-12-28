@@ -54,11 +54,11 @@ const COMPARISON: { label: string; value: (limits: Limits) => string }[] = [
 
 function expiry(status: PlanStatus): string | null {
   if (status.plan === "free") return null;
-  if (!status.expiresAt) return "期限なし";
+  const past = !!status.expiresAt && Date.parse(status.expiresAt) <= Date.now();
   // Plus goes on for a while when a renewal is late or its payment failed.
-  const past = Date.parse(status.expiresAt) <= Date.now();
   if (status.notice === "payment" || (past && status.willRenew))
     return "お支払いを確認しています。カードの期限切れなどがないか、お確かめください";
+  if (!status.expiresAt) return "期限なし";
   const date = japanDate(new Date(status.expiresAt));
   return `${status.willRenew ? "次の更新日" : "期限"}：${date}${status.trial && !past ? "（無料のお試し中）" : ""}`;
 }

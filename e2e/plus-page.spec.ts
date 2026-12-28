@@ -1419,13 +1419,13 @@ test("the plan screen tells of a failed payment and of two contracts", async ({
   page,
 }) => {
   let notice: PlanStatus["notice"] = "payment";
+  let expiresAt: string | null = "2099-01-31T15:00:00.000Z";
   await mockStatus(page, () => ({
     plan: "plus",
     canBuy: false,
     store: "web",
     manageOnWeb: true,
-    // The end of the grace, so the date alone looks like a normal renewal.
-    expiresAt: "2099-01-31T15:00:00.000Z",
+    expiresAt,
     willRenew: true,
     notice,
   }));
@@ -1436,6 +1436,12 @@ test("the plan screen tells of a failed payment and of two contracts", async ({
   );
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await shot(page, "plan-payment-failed");
+  // Beside a Plus without an end, added by hand.
+  expiresAt = null;
+  dialog = await openPlan(page);
+  await expect(dialog.locator(".plan-current")).toContainText(
+    "お支払いを確認しています",
+  );
   notice = "contracts";
   dialog = await openPlan(page);
   await expect(dialog.getByRole("alert")).toContainText(

@@ -171,7 +171,7 @@ export async function planStatus(
   const [{ results: sources }, counts, storage] = await Promise.all([
     // With several sources, the one that lasts longest comes first.
     ctx.env.DB.prepare(
-      `SELECT source,expires_at AS expiresAt,trial,will_renew AS willRenew,store,notice FROM subscriptions sub WHERE ${currentPlusSql("?")} ORDER BY expires_at IS NULL DESC,expires_at DESC`,
+      `SELECT source,expires_at AS expiresAt,trial,will_renew AS willRenew,store FROM subscriptions sub WHERE ${currentPlusSql("?")} ORDER BY expires_at IS NULL DESC,expires_at DESC`,
     )
       .bind(ctx.user.id)
       .all<{
@@ -180,13 +180,13 @@ export async function planStatus(
         trial: number;
         willRenew: number;
         store: string | null;
-        notice: PlanNotice | null;
       }>(),
     ctx.env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM projects WHERE host_id=?1) AS projects,
         (SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.host_id=?1) AS recurring,
         ${views("page_layouts")} AS webViews,
         ${views("mobile_page_layouts")} AS mobileViews,
+        (SELECT notice FROM subscriptions WHERE user_id=?1 AND source='revenuecat') AS notice,
         EXISTS(SELECT 1 FROM subscriptions WHERE user_id=?1 AND source='revenuecat' AND store='stripe' AND (active=1 OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-${WEB_RETRY_DAYS} days'))) AS manageOnWeb`,
     )
       .bind(ctx.user.id)
@@ -195,6 +195,7 @@ export async function planStatus(
         recurring: number;
         webViews: number | null;
         mobileViews: number | null;
+        notice: PlanNotice | null;
         manageOnWeb: number;
       }>(),
     readStorage(ctx),
@@ -209,7 +210,7 @@ export async function planStatus(
     willRenew: plus?.willRenew === 1,
     store: BILLING_STORES.get(bought?.store ?? null) ?? null,
     manageOnWeb: counts?.manageOnWeb === 1,
-    notice: bought?.notice ?? null,
+    notice: counts?.notice ?? null,
     canBuy: !plus && webCheckoutKey(ctx.env) !== null,
     usage: {
       projects: counts?.projects ?? 0,

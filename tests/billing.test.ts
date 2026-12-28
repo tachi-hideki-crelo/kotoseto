@@ -197,6 +197,12 @@ describe("購入の状態の書き込み", () => {
     ["短い方だけを解約した", cancelled, {}, null],
     ["片方の支払いをやり直している", {}, retry, "contracts"],
     ["両方を解約した", cancelled, cancelled, null],
+    [
+      "短い方を猶予中に解約した",
+      { status: "in_grace_period", ...cancelled },
+      {},
+      null,
+    ],
     ["片方が終わった", {}, { status: "expired", gives_access: false }, null],
     ["片方が App Store", {}, { store: "app_store" }, null],
   ])("Web の契約が 2 つで、%s", async (_name, one, other, notice) => {
@@ -209,6 +215,15 @@ describe("購入の状態の書き込み", () => {
     ]);
     expect(await sync()).toBe(true);
     expect(await row()).toMatchObject({ active: 1, notice });
+  });
+
+  it("プラスが終わっていても、2 つの支払いをやり直していれば書く", async () => {
+    revenueCat.set(USER, [rcSubscription(retry), rcSubscription(retry)]);
+    expect(await sync()).toBe(false);
+    expect(await row()).toMatchObject({ active: 0, notice: "contracts" });
+    revenueCat.set(USER, [rcSubscription(retry)]);
+    expect(await sync()).toBe(false);
+    expect(await row()).toMatchObject({ active: 0, notice: null });
   });
 
   it("やめても、期限まではプラス", async () => {
@@ -1151,6 +1166,23 @@ describe("購入のページの API", () => {
     });
   });
 
+  it("manage は、更新する契約を、猶予中に解約した契約より先に開く", async () => {
+    revenueCat.set(USER, [
+      rcSubscription({
+        id: "grace",
+        status: "in_grace_period",
+        auto_renewal_status: "will_not_renew",
+      }),
+      rcSubscription({
+        id: "renewing",
+        current_period_ends_at: Date.now() + 300 * DAY,
+      }),
+    ]);
+    expect(await api.client().plan.manage()).toEqual({
+      url: "https://billing.revenuecat.com/renewing?token=test-only",
+    });
+  });
+
   it("manage は、どれも解約してあれば、最後に終わる契約を開く", async () => {
     const cancelled = { auto_renewal_status: "will_not_renew" };
     revenueCat.set(USER, [
@@ -1398,6 +1430,12 @@ describe("購入のページの API", () => {
     }
     // Beside one added by hand that lasts longer, too.
     await setPlus(remote, USER);
+    expect(await notice()).toBe("contracts");
+    // Two being retried go on charging after Plus has ended.
+    await remote
+      .prepare("DELETE FROM subscriptions WHERE source='manual'")
+      .run();
+    await remote.prepare("UPDATE subscriptions SET active=0").run();
     expect(await notice()).toBe("contracts");
   });
 

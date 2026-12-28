@@ -53,7 +53,7 @@ export interface PlanStatus {
   // A contract bought on the Web may still charge, even on Free: a failed
   // renewal is retried after Plus has stopped. Offer the way to cancel.
   manageOnWeb: boolean;
-  // About a Plus that was bought; null when there is nothing to tell.
+  // About what was bought, even on Free; null when there is nothing to tell.
   notice: PlanNotice | null;
   // Plus can be bought on the Web now, and the user does not have it.
   canBuy: boolean;
