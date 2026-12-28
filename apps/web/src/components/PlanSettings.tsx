@@ -17,6 +17,7 @@ import PlanComparison, {
   HOST_PLAN_NOTE,
   HOST_TOTAL_NOTE,
   PLAN_NAMES,
+  RECURRING_NOTE,
 } from "./PlanComparison";
 
 function expiry(status: PlanStatus): string | null {
@@ -149,6 +150,7 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
           </strong>
         </p>
         <p className="form-hint">{HOST_PLAN_NOTE}</p>
+        <p className="form-hint">{RECURRING_NOTE}</p>
       </section>
       <LegalLinks newTab />
     </div>

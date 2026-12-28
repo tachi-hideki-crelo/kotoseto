@@ -188,6 +188,9 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
     "前日の 23 時（日本時間）までに解約すれば、料金はかかりません",
   );
   await expect(row("支払いの時期")).toContainText("お試しが終わる日");
+  await expect(row("支払いの時期")).toContainText(
+    "終わる時刻の、最大 1 時間前に行われることがあります",
+  );
   await expect(row("契約の更新")).toContainText("解約するまで");
   await expect(row("解約")).toContainText(
     "次の更新日の前日の 23 時（日本時間）まで",
@@ -238,6 +241,9 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
   await expect(
     limits.filter({ hasText: "完了したタスクの保存期間" }),
   ).toContainText("半年3年");
+  await expect(
+    page.getByText("1つのプロジェクトに作れるのは100件までです"),
+  ).toBeVisible();
 });
 
 test("the privacy policy covers purchases and the retention of each plan", async ({

@@ -12,6 +12,7 @@ import LegalLinks from "./LegalLinks";
 import PlanComparison, {
   HOST_PLAN_NOTE,
   HOST_TOTAL_NOTE,
+  RECURRING_NOTE,
 } from "./PlanComparison";
 import { CANCEL_BY } from "./PlusTerms";
 
@@ -467,6 +468,9 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
     <>
       最初のお支払い：お試しがあるときは、お試しが終わる日。お試しがないときは、申し込みのとき。
       <br />2 回目から：月払いは毎月、年払いは毎年の、契約の更新のとき。
+      <br />
+      お支払いは、お試しや契約の期間が終わる時刻の、最大 1
+      時間前に行われることがあります。
     </>,
   ],
   [
@@ -507,9 +511,7 @@ export function CommerceDisclosure() {
       <ul>
         <li>{HOST_PLAN_NOTE}</li>
         <li>{HOST_TOTAL_NOTE}</li>
-        <li>
-          「無制限」の定期タスクも、1つのプロジェクトに作れるのは100件までです。
-        </li>
+        <li>{RECURRING_NOTE}</li>
       </ul>
     </LegalPage>
   );
