@@ -10,10 +10,13 @@ test.beforeEach(async ({ page, baseURL }) => {
     ]);
 });
 
-test("privacy policy and terms open without signing in", async ({ page }) => {
+test("privacy policy, terms and commerce disclosure open without signing in", async ({
+  page,
+}) => {
   for (const [path, heading] of [
     ["/privacy", "プライバシーポリシー"],
     ["/terms", "利用規約"],
+    ["/legal/commerce", "特定商取引法に基づく表記"],
   ] as const) {
     await page.goto(path);
     await expect(
@@ -137,6 +140,97 @@ test("the privacy policy covers Sign in with Apple and its revision date", async
     ),
   ).toBeVisible();
   await expect(page.getByText("2026年12月5日改定")).toBeVisible();
+});
+
+test("every public page leads to the commerce disclosure", async ({ page }) => {
+  for (const path of [
+    "/privacy",
+    "/terms",
+    "/support",
+    "/help",
+    "/account-deletion",
+  ]) {
+    await page.goto(path);
+    await page
+      .getByRole("navigation", { name: "規約とポリシー" })
+      .getByRole("link", { name: "特定商取引法に基づく表記", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/legal\/commerce$/);
+  }
+  const sitemap = await page.request.get("/sitemap.xml");
+  expect(await sitemap.text()).toContain(
+    "<loc>https://kotoseto.com/legal/commerce</loc>",
+  );
+});
+
+test("the commerce disclosure says what the law asks of a renewing contract", async ({
+  page,
+}) => {
+  await page.goto("/legal/commerce");
+  const row = (label: string) =>
+    page
+      .locator(".legal-document dl > div")
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator("dd");
+  const onRequest = "請求があった場合に、遅滞なく開示します。";
+  await expect(row("販売事業者")).toContainText("Crelo（個人事業主）");
+  await expect(row("販売事業者")).toContainText(`氏名は、${onRequest}`);
+  for (const label of ["運営責任者", "所在地", "電話番号"])
+    await expect(row(label)).toHaveText(onRequest);
+  await expect(row("メールアドレス").getByRole("link")).toHaveAttribute(
+    "href",
+    /^mailto:/,
+  );
+  await expect(row("価格")).toContainText("月 ¥480（税込）");
+  await expect(row("価格")).toContainText("年 ¥4,800（税込）");
+  await expect(row("無料のお試し")).toContainText("14 日間");
+  await expect(row("支払いの時期")).toContainText("お試しが終わる日");
+  await expect(row("契約の更新")).toContainText("解約するまで");
+  await expect(row("解約")).toContainText("次の更新日の前日まで");
+  await expect(row("解約")).toContainText("解約の手数料はかかりません");
+  await expect(row("返金")).toContainText("日割りの返金はありません");
+  for (const label of [
+    "価格のほかにかかるもの",
+    "支払い方法",
+    "提供の時期",
+    "動作環境",
+  ])
+    await expect(row(label)).not.toBeEmpty();
+});
+
+test("the terms cover the paid plan and what follows it", async ({ page }) => {
+  await page.goto("/terms#fees");
+  await expect(
+    page.getByRole("heading", { name: "第6条（料金）" }),
+  ).toBeInViewport();
+  const article = page.locator("#fees + ol");
+  for (const text of [
+    "月 ¥480",
+    "年 ¥4,800",
+    "解約するまで",
+    "14 日間無料",
+    "お試しは、1 人 1 回です",
+    "日割りの返金はありません",
+    "30 日の猶予",
+    "完了から半年",
+    "料金を変えるときは、事前に",
+  ])
+    await expect(article).toContainText(text);
+  await expect(page.getByText("現在は無料で利用できます")).toHaveCount(0);
+});
+
+test("the privacy policy covers purchases and the retention of each plan", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  const policy = page.locator(".legal-document");
+  await expect(
+    page.getByRole("heading", { name: "有料プランの購入の情報" }),
+  ).toBeVisible();
+  await expect(policy).toContainText("RevenueCat, Inc.（米国）");
+  await expect(policy).toContainText("Stripe（米国）");
+  await expect(policy).toContainText("完了から半年または3年で削除します");
+  await expect(policy).not.toContainText("完了から1年で削除");
 });
 
 test("the login screen states the consent with both links", async ({

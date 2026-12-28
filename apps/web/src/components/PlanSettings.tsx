@@ -12,6 +12,7 @@ import { buttonVariants } from "@taskroom/ui/components/button";
 import { api, errorMessage } from "../lib/api";
 import { japanDate, yen } from "../lib/format";
 import { Button } from "./common";
+import LegalLinks from "./LegalLinks";
 import ManageButton from "./ManageButton";
 
 const PLAN_NAMES: Record<Plan, string> = { free: "フリー", plus: "プラス" };
@@ -204,6 +205,7 @@ export default function PlanSettings({ snapshot }: { snapshot: Snapshot }) {
           人数・添付の容量・定期タスク・完了したタスクの保存期間は、プロジェクトのホストのプランで決まります。
         </p>
       </section>
+      <LegalLinks newTab />
     </div>
   );
 }

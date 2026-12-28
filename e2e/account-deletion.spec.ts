@@ -60,6 +60,19 @@ test("the info page is readable without logging in and links to the deletion scr
   ).toBeVisible();
   await expect(page.getByText("約35日")).toBeVisible();
   await expect(page.getByText("Google カレンダー").first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "プラスを契約している場合", level: 2 }),
+  ).toBeVisible();
+  for (const store of ["web", "app_store", "play_store"] as const)
+    await expect(page.locator(".info-card")).toContainText(
+      accountDeletionBillingNote(store),
+    );
+  await expect(page.locator(".info-card")).toContainText(
+    `ウェブ版で購入したプラスは、${accountDeletionBillingNote("web")}`,
+  );
+  await expect(
+    page.getByText(/RevenueCat に、利用者 ID.*約1日残ります/),
+  ).toBeVisible();
   await expect(page.locator(".login-screen")).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "ログインして退会する", exact: true }),

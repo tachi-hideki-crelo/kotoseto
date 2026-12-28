@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from "react";
+import LegalLinks from "./LegalLinks";
 
 // The public usage guide (/help). It opens without signing in, from the web
 // and app settings (使い方ガイド). It shares the legal pages' look but not
@@ -197,7 +198,7 @@ export function HelpPage() {
           <h3>Googleカレンダー連携</h3>
           <p>
             「設定」の「Googleカレンダー連携」で、期限のあるタスクを Google
-            カレンダーに自動で反映できます。
+            カレンダーに自動で反映できます（プラスのプランの機能です）。
           </p>
         </Section>
 
@@ -257,10 +258,7 @@ export function HelpPage() {
           </p>
         </Section>
 
-        <nav className="legal-links" aria-label="規約とポリシー">
-          <a href="/privacy">プライバシーポリシー</a>
-          <a href="/terms">利用規約</a>
-        </nav>
+        <LegalLinks />
       </article>
     </main>
   );

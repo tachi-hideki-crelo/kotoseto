@@ -5419,6 +5419,9 @@ dialog::backdrop {
 .info-card ol {
   list-style: decimal;
 }
+.info-card p + p {
+  margin-top: 12px;
+}
 .info-card p:has(> .info-link) {
   margin-top: 16px;
 }
@@ -5512,7 +5515,8 @@ dialog::backdrop {
   margin-top: 32px;
   color: var(--muted-foreground);
 }
-.legal-document .legal-links {
+.legal-document .legal-links,
+.info-card .legal-links {
   margin-top: 40px;
   padding-top: 16px;
   border-top: 1px solid var(--border);

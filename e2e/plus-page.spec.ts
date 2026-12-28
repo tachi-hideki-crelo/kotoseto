@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { PlanStatus, PlusCheckout } from "../packages/shared/src/plans";
 import { openSettings } from "./settings-helper";
 
@@ -1291,7 +1291,9 @@ test("Plus bought on the Web is managed in the same tab", async ({ page }) => {
     route.fulfill({ contentType: "text/html", body: "contract" }),
   );
   const dialog = await openPlan(page);
-  await expect(dialog.getByRole("link")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("link", { name: "プラスにする", exact: true }),
+  ).toHaveCount(0);
   const manage = dialog.getByRole("button", {
     name: "お支払いと解約",
     exact: true,
@@ -1375,7 +1377,9 @@ for (const [store, name] of [
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(dialog.getByRole("link")).toHaveCount(0);
+    await expect(
+      dialog.getByRole("link", { name: "プラスにする", exact: true }),
+    ).toHaveCount(0);
     await expect(
       dialog.getByRole("button", { name: "お支払いと解約", exact: true }),
     ).toHaveCount(0);
@@ -1436,6 +1440,35 @@ test("the plan screen catches up once the sync connects", async ({ page }) => {
   expiresAt = "2099-02-28T15:00:00.000Z";
   connected.open();
   await expect(current).toContainText("次の更新日：2099年3月1日");
+});
+
+test("the purchase page and the plan screen open the three legal pages", async ({
+  page,
+}) => {
+  await mockRevenueCat(page);
+  const opensAll = async (area: Locator) => {
+    const links = area
+      .getByRole("navigation", { name: "規約とポリシー" })
+      .getByRole("link");
+    await expect(links).toHaveCount(3);
+    for (const name of [
+      "利用規約",
+      "プライバシーポリシー",
+      "特定商取引法に基づく表記",
+    ]) {
+      // A new tab, so that neither page is lost.
+      const [tab] = await Promise.all([
+        page.waitForEvent("popup"),
+        links.filter({ hasText: name }).click(),
+      ]);
+      await expect(tab.getByRole("heading", { level: 1, name })).toBeVisible();
+      await tab.close();
+    }
+  };
+  await page.goto("/plus");
+  await expect(buyButton(page)).toBeVisible();
+  await opensAll(page.locator("main"));
+  await opensAll(await openPlan(page));
 });
 
 for (const [width, theme] of [

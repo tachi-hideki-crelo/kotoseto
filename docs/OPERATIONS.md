@@ -70,7 +70,8 @@ D1の `user` の件数が急に増えたときや、確認コードを通して�
 
 「8. 保存期間と削除」の期間は、次の実装に合わせています。どれかを変えるときは、同じPRでポリシーも直してください。
 
-- 完了したタスクは完了から1年：`packages/db/src/task-retention.ts` の `taskExpirySql` と、`apps/server/src/jobs.ts` の `cleanupCompletedTasks`。プランの切り替え（`PLAN_LIMITS_ENABLED`）を入れると、フリーは6か月、プラスは36か月に変わります。切り替えを入れるPRで、ポリシーの「1年」も直してください（「プランと上限（フリーとプラス）」）
+- 完了したタスクは完了から1年：`packages/db/src/task-retention.ts` の `taskExpirySql` と、`apps/server/src/jobs.ts` の `cleanupCompletedTasks`。プランの切り替え（`PLAN_LIMITS_ENABLED`）を入れると、フリーは6か月、プラスは36か月に変わります。ポリシーには、切り替えを入れたあとの「半年または3年」を書いています（「プランと上限（フリーとプラス）」）。プラスが終わったあとの30日の猶予（`apps/server/src/retention.ts` の `RETENTION_GRACE_DAYS`）は、利用規約の第6条に書いています
+- RevenueCat の利用者は退会から約1日：`packages/api/src/billing.ts` の `closeBilling`（「退会のあとの解約」）。案内ページ（`/account-deletion`）にも書いています
 - 添付ファイルは投稿・完了から7日：`packages/shared/src/index.ts` の `ATTACHMENT_RETENTION_MS` と、`cleanupAttachments`
 - 確認を済ませていないアカウントは7日（登録の公開後に登録し、データが無く、ログイン中でもないものだけ。`0023_login_confirmed.sql` が公開前のアカウントすべてに `invited_era=1` を付け、対象から外しています）：`cleanupUnconfirmedUsers` の `7 * 86_400_000` と除外の条件
 - バックアップは通常、最長約35日：上の「R2へ週1回コピーする」（直近4回分を保持）。古い世代は新しいコピーの保存に成功したときだけ消すので、失敗が続くとそれより長く残ります。ポリシーにもそう書いています。`backup_failed` が続いたら、早めに直してください。

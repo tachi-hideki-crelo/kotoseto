@@ -3,8 +3,10 @@ import {
   ACCOUNT_DELETION_ERASED,
   ACCOUNT_DELETION_GOOGLE_NOTE,
   ACCOUNT_DELETION_KEPT,
+  accountDeletionBillingNote,
 } from "@taskroom/shared";
 import { useEffect } from "react";
+import LegalLinks from "./LegalLinks";
 
 // Public page (no login) registered as the data deletion URL for the stores.
 export default function AccountDeletionInfo() {
@@ -52,10 +54,26 @@ export default function AccountDeletionInfo() {
         </ul>
         <h2>残るもの</h2>
         <p>{ACCOUNT_DELETION_KEPT}</p>
+        <p>
+          プラスの購入のページを開いたことがある場合は、購入を管理する外部のサービス
+          RevenueCat に、利用者 ID
+          と、支払いの入力へ進んだ場合のメールアドレス、購入の記録が、約1日残ります。プラスの売上の記録は、法令で保存が必要なため、Stripe
+          に残ります。
+        </p>
+        <h2>プラスを契約している場合</h2>
+        <ul>
+          {/* The dialog knows where Plus was bought; here the text has to say. */}
+          <li>
+            ウェブ版で購入したプラスは、{accountDeletionBillingNote("web")}
+          </li>
+          <li>{accountDeletionBillingNote("app_store")}</li>
+          <li>{accountDeletionBillingNote("play_store")}</li>
+        </ul>
         <h2>Google カレンダー</h2>
         <p>{ACCOUNT_DELETION_GOOGLE_NOTE}</p>
         <h2>バックアップ</h2>
         <p>{ACCOUNT_DELETION_BACKUP_NOTE}</p>
+        <LegalLinks />
       </article>
     </main>
   );
