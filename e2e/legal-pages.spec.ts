@@ -174,8 +174,9 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
       .locator("dd");
   const onRequest = "請求があった場合に、遅滞なく開示します。";
   await expect(row("販売事業者")).toContainText("Crelo（個人事業主）");
-  await expect(row("販売事業者")).toContainText(`氏名は、${onRequest}`);
-  for (const label of ["運営責任者", "所在地", "電話番号"])
+  await expect(row("販売事業者")).toContainText("氏名：舘 秀樹");
+  await expect(row("運営責任者")).toHaveText("舘 秀樹");
+  for (const label of ["所在地", "電話番号"])
     await expect(row(label)).toHaveText(onRequest);
   await expect(row("メールアドレス").getByRole("link")).toHaveAttribute(
     "href",
@@ -197,6 +198,7 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   );
   await expect(row("解約")).toContainText("解約の手数料はかかりません");
   await expect(row("返金")).toContainText("日割りの返金はありません");
+  await expect(row("返金")).toContainText("残りの月数に当たる分を返金します");
   for (const label of [
     "価格のほかにかかるもの",
     "支払い方法",
@@ -221,6 +223,7 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
     "次の更新日の前日の 23 時（日本時間）までに",
     "お試しは、1 人 1 回です",
     "日割りの返金はありません",
+    "残りの月数に当たる分を返金します",
     "30 日の猶予",
     "完了から半年",
     "料金を変えるときは、事前に",

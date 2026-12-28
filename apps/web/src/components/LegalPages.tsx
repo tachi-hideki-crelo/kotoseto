@@ -18,13 +18,14 @@ import { CANCEL_BY } from "./PlusTerms";
 
 const ON_REQUEST = "請求があった場合に、遅滞なく開示します。";
 // Who runs and sells コトセト, for every place here that says so. A trade name
-// alone is not enough for a sole proprietor: the owner's name has to be shown,
-// or this sentence in its place.
+// alone is not enough for a sole proprietor, so the owner's name is shown too,
+// written the way the owner gave it.
+const OWNER_NAME = "舘 秀樹";
 const SELLER = {
   name: "Crelo",
   kind: "個人事業主",
-  personalName: `氏名は、${ON_REQUEST}`,
-  manager: ON_REQUEST,
+  personalName: `氏名：${OWNER_NAME}`,
+  manager: OWNER_NAME,
   address: ON_REQUEST,
   phone: ON_REQUEST,
 };
@@ -487,7 +488,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
   ],
   [
     "返金",
-    "途中で解約しても、日割りの返金はありません。退会すると、同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。",
+    "途中で解約しても、日割りの返金はありません。退会すると、同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。",
   ],
   [
     "動作環境",
@@ -622,6 +623,9 @@ export function TermsOfUse() {
         </li>
         <li>
           途中で解約しても、日割りの返金はありません。退会すると、プラスも同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。
+        </li>
+        <li>
+          運営者が本サービスの提供を終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。第8条によりアカウントの利用を停止し、または削除したときは、返金はありません。
         </li>
         <li>
           更新の支払いができなかったときは、自動で何度か支払いを試します。支払いを確認できない状態が続くと、フリーに戻ります。そのあとに支払いができたときは、プラスに戻ります。
