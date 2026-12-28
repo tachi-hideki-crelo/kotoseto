@@ -427,6 +427,8 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 - 購入の記録があった人（`known` が 1）を RevenueCat が「知らない人」と答えたときは、失敗として扱い、行を残します。1回成功すると `known` は 0 になり、利用者を消すのは、そのあとの回です。
 - 退会した人の知らせ（Webhook）が届いたときは、行の時刻を新しくして、次の Cron でもう一度確かめます。利用者と行を消すのは、そこから約1日後になります。失敗の回数は引き継ぎます。解約・終了・支払いの失敗の知らせ（`CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE`）は新しい契約ではないので、待っている行は変えず、行が無いときだけ足します。
 
+マイグレーション `0031_subscription_notice.sql`（`subscriptions` に `notice` の列を足すだけ）は、これを使う PR のマージの前に、持ち主の許可を得て本番に当てます。`notice` は、プランの画面で本人に知らせることです（`payment` は更新の支払いの失敗、`contracts` は Web の契約の重なり）。RevenueCat を読み直すたびに書き直します。
+
 マイグレーション `0030_billing_closures.sql` は、2026-12-28 に本番に当てました。この表が無いDB（古いバックアップから戻したものなど）に下の設定の値を入れると、退会が失敗します。先にマイグレーションを当てます。
 
 ### 設定する値
@@ -787,7 +789,7 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 3. プラスの記録を、買った分も手で付けた分も、すべて控えます（読むだけです）。
 
    ```bash
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('||quote(user_id)||','||quote(source)||','||active||','||quote(expires_at)||','||trial||','||quote(store)||','||will_renew||','||quote(updated_at)||')') AS list FROM subscriptions"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('||quote(user_id)||','||quote(source)||','||active||','||quote(expires_at)||','||trial||','||quote(store)||','||will_renew||','||quote(updated_at)||','||quote(notice)||')') AS list FROM subscriptions"
    ```
 
 どれも、`"list"` の右の `"` と `"` の間を、そのまま控えます。1は `('<ID>'),('<ID>')`、2は `('<ID>',1),('<ID>',0)` の形です。`null` なら、控えるものはありません（空です）。**エラーになったときは「空」ではなく、「控えられていない」です。** 下の「控えられなかったとき」を見ます。
@@ -831,7 +833,7 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 9. 3で控えたプラスの記録を戻します。買った人も手で付けた人も、復元の前と同じになります（3が `null` だったときは、何もしません）。途中で失敗したときは、`subscriptions` をもう一度空にして、やり直します。
 
    ```bash
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at) SELECT * FROM (VALUES<3で控えたもの>) WHERE EXISTS(SELECT 1 FROM user u WHERE u.id=column1 AND u.deleted_at IS NULL)"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at,notice) SELECT * FROM (VALUES<3で控えたもの>) WHERE EXISTS(SELECT 1 FROM user u WHERE u.id=column1 AND u.deleted_at IS NULL)"
    ```
 
    続けて、アカウントごと無くなった人（バックアップのあとに登録した人）を調べます（読むだけです）。登録し直しても別のIDになり、前の契約はつながりません。`revenuecat` の行が出たら、RevenueCat の管理画面でその人の契約を確かめ、解約と返金をどうするかを持ち主が決めます。

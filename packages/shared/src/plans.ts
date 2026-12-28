@@ -38,6 +38,10 @@ export type BillingStore = "web" | "app_store" | "play_store";
 // The most views any layout may hold, whatever the plan.
 export const MAX_VIEWS = 12;
 
+// payment: the last renewal could not be charged. contracts: of several bought on
+// the Web, more go on charging than the user would expect.
+export type PlanNotice = "payment" | "contracts";
+
 export interface PlanStatus {
   plan: Plan;
   // null: no end date, or on Free.
@@ -49,6 +53,8 @@ export interface PlanStatus {
   // A contract bought on the Web may still charge, even on Free: a failed
   // renewal is retried after Plus has stopped. Offer the way to cancel.
   manageOnWeb: boolean;
+  // About a Plus that was bought; null when there is nothing to tell.
+  notice: PlanNotice | null;
   // Plus can be bought on the Web now, and the user does not have it.
   canBuy: boolean;
   usage: {

@@ -1415,6 +1415,38 @@ test("an open plan screen follows a renewal and a late payment", async ({
   await expect(current).toHaveText("今のプランプラス期限：2020年1月1日");
 });
 
+test("the plan screen tells of a failed payment and of two contracts", async ({
+  page,
+}) => {
+  let notice: PlanStatus["notice"] = "payment";
+  await mockStatus(page, () => ({
+    plan: "plus",
+    canBuy: false,
+    store: "web",
+    manageOnWeb: true,
+    // The end of the grace, so the date alone looks like a normal renewal.
+    expiresAt: "2099-01-31T15:00:00.000Z",
+    willRenew: true,
+    notice,
+  }));
+  let dialog = await openPlan(page);
+  const current = dialog.locator(".plan-current");
+  await expect(current).toHaveText(
+    "今のプランプラスお支払いを確認しています。カードの期限切れなどがないか、お確かめください",
+  );
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await shot(page, "plan-payment-failed");
+  notice = "contracts";
+  dialog = await openPlan(page);
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Webで購入した契約が2つ以上あり、このままだと料金が重なることがあります。",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "お支払いと解約", exact: true }),
+  ).toBeVisible();
+  await shot(page, "plan-two-contracts");
+});
+
 test("the plan screen catches up once the sync connects", async ({ page }) => {
   const connected = gate();
   await page.routeWebSocket(/\/api\/sync/, async (socket) => {

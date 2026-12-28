@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { Plan, PlusCheckout } from "@taskroom/shared";
+import type { Plan, PlanNotice, PlusCheckout } from "@taskroom/shared";
 import type { Context, Env } from "./context";
 import {
   planLimitsEnabled,
@@ -42,14 +42,17 @@ const CLOSING_LIMIT = 10;
 export const CLOSING_RETRY_MS = 5 * MINUTE_MS;
 const CLOSING_STUCK_ATTEMPTS = 10;
 
-function lastToEnd(subscriptions: RevenueCatSubscription[]) {
-  const end = (s: RevenueCatSubscription) =>
-    s.endsAt ?? Number.POSITIVE_INFINITY;
-  return subscriptions.reduce<RevenueCatSubscription | null>(
+const end = (s: RevenueCatSubscription) => s.endsAt ?? Number.POSITIVE_INFINITY;
+const lastToEnd = (subscriptions: RevenueCatSubscription[]) =>
+  subscriptions.reduce<RevenueCatSubscription | null>(
     (best, s) => (best && end(best) >= end(s) ? best : s),
     null,
   );
-}
+const firstToEnd = (subscriptions: RevenueCatSubscription[]) =>
+  subscriptions.reduce<RevenueCatSubscription | null>(
+    (best, s) => (best && end(best) <= end(s) ? best : s),
+    null,
+  );
 
 /** Of the subscriptions giving Plus now, the one that lasts longest. */
 const longestPlus = (subscriptions: RevenueCatSubscription[]) =>
@@ -59,9 +62,44 @@ const longestPlus = (subscriptions: RevenueCatSubscription[]) =>
 const soldOnWeb = (s: RevenueCatSubscription) => s.store === "rc_billing";
 
 // A renewal that failed on the Web is retried for longer than our grace, with
-// the access suspended: not Plus, yet it can still charge and start again.
+// the access suspended: not Plus, yet it can still charge and start again. No
+// check of the entitlement: it is gone with the access, and all we sell is Plus.
 const retryingPayment = (s: RevenueCatSubscription) =>
-  soldOnWeb(s) && s.plus && s.status === "in_billing_retry";
+  soldOnWeb(s) && s.status === "in_billing_retry";
+
+// Only what we sold can be cancelled by us, and what is cancelled already is
+// left alone, so a retry goes on where the last try stopped. But a failed
+// renewal can show as will_not_renew while the card is still being tried.
+const canStillCharge = (s: RevenueCatSubscription) =>
+  soldOnWeb(s) &&
+  s.status !== "expired" &&
+  (s.autoRenewal !== "will_not_renew" ||
+    s.status === "in_billing_retry" ||
+    s.status === "in_grace_period");
+
+/** The contracts on the Web that give Plus, or would once they are paid. */
+const webContracts = (subscriptions: RevenueCatSubscription[]) =>
+  subscriptions.filter(
+    (s) => (soldOnWeb(s) && s.givesAccess && s.plus) || retryingPayment(s),
+  );
+
+/** What the person should be told about the contracts that give them Plus. */
+function noticeOf(
+  subscriptions: RevenueCatSubscription[],
+  current: RevenueCatSubscription,
+): PlanNotice | null {
+  // RevenueCat refuses the same product twice, but not a month beside a year.
+  // One that goes on beside a longer one that was cancelled is told as well: by
+  // the end of the longer one, everything would look cancelled.
+  const charging = webContracts(subscriptions).filter(canStillCharge);
+  const hidden = soldOnWeb(current) && !charging.includes(current);
+  if (charging.length > (hidden ? 0 : 1)) return "contracts";
+  // The end is then that of the grace, so it does not show a late payment.
+  return current.status === "in_grace_period" &&
+    RENEWING.includes(current.autoRenewal)
+    ? "payment"
+    : null;
+}
 
 const reasonOf = (error: unknown) =>
   error instanceof RevenueCatError ? error.reason : "unexpected";
@@ -108,18 +146,16 @@ export async function syncBilling(
   const current = longestPlus(subscriptions);
   // Beside a contract of an app store, the one on the Web is the one to keep
   // in the row: only we can show the way to cancel it.
-  const onWeb = subscriptions.some(
-    (s) => (soldOnWeb(s) && s.givesAccess && s.plus) || retryingPayment(s),
-  );
+  const onWeb = webContracts(subscriptions).length > 0;
   // A contract being retried is written even without Plus: the way to cancel and
   // the daily recheck go by the store and the end in the row.
   const retried = lastToEnd(subscriptions.filter(retryingPayment));
   const statements = current
     ? [
         env.DB.prepare(
-          `INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at)
-          SELECT id,'revenuecat',1,?,?,?,?,? FROM user WHERE id=? AND deleted_at IS NULL
-          ON CONFLICT(user_id,source) DO UPDATE SET active=1,expires_at=excluded.expires_at,trial=excluded.trial,store=excluded.store,will_renew=excluded.will_renew,updated_at=excluded.updated_at
+          `INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,notice,updated_at)
+          SELECT id,'revenuecat',1,?,?,?,?,?,? FROM user WHERE id=? AND deleted_at IS NULL
+          ON CONFLICT(user_id,source) DO UPDATE SET active=1,expires_at=excluded.expires_at,trial=excluded.trial,store=excluded.store,will_renew=excluded.will_renew,notice=excluded.notice,updated_at=excluded.updated_at
           WHERE excluded.updated_at>=subscriptions.updated_at`,
         ).bind(
           current.endsAt === null
@@ -128,6 +164,7 @@ export async function syncBilling(
           current.status === "trialing" ? 1 : 0,
           STORES.get(onWeb ? "rc_billing" : current.store) ?? null,
           RENEWING.includes(current.autoRenewal) ? 1 : 0,
+          noticeOf(subscriptions, current),
           asked,
           userId,
         ),
@@ -136,7 +173,7 @@ export async function syncBilling(
         env.DB.prepare(
           `INSERT INTO subscriptions(user_id,source,active,store,expires_at,updated_at)
           SELECT id,'revenuecat',0,?,?,? FROM user WHERE id=? AND deleted_at IS NULL
-          ON CONFLICT(user_id,source) DO UPDATE SET active=0,store=COALESCE(excluded.store,subscriptions.store),expires_at=COALESCE(excluded.expires_at,subscriptions.expires_at),updated_at=excluded.updated_at
+          ON CONFLICT(user_id,source) DO UPDATE SET active=0,notice=NULL,store=COALESCE(excluded.store,subscriptions.store),expires_at=COALESCE(excluded.expires_at,subscriptions.expires_at),updated_at=excluded.updated_at
           WHERE excluded.updated_at>subscriptions.updated_at`,
         ).bind(
           retried ? "stripe" : null,
@@ -242,10 +279,12 @@ export async function manageSubscription(
   await countRevenueCatUse(ctx, 2);
   const url = await askRevenueCat(async () => {
     const subscriptions = await listSubscriptions(ctx.env, ctx.user.id);
-    const bought = (subscriptions ?? []).filter(soldOnWeb);
-    // One being retried has to stay reachable, to fix the card or to cancel.
+    // The page shows one contract only. One that no longer charges must not
+    // hide one that does, also not one being retried. Of several, the first to
+    // end: once that is cancelled, the next one opens.
+    const contracts = webContracts(subscriptions ?? []);
     const web =
-      longestPlus(bought) ?? lastToEnd(bought.filter(retryingPayment));
+      firstToEnd(contracts.filter(canStillCharge)) ?? lastToEnd(contracts);
     return web && managementUrl(ctx.env, web.id);
   });
   if (!url) throw notFound();
@@ -340,16 +379,6 @@ export function closureStatement(
     known ? 1 : 0,
   );
 }
-
-// Only what we sold can be cancelled by us, and what is cancelled already is
-// left alone, so a retry goes on where the last try stopped. But a failed
-// renewal can show as will_not_renew while the card is still being tried.
-const canStillCharge = (s: RevenueCatSubscription) =>
-  soldOnWeb(s) &&
-  s.status !== "expired" &&
-  (s.autoRenewal !== "will_not_renew" ||
-    s.status === "in_billing_retry" ||
-    s.status === "in_grace_period");
 
 // An ID can be put on the list by hand, so somebody who has not left is passed
 // over. No user row at all counts as left: the nightly cleanup may remove it.

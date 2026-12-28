@@ -6,6 +6,7 @@ import {
   type Plan,
   type PlanLimitErrorData,
   type PlanLimitKind,
+  type PlanNotice,
   type PlanStatus,
 } from "@taskroom/shared";
 import type { Context, Env } from "./context";
@@ -170,7 +171,7 @@ export async function planStatus(
   const [{ results: sources }, counts, storage] = await Promise.all([
     // With several sources, the one that lasts longest comes first.
     ctx.env.DB.prepare(
-      `SELECT source,expires_at AS expiresAt,trial,will_renew AS willRenew,store FROM subscriptions sub WHERE ${currentPlusSql("?")} ORDER BY expires_at IS NULL DESC,expires_at DESC`,
+      `SELECT source,expires_at AS expiresAt,trial,will_renew AS willRenew,store,notice FROM subscriptions sub WHERE ${currentPlusSql("?")} ORDER BY expires_at IS NULL DESC,expires_at DESC`,
     )
       .bind(ctx.user.id)
       .all<{
@@ -179,6 +180,7 @@ export async function planStatus(
         trial: number;
         willRenew: number;
         store: string | null;
+        notice: PlanNotice | null;
       }>(),
     ctx.env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM projects WHERE host_id=?1) AS projects,
@@ -207,6 +209,7 @@ export async function planStatus(
     willRenew: plus?.willRenew === 1,
     store: BILLING_STORES.get(bought?.store ?? null) ?? null,
     manageOnWeb: counts?.manageOnWeb === 1,
+    notice: bought?.notice ?? null,
     canBuy: !plus && webCheckoutKey(ctx.env) !== null,
     usage: {
       projects: counts?.projects ?? 0,

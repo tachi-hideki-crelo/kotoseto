@@ -134,6 +134,8 @@ export const subscriptions = sqliteTable(
       .notNull()
       .default(false),
     updatedAt: text("updated_at").notNull(),
+    // What to tell the user about a purchase: see PlanNotice.
+    notice: text({ enum: ["payment", "contracts"] }),
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.source] }),
