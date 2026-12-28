@@ -357,7 +357,7 @@ git restore --source='<マージ>^1' --staged --worktree -- apps/web e2e
 
 **PRをまるごと取り消す（revert する）方法は使いません。** `"PLAN_LIMITS_ENABLED"` の行ごと消え、本番では切り替えが入ったままになります。
 
-切ると、プランの上限とプランの画面が無くなり、完了したタスクの保存は1年に戻ります。添付の容量は、プラスの人も1GiBに戻ります（`storage_limits` の行があれば、その値）。すでに消えたタスクは戻りません。切る前にプラスの保存期間だったプロジェクト（猶予中を含む）と、ホストが今プラスのプロジェクトのタスクは、切っている間は、1年を過ぎても消えません。猶予のお知らせも止まります（作成済みで、まだ送っていないプッシュも送りません）。
+切ると、プランの上限とプランの画面が無くなり、完了したタスクの保存は1年に戻ります。添付の容量は、プラスの人も1GiBに戻ります（`storage_limits` の行があれば、その値）。すでに消えたタスクは戻りません。切る前にプラスの保存期間だったプロジェクト（猶予中を含む）と、ホストが今プラスのプロジェクトのタスクは、切っている間は、1年を過ぎても消えません。**「当日」の3のSQLを実行したあとは、そのときにあった全部のプロジェクトがこれに当たります。** 切ったままにするときは、プライバシーポリシーの「1年で削除」と合わなくなるので、ホストがフリーのプロジェクトを「フリーの保存」に戻すかどうかを持ち主が決めます（戻すと、次の夜に、1年を過ぎたタスクが消えます）。猶予のお知らせも止まります（作成済みで、まだ送っていないプッシュも送りません）。
 
 もう一度入れるときも、前もって知らせ、上の「当日」の手順を行います（SQLも、もう一度要ります）。途中だった猶予のためにする作業はありません。切っている間に猶予の期限が過ぎていても、2回目のお知らせ（消える約8日前）がまだなら、期限が自動で延びます（下の「お知らせが間に合わなかったとき」）。2回目のお知らせを出したあとに切ったプロジェクトは、期限が過ぎていれば、入れ直した最初の夜に猶予が終わります。「フリーの保存」のプロジェクトについては、上の「最初の夜に消えるもの」を見てください。
 
@@ -793,10 +793,16 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at,known) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),column2 FROM (VALUES<2で控えたもの>) WHERE true ON CONFLICT(user_id) DO UPDATE SET created_at=excluded.created_at,attempts=0,next_attempt_at=excluded.next_attempt_at,known=excluded.known"
    ```
 
-8. 3で控えたプラスの記録を戻します。バックアップのあとに買った人も、手で付けた人も、これで戻ります（`null` だったときは、何もしません。500人を超えるときは、分けて実行します）。バックアップのあとに手で外したプラスは、付いた状態に戻っているので、もう一度外します。
+8. 3で控えたプラスの記録を戻します。バックアップのあとに買った人も、手で付けた人も、これで戻ります（`null` だったときは、何もしません。500人を超えるときは、分けて実行します）。
 
    ```bash
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at) SELECT * FROM (VALUES<3で控えたもの>) WHERE EXISTS(SELECT 1 FROM user u WHERE u.id=column1 AND u.deleted_at IS NULL) ON CONFLICT(user_id,source) DO UPDATE SET active=excluded.active,expires_at=excluded.expires_at,trial=excluded.trial,store=excluded.store,will_renew=excluded.will_renew,updated_at=excluded.updated_at"
+   ```
+
+   続けて、手で付けたプラスの人を見ます（読むだけです）。3で控えたものに、`'manual'` の行が無い人がいれば、バックアップのあとに手で外した人です。付いた状態に戻っているので、`bun run plan revoke <メール>` でもう一度外します（`taskroom-restored` に復元したときは `bun run plan` を使えないので、同じ形のコマンドで `DELETE FROM subscriptions WHERE user_id='<ID>' AND source='manual'` を実行します）。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT user_id FROM subscriptions WHERE source='manual'"
    ```
 
    続けて、アカウントごと無くなった人（バックアップのあとに登録した人）を調べます（読むだけです）。登録し直しても別のIDになり、前の契約はつながりません。`revenuecat` の行が出たら、RevenueCat の管理画面でその人の契約を確かめ、解約と返金をどうするかを持ち主が決めます。
