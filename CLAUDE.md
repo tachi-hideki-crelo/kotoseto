@@ -40,6 +40,7 @@
 
 3. **Pullfrog**（`.github/workflows/pullfrog.yml`、投稿者は `pullfrog[bot]`。2026-12-29 に、このリポジトリだけで再開）
    - このリポジトリを公開している間だけ使う（公開中は Actions の標準のランナーが無料のため。2026-12-28 の持ち主の決定）。**非公開に戻す前に、先に Pullfrog の GitHub アプリからこのリポジトリを外し、そのあとで `pullfrog.yml` を消す**（逆の順にすると、アプリが `pullfrog.yml` を main へ直接戻す。2026-11-17 に実際に起きた）。
+   - モデルは Gemini（2026-12-29 の持ち主の決定。以前は ChatGPT の定額認証）。Pullfrog は Google AI Pro などの定額プランを使えないため、Gemini の API キーを Pullfrog の画面に保存して動かす。Mac のレビューの Gemini（Antigravity CLI）とは、認証も利用枠も別。
    - PR の作成時（と、下書きを外したとき）に、自動でレビューする。push のたびには動かさない（Pullfrog の画面の「Re-review when new commits are pushed」はオフ）。
    - 判定マーカーは付かない。指摘の扱いはほかのレビュー役と同じ（blocker / major は、直すか、理由を PR コメントに残して棄却する）。**マージの条件には入れない**（止まっているときや、アプリを入れる前は、待たずに進めてよい）。届いている指摘には、マージの前に対応する。
    - 起動条件が `workflow_dispatch` だけなのは正しい。Pullfrog の GitHub アプリが起動する。ファイルだけを見て「PR では起動しない」と判断しない。

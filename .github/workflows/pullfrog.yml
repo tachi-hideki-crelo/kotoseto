@@ -19,11 +19,13 @@ permissions:
 
 jobs:
   pullfrog:
+    # 片付けを忘れたまま非公開に戻しても、Actions の無料枠を使わないようにする
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     # 止まったまま動き続けないよう、上限を付ける（普段は数分、長くても 20 分ほどで終わる）
     timeout-minutes: 30
     permissions:
-      # Pullfrog に保存した認証情報（ChatGPT の定額認証）を、OIDC で受け取るために要る
+      # Pullfrog に保存した Gemini の API キーを、OIDC で受け取るために要る
       id-token: write
       contents: read
     steps:
@@ -44,5 +46,5 @@ jobs:
         env:
           # 付けないと、実行のたびに npm から新しい版の CLI を取ってくる。上の SHA と同じコミットの CLI に固定する。
           PULLFROG_FORCE_LOCAL_CLI: "1"
-          # モデルは、Pullfrog に保存した ChatGPT の定額認証で動かす。
+          # モデルは Gemini。API キーは Pullfrog の画面で保存し（GitHub の Secrets には置かない）、モデルも Pullfrog の画面で選ぶ。
           # GitHub の Secrets（ANTHROPIC_API_KEY・CLOUDFLARE_API_TOKEN など）は、意図して渡していない。
