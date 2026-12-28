@@ -447,11 +447,11 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
   - 支払いをやり直している契約を解約すると、カードへの請求のやり直しが本当に止まるか（止まらないなら、資料にある止め方は利用者を消すことだけなので、1 日待ってから消す今の作りを考え直す）
   - その解約で届く知らせ（Webhook）の種類が `CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE` のどれかか（ほかの種類だと、解約のたびに約 1 日後の確認が延び、終わらない）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
-- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。行が無いと、前に公開した sandbox の値が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
-- [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
+- [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。`PLAN_LIMITS_ENABLED` そのものも、`"true"` か `"false"` で書いてあることを必須にする。行が無いと、前に公開した値（切り替えの `"true"` や sandbox の値）が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
+- [ ] **Step 4: `wrangler.jsonc` を直す** — `"PLAN_LIMITS_ENABLED"` を `"true"` に変え、次を足す: `REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）
 - [ ] **Step 5: コミットし、`/code-review` → PR D** — `feat: start selling Plus on the web`
 - [ ] **Step 6: 知らせた日のあとに、`docs/OPERATIONS.md` の手順でマージする** — 持ち主のアカウントに手でプラスを付ける → バックアップ → Step 1 の SQL → マージ
-- [ ] **Step 7: 公開のあとを、すぐに確かめる** — RevenueCat の「テストを送る」で Webhook が 200 を返す（プロジェクト ID が本番に入るのがこの PR なので、マージの前には確かめられない）／持ち主の画面がプラス／別のアカウントで購入のページが開く／次の朝の整理のログ。「テストを送る」は RevenueCat への問い合わせをしないので、プロジェクト ID と鍵は、これだけでは確かめられない。`plan.refresh` か実際の購入で、本番の RevenueCat から 1 回読めることも確かめる。どちらかが失敗したら、まだ誰も買っていなければ `PLAN_LIMITS_ENABLED` を `"false"` に戻し、買った人がいれば `REVENUECAT_WEB_KEY` を `""` にして（解約の入り口を残すため）公開し、原因を直す
+- [ ] **Step 7: 公開のあとを、すぐに確かめる** — RevenueCat の「テストを送る」で Webhook が 200 を返す（プロジェクト ID が本番に入るのがこの PR なので、マージの前には確かめられない）／持ち主の画面がプラス／別のアカウントで購入のページが開く／次の朝の整理のログ。「テストを送る」は RevenueCat への問い合わせをしないので、プロジェクト ID と鍵は、これだけでは確かめられない。`plan.refresh` か実際の購入で、本番の RevenueCat から 1 回読めることも確かめる。どちらかが失敗したら、まず `REVENUECAT_WEB_KEY` を `""` にして（解約の入り口を残すため）公開し、原因を直す。切り替えも切るのは、1 日以上たっても契約が無いことを確かめてから（`docs/OPERATIONS.md`）
 
 ---
 

@@ -241,7 +241,7 @@ GitHubの公開用トークンは専用アカウントのWorkers Scripts Write�
    ```
 
    `REVENUECAT_SECRET_KEY` と `REVENUECAT_WEBHOOK_SECRET` があれば、次へ進みます。
-4. **切り替えを入れるPRを用意します。** `apps/server/wrangler.jsonc` の `vars` の、`"APP_ENV"` の行のすぐ上に、次の4行を足します（最後の行にはコンマが無いので、その下に足すと形が崩れます）。`<…>` は本番の値に置き換えます。1つでも足りないと、公開の前の確認（`bun run preflight`）が、足りない名前を出して止めます。**まだマージしません。**
+4. **切り替えを入れるPRを用意します。** `apps/server/wrangler.jsonc` の `vars` の先頭にある `"PLAN_LIMITS_ENABLED": "false",` の1行を、次の4行に置き換えます。`<…>` は本番の値に置き換えます。1つでも足りないと、公開の前の確認（`bun run preflight`）が、足りない名前を出して止めます。**まだマージしません。**
 
    ```jsonc
    "PLAN_LIMITS_ENABLED": "true",
@@ -314,11 +314,13 @@ GitHubの公開用トークンは専用アカウントのWorkers Scripts Write�
 
 #### どれかがうまくいかなかったとき
 
-ログと原因の見方は、下の「RevenueCat の知らせと見直し」にあります。**購入に関わる確認（2〜4）が失敗して、すぐに直せないときは、先に販売を止めます。** 止めるのも公開なので、PRを作ってマージします。【許可】
+ログと原因の見方は、下の「RevenueCat の知らせと見直し」にあります。**購入に関わる確認（2〜4）が失敗して、すぐに直せないときは、販売だけを止めます。** 止めるのも公開なので、PRを作ってマージします。【許可】
 
 - **持ち主の画面がフリーのとき:** 「当日」の1をもう一度行います。【許可】30日の猶予があるので、タスクはすぐには消えません。
-- **まだ誰も買っていないとき:** `PLAN_LIMITS_ENABLED` を `"false"` にし、公開ページも元に戻します（どちらも、下の「切り替えを切る」の手順）。【許可】もう一度入れるときは、「当日」の1からやり直します。
-- **1人でも買った人がいるとき:** `REVENUECAT_WEB_KEY` を `""` にします（下の「販売だけを止める」）。【許可】切り替えは切りません。切ると、買った人が解約できなくなります。
+- **販売を止めるとき:** 買った人がいてもいなくても、まず `REVENUECAT_WEB_KEY` を `""` にします（下の「販売だけを止める」）。【許可】切り替えは、まだ切りません。切ると、買った人が解約できなくなります。
+- **切り替えも切るとき:** 販売だけを止めて公開してから、**1日以上たっても契約が1件も無いことを確かめたときだけ**、`PLAN_LIMITS_ENABLED` を `"false"` にし、公開ページも元に戻します（どちらも、下の「切り替えを切る」の手順）。【許可】もう一度入れるときは、「当日」の1からやり直します。
+  - 1日待つのは、開いたままの購入のページでは、読み直すまで申し込めるためです。止める前に見て「誰も買っていない」と思っても、公開が終わるまでに買った人がいるかもしれません。
+  - 切ったあとも、数日は契約の一覧を見ます。契約ができていたら、その人は自分では解約できません。すぐに持ち主に知らせ、切り替えを入れ直すか、RevenueCat の管理画面で解約して返金するかを決めます。
 
 買った人がいるかどうかは、RevenueCat の管理画面の契約の一覧で見ます（知らせが届いていないと、コトセトのDBには出ません）。確かめるために買った自分の契約は、解約してあれば数えません。分からないときは、買った人がいるものとして扱います。
 
@@ -338,7 +340,7 @@ GitHubの公開用トークンは専用アカウントのWorkers Scripts Write�
 
 ### 切り替えを切る
 
-> **1人でも買ったあとは、これで販売を止めません。** 切ると、設定の「プラン」が無くなり、買った人が解約できなくなります。請求は続きます。止めるときは、上の「販売だけを止める」を使います。
+> **1人でも買ったあとは、これで販売を止めません。** 切ると、設定の「プラン」が無くなり、買った人が解約できなくなります。請求は続きます。止めるときは、上の「販売だけを止める」を使います。まだ誰も買っていないときも、先に販売だけを止め、1日以上たっても契約が無いことを確かめてから切ります。
 
 `apps/server/wrangler.jsonc` の値を `"false"` に変えて、公開します。【許可】**行を消すだけでは切れません。** このWorkerは、設定ファイルに無い変数の、前の値を残す設定（`keep_vars`）だからです。
 
@@ -354,7 +356,7 @@ GitHubの公開用トークンは専用アカウントのWorkers Scripts Write�
 git restore --source='<マージ>^1' --staged --worktree -- apps/web e2e
 ```
 
-**PRをまるごと取り消す（revert する）方法は使いません。** `"PLAN_LIMITS_ENABLED"` の行ごと消え、本番では切り替えが入ったままになります。
+**PRをまるごと取り消す（revert する）方法は使いません。** `REVENUECAT_…` の行まで消え、本番に残っている値が、設定ファイルから分からなくなります。
 
 切ると、プランの上限とプランの画面が無くなり、完了したタスクの保存は1年に戻ります。添付の容量は、プラスの人も1GiBに戻ります（`storage_limits` の行があれば、その値）。すでに消えたタスクは戻りません。切る前にプラスの保存期間だったプロジェクト（猶予中を含む）と、ホストが今プラスのプロジェクトのタスクは、切っている間は、1年を過ぎても消えません。**「当日」の3のSQLを実行したあとは、そのときにあった全部のプロジェクトがこれに当たります。** 切ったままにするときは、プライバシーポリシーの「1年で削除」と合わなくなるので、ホストがフリーのプロジェクトを「フリーの保存」に戻すかどうかを持ち主が決めます（戻すと、次の夜に、1年を過ぎたタスクが消えます）。猶予のお知らせも止まります（作成済みで、まだ送っていないプッシュも送りません）。
 
@@ -439,7 +441,7 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 | `REVENUECAT_SECRET_KEY` | `wrangler secret` | RevenueCat の API v2 の秘密の鍵 |
 | `REVENUECAT_WEBHOOK_SECRET` | `wrangler secret` | RevenueCat の Webhook に設定する `Authorization` ヘッダーの値（全体が同じでないと断ります） |
 
-切り替え（`PLAN_LIMITS_ENABLED`）が `"true"` のときは、`vars` の3つが揃っていないと、`bun run preflight` が公開を止めます。行が無いと、前に公開した値（テスト用の値など）が残っていても気づけないためです。`REVENUECAT_WEB_KEY` だけは、販売を止めるための `""` も通します。`wrangler secret` の2つは、ここでは確かめません。
+`bun run preflight` は、切り替え（`PLAN_LIMITS_ENABLED`）が `"true"` か `"false"` で書かれていないときと、`"true"` なのに `vars` の3つが揃っていないとき（空白が混ざった値を含む）に、公開を止めます。行が無いと、前に公開した値（テスト用の値など）が残っていても気づけないためです。`REVENUECAT_WEB_KEY` だけは、販売を止めるための `""` も通します。`wrangler secret` の2つは、ここでは確かめません。
 
 `REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` のどちらかが無ければ、見直しと退会のあとの解約は何もしません。ただし、購入の記録がある人が退会したときは `billing_closures` に入れておき、値が戻ったら解約します（記録が無い人の退会では、この表を使いません）。知らせの受け口は、`REVENUECAT_WEBHOOK_SECRET` も揃うまで 404 を返します。
 
@@ -752,13 +754,13 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
    ```bash
    bunx wrangler whoami  # 専用アカウントIDを確認。異なる場合はここで停止
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('''||user_id||''')') AS list FROM operations WHERE kind='account.delete'"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('||quote(user_id)||')') AS list FROM operations WHERE kind='account.delete'"
    ```
 
 2. 解約を待っている人を、`known` と一緒に控えます（読むだけです）。`known` は、購入の記録があり、RevenueCat でまだ一度も見つかっていない人が 1 です。
 
    ```bash
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('''||user_id||''','||known||')') AS list FROM billing_closures"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('||quote(user_id)||','||known||')') AS list FROM billing_closures"
    ```
 
 3. プラスの記録を、買った分も手で付けた分も、すべて控えます（読むだけです）。
@@ -767,7 +769,7 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('||quote(user_id)||','||quote(source)||','||active||','||quote(expires_at)||','||trial||','||quote(store)||','||will_renew||','||quote(updated_at)||')') AS list FROM subscriptions"
    ```
 
-どれも、`"list"` の右の `"` と `"` の間を、そのまま控えます。1は `('<ID>'),('<ID>')`、2は `('<ID>',1),('<ID>',0)` の形です。`null` なら、控えるものはありません。
+どれも、`"list"` の右の `"` と `"` の間を、そのまま控えます。1は `('<ID>'),('<ID>')`、2は `('<ID>',1),('<ID>',0)` の形です。`null` なら、控えるものはありません（空です）。**エラーになったときは「空」ではなく、「控えられていない」です。** 下の「控えられなかったとき」を見ます。
 
 **復元のあと（書き込みを再開する前）:**
 
@@ -779,29 +781,30 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
    復元先が `taskroom-restored` のときは、先に `wrangler.jsonc` の `d1_databases` の `database_name` と `database_id` を、復元先のものに変えておきます（まだ公開はしません。公開のときは、`vars` の `D1_DATABASE_ID` も同じIDにします）。
 
-5. 1で控えたIDごとに、退会の処理をやり直します。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
-6. `REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` を設定しているときだけ、1で控えた全員を `billing_closures` に入れます。待っていた解約が復元で失われていても、もう一度確かめるためです。解約が済んでいた人を入れても、害はありません。`<1で控えたもの>` を置き換えます（1,000人を超えるときは、分けて実行します）。
+5. 1で控えたIDごとに、退会の処理をやり直します（1が `null` だったときは、何もしません）。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
+6. 古い中身に戻った2つの表を空にします。このあとの7〜9で、控えたものだけを入れ直します。空にしないと、もう片付いた解約や、バックアップのあとに手で外したプラスまで戻ります。**控えられた表だけを空にします**（`billing_closures` は1と2の両方、`subscriptions` は3。`null` は控えられたうちに入ります）。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "DELETE FROM billing_closures"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "DELETE FROM subscriptions"
+   ```
+
+7. `REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` を設定しているときだけ、1で控えた全員を `billing_closures` に入れます。退会した人の契約が残っていないかを、もう一度確かめるためです。解約が済んでいた人を入れても、害はありません。`<1で控えたもの>` を置き換えます（1が `null` だったときは、何もしません。1,000人を超えるときは、分けて実行します）。
 
    ```bash
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM (VALUES<1で控えたもの>) WHERE true ON CONFLICT(user_id) DO NOTHING"
    ```
 
-7. 2で控えた人を、`known` と一緒に戻します。**2つの値を設定していなくても行います。** 購入の記録がある人は、値が無い間もこの表で待っていて、`known` が、請求が残っているかもしれない人の印だからです。古い行が戻っていたときは、控えた `known` に置き換わります。2が `null` だったときは、何もしません。
+8. 2で控えた人を、`known` と一緒に戻します（2が `null` だったときは、何もしません）。**2つの値を設定していなくても行います。** 購入の記録がある人は、値が無い間もこの表で待っていて、`known` が、請求が残っているかもしれない人の印だからです。
 
    ```bash
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at,known) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),column2 FROM (VALUES<2で控えたもの>) WHERE true ON CONFLICT(user_id) DO UPDATE SET created_at=excluded.created_at,attempts=0,next_attempt_at=excluded.next_attempt_at,known=excluded.known"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at,known) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),column2 FROM (VALUES<2で控えたもの>) WHERE true ON CONFLICT(user_id) DO UPDATE SET known=excluded.known"
    ```
 
-8. 3で控えたプラスの記録を戻します。バックアップのあとに買った人も、手で付けた人も、これで戻ります（`null` だったときは、何もしません。500人を超えるときは、分けて実行します）。
+9. 3で控えたプラスの記録を戻します。買った人も手で付けた人も、復元の前と同じになります（3が `null` だったときは、何もしません。500人を超えるときは、分けて実行します）。
 
    ```bash
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at) SELECT * FROM (VALUES<3で控えたもの>) WHERE EXISTS(SELECT 1 FROM user u WHERE u.id=column1 AND u.deleted_at IS NULL) ON CONFLICT(user_id,source) DO UPDATE SET active=excluded.active,expires_at=excluded.expires_at,trial=excluded.trial,store=excluded.store,will_renew=excluded.will_renew,updated_at=excluded.updated_at"
-   ```
-
-   続けて、手で付けたプラスの人を見ます（読むだけです）。3で控えたものに、`'manual'` の行が無い人がいれば、バックアップのあとに手で外した人です。付いた状態に戻っているので、`bun run plan revoke <メール>` でもう一度外します（`taskroom-restored` に復元したときは `bun run plan` を使えないので、同じ形のコマンドで `DELETE FROM subscriptions WHERE user_id='<ID>' AND source='manual'` を実行します）。
-
-   ```bash
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT user_id FROM subscriptions WHERE source='manual'"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at) SELECT * FROM (VALUES<3で控えたもの>) WHERE EXISTS(SELECT 1 FROM user u WHERE u.id=column1 AND u.deleted_at IS NULL)"
    ```
 
    続けて、アカウントごと無くなった人（バックアップのあとに登録した人）を調べます（読むだけです）。登録し直しても別のIDになり、前の契約はつながりません。`revenuecat` の行が出たら、RevenueCat の管理画面でその人の契約を確かめ、解約と返金をどうするかを持ち主が決めます。
@@ -810,13 +813,18 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT column1 AS user_id,column2 AS source FROM (VALUES<3で控えたもの>) WHERE column1 NOT IN (SELECT id FROM user)"
    ```
 
-9. **切り替え（`PLAN_LIMITS_ENABLED`）を入れてあれば、どの時点へ戻したときも、**「切り替えを入れる」の「当日」の3のSQLをもう一度実行します。保存の区分も古い値に戻り、そのままだと、次の午前3時ごろに、古いタスクがお知らせなしで消えることがあるためです。途中だった猶予はこのSQLでは変わらないので、8を先に済ませます。
+10. **切り替え（`PLAN_LIMITS_ENABLED`）を入れてあれば、どの時点へ戻したときも、**全部のプロジェクトの猶予を最初からやり直します。バックアップのときの保存の区分・期限・「お知らせ済み」の印が戻るので、そのままだと、次の午前3時ごろに、古いタスクが今の期限より早く、お知らせなしで消えることがあるためです。ホストがフリーのプロジェクトには、次の整理から新しく30日の猶予が付き、お知らせも新しい日付でもう一度届きます。「切り替えを入れる」のSQLとは違うので、こちらを使います。
 
-**3を控えられなかったとき**（元のDBが読めないなど）は、買った人を RevenueCat の管理画面の契約の一覧で探し、書き込みを再開したらすぐ、**次の午前3時より前に**、その人の購入の知らせを管理画面から送り直します（知らせの詳細のページから送れます）。サーバーが今の状態を読み直し、記録を作り直します。`bun run plan show <メール>` で、`revenuecat` の行が「有効」になったことを確かめます。間に合わない人には、`bun run plan grant <メール> --until <日付>` で一時的にプラスを付け、直ったら `revoke` で外します。手で付けていた人にも、`grant` で付け直します。`bun run plan` が使うのは `taskroom` という名前のDBだけです。`taskroom-restored` に復元したときは使えません。
+    ```bash
+    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "UPDATE projects SET retention_tier='plus',retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL"
+    ```
 
 2つの値を設定しているときは、書き込みを再開すると（別のDBに復元したときは、接続先を切り替えて公開したあと）、5分以内に Cron が10人ずつ始めます。約1日後の確認が済むと、行は自動で消えます。退会の処理をやり直していない人の行は、飛ばされて残ります。控えたメモは、行が消えたことを確かめてから捨てます。
 
-**数日たって `billing_closure_stuck` が出たとき:** 復元で、もう片付いていた人の古い行が、`known` が 1 のまま戻ったことが考えられます。RevenueCat の利用者はすでに消えているので、「見つからない」という失敗が続きます。1で控えた中にいて、2で控えた中にいない人なら、これに当たります。上の「手で直す方法」の「退会した人の解約が進まないとき」の3にある、`known` を 0 にする手順で直します（利用者が本当に消えていることを、先に RevenueCat の管理画面で確かめます）。
+**控えられなかったとき**（元のDBが読めないなど）は、控えられなかった表を空にせず、古い中身のまま使います。
+
+- **1か2（`billing_closures`）:** もう片付いていた人の古い行が、`known` が 1 のまま残ることがあります。RevenueCat の利用者はすでに消えているので、「見つからない」という失敗が続き、数日たつと `billing_closure_stuck` が出ます。上の「手で直す方法」の「退会した人の解約が進まないとき」の3にある、`known` を 0 にする手順で直します（利用者が本当に消えていることを、先に RevenueCat の管理画面で確かめます）。
+- **3（`subscriptions`）:** 買った人を RevenueCat の管理画面の契約の一覧で探し、書き込みを再開したらすぐ、その人の購入の知らせを管理画面から送り直します（知らせの詳細のページから送れます）。サーバーが今の状態を読み直し、記録を作り直します。`bun run plan show <メール>` で、`revenuecat` の行が「有効」になったことを確かめます。間に合わない人には、`bun run plan grant <メール> --until <日付>` で一時的にプラスを付け、直ったら `revoke` で外します。手で付けていた人は、`grant` と `revoke` で今の状態に直します。`bun run plan` が使うのは `taskroom` という名前のDBだけです。`taskroom-restored` に復元したときは使えません。
 
 ### 管理者アカウント
 
