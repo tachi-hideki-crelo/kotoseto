@@ -1,4 +1,5 @@
 import type { AccountDeletionPlan, accountDeletionInput } from "./index";
+import type { BillingStore } from "./plans";
 
 // A rejected request means the server answered (an ORPCError carries a numeric
 // status and a code). Anything else (no response, a gateway error, or a 401
@@ -101,6 +102,16 @@ export const ACCOUNT_DELETION_GOOGLE_NOTE =
   "コトセトが作った専用カレンダーは、Google カレンダーに残ります。不要な場合は、Google カレンダー側で削除してください。";
 export const ACCOUNT_DELETION_BACKUP_NOTE =
   "消したデータは、最長で約35日後にバックアップからも消えます。";
+const BILLING_NOTES: Record<BillingStore, string> = {
+  web: "退会と同時に解約します。残りの期間は使えなくなり、返金はありません。",
+  app_store:
+    "App Store で購入したプラスは、退会しても解約されません。先に、iPhone の「設定」→ 自分の名前 →「サブスクリプション」から解約してください。",
+  play_store:
+    "Google Play で購入したプラスは、退会しても解約されません。先に、Google Play の「定期購入」から解約してください。",
+};
+export function accountDeletionBillingNote(store: BillingStore): string {
+  return BILLING_NOTES[store];
+}
 export const ACCOUNT_DELETION_NETWORK_ERROR =
   "通信を確認して、もう一度お試しください。ログイン画面に戻った場合は、退会は完了しています";
 export const ACCOUNT_DELETION_SIGNED_OUT =

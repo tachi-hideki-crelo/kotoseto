@@ -1,4 +1,4 @@
-import { syncBilling } from "@taskroom/api/billing";
+import { closureStatement, syncBilling } from "@taskroom/api/billing";
 import type { Env } from "@taskroom/api/context";
 import {
   billingReady,
@@ -8,6 +8,9 @@ import {
 
 const MAX_BODY = 64 * 1024;
 const SYNCS_AT_ONCE = 10;
+// They bring no new contract, and our own cancelling can cause them: closing a
+// deleted account again for each would never end.
+const ENDING = ["CANCELLATION", "EXPIRATION", "BILLING_ISSUE"];
 
 const reply = (status: number, message: string) =>
   Response.json({ message }, { status });
@@ -83,13 +86,24 @@ export function webhookUserIds(event: unknown): string[] {
 async function syncUsers(
   env: Env,
   ids: string[],
+  type: unknown,
   waitUntil: (promise: Promise<unknown>) => void,
 ) {
-  const { results } = await env.DB.prepare(
-    "SELECT id FROM user WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))",
+  const { results: known } = await env.DB.prepare(
+    "SELECT id,deleted_at IS NOT NULL AS deleted FROM user WHERE id IN (SELECT value FROM json_each(?))",
   )
     .bind(JSON.stringify(ids))
-    .all<{ id: string }>();
+    .all<{ id: string; deleted: number }>();
+  // A purchase that went through after the deletion would go on charging. First,
+  // so that a failure below does not lose it.
+  const deleted = known.filter((user) => user.deleted);
+  const now = new Date();
+  const renew = !ENDING.includes(String(type));
+  if (deleted.length)
+    await env.DB.batch(
+      deleted.map(({ id }) => closureStatement(env, id, now, { renew })),
+    );
+  const results = known.filter((user) => !user.deleted);
   const synced: PromiseSettledResult<unknown>[] = [];
   for (let i = 0; i < results.length; i += SYNCS_AT_ONCE)
     synced.push(
@@ -125,7 +139,7 @@ export async function revenueCatWebhook(
   if (otherEnvironment || event.type === "TEST" || !ids.length)
     return reply(200, "OK");
   try {
-    await syncUsers(env, ids, waitUntil);
+    await syncUsers(env, ids, event.type, waitUntil);
   } catch (error) {
     // The reason only: the rest could hold a user id or a response.
     console.error(

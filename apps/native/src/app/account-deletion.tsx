@@ -10,6 +10,7 @@ import {
   ACCOUNT_DELETION_SIGNED_OUT,
   type AccountDeletionChoices,
   type AccountDeletionPlan,
+  accountDeletionBillingNote,
   canContinue,
   confirmationMatches,
   decisionsFrom,
@@ -350,6 +351,14 @@ function AccountDeletion() {
                         </Text>
                       );
                     })}
+                  </View>
+                )}
+                {plan.billing && (
+                  <View style={styles.group}>
+                    <Text style={styles.label}>プラスの契約</Text>
+                    <Text style={styles.text}>
+                      {accountDeletionBillingNote(plan.billing)}
+                    </Text>
                   </View>
                 )}
                 <View style={styles.group}>

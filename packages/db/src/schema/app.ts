@@ -140,6 +140,16 @@ export const subscriptions = sqliteTable(
     check("subscription_source", sql`${t.source} IN ('manual','revenuecat')`),
   ],
 );
+// Deleted accounts whose billing on the Web may still have to be stopped. No
+// reference to user: little more than the ID is kept, and only until that is
+// done. known: a purchase was on record, so RevenueCat must have the customer.
+export const billingClosures = sqliteTable("billing_closures", {
+  userId: text("user_id").primaryKey(),
+  createdAt: text("created_at").notNull(),
+  attempts: integer().notNull().default(0),
+  nextAttemptAt: text("next_attempt_at").notNull(),
+  known: integer().notNull().default(0),
+});
 export const projectMembers = sqliteTable(
   "project_members",
   {

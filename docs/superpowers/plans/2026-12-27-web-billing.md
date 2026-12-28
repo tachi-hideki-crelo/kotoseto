@@ -352,21 +352,21 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 - Test: `tests/billing-closure.test.ts`、`tests/account-deletion.test.ts`
 
 **Interfaces:**
-- Produces: 表 `billing_closures(user_id text primary key, created_at text not null, attempts integer not null default 0, next_attempt_at text not null)`。`user` への外部キーは付けない（退会した人の ID だけを、解約が済むまで持つ）。
+- Produces: 表 `billing_closures(user_id text primary key, created_at text not null, attempts integer not null default 0, next_attempt_at text not null, known integer not null default 0)`。`user` への外部キーは付けない（退会した人の ID と `known` だけを、解約が済むまで持つ）。`known` は、退会のときに `subscriptions` に `revenuecat` の行があったこと（行は、RevenueCat がその利用者を知っていると答えたときにだけできる）。
 - Produces（`revenuecat.ts`）: `cancelSubscription(env, subscriptionId): Promise<void>`（`POST /projects/{project}/subscriptions/{id}/actions/cancel`）、`deleteCustomer(env, userId): Promise<void>`（`DELETE /projects/{project}/customers/{id}`。404 は成功）
-- Produces（`billing.ts`）: `closureStatement(env, userId, now): D1PreparedStatement`、`closeBilling(env, userId, now = new Date()): Promise<void>`、`closeDueBilling(env, now = new Date()): Promise<number>`
+- Produces（`billing.ts`）: `closureStatement(env, userId, now, { delayMs, known, renew }): D1PreparedStatement`、`closeBilling(env, userId, now = new Date()): Promise<void>`、`closeDueBilling(env, now = new Date()): Promise<number>`
 
 決めたこと:
-- `billingReady` なら、退会のバッチに `closureStatement` を**いつも**入れる（買った直後で、まだ行が無い人も拾うため）。
-- `closeBilling`: `listSubscriptions(env, userId, "all")` → `store === "rc_billing"` で、`status` が `expired` でなく、`autoRenewal` が `will_not_renew` でないものをすべて解約 → 利用者を消す → 表から消す。`null`（いない）なら、そのまま表から消す。
+- `billingReady` なら、退会のバッチに `closureStatement` を**いつも**入れる（買った直後で、まだ行が無い人も拾うため）。`billingReady` でなくても、`subscriptions` に `revenuecat` の行がある人は入れる（値が戻ったら Cron が解約する）。
+- `closeBilling`: `listSubscriptions(env, userId, "all")` → `store === "rc_billing"` で、`status` が `expired` でなく、`autoRenewal` が `will_not_renew` でないか、`status` が `in_billing_retry`・`in_grace_period` のもの（支払いに失敗し、カードへの請求をやり直している間は、`will_not_renew` でも請求が通りうる）をすべて解約。ふつうに解約済みの `will_not_renew` は飛ばす。退会していない人（`user` の行があり、`deleted_at` が無い）の行は、`closeBilling` も `closeDueBilling` も飛ばす（復元のあとに ID を手で入れ直すため）。`user` の行ごと消えた人は解約する。`created_at` から 1 日たつ前なら、ここまでで行を残し、次を `created_at` の 1 日後にする。1 日後からの回だけ、続けて利用者を消す → 表から消す。`null`（いない）なら解約と利用者の削除は無く、行の扱いは同じ。ただし `known` が 1 の間の `null` は失敗とする（ID の間違いでも 404 になるため）。成功したら `known` を 0 にし、1 だった回は、1 日たっていても利用者と行を消さず、次の回に回す。利用者を消す直前に行の `created_at` を確かめ、途中の知らせで新しくなっていたら消さない。
 - 失敗したら `attempts` を 1 増やし、次は `min(5分 × 2^attempts, 24時間)` 後。あきらめない。10 回目からは `billing_closure_stuck` を `console.error`（`attempts` だけを書く）。
 - 退会が確定したあと `ctx.waitUntil(closeBilling(…))` で 1 回試し、退会の応答は待たせない。残りは Cron が 1 回 10 人ずつ。
-- Webhook の対象が退会済みの人（`deleted_at` がある）なら、`closureStatement` を入れ直して 200。
+- Webhook の対象が退会済みの人（`deleted_at` がある）なら、`closureStatement` で `created_at` と `next_attempt_at` を新しくして 200（`attempts` と `known` はそのまま。新しい行の `known` は 0）。`CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE` では、待っている行を変えず、無い行だけを足す（解約の知らせで、解約をやり直し続けないため）。
 - App Store・Google Play の契約は解約できないので触らない。
 - RevenueCat の枠（全員で 1 分 480 回）を、全体でも守る（PR B1 のレビューからの持ち越し。販売を始める前に要る）。1 人の上限（1 分 10 操作、最大 20 回の問い合わせ）だけでは、24 人が同時に使い切ると枠が尽き、Webhook・見直し・退会のときの解約まで 429 になる。本人の操作の合計に上限（1 分 240 回。`manage` は 2 回と数える）を設け、残りをサーバーの処理に空けておく。超えたら、今と同じ `TOO_MANY_REQUESTS`。別々の利用者が同時に呼んでも超えないテストを足す。数えるのは分ごとの固定の窓なので、境目では数秒に 2 分ぶんが通りうる。240 は、それでも 480 に収まる値。
-- 退会の直後に成立した購入は、Webhook でしか拾えない。知らせが届かないと請求が続くため、初めの解約が済んでも表からは消さず、約 1 日後にもう一度確かめてから消す（テストの「表が空になる」も、2 回目のあとと読む）。
+- 退会の直後に成立した購入は、Webhook でしか拾えない。知らせが届かないと請求が続くため、初めの解約が済んでも表からは消さず、約 1 日後にもう一度確かめてから消す（テストの「表が空になる」も、2 回目のあとと読む）。RevenueCat の利用者も、その回まで消さない。先に消すと、カードの本人確認の途中だった購入があとから成立したとき、一覧が 404 になって済んだものと数えられ、請求がずっと続くため。利用者の記録は、退会から約 1 日 RevenueCat に残る。
 
-- [ ] **Step 1: 失敗するテストを書く** — 退会で Web の契約が解約され、利用者が消え、表が空になる／解約が 500 なら退会は成功し、表に残り、5 分後の `closeDueBilling` で終わる／退会のバッチが失敗したら、解約を呼ばない／App Store の契約だけなら解約を呼ばず、利用者を消す／行が無い人（買った直後）でも解約される／退会のあとに届いた Webhook で、もう一度解約される／鍵が無ければ表に何も入らない／11 人いれば 10 人ずつ
+- [ ] **Step 1: 失敗するテストを書く** — 退会で Web の契約がすぐ解約され、1 日後に利用者が消え、表が空になる／1 日たつまでは利用者を消さない／初めの解約が一覧を読んだあとに成立した購入も、次の回に解約される／解約が 500 なら退会は成功し、表に残り、5 分後の `closeDueBilling` で終わる／退会のバッチが失敗したら、解約を呼ばない／App Store の契約だけなら解約を呼ばず、1 日後に利用者を消す／行が無い人（買った直後）でも解約される／退会のあとに届いた Webhook で、もう一度解約される／鍵が無ければ表に何も入らない／11 人いれば 10 人ずつ
 - [ ] **Step 2: 失敗を確かめる** — `bun run --cwd apps/server build && bunx vitest run tests/billing-closure.test.ts`
 - [ ] **Step 3: マイグレーションと実装を書く**
 - [ ] **Step 4: 通ることを確かめる** — `tests/account-deletion.test.ts tests/account-deletion-schema.test.ts tests/plans-migration.test.ts` も一緒に
@@ -377,7 +377,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 `prepareDeletion` の `billing` も、手で付けたプラスの有無によらず、有効な `revenuecat` の行から読む。
 
 **Files:**
-- Modify: `packages/shared/src/index.ts`（`AccountDeletionPlan` に `billing?: BillingStore`）、`packages/shared/src/account-deletion.ts`、`packages/api/src/account.ts`（`prepareDeletion`）、`apps/web/src/components/AccountDeletionDialog.tsx`、`apps/web/src/components/AccountDeletionInfo.tsx`、`apps/native/src/app/account-deletion.tsx`、`docs/STATUS.md`
+- Modify: `packages/shared/src/index.ts`（`AccountDeletionPlan` に `billing?: BillingStore`）、`packages/shared/src/account-deletion.ts`、`packages/api/src/account.ts`（`prepareDeletion`）、`apps/web/src/components/AccountDeletionDialog.tsx`、`apps/native/src/app/account-deletion.tsx`、`docs/STATUS.md`
 - Test: `tests/account-deletion-steps.test.ts`、`tests/native-account-deletion.test.ts`、`e2e/account-deletion.spec.ts`
 
 **Interfaces:**
@@ -388,7 +388,7 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 - `app_store`: 「App Store で購入したプラスは、退会しても解約されません。先に、iPhone の「設定」→ 自分の名前 →「サブスクリプション」から解約してください。」
 - `play_store`: 「Google Play で購入したプラスは、退会しても解約されません。先に、Google Play の「定期購入」から解約してください。」
 
-案内のページ（`/account-deletion`）には、3 つをまとめて「プラスを契約している場合」として出す。
+案内のページ（`/account-deletion`）は、だれにでも見えるので、販売の前にはプラスのことを書かない。タスク 9（PR D）に移した。
 
 - [ ] **Step 1: 失敗するテストを書く** — `prepareDeletion` の `billing`（Web・App Store・手動は undefined・フリーは undefined）／3 つの文／アプリの画面が文を出す／E2E で、Web の契約がある人の確認の段階に文が出る
 - [ ] **Step 2: 失敗を確かめる → 実装 → 通す**
@@ -402,18 +402,23 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
 ### Task 9: 公開ページ
 
 **Files:**
-- Modify: `apps/web/src/components/LegalPages.tsx`、`apps/web/src/components/PlanSettings.tsx`、`apps/web/src/main.tsx`（`/legal/commerce`）、`apps/web/public/sitemap.xml`
-- Test: `e2e/legal-pages.spec.ts`
+- Modify: `apps/web/src/components/LegalPages.tsx`、`apps/web/src/components/AccountDeletionInfo.tsx`、`apps/web/src/components/PlanSettings.tsx`、`apps/web/src/main.tsx`（`/legal/commerce`）、`apps/web/public/sitemap.xml`
+- Test: `e2e/legal-pages.spec.ts`、`e2e/account-deletion.spec.ts`
 
 文は設計書の「規約と表記」に従って案を書き、**持ち主が確認してからマージする**。
 
 - 特定商取引法に基づく表記（`/legal/commerce`）: 販売事業者、運営責任者、所在地、電話番号、メール、価格（税込）、価格のほかにかかるもの（通信料）、支払い方法、支払いの時期、提供の時期（購入のすぐあと）、解約、返金、動作環境。販売事業者・所在地・電話番号の書き方は持ち主が決める。
 - 利用規約 第 6 条: 有料プランの内容、自動の更新、お試し（1 人 1 回、終わると自動で有料）、解約（期間の終わりまで使える）、返金、値段を変えるときの事前の知らせ、フリーに戻ったときの扱い（新しく増やせない。30 日の猶予のあと、半年を過ぎた完了タスクが消える）。
-- プライバシーポリシー: 2 節に購入の状態（プラン、期限、売り場。カードの番号は受け取らない）。6 節に RevenueCat, Inc.（米国。購入の管理。渡すもの: 利用者 ID、メールアドレス、購入の記録）と Stripe（米国。支払いの処理）。8 節に、完了したタスクはホストのプランにより「半年または 3 年」、退会のあとの売上の記録。
+- プライバシーポリシー: 2 節に購入の状態（プラン、期限、売り場。カードの番号は受け取らない）。6 節に RevenueCat, Inc.（米国。購入の管理。渡すもの: 利用者 ID、メールアドレス、購入の記録）と Stripe（米国。支払いの処理）。8 節に、完了したタスクはホストのプランにより「半年または 3 年」、退会のあとの売上の記録、RevenueCat には利用者 ID とメールアドレスが退会から約 1 日残ること。
+- 案内のページ（`/account-deletion`。タスク 8 から移した）: 「残るもの」と「Google カレンダー」の間に、見出し「プラスを契約している場合」で、次の 3 つを箇条書きで出す。文は `accountDeletionBillingNote` から出し、Web の文だけは、前に「ウェブ版で購入したプラスは、」を付ける（付けないと、どこで買った分のことか分からない）。作ったものは `.superpowers/sdd/2026-12-27-web-billing/public-deletion-section.patch` にある（git の対象外。無ければ、ここから作り直す）。
+  - 「ウェブ版で購入したプラスは、退会と同時に解約します。残りの期間は使えなくなり、返金はありません。」
+  - 「App Store で購入したプラスは、退会しても解約されません。先に、iPhone の「設定」→ 自分の名前 →「サブスクリプション」から解約してください。」
+  - 「Google Play で購入したプラスは、退会しても解約されません。先に、Google Play の「定期購入」から解約してください。」
+- 案内のページの「消えるもの」も、メールアドレスなどが RevenueCat に約 1 日残ることと食い違わないようにする（一覧 `ACCOUNT_DELETION_ERASED` は、退会の画面とアプリでも使っている）。
 - どのページの下部にも「特定商取引法に基づく表記」のリンクを足す。プランの画面（`PlanSettings.tsx`）にも、利用規約・プライバシーポリシー・この表記へのリンクを置く。
 
-- [ ] **Step 1: E2E に足す** — `/legal/commerce` がログインなしで開く／購入のページの 3 つのリンクが開く／プライバシーポリシーに「完了から1年で削除」が残っていない
-- [ ] **Step 2: 失敗を確かめる → 文を書く → 通す** — `bunx playwright test e2e/legal-pages.spec.ts`
+- [ ] **Step 1: E2E に足す** — `/legal/commerce` がログインなしで開く／購入のページの 3 つのリンクが開く／プライバシーポリシーに「完了から1年で削除」が残っていない／`/account-deletion` に「プラスを契約している場合」と 3 つの文が出る
+- [ ] **Step 2: 失敗を確かめる → 文を書く → 通す** — `bunx playwright test e2e/legal-pages.spec.ts e2e/account-deletion.spec.ts`
 - [ ] **Step 3: 文の案を持ち主に見せ、直す**
 - [ ] **Step 4: コミット** — `feat(web): add the commerce disclosure and paid plan terms`
 
@@ -437,7 +442,9 @@ export function openForm(checkout: PlusCheckout, choice: PlusChoice, target: HTM
   - 支払いの確認の途中でフォームをページから外しても、確認が最後まで進むか（進まないと、支払いが済んだかどうかをページが知れない）
   - カードの入力欄を読み込んでいる途中で「購入をやめる」を押すと、支払っていないのに「確認できませんでした」になるか
   - 2 台の端末で購入のページを同時に開いて、両方で支払おうとする。同じページで、閉じたフォームと開き直したフォームの両方でも試す → RevenueCat が 2 つ目の購入を断るか
-  - 退会 → 契約が解約され、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。資料に書かれていないため**）
+  - 退会 → 契約がすぐ解約され、約 1 日後に RevenueCat の利用者が消え、次の請求が起きない（**RevenueCat の利用者を消しても、解約が生きていることを Stripe でも見る。** 資料では、利用者を消すと RevenueCat Billing の契約はすぐ解約される。削除はあとから処理される）
+  - 支払いをやり直している契約を解約すると、カードへの請求のやり直しが本当に止まるか（止まらないなら、資料にある止め方は利用者を消すことだけなので、1 日待ってから消す今の作りを考え直す）
+  - その解約で届く知らせ（Webhook）の種類が `CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE` のどれかか（ほかの種類だと、解約のたびに約 1 日後の確認が延び、終わらない）
 - [ ] **Step 3b: 本物の応答の形を確かめる** — Step 3 で得た sandbox の契約の一覧（お試し・有効・解約済み・終了）が `responseSchema` で読めることを見る。ID とメールを架空のものに替えた応答を `tests/fixtures` に置き、テストで読む（今のテストは、資料から作った代わりの応答だけを使っているため）
 - [ ] **Step 3c: `preflight` で確かめる** — `PLAN_LIMITS_ENABLED` が `"true"` なのに `REVENUECAT_PROJECT_ID`・`REVENUECAT_WEB_KEY`・`REVENUECAT_ENVIRONMENT`（`"production"`）のどれかの行が無ければ、公開を止める。行が無いと、前に公開した sandbox の値が残っていても気づけないため（販売だけを止める `""` は通す）。`""` で公開した値が、前の値を本当に上書きすることも、テスト用の Worker で確かめる
 - [ ] **Step 4: `wrangler.jsonc` に足す** — `"PLAN_LIMITS_ENABLED": "true"`、`REVENUECAT_PROJECT_ID`、`REVENUECAT_WEB_KEY`（本番の鍵）

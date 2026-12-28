@@ -113,6 +113,19 @@ export async function readPlan(env: Env, userId: string | null): Promise<Plan> {
   return row?.plan ?? "free";
 }
 
+/** Where the user's Plus was bought, even beside one added by hand; or null. */
+export async function purchasedFrom(
+  env: Env,
+  userId: string,
+): Promise<BillingStore | null> {
+  const row = await env.DB.prepare(
+    `SELECT store FROM subscriptions sub WHERE ${currentPlusSql("?")} AND sub.source='revenuecat'`,
+  )
+    .bind(userId)
+    .first<{ store: string | null }>();
+  return BILLING_STORES.get(row?.store ?? null) ?? null;
+}
+
 /**
  * `plan` is the plan the limit came from, and `owner` whether that plan is the
  * current user's own.

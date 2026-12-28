@@ -15,12 +15,15 @@ import {
 } from "@taskroom/shared";
 import { symmetricDecrypt } from "better-auth/crypto";
 import type { z } from "zod";
+import { CLOSING_RETRY_MS, closeBilling, closureStatement } from "./billing";
 import type { Context, Env } from "./context";
+import { purchasedFrom } from "./plan";
 import {
   departureStatements,
   projectDeletionStatements,
   transferStatements,
 } from "./projects";
+import { billingReady } from "./revenuecat";
 import {
   atomic,
   notify,
@@ -79,6 +82,7 @@ export async function prepareDeletion(
         members: members.get(project.projectId) ?? [],
       })),
     solo: hosted.filter((project) => !members.has(project.projectId)),
+    billing: (await purchasedFrom(ctx.env, ctx.user.id)) ?? undefined,
   };
 }
 
@@ -497,6 +501,13 @@ export async function deleteAccount(
     JSON.stringify(shown),
     ctx.user.id,
   );
+  // The batch deletes this record, so without the settings of RevenueCat nobody
+  // would find the buyer again once they are back.
+  const bought = !!(await sql(
+    ctx,
+    "SELECT 1 FROM subscriptions WHERE user_id=? AND source='revenuecat'",
+    ctx.user.id,
+  ).first());
   const now = new Date();
   const statements = () => [
     // Each transfer has its own event_key (host:<operationId>:<projectId>).
@@ -522,6 +533,16 @@ export async function deleteAccount(
       ctx.user.id,
     ),
     ...personalDataStatements(ctx, input.operationId, now),
+    // For everyone, as a purchase just made may have no row yet. Due after the
+    // try below has ended, so that the Cron does not run beside it.
+    ...(billingReady(ctx.env) || bought
+      ? [
+          closureStatement(ctx.env, ctx.user.id, now, {
+            delayMs: CLOSING_RETRY_MS,
+            known: bought,
+          }),
+        ]
+      : []),
   ];
   let result: { deleted: true } | undefined;
   let tokens: string[] = [];
@@ -564,6 +585,18 @@ export async function deleteAccount(
       throw error;
     }
   }
+  // Not awaited: the person need not wait for RevenueCat, and the Cron goes on
+  // with whatever is left.
+  ctx.waitUntil(
+    closeBilling(ctx.env, ctx.user.id).catch(() => {
+      console.warn(
+        JSON.stringify({
+          event: "billing_closure_failed",
+          reason: "unexpected",
+        }),
+      );
+    }),
+  );
   // Only after the deletion committed, so a failed batch leaves Google and Apple
   // access in place together with the account. Awaited so the result is deterministic.
   await revokeProviderTokens(ctx.env, { google: tokens, apple: appleAccounts });

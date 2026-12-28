@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  accountDeletionBillingNote,
   canContinue,
   confirmationMatches,
   decisionsFrom,
@@ -97,4 +98,21 @@ it("builds decisions in plan order that satisfy the API schema", () => {
       operationId: crypto.randomUUID(),
     }).success,
   ).toBe(true);
+});
+
+it.each([
+  [
+    "web",
+    "退会と同時に解約します。残りの期間は使えなくなり、返金はありません。",
+  ],
+  [
+    "app_store",
+    "App Store で購入したプラスは、退会しても解約されません。先に、iPhone の「設定」→ 自分の名前 →「サブスクリプション」から解約してください。",
+  ],
+  [
+    "play_store",
+    "Google Play で購入したプラスは、退会しても解約されません。先に、Google Play の「定期購入」から解約してください。",
+  ],
+] as const)("says what becomes of a Plus bought on %s", (store, note) => {
+  expect(accountDeletionBillingNote(store)).toBe(note);
 });

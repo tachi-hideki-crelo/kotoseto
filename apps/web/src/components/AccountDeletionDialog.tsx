@@ -9,6 +9,7 @@ import {
   ACCOUNT_DELETION_OWNER_BLOCKED,
   type AccountDeletionChoices,
   type AccountDeletionPlan,
+  accountDeletionBillingNote,
   canContinue,
   confirmationMatches,
   decisionsFrom,
@@ -267,6 +268,12 @@ export default function AccountDeletionDialog({
                         );
                       })}
                     </ul>
+                  </section>
+                )}
+                {plan.billing && (
+                  <section>
+                    <h4>プラスの契約</h4>
+                    <p>{accountDeletionBillingNote(plan.billing)}</p>
                   </section>
                 )}
                 <section>

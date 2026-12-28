@@ -124,7 +124,7 @@ cd apps/server
 bunx wrangler tail
 ```
 
-確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed`、`token_revoke_failed`、`token_revoke_skipped`、`apple_token_exchange_failed`、`apple_client_secret_failed`、`account_deleted`、`report_mail_failed`、`report_mail_skipped`、`report_cleanup_failed`、`retention_mail_deferred`、`retention_mail_send_failed`、`retention_mail_failed`、`revenuecat_webhook_failed`、`billing_resync_failed` です。`report_mail_failed` と `report_mail_skipped` は、通報を運営者へ知らせるメールが送れなかった印で、通報の ID だけを記録します（中身・宛先は出しません）。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
+確認するイベントは `service_failure`、`operation_failed`、`sync_delivery_failed`、`scheduled_job_failed`、`daily_maintenance_step_failed`、`backup_completed`、`backup_failed`、`backup_export_rejected`、`attachment_cleanup_completed`、`attachment_cleanup_failed`、`completed_task_cleanup_completed`、`completed_task_cleanup_backlog`、`completed_task_cleanup_failed`、`push_send_failed`、`push_ticket_failed`、`push_receipt_failed`、`token_revoke_failed`、`token_revoke_skipped`、`apple_token_exchange_failed`、`apple_client_secret_failed`、`account_deleted`、`report_mail_failed`、`report_mail_skipped`、`report_cleanup_failed`、`retention_mail_deferred`、`retention_mail_send_failed`、`retention_mail_failed`、`revenuecat_webhook_failed`、`billing_resync_failed`、`billing_closure_failed`、`billing_closure_stuck` です。`report_mail_failed` と `report_mail_skipped` は、通報を運営者へ知らせるメールが送れなかった印で、通報の ID だけを記録します（中身・宛先は出しません）。本文・Cookie・OAuth情報・署名付きURLは出力しません。更新失敗は操作IDと分類を記録します。D1 Exportの拒否はHTTPステータスと最大5件の正の整数エラーコードだけを残し、外部APIのメッセージやレスポンス本文は記録しません。
 
 通知は毎分、完了タスク・添付・端末登録の整理（と、閉じて1年たった通報の削除 `closed_reports`）は毎日18:00 UTC（翌日03:00 JST）に実行します。R2へのSQLコピーは別の週次ジョブで、土曜19:00 UTC（日曜04:00 JST）に実行します。権限のないユーザーへは通知・添付・同期を配信しません。チャットの添付は投稿から7日、タスクの添付は完了から7日で参照期限が切れます。完了済みタスクを期限内に再開すると、次に完了するまでタスク側の期限は停止します。チャットとタスクで共有するファイルは、両方の参照期限が切れてから削除します。アクセス・再添付は期限時点で拒否し、物理削除は次の日次ジョブで行います。未使用添付は24時間経過後に整理します。R2削除は1回最大15件で、失敗したファイルは次回再試行します。15件を超える滞留がある場合は次回以降のジョブで削除されます。
 
@@ -324,9 +324,23 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
   - **行がまだ無い人と、終わって60日を過ぎた人は見直しません。** 知らせが届かなかったときは、下の「手で直す方法」で直します。
   - 返金や即時の解約の知らせが届かなかったときは、1日に1回の見直しでプラスが終わります。
 
+### 退会のあとの解約
+
+退会した人の Web の契約を解約し、約1日後に RevenueCat の利用者を消します。App Store と Google Play の契約には触りません（本人がストアで解約します）。
+
+- 退会と同時に、`billing_closures` の表に利用者の ID を入れます。購入の記録が無い人も入れます（買った直後のことがあるため）。記録があった人は `known` を 1 にします。退会の応答は、解約を待ちません。
+- 退会の直後に1回試し、残りは5分ごとの Cron が、1回に10人ずつ進めます。
+- 解約するのは、自動で更新される契約と、支払いに失敗してカードへの請求をやり直している契約です。やり直しの間の契約は、更新が止まっているように見えても解約します（あとから請求が通ることがあるため）。ふつうに解約したものは飛ばすので、途中で失敗しても、残りから続けます。
+- 失敗したら、5分・10分・20分…と間を空けて（最長24時間）、終わるまで続けます。
+- 解約が済んでも、行と RevenueCat の利用者は、退会から約1日残します。退会の直前に始めた購入が、あとから成立することがあり、利用者を先に消すと、その契約を見つけられなくなるためです。1日後にもう一度確かめ、契約があれば解約してから、利用者と行を消します。RevenueCat は利用者の削除を受け付けるだけで、実際に消すのはあとになります。消えたことは確かめていません。
+- 購入の記録があった人（`known` が 1）を RevenueCat が「知らない人」と答えたときは、失敗として扱い、行を残します。1回成功すると `known` は 0 になり、利用者を消すのは、そのあとの回です。
+- 退会した人の知らせ（Webhook）が届いたときは、行の時刻を新しくして、次の Cron でもう一度確かめます。利用者と行を消すのは、そこから約1日後になります。失敗の回数は引き継ぎます。解約・終了・支払いの失敗の知らせ（`CANCELLATION`・`EXPIRATION`・`BILLING_ISSUE`）は新しい契約ではないので、待っている行は変えず、行が無いときだけ足します。
+
+**マイグレーション `0030_billing_closures.sql` は、PR をマージする前に、持ち主の許可を得て当てます。** 表が無いまま上の設定の値を入れると、退会が失敗します。
+
 ### 設定する値
 
-**Cloudflare を Workers Paid に上げてから設定します。** 見直し1回で、外への呼び出しが約40回になることがあります。定期タスクと添付の削除と合わせて数え、無料プランの上限は1回の実行で50回です。
+**Cloudflare を Workers Paid に上げてから設定します。** 5分ごとの Cron の1回で、外への呼び出しが、見直しで約40回、退会のあとの解約で約40回になることがあります。定期タスクと添付の削除と合わせて数え、無料プランの上限は1回の実行で50回です。
 
 | 名前 | 置き場所 | 中身 |
 |---|---|---|
@@ -336,7 +350,11 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 | `REVENUECAT_SECRET_KEY` | `wrangler secret` | RevenueCat の API v2 の秘密の鍵 |
 | `REVENUECAT_WEBHOOK_SECRET` | `wrangler secret` | RevenueCat の Webhook に設定する `Authorization` ヘッダーの値（全体が同じでないと断ります） |
 
-`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` のどちらかが無ければ、見直しは何もしません。知らせの受け口は、`REVENUECAT_WEBHOOK_SECRET` も揃うまで 404 を返します。秘密の値は、`apps/server` で `bunx wrangler secret put <名前>` を実行して入れます（本番の変更なので、持ち主の許可を得てから行います）。`REVENUECAT_WEBHOOK_SECRET` は、推測されないよう `openssl rand -hex 32` で作った値を使います（この受け口には回数制限がありません）。値をファイル・ログ・PR に書きません。
+`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` のどちらかが無ければ、見直しと退会のあとの解約は何もしません。ただし、購入の記録がある人が退会したときは `billing_closures` に入れておき、値が戻ったら解約します（記録が無い人の退会では、この表を使いません）。知らせの受け口は、`REVENUECAT_WEBHOOK_SECRET` も揃うまで 404 を返します。
+
+**売り始めたあとは、この2つの値を消したり、空にしたりしません。** 無い間は、退会した人の契約を解約できず、請求が続きます。購入の記録がある人は、値を戻せば自動で解約されます。記録がまだ無い人（買った直後に退会した人など）は `billing_closures` に入らず、値を戻しても解約されません。販売を止めるときは、`REVENUECAT_WEB_KEY` だけを `""` にします（上の「販売だけを止める」）。無い間があったときは、下の「退会した人の契約を1人ずつ確かめるとき」で、その間に退会した人を確かめます。
+
+秘密の値は、`apps/server` で `bunx wrangler secret put <名前>` を実行して入れます（本番の変更なので、持ち主の許可を得てから行います）。`REVENUECAT_WEBHOOK_SECRET` は、推測されないよう `openssl rand -hex 32` で作った値を使います（この受け口には回数制限がありません）。値をファイル・ログ・PR に書きません。
 
 ### ログの読み方
 
@@ -344,7 +362,9 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 
 - `revenuecat_webhook_failed`: 知らせを反映できませんでした。500 を返すので、RevenueCat がやり直します。
 - `billing_request_failed`: 本人の操作（購入の確認、「お支払いと解約」）で、RevenueCat に確かめられませんでした。`reason` は原因の種類です。画面には、時間をおいて試すように出ます。
-- `billing_resync_failed`: 見直しで確かめられない人がいました。`failed` は人数、`reasons` は原因の種類です。このとき、同じ Cron の `scheduled_job_failed`（`RecurringOrFileCleanupFailed`）も出ます。定期タスクと添付の削除が失敗したとは限りません。`scheduled_job_failed` だけのときは、定期タスク・添付の削除か、見直しの対象を D1 から読む処理の失敗です。
+- `billing_resync_failed`: 見直しで確かめられない人がいました。`failed` は人数、`reasons` は原因の種類です。このとき、同じ Cron の `scheduled_job_failed`（`RecurringOrFileCleanupFailed`）も出ます。定期タスクと添付の削除が失敗したとは限りません。`scheduled_job_failed` だけのときは、定期タスク・添付の削除か、見直しと退会のあとの解約で D1 を読み書きする処理の失敗です。
+- `billing_closure_failed`: 退会した人の解約が、1回失敗しました。`reason` は原因の種類です。自動でやり直すので、続かなければ何もしなくてかまいません。
+- `billing_closure_stuck`: 同じ人の解約が、10回以上続けて失敗しています（`attempts` は回数。失敗が始まってから約2日）。**退会した人への請求が続くおそれがあります。** 下の「退会した人の解約が進まないとき」で直します。
 
 | 原因 | 意味 |
 |---|---|
@@ -355,6 +375,8 @@ Web の購入の状態を、サーバーに反映する仕組みです。**ま�
 | `unexpected` | そのほか。RevenueCat 側のエラー、応答の形の変化、プロジェクトの ID の間違いなど |
 
 本人の操作（購入の確認、「お支払いと解約」）は、1人あたり1分に合わせて10回までです。「お支払いと解約」は1回で2度問い合わせるので、RevenueCat への問い合わせは1人あたり最大で1分に20回です（制限は、全員の合計で1分に480回）。
+
+本人の操作による問い合わせには、全員の合計でも1分に240回までの上限があります（「お支払いと解約」は2回と数えます）。残りは、知らせ・見直し・退会のあとの解約のために空けてあり、こちらは数えません。どちらの上限を超えたときも、画面には「購入の状態の確認が続いています。1分ほど待って再試行してください。」と出ます。
 
 RevenueCat の管理画面から送るテストの知らせ（`TEST`）は、RevenueCat に問い合わせずに 200 を返します。成功しても、プロジェクトの ID と鍵が正しいことは確かめられません。
 
@@ -371,6 +393,54 @@ RevenueCat の値段・通貨・請求の周期・お試しの日数がコトセ
 3. 本人に `/plus` を開いて「お支払いの入力へ進む」を押してもらいます。先に購入の状態を読み直すので、`revenuecat` の行がまだ無くても反映され、「すでにプラスです」と出ます。**支払いの入力欄が出たときは、反映できていません。入力せずに「購入をやめる」を押してもらいます。** 販売を止めている間は、この方法は使えません。
 4. 本人に頼めないときは、RevenueCat の管理画面で、その人の知らせを送り直します。`show` で反映を確かめます。
 5. すぐに直らないときは、`bun run plan grant <メール> --until <日付>` で一時的にプラスを付けます。直ったら `bun run plan revoke <メール>` で外します。
+
+退会した人の解約が進まないとき（`billing_closure_stuck`）:
+
+1. `apps/server` で、待っている人を見ます。`attempts` は続けて失敗した回数、`next_attempt_at` は次に試す時刻（UTC）、`known` は、購入の記録があり、RevenueCat でまだ一度も見つかっていない人が 1 です。`attempts` が 0 の行は、1日後の確認を待っているか、まだ試していない人で、問題ありません。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT user_id,created_at,attempts,next_attempt_at,known FROM billing_closures ORDER BY attempts DESC,next_attempt_at LIMIT 50"
+   ```
+
+2. `billing_closure_failed` の `reason` を上の表で確かめ、原因を直します。全員が失敗しているときは、鍵や権限（契約の解約と、利用者の削除の権限が要ります）と、プロジェクトの ID を疑います。直せば、次に試す時刻に自動で進みます。
+3. 1人だけが進まないときは、RevenueCat の管理画面で `user_id` を検索し、Web の契約を手で解約します。利用者と行は、次に試したときに自動で片付きます（利用者を消すところで失敗しているときは、解約を確かめてから、利用者も手で消します）。**行だけを手で消さないでください。** 請求が続いていても、気づけなくなります。
+
+   `known` が 1 の人は、RevenueCat の利用者を手で消さないでください。見つからないので、失敗が続きます。プロジェクトの ID が正しく、利用者がすでに消えていると確かめたときは、次を実行します（本番の変更なので、持ち主の許可を得てから行います）。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "UPDATE billing_closures SET known=0 WHERE user_id='<ID>'"
+   ```
+
+4. 次の時刻を待たずに試すときは、次を実行します（本番の変更なので、持ち主の許可を得てから行います）。5分以内に Cron が試します。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "UPDATE billing_closures SET next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE attempts>0"
+   ```
+
+`REVENUECAT_PROJECT_ID` が間違っていると、RevenueCat は全員を「知らない人」と答えます。次のどれかが間違いの印です（原因はどれも `unexpected`）。ID を変えたときは、どれも出ないことを確かめます。
+
+- `billing_closure_failed`、続けば `billing_closure_stuck`: 購入の記録がある人の解約が失敗します。行は残り、ID を直せば自動で解約します。
+- `billing_resync_failed`: 有効な契約があるはずの人が見つからないため、1日に1回の見直しで失敗します。ふつうは約1日のうちに出ます。プラスの契約がある人がいるときだけ出ます。
+- `revenuecat_webhook_failed`: 退会していない人の知らせが、すべて失敗します。
+
+退会した人の契約を1人ずつ確かめるとき（設定の値が無い間に退会した人がいるとき、またはプロジェクトの ID が間違っていたとき）:
+
+購入の記録がある人の契約は、直したあとに自動で解約されます。確かめるのは、自動では見つけられない次の契約です。
+
+- 記録がまだ無いまま退会した人の契約
+- ID が間違っていたときは、1回目の解約が済んだあとに成立した購入。約1日後の確認が、間違っていた間に当たると、「知らない人」として行が消えます
+
+どの人かは記録に残っていないので、期間で調べます。
+
+1. `apps/server` で、確かめる期間に退会した人の ID を調べます。日時は UTC です。`<終わり>` は、値を直した時刻です。`<始まり>` は、次のとおりです。
+   - 値が無かったとき: 値が無くなった時刻
+   - ID が間違っていたとき: 間違った値が入った時刻の1日以上前（2日前など、余裕を持たせます）。その時点で `billing_closure_failed` がすでに出ていたときは、続けて出始めた時刻の、さらに1日以上前
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT user_id,created_at FROM operations WHERE kind='account.delete' AND created_at>='<始まり、例 2027-01-31T00:00:00.000Z>' AND created_at<'<終わり>' ORDER BY created_at"
+   ```
+
+2. RevenueCat の管理画面で ID を1人ずつ検索し、自動で更新される Web の契約が残っていれば解約します。そのあと、利用者を消します。
 
 ## Android APKの専用配布
 
@@ -573,7 +643,7 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 退会の処理は1つのD1 batchで行い、次を消します。`user_profiles`、`profile_avatars`（アイコン本体は `file_deletions` に入れて、既存の整理でR2から消す）、`personal_notes`、`page_layouts`、`mobile_page_layouts`、`widget_slots`、`notifications`、`push_devices`、`friends`、`google_calendar_events`、`google_calendar_connections`、`storage_limits`、`subscriptions`（プラスの記録）、`workspace_members`、`session`、`account`、パスワード再設定などの `verification`、過去の操作結果（`operations`。退会の操作の行だけ再送用に残す）。参加していたプロジェクトの `project_members` も消え、完了設定とチャットの既読は外部キーで一緒に消えます。ほかの人のプロジェクトでは、担当は外れ、作った定期設定は停止し、未使用の招待は取り消されます。削除を選んだプロジェクトと自分だけのプロジェクトは、プロジェクト削除と同じ範囲で消えます。ほかの人の「ともだち」の行は `contact_user_id` を外します（メールアドレスで招待し直せます）。招待の送り主の名前は `退会したユーザー` に、退会者宛ての招待と退会者が参加した招待の宛先メールアドレスは `deleted-<user.id>@deleted.invalid` に書き換え、未使用の招待は参加していないプロジェクトのものも取り消します。
 
-残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。匿名にした行は通常は残ります。ログインを一度も確認しておらず、参照も無い場合に限り、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。
+残るもの: `user` の行は削除せず匿名にします（`name='退会したユーザー'`、`email='deleted-<user.id>@deleted.invalid'`、`image` なし、`email_verified=0`、`deleted_at` に退会時刻。マイグレーション 0025）。ほかの人のプロジェクトにある投稿・タスク・添付がこの行を参照するためで、画面では「退会したユーザー」と出ます。`deleted_at` があるアカウントはログインできず、古いCookieでもアプリのデータに入れません。匿名にした行は通常は残ります。ログインを一度も確認しておらず、参照も無い場合に限り、未確認アカウントの自動削除で消えることがあります（個人情報は残っていません）。Googleカレンダーの連携は消しますが、コトセトが作った専用カレンダーはGoogle側に残るため、利用者に削除してもらう旨を案内ページで伝えています。課金の設定が入っている間と、購入の記録がある人は、請求を止め終わるまで（ふつうは約1日）、`billing_closures` に利用者のIDと、購入の記録があったかどうかだけを残します。RevenueCat の利用者の記録も、同じころまで残ります（上の「退会のあとの解約」）。
 
 退会時にGoogleのトークンを取り消します（`https://oauth2.googleapis.com/revoke`）。トークンはD1 batchの前に読み、batchが成功してから（5秒の待ち時間で）取り消すので、batchが失敗したときはアカウントもGoogleへのアクセスも残ります。取り消しに失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"google"}` を記録します。トークン・提供元の応答は記録しません。退会の完了は `{"event":"account_deleted"}` だけを記録し、ユーザーID・メールアドレスは含めません。Appleのトークンも、Googleと並行して取り消します（`https://appleid.apple.com/auth/revoke`）。更新用のトークンがあればそれを、なければアクセス用のトークンを取り消し、クライアントIDには保存してあるIDトークンの `aud`（iOSは `dev.crelo.kotoseto`、Web・AndroidはServices ID）を使います（読めないときは `APPLE_SERVICE_ID`）。Appleに断られたときは、もう一方のクライアントID（`dev.crelo.kotoseto` とServices IDの、使わなかったほう）で1回だけやり直します（WebでAppleのログインをしたあと、iOSでログインして更新用のトークンへの換える処理だけが失敗すると、IDトークンはiOSのもの、更新用のトークンはWebのもの、と食い違うため）。2回とも5秒の待ち時間の中で行います。両方とも失敗しても退会は止めず、`{"event":"token_revoke_failed","provider":"apple"}` を記録します。退会の前にAppleのSecretを消していたときは、取り消しを試さず `{"event":"token_revoke_skipped","provider":"apple"}` を記録します。iOSは、サインイン直後にAppleの認可コードを `POST /api/auth/apple/native-token` へ送り、サーバーが更新用のトークンに換えて暗号化して保存します（認可コードがログイン中の人のAppleアカウントのものでないときは保存せず409を返し、換えたトークンを `dev.crelo.kotoseto` で取り消します。取り消しの失敗は記録しません。この換える処理が失敗したときは `{"event":"apple_token_exchange_failed"}` を記録します。ログインは止まりません。そのアカウントは更新用のトークンが無いため、退会時にAppleのアクセス権を取り消せないことがあります）。
 
@@ -584,6 +654,16 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 消したデータは、D1 Time Travel（Workers Paid プランは30日、Free プランは7日）と、R2のSQLコピー（直近4回の週次。最古は約3〜4週間前）の両方から外れるまで残り、最長で約35日後にバックアップからも消えます。案内ページにも同じ期間を載せています。
 
 バックアップから戻す場合は、復元の前に、退会済みのアカウントのIDだけを控えます（`SELECT user_id FROM operations WHERE kind='account.delete'`。個人情報は含まれません）。復元のあと、控えたIDごとに退会の処理をやり直します。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
+
+`REVENUECAT_PROJECT_ID` と `REVENUECAT_SECRET_KEY` を設定しているときは、匿名化のやり直しが終わってから、控えたIDをすべて `billing_closures` に入れ直します。復元すると、待っていた解約が表から失われ、退会した人の契約が続いて請求され、RevenueCat の利用者も残るためです。解約が済んでいた人のIDを入れても、害はありません。匿名化より先に入れても、退会していない人の行は飛ばすので、解約は進みません。`0030` より前のバックアップには、この表がありません。「no such table」と出たら、先に復元先のDBへマイグレーションを当てます。
+
+`apps/server` で次を実行します（本番の変更なので、持ち主の許可を得てから行います）。`<ID1>` などを控えたIDに置き換え、IDの数だけ `('<ID>')` をコンマで並べます。別のDBに復元したときは、`taskroom` を復元先の名前（`taskroom-restored`）にします。
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "INSERT INTO billing_closures(user_id,created_at,next_attempt_at) SELECT column1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM (VALUES('<ID1>'),('<ID2>')) WHERE true ON CONFLICT(user_id) DO NOTHING"
+```
+
+5分以内に（別のDBに復元したときは、接続先を切り替えたあとに）Cron が10人ずつ始め、約1日後の確認が済むと、行は自動で消えます。
 
 ### 管理者アカウント
 

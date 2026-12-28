@@ -409,7 +409,7 @@ describe("revenueCatWebhook", () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it("退会した人は取り直さない", async () => {
+  it("退会した人は取り直さず、解約の表に入れる", async () => {
     await db
       .prepare("UPDATE user SET deleted_at=? WHERE id=?")
       .bind(Date.now(), USER)
@@ -417,6 +417,16 @@ describe("revenueCatWebhook", () => {
     revenueCat.set(USER, [rcSubscription()]);
     expect((await send(payload())).status).toBe(200);
     expect(revenueCat.calls).toHaveLength(0);
+    const waiting = async () =>
+      (await db.prepare("SELECT user_id FROM billing_closures").all()).results;
+    expect(await waiting()).toEqual([{ user_id: USER }]);
+    // Also when the event names somebody else whose purchase cannot be read.
+    await db.prepare("DELETE FROM billing_closures").run();
+    revenueCat.fail(500);
+    const both = await send(payload({ aliases: [OTHER, USER] }));
+    expect(both.status).toBe(500);
+    expect(await waiting()).toEqual([{ user_id: USER }]);
+    await db.prepare("DELETE FROM billing_closures").run();
     await db
       .prepare("UPDATE user SET deleted_at=NULL WHERE id=?")
       .bind(USER)

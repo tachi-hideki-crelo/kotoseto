@@ -506,6 +506,58 @@ describe("account deletion", () => {
       { projectId: solo, name: "ひとりのプロジェクト" },
     ]);
   });
+  // Without PLAN_LIMITS_ENABLED here: a contract outlives a pause of the plans.
+  it.each<[string, unknown[][], string | undefined]>([
+    ["nothing on Free", [], undefined],
+    [
+      "the Web",
+      [["revenuecat", 1, "2999-01-01T00:00:00.000Z", "stripe"]],
+      "web",
+    ],
+    [
+      "the App Store",
+      [["revenuecat", 1, "2999-01-01T00:00:00.000Z", "app_store"]],
+      "app_store",
+    ],
+    [
+      "Google Play",
+      [["revenuecat", 1, "2999-01-01T00:00:00.000Z", "play_store"]],
+      "play_store",
+    ],
+    [
+      "nothing for a Plus added by hand",
+      [["manual", 1, null, null]],
+      undefined,
+    ],
+    [
+      "the purchase beside a Plus added by hand",
+      [
+        ["manual", 1, null, null],
+        ["revenuecat", 1, "2999-01-01T00:00:00.000Z", "app_store"],
+      ],
+      "app_store",
+    ],
+    [
+      "nothing for a purchase that has ended",
+      [
+        ["manual", 1, null, null],
+        ["revenuecat", 0, "2026-01-01T00:00:00.000Z", "app_store"],
+      ],
+      undefined,
+    ],
+  ])("names where Plus was bought: %s", async (_name, sources, billing) => {
+    try {
+      for (const source of sources)
+        await run(
+          "INSERT INTO subscriptions(user_id,source,active,expires_at,store,updated_at) VALUES('demo-leaver',?,?,?,?,?)",
+          ...source,
+          new Date().toISOString(),
+        );
+      expect((await leaver.account.prepareDeletion()).billing).toBe(billing);
+    } finally {
+      await run("DELETE FROM subscriptions WHERE user_id='demo-leaver'");
+    }
+  });
   it("blocks the owner account", async () => {
     expect((await owner.account.prepareDeletion()).blocked).toBe(true);
     await expect(
