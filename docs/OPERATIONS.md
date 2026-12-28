@@ -748,13 +748,21 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
 バックアップから戻すと、退会した人のデータが戻り、退会のあとの解約を待っている人の表（`billing_closures`）と、プラスの記録（`subscriptions`）は、古い中身に戻ります。そのままでは、退会した人の契約が続いて請求されたり、買った人がフリーになって古いタスクが消えたりします。次の順番で行います。**どのコマンドも本番のDBに触るので、持ち主の許可を得てから実行します。** 実行する場所は `apps/server` です。別のDBに復元したときは、復元のあとのコマンドの `taskroom` を、復元先の名前（`taskroom-restored`）にします。
 
+**毎日午前3時ごろの整理をまたがないようにします。** 整理は、アプリへの書き込みを止めても動きます。途中で動くと、バックアップのときの古い期限で、タスクが消えることがあります。本番のDBを直接戻すときは、その日の整理が終わったあと（午前4時以降）に始め、11までを次の午前3時より前に終えます。終わりそうにないときは、本番を直接戻さず、別のDBに復元して11まで済ませてから、接続先を切り替えます。
+
 **復元の前（書き込みを止めたあと）:**
 
 1. 退会した人のIDを控えます（読むだけです。個人情報は含まれません）。
 
    ```bash
    bunx wrangler whoami  # 専用アカウントIDを確認。異なる場合はここで停止
-   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('||quote(user_id)||')') AS list FROM operations WHERE kind='account.delete'"
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT group_concat('('||quote(id)||')') AS list FROM (SELECT user_id AS id FROM operations WHERE kind='account.delete' UNION SELECT id FROM user WHERE deleted_at IS NOT NULL)"
+   ```
+
+   退会のときに譲ったプロジェクトと削除したプロジェクトが、あとで分かるように、今のプロジェクトとホストのIDも控えます（読むだけです）。
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --json --command "SELECT id,host_id FROM projects"
    ```
 
 2. 解約を待っている人を、`known` と一緒に控えます（読むだけです）。`known` は、購入の記録があり、RevenueCat でまだ一度も見つかっていない人が 1 です。
@@ -781,7 +789,13 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
 
    復元先が `taskroom-restored` のときは、先に `wrangler.jsonc` の `d1_databases` の `database_name` と `database_id` を、復元先のものに変えておきます（まだ公開はしません。公開のときは、`vars` の `D1_DATABASE_ID` も同じIDにします）。
 
-5. 1で控えたIDごとに、退会の処理をやり直します（1が `null` だったときは、何もしません）。これは運営者が手作業で行う手順で、`packages/api/src/account.ts` の匿名化と個人データの削除（`personalDataStatements`）と同じSQLを、控えたIDに対して流します。
+5. 1で控えたIDのうち、復元先で退会していない状態（`user.deleted_at` が空）に戻った人について、退会の処理をやり直します（1が `null` だったときは、何もしません）。運営者が手作業で行う手順です。`packages/api/src/account.ts` の `deleteAccount` が1つのバッチで流すSQL（`statements`）と同じものを、次の順に流します。**個人データの削除（`personalDataStatements`）だけでは足りません。**
+   1. その人がホストのプロジェクト: 1で控えたプロジェクトの一覧に、別のホストで載っていれば、その人に譲ります（`transferStatements`）。一覧に無ければ、削除します（`projectDeletionStatements`）。
+   2. ほかの人のプロジェクトから退出させます（`departureStatements`）。
+   3. その人が受けた招待と、その人のメールアドレス宛ての招待を、匿名にして取り消します（`invitations` の `UPDATE`）。4でメールアドレスが消える前に行います。
+   4. 個人データを消し、`user` の行を匿名にします（`personalDataStatements`）。`deleted_at` が入るので、次に復元するときも、1で見つかります。
+
+   契約の解約（`billing_closures`）は、7と8で行います。
 6. 古い中身に戻った2つの表を空にします。このあとの7〜9で、控えたものだけを入れ直します。空にしないと、もう片付いた解約や、バックアップのあとに手で外したプラスまで戻ります。**控えられた表だけを空にします**（`billing_closures` は1と2の両方、`subscriptions` は3。`null` は控えられたうちに入ります）。
 
    ```bash
@@ -813,11 +827,13 @@ Cron `*/5 * * * *` が日本時間の日付で追加日を判定します。日�
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT column1 AS user_id,column2 AS source FROM (VALUES<3で控えたもの>) WHERE column1 NOT IN (SELECT id FROM user)"
    ```
 
-10. **切り替え（`PLAN_LIMITS_ENABLED`）を入れてあれば、どの時点へ戻したときも、**全部のプロジェクトの猶予を最初からやり直します。バックアップのときの保存の区分・期限・「お知らせ済み」の印が戻るので、そのままだと、次の午前3時ごろに、古いタスクが今の期限より早く、お知らせなしで消えることがあるためです。ホストがフリーのプロジェクトには、次の整理から新しく30日の猶予が付き、お知らせも新しい日付でもう一度届きます。「切り替えを入れる」のSQLとは違うので、こちらを使います。
+10. 全部のプロジェクトの、途中だった猶予を取り消します。**切り替え（`PLAN_LIMITS_ENABLED`）を切ってあるときも行います。** バックアップのときの期限と「お知らせ済み」の印が戻るので、そのままだと、整理が動いた最初の夜（切ってあるときは、次に入れた日の夜）に、古いタスクがお知らせなしで消えることがあるためです。
 
     ```bash
-    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "UPDATE projects SET retention_tier='plus',retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL"
+    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "UPDATE projects SET retention_grace_until=NULL,retention_mail=NULL,retention_mail_failed_at=NULL,retention_warned_at=NULL"
     ```
+
+11. **切り替えを入れてあるときだけ、**続けて「切り替えを入れる」の「当日」の3のSQLを実行します。ホストがフリーのプロジェクトには、次の整理から新しく30日の猶予が付き、お知らせも新しい日付でもう一度届きます。切ってあるときは実行しません（「1年で削除」が止まってしまうため）。次に入れるときの「当日」の手順で実行します。
 
 2つの値を設定しているときは、書き込みを再開すると（別のDBに復元したときは、接続先を切り替えて公開したあと）、5分以内に Cron が10人ずつ始めます。約1日後の確認が済むと、行は自動で消えます。退会の処理をやり直していない人の行は、飛ばされて残ります。控えたメモは、行が消えたことを確かめてから捨てます。
 

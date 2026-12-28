@@ -8,6 +8,7 @@ import { setPlus, startPlanWorker } from "./helpers/plan-worker";
 // The commands an operator runs around a restore, read from the manual itself:
 // the first time they matter is the worst time to find a mistake in them.
 let commands: string[];
+let release: string;
 const command = (start: string) => {
   const found = commands.filter((sql) => sql.startsWith(start));
   expect(found, start).toHaveLength(1);
@@ -21,6 +22,10 @@ beforeAll(async () => {
   const section = manual
     .split("\n### バックアップ\n")[1]
     .split("\n### 管理者アカウント\n")[0];
+  release =
+    /--command "(UPDATE projects SET retention_tier=[^"]+)"/.exec(
+      manual,
+    )?.[1] ?? "";
   commands = [
     ...section.matchAll(/d1 execute taskroom --remote .*--command "(.+)"$/gm),
   ].map(([, sql]) => sql);
@@ -51,7 +56,7 @@ const capture = async (start: string) =>
   (await db.prepare(command(start)).first<{ list: string | null }>())?.list ??
   null;
 const captureAll = async () => [
-  await capture("SELECT group_concat('('||quote(user_id)||')')"),
+  await capture("SELECT group_concat('('||quote(id)||')')"),
   await capture("SELECT group_concat('('||quote(user_id)||','||known"),
   await capture("SELECT group_concat('('||quote(user_id)||','||quote(source)"),
 ];
@@ -72,7 +77,10 @@ const left = (user: string) =>
 
 it("控えた解約待ちとプラスの記録だけが戻り、バックアップの古い行は残らない", async () => {
   await left("demo-leaver");
-  await left("demo-member");
+  // Left before an earlier restore, which took the operation away.
+  await run(
+    "UPDATE user SET deleted_at=1 WHERE id IN ('demo-leaver','demo-member')",
+  );
   await addClosure("demo-leaver", 3, 1);
   await db
     .prepare(
@@ -140,21 +148,36 @@ it("アカウントごと無くなった人だけを挙げる", async () => {
   expect(await rows(sql)).toEqual([{ user_id: "gone", source: "revenuecat" }]);
 });
 
-it("古い期限とお知らせ済みの印が戻っても、猶予が最初からやり直しになる", async () => {
-  const day = (n: number) =>
-    new Date(Date.parse("2027-07-15T18:00:00.000Z") + n * 86_400_000);
-  const env = { DB: db, PLAN_LIMITS_ENABLED: "true" } as Env;
-  for (const table of ["notifications", "attachment_links", "tasks"])
-    await run(`DELETE FROM ${table}`);
-  await run(
-    "INSERT INTO tasks(id,project_id,title,description,status,priority,created_at,updated_at,completed_at) SELECT 'old-'||id,id,'t','','done','none','2026-12-15T18:00:00.000Z','2026-12-15T18:00:00.000Z','2026-12-15T18:00:00.000Z' FROM projects WHERE id IN ('project-web','project-brand')",
-  );
-  // An old grace, warned about and over; and a project never on Plus.
-  await run(
-    "UPDATE projects SET retention_tier='plus',retention_grace_until='2027-07-10T18:00:00.000Z',retention_warned_at='2027-07-02T18:00:00.000Z',retention_mail='soon' WHERE id='project-web'",
-  );
-  await run(command("UPDATE projects SET retention_tier='plus'"));
-  for (let n = 0; n < RETENTION_GRACE_DAYS; n++)
-    expect(await cleanupCompletedTasks(env, day(n))).toBe(0);
-  expect(await cleanupCompletedTasks(env, day(RETENTION_GRACE_DAYS))).toBe(2);
-});
+it.each([
+  ["入れてある", 0],
+  ["切ってあり、3 日後に入れる", 3],
+])(
+  "切り替えを%sときに戻しても、古い期限では消えず、30 日の猶予が付く",
+  async (_name, onAfter) => {
+    const day = (n: number) =>
+      new Date(Date.parse("2027-07-15T18:00:00.000Z") + n * 86_400_000);
+    const env = { DB: db } as Env;
+    const on = { DB: db, PLAN_LIMITS_ENABLED: "true" } as Env;
+    for (const table of ["notifications", "attachment_links", "tasks"])
+      await run(`DELETE FROM ${table}`);
+    await run(
+      "INSERT INTO tasks(id,project_id,title,description,status,priority,created_at,updated_at,completed_at) SELECT 'old-'||id,id,'t','','done','none','2026-12-15T18:00:00.000Z','2026-12-15T18:00:00.000Z','2026-12-15T18:00:00.000Z' FROM projects WHERE id IN ('project-web','project-brand')",
+    );
+    // An old grace, warned about and over; and a project never on Plus.
+    await run(
+      "UPDATE projects SET retention_tier='free',retention_grace_until=NULL,retention_warned_at=NULL,retention_mail=NULL",
+    );
+    await run(
+      "UPDATE projects SET retention_tier='plus',retention_grace_until='2027-07-10T18:00:00.000Z',retention_warned_at='2027-07-02T18:00:00.000Z',retention_mail='soon' WHERE id='project-web'",
+    );
+    await run(command("UPDATE projects SET"));
+    for (let n = 0; n < onAfter; n++)
+      expect(await cleanupCompletedTasks(env, day(n))).toBe(0);
+    expect(release).not.toBe("");
+    await run(release);
+    const end = onAfter + RETENTION_GRACE_DAYS;
+    for (let n = onAfter; n < end; n++)
+      expect(await cleanupCompletedTasks(on, day(n))).toBe(0);
+    expect(await cleanupCompletedTasks(on, day(end))).toBe(2);
+  },
+);
