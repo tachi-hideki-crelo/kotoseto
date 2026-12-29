@@ -22,11 +22,11 @@ import PlanComparison, {
 
 function expiry(status: PlanStatus): string | null {
   if (status.plan === "free") return null;
-  if (!status.expiresAt) return "期限なし";
+  const past = !!status.expiresAt && Date.parse(status.expiresAt) <= Date.now();
   // Plus goes on for a while when a renewal is late or its payment failed.
-  const past = Date.parse(status.expiresAt) <= Date.now();
-  if (past && status.willRenew)
+  if (status.notice === "payment" || (past && status.willRenew))
     return "お支払いを確認しています。カードの期限切れなどがないか、お確かめください";
+  if (!status.expiresAt) return "期限なし";
   const date = japanDate(new Date(status.expiresAt));
   return `${status.willRenew ? "次の更新日" : "期限"}：${date}${status.trial && !past ? "（無料のお試し中）" : ""}`;
 }
@@ -35,7 +35,7 @@ const STORE_NAMES = { app_store: "App Store", play_store: "Google Play" };
 
 /** Where Plus is bought or cancelled. More than one of these may apply. */
 function PlanActions({ status }: { status: PlanStatus }) {
-  const { canBuy, manageOnWeb, store } = status;
+  const { canBuy, manageOnWeb, notice, store } = status;
   return (
     <>
       {(canBuy || manageOnWeb) && (
@@ -50,6 +50,11 @@ function PlanActions({ status }: { status: PlanStatus }) {
           )}
           {manageOnWeb && <ManageButton />}
         </div>
+      )}
+      {notice === "contracts" && (
+        <p className="form-error" role="alert">
+          Webで購入した契約が2つ以上あり、このままだと料金が重なることがあります。「お支払いと解約」を押すと、料金がかかる契約が、先に終わるものから開きます。不要な契約を解約してください。残したい契約が開いたときは、お問い合わせください。
+        </p>
       )}
       {store && store !== "web" && (
         <p className="form-hint">

@@ -6,6 +6,7 @@ import {
   type Plan,
   type PlanLimitErrorData,
   type PlanLimitKind,
+  type PlanNotice,
   type PlanStatus,
 } from "@taskroom/shared";
 import type { Context, Env } from "./context";
@@ -185,6 +186,7 @@ export async function planStatus(
         (SELECT COUNT(*) FROM recurring_tasks r JOIN projects p ON p.id=r.project_id WHERE p.host_id=?1) AS recurring,
         ${views("page_layouts")} AS webViews,
         ${views("mobile_page_layouts")} AS mobileViews,
+        (SELECT notice FROM subscriptions WHERE user_id=?1 AND source='revenuecat') AS notice,
         EXISTS(SELECT 1 FROM subscriptions WHERE user_id=?1 AND source='revenuecat' AND store='stripe' AND (active=1 OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-${WEB_RETRY_DAYS} days'))) AS manageOnWeb`,
     )
       .bind(ctx.user.id)
@@ -193,6 +195,7 @@ export async function planStatus(
         recurring: number;
         webViews: number | null;
         mobileViews: number | null;
+        notice: PlanNotice | null;
         manageOnWeb: number;
       }>(),
     readStorage(ctx),
@@ -207,6 +210,7 @@ export async function planStatus(
     willRenew: plus?.willRenew === 1,
     store: BILLING_STORES.get(bought?.store ?? null) ?? null,
     manageOnWeb: counts?.manageOnWeb === 1,
+    notice: counts?.notice ?? null,
     canBuy: !plus && webCheckoutKey(ctx.env) !== null,
     usage: {
       projects: counts?.projects ?? 0,
