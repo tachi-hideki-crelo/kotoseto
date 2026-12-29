@@ -113,7 +113,7 @@ test("terms forbid abuse and aim to review reports within a day", async ({
       page.getByRole("listitem").filter({ hasText: abuse }).first(),
     ).toBeVisible();
   }
-  await expect(page.getByText("2026年11月2日改定")).toBeVisible();
+  await expect(page.getByText("2027年1月20日改定")).toBeVisible();
 });
 
 test("the privacy policy covers reports and blocks and their retention", async ({
@@ -146,7 +146,7 @@ test("the privacy policy covers Sign in with Apple and its revision date", async
       "Google と Apple から受け取るアクセス用と更新用のトークンは暗号化して保存します",
     ),
   ).toBeVisible();
-  await expect(page.getByText("2026年12月5日改定")).toBeVisible();
+  await expect(page.getByText("2027年1月20日改定")).toBeVisible();
 });
 
 test("every public page leads to the commerce disclosure", async ({ page }) => {

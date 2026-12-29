@@ -67,7 +67,7 @@ test.describe("signed out", () => {
         exact: false,
       }),
     ).toBeVisible();
-    await expect(page.getByText("2026年12月5日改定")).toBeVisible();
+    await expect(page.getByText("2027年1月20日改定")).toBeVisible();
   });
 });
 
