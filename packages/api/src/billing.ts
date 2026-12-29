@@ -2,7 +2,6 @@ import { ORPCError } from "@orpc/server";
 import type { Plan, PlanNotice, PlusCheckout } from "@taskroom/shared";
 import type { Context, Env } from "./context";
 import {
-  MAY_BE_RETRIED_SQL,
   planLimitsEnabled,
   planSql,
   RENEWAL_SLACK_DAYS,
@@ -150,10 +149,9 @@ export async function syncBilling(
       .first();
     if (active) throw new RevenueCatError("unexpected");
     // Still a check of an ended purchase: without a new time the daily recheck
-    // would come back to it on every run. The notice goes with the way to
-    // cancel: while a payment may be retried, a wrong project id must not hide it.
+    // would come back to it on every run.
     await env.DB.prepare(
-      `UPDATE subscriptions SET notice=CASE WHEN ${MAY_BE_RETRIED_SQL} THEN notice END,updated_at=?1 WHERE user_id=?2 AND source='revenuecat' AND active=0 AND updated_at<?1`,
+      "UPDATE subscriptions SET updated_at=?1 WHERE user_id=?2 AND source='revenuecat' AND active=0 AND updated_at<?1",
     )
       .bind(asked, userId)
       .run();
