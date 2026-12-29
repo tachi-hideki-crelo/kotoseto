@@ -451,6 +451,11 @@ export function AuthPanel({
         </a>
         からご連絡ください。
       </small>
+      <small className="legal-consent">
+        <a href="/legal/commerce" target="_blank" rel="noreferrer">
+          特定商取引法に基づく表記
+        </a>
+      </small>
     </div>
   );
 }

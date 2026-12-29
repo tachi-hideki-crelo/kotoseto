@@ -206,6 +206,9 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   await expect(row("月払いと年払いの切り替え")).toHaveText(SWITCHING);
   await expect(row("返金")).toContainText("日割りの返金はありません");
   await expect(row("返金")).toContainText("残りの月数に当たる分を返金します");
+  await expect(row("返金")).toContainText(
+    "本サービスの不具合で、プラスの機能を使えない状態が続いたときは、info@crelo.dev にご連絡ください。状況を確かめ、使えなかった期間に当たる分を返金します。",
+  );
   for (const label of [
     "価格のほかにかかるもの",
     "支払い方法",
@@ -228,6 +231,15 @@ test("the login screen states the consent with both links", async ({
   await expect(page.getByText("登録すると、")).toContainText(
     "登録すると、利用規約とプライバシーポリシーに同意したことになります。",
   );
+});
+
+test("the commerce disclosure opens from the login screen", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "特定商取引法に基づく表記" }).click();
+  await expect(await opened).toHaveURL(/\/legal\/commerce$/);
 });
 
 test("a suspended Google sign-in comes back with the suspension text", async ({
