@@ -157,13 +157,21 @@ test("every public page leads to the commerce disclosure", async ({ page }) => {
     "/help",
     "/account-deletion",
   ]) {
-    await page.goto(path);
+    const canonical = page.locator('link[rel="canonical"]');
+    // As in the sitemap, also when opened with a slash at the end.
+    for (const address of [`${path}/`, path]) {
+      await page.goto(address);
+      await expect(canonical).toHaveAttribute(
+        "href",
+        `${new URL(page.url()).origin}${path}`,
+      );
+    }
     await page
       .getByRole("navigation", { name: "規約とポリシー" })
       .getByRole("link", { name: "特定商取引法に基づく表記", exact: true })
       .click();
     await expect(page).toHaveURL(/\/legal\/commerce$/);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    await expect(canonical).toHaveAttribute(
       "href",
       `${new URL(page.url()).origin}/legal/commerce`,
     );
