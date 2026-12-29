@@ -165,7 +165,7 @@ test("every public page leads to the commerce disclosure", async ({ page }) => {
       await page.goto(address);
       await expect(canonical).toHaveAttribute(
         "href",
-        `${new URL(page.url()).origin}${path}`,
+        `https://kotoseto.com${path}`,
       );
     }
     await page
@@ -175,7 +175,7 @@ test("every public page leads to the commerce disclosure", async ({ page }) => {
     await expect(page).toHaveURL(/\/legal\/commerce$/);
     await expect(canonical).toHaveAttribute(
       "href",
-      `${new URL(page.url()).origin}/legal/commerce`,
+      "https://kotoseto.com/legal/commerce",
     );
   }
   const sitemap = await page.request.get("/sitemap.xml");

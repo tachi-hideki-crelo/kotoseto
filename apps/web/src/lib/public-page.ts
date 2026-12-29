@@ -2,8 +2,9 @@ import { useEffect } from "react";
 
 /**
  * For a page that opens without signing in: its title, its own address as the
- * canonical one (index.html names the top page), and the jump to the hash. The
- * page renders after load, so the browser cannot do that jump itself.
+ * canonical one (index.html names the top page, on the domain that counts
+ * whatever host this is opened on), and the jump to the hash. The page renders
+ * after load, so the browser cannot do that jump itself.
  */
 export function usePublicPage(title: string) {
   useEffect(() => {
@@ -20,7 +21,8 @@ export function usePublicPage(title: string) {
     if (canonical)
       // No lookbehind: Safari before 16.4 would not parse the whole bundle.
       canonical.href =
-        location.origin + location.pathname.replace(/(.)\/$/, "$1");
+        new URL(canonical.href).origin +
+        location.pathname.replace(/(.)\/$/, "$1");
     return () => {
       document.title = before.title;
       if (canonical && before.href) canonical.href = before.href;
