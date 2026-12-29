@@ -13,6 +13,7 @@ import App from "./App";
 import AccountDeletionInfo from "./components/AccountDeletionInfo";
 import { HelpPage } from "./components/HelpPage";
 import {
+  CommerceDisclosure,
   PrivacyPolicy,
   SupportPage,
   TermsOfUse,
@@ -50,6 +51,11 @@ const termsRoute = createRoute({
   path: "/terms",
   component: TermsOfUse,
 });
+const commerceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/legal/commerce",
+  component: CommerceDisclosure,
+});
 const helpRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/help",
@@ -72,6 +78,7 @@ const router = createRouter({
     accountDeletionRoute,
     privacyRoute,
     termsRoute,
+    commerceRoute,
     helpRoute,
     supportRoute,
     plusRoute,

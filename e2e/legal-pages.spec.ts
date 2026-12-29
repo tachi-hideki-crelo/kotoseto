@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { ACCOUNT_SUSPENDED_CODE, SUSPENDED_MESSAGE } from "@taskroom/shared";
 
+const SWITCHING =
+  "月払いから年払いへは、すぐに切り替わります。年払いの料金をその時にお支払いいただき、月払いの残りの期間に当たる分を返金します。年払いから月払いへは、今の期間が終わったときに切り替わり、返金はありません。お試しの間に月払いから年払いへ変えたときは、お試しが終わる日に年払いの料金がかかります。";
+
 test.beforeEach(async ({ page, baseURL }) => {
   // Without the dev cookie the local server signs in as demo-owner.
   await page
@@ -10,10 +13,13 @@ test.beforeEach(async ({ page, baseURL }) => {
     ]);
 });
 
-test("privacy policy and terms open without signing in", async ({ page }) => {
+test("privacy policy, terms and commerce disclosure open without signing in", async ({
+  page,
+}) => {
   for (const [path, heading] of [
     ["/privacy", "プライバシーポリシー"],
     ["/terms", "利用規約"],
+    ["/legal/commerce", "特定商取引法に基づく表記"],
   ] as const) {
     await page.goto(path);
     await expect(
@@ -137,6 +143,82 @@ test("the privacy policy covers Sign in with Apple and its revision date", async
     ),
   ).toBeVisible();
   await expect(page.getByText("2026年12月5日改定")).toBeVisible();
+});
+
+test("every public page leads to the commerce disclosure", async ({ page }) => {
+  for (const path of [
+    "/privacy",
+    "/terms",
+    "/support",
+    "/help",
+    "/account-deletion",
+  ]) {
+    await page.goto(path);
+    await page
+      .getByRole("navigation", { name: "規約とポリシー" })
+      .getByRole("link", { name: "特定商取引法に基づく表記", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/legal\/commerce$/);
+  }
+  const sitemap = await page.request.get("/sitemap.xml");
+  expect(await sitemap.text()).toContain(
+    "<loc>https://kotoseto.com/legal/commerce</loc>",
+  );
+});
+
+test("the commerce disclosure says what the law asks of a renewing contract", async ({
+  page,
+}) => {
+  await page.goto("/legal/commerce");
+  await expect(
+    page.getByText("コトセト プラスの販売は、まだ始めていません。"),
+  ).toBeVisible();
+  const row = (label: string) =>
+    page
+      .locator(".legal-document dl > div")
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator("dd");
+  const onRequest = "請求があった場合に、遅滞なく開示します。";
+  await expect(row("販売事業者")).toContainText("Crelo（個人事業主）");
+  await expect(row("販売事業者")).toContainText("氏名：舘 秀樹");
+  await expect(row("運営責任者")).toHaveText("舘 秀樹");
+  for (const label of ["所在地", "電話番号"])
+    await expect(row(label)).toHaveText(onRequest);
+  await expect(row("メールアドレス").getByRole("link")).toHaveAttribute(
+    "href",
+    /^mailto:/,
+  );
+  await expect(row("価格")).toContainText("月 ¥480（税込）");
+  await expect(row("価格")).toContainText("年 ¥4,800（税込）");
+  await expect(row("無料のお試し")).toContainText("14 日間");
+  await expect(row("無料のお試し")).toContainText(
+    "前日の 23 時（日本時間）までに解約すれば、料金はかかりません",
+  );
+  await expect(row("支払いの時期")).toContainText("お試しが終わる日");
+  await expect(row("支払いの時期")).toContainText(
+    "終わる時刻の、最大 1 時間前に行われることがあります",
+  );
+  await expect(row("契約の更新")).toContainText("解約するまで");
+  await expect(row("解約")).toContainText(
+    "次の更新日の前日の 23 時（日本時間）まで",
+  );
+  await expect(row("解約")).toContainText("解約の手数料はかかりません");
+  await expect(row("月払いと年払いの切り替え")).toHaveText(SWITCHING);
+  await expect(row("返金")).toContainText("日割りの返金はありません");
+  await expect(row("返金")).toContainText("残りの月数に当たる分を返金します");
+  for (const label of [
+    "価格のほかにかかるもの",
+    "支払い方法",
+    "提供の時期",
+    "動作環境",
+  ])
+    await expect(row(label)).not.toBeEmpty();
+  await expect(
+    page
+      .getByRole("table")
+      .getByRole("row")
+      .filter({ hasText: "ホストのプロジェクト" }),
+  ).toContainText("3つ無制限");
 });
 
 test("the login screen states the consent with both links", async ({

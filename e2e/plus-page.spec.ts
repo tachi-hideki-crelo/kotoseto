@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { PlanStatus, PlusCheckout } from "../packages/shared/src/plans";
 import { openSettings } from "./settings-helper";
 
@@ -18,6 +18,8 @@ const UNKNOWN =
 const UNPAID =
   "前の契約のお支払いを確認できていません。「お支払いと解約」で、カードの変更か解約をしてください。";
 const CONFIRMING = "お支払いを確認しています…";
+const CANCEL_BY =
+  "更新日の前日の 23 時（日本時間）までに解約すれば、次の料金はかかりません";
 const DONE = /^プラスになりました/;
 const PHONE = { width: 375, height: 812 };
 const SIGN_IN = "このページを使うには、ログインしてください。";
@@ -461,11 +463,14 @@ test("the terms follow the period, with the dates in Japan", async ({
   await expect(row(page, "内容")).toHaveText("コトセト プラス（月払い）");
   await expect(row(page, "値段")).toHaveText("月 ¥480（税込）");
   await expect(row(page, "お試し")).toHaveText(
-    "14 日間無料。2027年1月31日までに解約すれば、料金はかかりません",
+    "14 日間無料。2027年1月31日の 23 時までに解約すれば、料金はかかりません",
   );
   await expect(row(page, "支払いの時期")).toHaveText(
-    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は毎月自動で更新されます",
+    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は、解約するまで、毎月、自動で更新されます",
   );
+  await expect(row(page, "提供の時期")).toContainText("すぐに使えます");
+  await expect(row(page, "解約")).toContainText("手数料はかかりません");
+  await expect(row(page, "解約")).toContainText(CANCEL_BY);
   await expect(row(page, "返金")).toHaveText(
     "途中で解約しても、日割りの返金はありません",
   );
@@ -480,7 +485,7 @@ test("the terms follow the period, with the dates in Japan", async ({
   await expect(row(page, "内容")).toHaveText("コトセト プラス（年払い）");
   await expect(row(page, "値段")).toHaveText("年 ¥4,800（税込）");
   await expect(row(page, "支払いの時期")).toHaveText(
-    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は毎年自動で更新されます",
+    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は、解約するまで、毎年、自動で更新されます",
   );
 });
 
@@ -488,12 +493,15 @@ test("a person who has used the trial pays today", async ({ page }) => {
   await mockRevenueCat(page, { trial: false });
   await page.goto("/plus");
   await expect(row(page, "支払いの時期")).toHaveText(
-    "今日が最初のお支払いです。その後は毎月自動で更新されます",
+    "今日が最初のお支払いです。その後は、解約するまで、毎月、自動で更新されます",
   );
   await expect(row(page, "お試し")).toHaveCount(0);
+  await expect(row(page, "提供の時期")).toContainText("すぐに使えます");
+  await expect(row(page, "解約")).toContainText("手数料はかかりません");
+  await expect(row(page, "解約")).toContainText(CANCEL_BY);
   await page.getByRole("radio", { name: /年払い/ }).check();
   await expect(row(page, "支払いの時期")).toHaveText(
-    "今日が最初のお支払いです。その後は毎年自動で更新されます",
+    "今日が最初のお支払いです。その後は、解約するまで、毎年、自動で更新されます",
   );
 });
 
@@ -1291,7 +1299,9 @@ test("Plus bought on the Web is managed in the same tab", async ({ page }) => {
     route.fulfill({ contentType: "text/html", body: "contract" }),
   );
   const dialog = await openPlan(page);
-  await expect(dialog.getByRole("link")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("link", { name: "プラスにする", exact: true }),
+  ).toHaveCount(0);
   const manage = dialog.getByRole("button", {
     name: "お支払いと解約",
     exact: true,
@@ -1375,7 +1385,9 @@ for (const [store, name] of [
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(dialog.getByRole("link")).toHaveCount(0);
+    await expect(
+      dialog.getByRole("link", { name: "プラスにする", exact: true }),
+    ).toHaveCount(0);
     await expect(
       dialog.getByRole("button", { name: "お支払いと解約", exact: true }),
     ).toHaveCount(0);
@@ -1474,6 +1486,35 @@ test("the plan screen catches up once the sync connects", async ({ page }) => {
   expiresAt = "2099-02-28T15:00:00.000Z";
   connected.open();
   await expect(current).toContainText("次の更新日：2099年3月1日");
+});
+
+test("the purchase page and the plan screen open the three legal pages", async ({
+  page,
+}) => {
+  await mockRevenueCat(page);
+  const opensAll = async (area: Locator) => {
+    const links = area
+      .getByRole("navigation", { name: "規約とポリシー" })
+      .getByRole("link");
+    await expect(links).toHaveCount(3);
+    for (const name of [
+      "利用規約",
+      "プライバシーポリシー",
+      "特定商取引法に基づく表記",
+    ]) {
+      // A new tab, so that neither page is lost.
+      const [tab] = await Promise.all([
+        page.waitForEvent("popup"),
+        links.filter({ hasText: name }).click(),
+      ]);
+      await expect(tab.getByRole("heading", { level: 1, name })).toBeVisible();
+      await tab.close();
+    }
+  };
+  await page.goto("/plus");
+  await expect(buyButton(page)).toBeVisible();
+  await opensAll(page.locator("main"));
+  await opensAll(await openPlan(page));
 });
 
 for (const [width, theme] of [

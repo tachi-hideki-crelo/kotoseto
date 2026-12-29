@@ -14,6 +14,7 @@ import {
 } from "../lib/purchases";
 import { reloadNewest } from "../lib/reload";
 import { Button } from "./common";
+import LegalLinks from "./LegalLinks";
 import ManageButton from "./ManageButton";
 import { type Period, PeriodChoice, Terms } from "./PlusTerms";
 
@@ -392,17 +393,7 @@ function Purchase({
             <h2>お申し込みの内容</h2>
             <Terms period={period} choice={choice} now={now} />
           </section>
-          <nav className="legal-links" aria-label="規約とポリシー">
-            {[
-              ["/terms", "利用規約"],
-              ["/privacy", "プライバシーポリシー"],
-              ["/legal/commerce", "特定商取引法に基づく表記"],
-            ].map(([href, text]) => (
-              <a key={href} href={href} target="_blank" rel="noreferrer">
-                {text}
-              </a>
-            ))}
-          </nav>
+          <LegalLinks newTab />
         </>
       )}
       <div ref={area} tabIndex={-1} className="plus-action">

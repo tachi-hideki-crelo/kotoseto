@@ -5419,6 +5419,9 @@ dialog::backdrop {
 .info-card ol {
   list-style: decimal;
 }
+.info-card p + p {
+  margin-top: 12px;
+}
 .info-card p:has(> .info-link) {
   margin-top: 16px;
 }
@@ -5502,6 +5505,12 @@ dialog::backdrop {
 .legal-document ol {
   padding-left: 1.4em;
 }
+.legal-document ul {
+  list-style: disc;
+}
+.legal-document ol {
+  list-style: decimal;
+}
 .legal-document a {
   color: var(--primary);
 }
@@ -5512,7 +5521,8 @@ dialog::backdrop {
   margin-top: 32px;
   color: var(--muted-foreground);
 }
-.legal-document .legal-links {
+.legal-document .legal-links,
+.info-card .legal-links {
   margin-top: 40px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
@@ -5571,6 +5581,9 @@ dialog::backdrop {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+}
+.plan-comparison + ul {
+  margin-top: 12px;
 }
 .plan-comparison th,
 .plan-comparison td {
@@ -5760,7 +5773,6 @@ a.settings-menu-row {
 .help-toc ol {
   margin: 0;
   padding-left: 1.4em;
-  list-style: decimal;
 }
 .help-section {
   scroll-margin-top: 16px;
@@ -5772,7 +5784,4 @@ a.settings-menu-row {
 .help-faq summary {
   cursor: pointer;
   font-weight: 600;
-}
-.help-document ul {
-  list-style: disc;
 }

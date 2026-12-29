@@ -1,6 +1,31 @@
-import { CONTACT_EMAIL } from "@taskroom/shared";
+import { CONTACT_EMAIL, PLUS_PRICE, TRIAL_DAYS } from "@taskroom/shared";
 import { type ReactNode, useEffect } from "react";
 import { webContactUrl } from "../lib/contact";
+import { yen } from "../lib/format";
+import LegalLinks from "./LegalLinks";
+import PlanComparison, {
+  HOST_PLAN_NOTE,
+  HOST_TOTAL_NOTE,
+  RECURRING_NOTE,
+} from "./PlanComparison";
+import { CANCEL_BY } from "./PlusTerms";
+
+const ON_REQUEST = "請求があった場合に、遅滞なく開示します。";
+// Who runs and sells コトセト, for every place here that says so. A trade name
+// alone is not enough for a sole proprietor, so the owner's name is shown too,
+// written the way the owner gave it.
+const OWNER_NAME = "舘 秀樹";
+const SELLER = {
+  name: "Crelo",
+  kind: "個人事業主",
+  personalName: `氏名：${OWNER_NAME}`,
+  manager: OWNER_NAME,
+  address: ON_REQUEST,
+  phone: ON_REQUEST,
+};
+// What RevenueCat does, seen in its sandbox.
+const SWITCHING =
+  "月払いから年払いへは、すぐに切り替わります。年払いの料金をその時にお支払いいただき、月払いの残りの期間に当たる分を返金します。年払いから月払いへは、今の期間が終わったときに切り替わり、返金はありません。お試しの間に月払いから年払いへ変えたときは、お試しが終わる日に年払いの料金がかかります。";
 
 // Public pages that must open without signing in (store listings and the
 // Google OAuth consent screen link to them).
@@ -32,11 +57,7 @@ function LegalPage({
         </a>
         <h1>{title}</h1>
         {children}
-        <nav className="legal-links" aria-label="規約とポリシー">
-          <a href="/privacy">プライバシーポリシー</a>
-          <a href="/terms">利用規約</a>
-          <a href="/support">サポート</a>
-        </nav>
+        <LegalLinks />
       </article>
     </main>
   );
@@ -354,6 +375,107 @@ export function SupportPage() {
         <li>
           <a href="/account-deletion">アカウントの削除（退会）</a>
         </li>
+      </ul>
+    </LegalPage>
+  );
+}
+
+const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
+  [
+    "販売事業者",
+    <>
+      {SELLER.name}（{SELLER.kind}）
+      <br />
+      {SELLER.personalName}
+    </>,
+  ],
+  ["運営責任者", SELLER.manager],
+  ["所在地", SELLER.address],
+  ["電話番号", SELLER.phone],
+  [
+    "メールアドレス",
+    <a key="mail" href={`mailto:${CONTACT_EMAIL}`}>
+      {CONTACT_EMAIL}
+    </a>,
+  ],
+  [
+    "販売するもの",
+    "コトセト プラス（タスク管理サービス「コトセト」の有料プラン）。使える機能と上限は、下の「プランの比較」のとおりです。",
+  ],
+  [
+    "価格",
+    <>
+      月払い：月 {yen(PLUS_PRICE.month)}（税込）
+      <br />
+      年払い：年 {yen(PLUS_PRICE.year)}（税込）
+    </>,
+  ],
+  [
+    "価格のほかにかかるもの",
+    "インターネットの接続にかかる通信料は、お客様のご負担です。",
+  ],
+  [
+    "支払い方法",
+    "クレジットカードなど、購入のページに表示される方法（支払いの処理は Stripe が行います）",
+  ],
+  [
+    "無料のお試し",
+    `はじめての方は、${TRIAL_DAYS} 日間無料で使えます（1 人 1 回）。お試しが終わる日の${CANCEL_BY}に解約すれば、料金はかかりません。解約しなければ、お試しが終わると、自動で有料の契約になります。`,
+  ],
+  [
+    "支払いの時期",
+    <>
+      最初のお支払い：お試しがあるときは、お試しが終わる日。お試しがないときは、申し込みのとき。
+      <br />2 回目から：月払いは毎月、年払いは毎年の、契約の更新のとき。
+      <br />
+      お支払いは、お試しや契約の期間が終わる時刻の、最大 1
+      時間前に行われることがあります。
+    </>,
+  ],
+  [
+    "契約の更新",
+    "解約するまで、月払いは 1 か月ごと、年払いは 1 年ごとに、自動で更新します。更新のたびに、上の価格がかかります。",
+  ],
+  [
+    "提供の時期",
+    "申し込みの手続きが終わると、すぐに使えます（反映まで数分かかることがあります）。",
+  ],
+  [
+    "解約",
+    `Web 版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。次の更新日の${CANCEL_BY}に解約すれば、次の料金はかかりません（お試しの間は、お試しが終わる日の${CANCEL_BY}）。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまで使えます。解約の手数料はかかりません。`,
+  ],
+  ["月払いと年払いの切り替え", SWITCHING],
+  [
+    "返金",
+    "途中で解約しても、日割りの返金はありません。退会すると、同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。",
+  ],
+  [
+    "動作環境",
+    "インターネットにつながり、JavaScript と Cookie を使える Web ブラウザーが必要です。",
+  ],
+];
+
+export function CommerceDisclosure() {
+  return (
+    <LegalPage title="特定商取引法に基づく表記">
+      <p>
+        <strong>コトセト プラスの販売は、まだ始めていません。</strong>
+        今は申し込みができず、料金はかかりません。次の内容は、販売を始めるときのものです。
+      </p>
+      <dl className="plus-terms">
+        {COMMERCE_ROWS.map(([label, content]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{content}</dd>
+          </div>
+        ))}
+      </dl>
+      <h2 id="plans">プランの比較</h2>
+      <PlanComparison />
+      <ul>
+        <li>{HOST_PLAN_NOTE}</li>
+        <li>{HOST_TOTAL_NOTE}</li>
+        <li>{RECURRING_NOTE}</li>
       </ul>
     </LegalPage>
   );
