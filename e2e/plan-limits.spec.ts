@@ -161,7 +161,12 @@ test("a fourth project is refused, and the prompt opens the plan screen", async 
   await expect(
     settings.getByText("月 ¥480 ／ 年 ¥4,800（税込）", { exact: true }),
   ).toBeVisible();
-  await expect(settings.getByRole("link")).toHaveText(["プラスにする"]);
+  await expect(settings.getByRole("link")).toHaveText([
+    "プラスにする",
+    "利用規約",
+    "プライバシーポリシー",
+    "特定商取引法に基づく表記",
+  ]);
   await expect(settings.getByRole("button")).toHaveText(["", "設定に戻る"]);
   await expect(page.getByText(SELF, { exact: true })).toHaveCount(0);
   // Closing the plan screen returns to the project with its input.
@@ -231,6 +236,9 @@ test("on Plus the plan screen shows the end date and no limit", async ({
     "今のプランプラス次の更新日：2027年2月1日（無料のお試し中）",
   );
   await expect(dialog.getByText("3 / 無制限", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByText("1つのプロジェクトに作れるのは100件までです"),
+  ).toBeVisible();
   await shot(page, "plan-plus-1440-light");
   willRenew = false;
   await dialog.getByRole("button", { name: "設定に戻る", exact: true }).click();

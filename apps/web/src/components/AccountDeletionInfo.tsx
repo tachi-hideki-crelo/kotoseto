@@ -5,6 +5,7 @@ import {
   ACCOUNT_DELETION_KEPT,
 } from "@taskroom/shared";
 import { useEffect } from "react";
+import LegalLinks from "./LegalLinks";
 
 // Public page (no login) registered as the data deletion URL for the stores.
 export default function AccountDeletionInfo() {
@@ -56,6 +57,7 @@ export default function AccountDeletionInfo() {
         <p>{ACCOUNT_DELETION_GOOGLE_NOTE}</p>
         <h2>バックアップ</h2>
         <p>{ACCOUNT_DELETION_BACKUP_NOTE}</p>
+        <LegalLinks />
       </article>
     </main>
   );
