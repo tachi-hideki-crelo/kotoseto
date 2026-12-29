@@ -3,6 +3,8 @@ import { ACCOUNT_SUSPENDED_CODE, SUSPENDED_MESSAGE } from "@taskroom/shared";
 
 const SWITCHING =
   "月払いから年払いへは、すぐに切り替わります。年払いの料金をその時にお支払いいただき、月払いの残りの期間に当たる分を返金します。年払いから月払いへは、今の期間が終わったときに切り替わり、返金はありません。お試しの間に月払いから年払いへ変えたときは、お試しが終わる日に年払いの料金がかかります。";
+const CHARGED_AFTER_LEAVING =
+  "この場合も、返金はありません。退会のあとに料金がかかったときは、その分を返金します。";
 const DEFECT_REFUND =
   "本サービスの不具合で、プラスの機能を使えない状態が続いたときは、info@crelo.dev にご連絡ください。状況を確かめ、使えなかった期間に当たる分を返金します。";
 const CANCELLED_UNPAID =
@@ -223,6 +225,7 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   await expect(row("返金")).toContainText("日割りの返金はありません");
   await expect(row("返金")).toContainText("残りの月数に当たる分を返金します");
   await expect(row("返金")).toContainText(DEFECT_REFUND);
+  await expect(row("返金")).toContainText(CHARGED_AFTER_LEAVING);
   await expect(row("返金").getByRole("link")).toHaveAttribute(
     "href",
     "mailto:info@crelo.dev",
@@ -259,6 +262,7 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
     "お試しは、1 人 1 回です",
     SWITCHING,
     "日割りの返金はありません",
+    CHARGED_AFTER_LEAVING,
     "残りの月数に当たる分を返金します",
     DEFECT_REFUND,
     CANCELLED_UNPAID,
@@ -302,7 +306,10 @@ test("the privacy policy covers purchases and the retention of each plan", async
     "米国の Stripe, LLC、アイルランドの Stripe Payments Europe, Limited など",
   );
   await expect(policy).toContainText(
-    "これらの事業者は、Stripe Japan, Inc. を除き、いずれも米国にあります。",
+    "これらの事業者は、Stripe Japan, Inc. を除き、いずれも米国にあります。Stripe のグループ会社があるアイルランドは、個人情報保護委員会が、日本と同等の水準の制度があると認めている国です。",
+  );
+  await expect(policy).toContainText(
+    "退会から約1日後に、契約が残っていないことをもう一度確かめてから、RevenueCat に削除を依頼します。実際に消えるまで、さらに時間がかかることがあります。",
   );
   await expect(policy).toContainText("完了から半年または3年で削除します");
   await expect(policy).not.toContainText("完了から1年で削除");

@@ -73,7 +73,7 @@ test("the info page is readable without logging in and links to the deletion scr
     );
   await expect(
     page.getByText(
-      /RevenueCat に、利用者 ID.*通常は約1日残ります.*メールアドレスを含みます/,
+      /RevenueCat に、利用者 ID.*退会から約1日後に、RevenueCat に削除を依頼します。実際に消えるまで、さらに時間がかかることがあります.*メールアドレスを含みます/,
     ),
   ).toBeVisible();
   await expect(page.locator(".login-screen")).toHaveCount(0);
