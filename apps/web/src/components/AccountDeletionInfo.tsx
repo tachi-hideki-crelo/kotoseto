@@ -49,14 +49,8 @@ export default function AccountDeletionInfo() {
           に残ります。
         </p>
         <h2>プラスを契約している場合</h2>
-        <ul>
-          {/* The dialog knows where Plus was bought; here the text has to say. */}
-          <li>
-            ウェブ版で購入したプラスは、{accountDeletionBillingNote("web")}
-          </li>
-          <li>{accountDeletionBillingNote("app_store")}</li>
-          <li>{accountDeletionBillingNote("play_store")}</li>
-        </ul>
+        {/* Add the notes of the stores when the apps sell Plus. */}
+        <p>ウェブ版で購入したプラスは、{accountDeletionBillingNote("web")}</p>
         <h2>Google カレンダー</h2>
         <p>{ACCOUNT_DELETION_GOOGLE_NOTE}</p>
         <h2>バックアップ</h2>

@@ -63,13 +63,14 @@ test("the info page is readable without logging in and links to the deletion scr
   await expect(
     page.getByRole("heading", { name: "プラスを契約している場合", level: 2 }),
   ).toBeVisible();
-  for (const store of ["web", "app_store", "play_store"] as const)
-    await expect(page.locator(".info-card")).toContainText(
-      accountDeletionBillingNote(store),
-    );
   await expect(page.locator(".info-card")).toContainText(
     `ウェブ版で購入したプラスは、${accountDeletionBillingNote("web")}`,
   );
+  // Not until the apps sell Plus.
+  for (const store of ["app_store", "play_store"] as const)
+    await expect(page.locator(".info-card")).not.toContainText(
+      accountDeletionBillingNote(store),
+    );
   await expect(
     page.getByText(
       /RevenueCat に、利用者 ID.*通常は約1日残ります.*メールアドレスを含みます/,
