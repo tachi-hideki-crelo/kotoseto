@@ -84,7 +84,7 @@ it("控えた解約待ちとプラスの記録だけが戻り、バックアッ�
   await addClosure("demo-leaver", 3, 1);
   await db
     .prepare(
-      "INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at) VALUES('demo-owner','revenuecat',1,'2027-08-01T00:00:00.000Z',1,'stripe',1,'2027-07-01T00:00:00.000Z'),('demo-outsider','manual',1,NULL,0,NULL,0,'2027-07-02T00:00:00.000Z'),('demo-leaver','revenuecat',1,NULL,0,NULL,0,'x')",
+      "INSERT INTO subscriptions(user_id,source,active,expires_at,trial,store,will_renew,updated_at,notice) VALUES('demo-owner','revenuecat',1,'2027-08-01T00:00:00.000Z',1,'stripe',1,'2027-07-01T00:00:00.000Z','payment'),('demo-outsider','manual',1,NULL,0,NULL,0,'2027-07-02T00:00:00.000Z',NULL),('demo-leaver','revenuecat',1,NULL,0,NULL,0,'x',NULL)",
     )
     .run();
   const lists = await captureAll();
