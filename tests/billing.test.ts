@@ -217,6 +217,27 @@ describe("購入の状態の書き込み", () => {
     expect(await row()).toMatchObject({ active: 1, notice });
   });
 
+  it.each([
+    ["先", false],
+    ["あと", true],
+  ])(
+    "終わりが同じ 2 つのうち、%s に返る方を解約しても、更新する方を書いて知らせる",
+    async (_name, last) => {
+      const current_period_ends_at = Date.now() + 20 * DAY;
+      const both = [
+        rcSubscription({ current_period_ends_at, ...cancelled }),
+        rcSubscription({ current_period_ends_at }),
+      ];
+      revenueCat.set(USER, last ? both.reverse() : both);
+      expect(await sync()).toBe(true);
+      expect(await row()).toMatchObject({
+        active: 1,
+        will_renew: 1,
+        notice: "contracts",
+      });
+    },
+  );
+
   it("さらに長い App Store の契約があっても、Web の長い方だけの解約を書く", async () => {
     revenueCat.set(USER, [
       rcSubscription(),
@@ -398,6 +419,20 @@ describe("購入の状態の書き込み", () => {
     revenueCat.set(USER, null);
     expect(await reasonOf(sync())).toBe("unexpected");
     expect(await row()).toEqual(before);
+  });
+
+  it("終わった行だけなら、404 で知らせることを消す", async () => {
+    revenueCat.set(USER, [rcSubscription(retry), rcSubscription(retry)]);
+    await sync();
+    expect(await row()).toMatchObject({ active: 0, notice: "contracts" });
+    revenueCat.set(USER, null);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
+    try {
+      expect(await sync()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await row()).toMatchObject({ active: 0, notice: null });
   });
 
   it("expectCustomer を付けると、行が無くても 404 を投げる", async () => {

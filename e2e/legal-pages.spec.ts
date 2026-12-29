@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { ACCOUNT_SUSPENDED_CODE, SUSPENDED_MESSAGE } from "@taskroom/shared";
 
+const SWITCHING =
+  "月払いから年払いへは、すぐに切り替わります。年払いの料金をその時にお支払いいただき、月払いの残りの期間に当たる分を返金します。年払いから月払いへは、今の期間が終わったときに切り替わり、返金はありません。お試しの間に月払いから年払いへ変えたときは、お試しが終わる日に年払いの料金がかかります。";
+
 test.beforeEach(async ({ page, baseURL }) => {
   // Without the dev cookie the local server signs in as demo-owner.
   await page
@@ -197,6 +200,7 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
     "次の更新日の前日の 23 時（日本時間）まで",
   );
   await expect(row("解約")).toContainText("解約の手数料はかかりません");
+  await expect(row("月払いと年払いの切り替え")).toHaveText(SWITCHING);
   await expect(row("返金")).toContainText("日割りの返金はありません");
   await expect(row("返金")).toContainText("残りの月数に当たる分を返金します");
   for (const label of [
@@ -222,6 +226,7 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
     "お試しが終わる日の前日の 23 時（日本時間）までに",
     "次の更新日の前日の 23 時（日本時間）までに",
     "お試しは、1 人 1 回です",
+    SWITCHING,
     "日割りの返金はありません",
     "残りの月数に当たる分を返金します",
     "30 日の猶予",
@@ -258,6 +263,7 @@ test("the privacy policy covers purchases and the retention of each plan", async
     page.getByRole("heading", { name: "有料プランの購入の情報" }),
   ).toBeVisible();
   await expect(policy).toContainText("RevenueCat, Inc.（米国）");
+  await expect(policy).toContainText("支払いの入力欄で選んだ国");
   await expect(policy).toContainText("Stripe（米国）");
   await expect(policy).toContainText("完了から半年または3年で削除します");
   await expect(policy).not.toContainText("完了から1年で削除");
