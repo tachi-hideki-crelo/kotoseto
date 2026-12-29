@@ -3,6 +3,8 @@ import { ACCOUNT_SUSPENDED_CODE, SUSPENDED_MESSAGE } from "@taskroom/shared";
 
 const SWITCHING =
   "月払いから年払いへは、すぐに切り替わります。年払いの料金をその時にお支払いいただき、月払いの残りの期間に当たる分を返金します。年払いから月払いへは、今の期間が終わったときに切り替わり、返金はありません。お試しの間に月払いから年払いへ変えたときは、お試しが終わる日に年払いの料金がかかります。";
+const DEFECT_REFUND =
+  "本サービスの不具合で、プラスの機能を使えない状態が続いたときは、info@crelo.dev にご連絡ください。状況を確かめ、使えなかった期間に当たる分を返金します。";
 
 test.beforeEach(async ({ page, baseURL }) => {
   // Without the dev cookie the local server signs in as demo-owner.
@@ -209,6 +211,11 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   await expect(row("月払いと年払いの切り替え")).toHaveText(SWITCHING);
   await expect(row("返金")).toContainText("日割りの返金はありません");
   await expect(row("返金")).toContainText("残りの月数に当たる分を返金します");
+  await expect(row("返金")).toContainText(DEFECT_REFUND);
+  await expect(row("返金").getByRole("link")).toHaveAttribute(
+    "href",
+    "mailto:info@crelo.dev",
+  );
   for (const label of [
     "価格のほかにかかるもの",
     "支払い方法",
@@ -241,6 +248,7 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
     SWITCHING,
     "日割りの返金はありません",
     "残りの月数に当たる分を返金します",
+    DEFECT_REFUND,
     "30 日の猶予",
     "完了から半年",
     "料金を変えるときは、事前に",
@@ -293,6 +301,15 @@ test("the login screen states the consent with both links", async ({
   await expect(page.getByText("登録すると、")).toContainText(
     "登録すると、利用規約とプライバシーポリシーに同意したことになります。",
   );
+});
+
+test("the commerce disclosure opens from the login screen", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "特定商取引法に基づく表記" }).click();
+  await expect(await opened).toHaveURL(/\/legal\/commerce$/);
 });
 
 test("a suspended Google sign-in comes back with the suspension text", async ({
