@@ -13,7 +13,10 @@
     "run_worker_first": ["/api/*"]
   },
   "vars": {
-    "PLAN_LIMITS_ENABLED": "false",
+    "PLAN_LIMITS_ENABLED": "true",
+    "REVENUECAT_PROJECT_ID": "projf4fc6487",
+    "REVENUECAT_WEB_KEY": "rcb_NSJDjBIrSciWBLjMYQQIQqZhlbzL",
+    "REVENUECAT_ENVIRONMENT": "production",
     "APP_ENV": "production",
     "APP_ORIGIN": "https://kotoseto.com",
     "STORAGE_TOTAL_LIMIT_BYTES": "107374182400",

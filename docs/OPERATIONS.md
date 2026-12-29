@@ -228,7 +228,7 @@ GitHubの公開用トークンは専用アカウントのWorkers Scripts Write�
 #### 前もって済ませること
 
 1. **CloudflareをWorkers Paidに上げます（持ち主が管理画面で行います）。** 切り替えを入れると毎日の整理の処理が増えるため、無料プランのままでは入れません。
-2. **StripeとRevenueCatを設定し、テスト環境（sandbox）で、購入から解約までを確かめておきます。** 商品・お試し・支払いの猶予などの設定は `docs/superpowers/plans/2026-12-27-web-billing.md` の「持ち主の作業」、確かめる項目は同じ文書のタスク10にあります。`REVENUECAT_WEB_KEY` を `""` にして公開すると、前の値が本当に消えることも、ここで確かめます（「販売だけを止める」が頼りにしている動きで、まだ確かめていません）。
+2. **StripeとRevenueCatを設定し、テスト環境（sandbox）で、購入から解約までを確かめておきます。** 商品・お試し・支払いの猶予などの設定は `docs/superpowers/plans/2026-12-27-web-billing.md` の「持ち主の作業」、確かめる項目は同じ文書のタスク10にあります。`REVENUECAT_WEB_KEY` を `""` にして公開すると前の値が消えることは、2026-12-29 に確認用の Worker で確かめました（「販売だけを止める」が頼りにしている動き。`keep_vars` のまま `""` で公開すると空になり、行を消して公開すると前の値が残る）。
 3. **本番の秘密の値を2つ登録し、RevenueCatのWebhookを設定します。**【許可】
    - 値の作り方と登録のしかたは、下の「設定する値」にあります。
    - RevenueCat の管理画面で、Webhook のURLを `https://kotoseto.com/api/webhooks/revenuecat`、`Authorization` ヘッダーの値を `REVENUECAT_WEBHOOK_SECRET` と同じ値にします。**値だけをそのまま入れます。** 全体が同じかどうかを比べるので、前に `Bearer ` などを付けると断られます。
