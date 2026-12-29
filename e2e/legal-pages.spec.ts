@@ -158,6 +158,7 @@ test("every public page leads to the commerce disclosure", async ({ page }) => {
     "/support",
     "/help",
     "/account-deletion",
+    "/legal/commerce",
   ]) {
     const canonical = page.locator('link[rel="canonical"]');
     // As in the sitemap, also when opened with a slash at the end.
