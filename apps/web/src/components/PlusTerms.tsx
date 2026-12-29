@@ -4,9 +4,12 @@ import type { PlusChoice, PlusOffer } from "../lib/purchases";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // RevenueCat charges up to an hour before a period ends. The end can be at any
-// hour of its day, so this is the last time that is always early enough.
-const LAST_HOUR = "23 時";
-export const CANCEL_BY = `前日の ${LAST_HOUR}（日本時間）まで`;
+// hour of its day: one at midnight is charged from 23:00 of the day before, so
+// the last hour we name is an hour before that.
+const LAST_HOUR = "22 時（日本時間）";
+export const CANCEL_BY = `前日の ${LAST_HOUR}まで`;
+export const CHARGED_EARLY =
+  "お支払いは、お試しや契約の期間が終わる時刻の、最大 1 時間前に行われることがあります（日付が前日になることもあります）。";
 const PERIODS = {
   month: { name: "月払い", unit: "月", every: "毎月" },
   year: { name: "年払い", unit: "年", every: "毎年" },
@@ -26,7 +29,7 @@ export function Terms({
 }) {
   const { name, unit, every } = PERIODS[period];
   const inDays = (days: number) => japanDate(new Date(now + days * DAY_MS));
-  const renewal = `その後は、解約するまで、${every}、自動で更新されます`;
+  const renewal = `その後は、解約するまで、${every}、自動で更新されます。${CHARGED_EARLY}`;
   const rows: [string, string][] = [
     ["内容", `コトセト プラス（${name}）`],
     ["値段", `${unit} ${yen(choice.yen)}（税込）`],

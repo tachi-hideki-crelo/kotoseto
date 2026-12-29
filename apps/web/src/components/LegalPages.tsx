@@ -8,7 +8,7 @@ import PlanComparison, {
   HOST_TOTAL_NOTE,
   RECURRING_NOTE,
 } from "./PlanComparison";
-import { CANCEL_BY } from "./PlusTerms";
+import { CANCEL_BY, CHARGED_EARLY } from "./PlusTerms";
 
 const ON_REQUEST = "請求があった場合に、遅滞なく開示します。";
 // Who runs and sells コトセト, for every place here that says so. A trade name
@@ -428,8 +428,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
       最初のお支払い：お試しがあるときは、お試しが終わる日。お試しがないときは、申し込みのとき。
       <br />2 回目から：月払いは毎月、年払いは毎年の、契約の更新のとき。
       <br />
-      お支払いは、お試しや契約の期間が終わる時刻の、最大 1
-      時間前に行われることがあります。
+      {CHARGED_EARLY}
     </>,
   ],
   [
@@ -447,7 +446,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
   ["月払いと年払いの切り替え", SWITCHING],
   [
     "返金",
-    "途中で解約しても、日割りの返金はありません。退会すると、同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。",
+    "途中で解約しても、日割りの返金はありません。退会すると、Web 版で購入した契約は同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。",
   ],
   [
     "動作環境",

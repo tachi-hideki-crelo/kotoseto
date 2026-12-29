@@ -19,7 +19,9 @@ const UNPAID =
   "前の契約のお支払いを確認できていません。「お支払いと解約」で、カードの変更か解約をしてください。";
 const CONFIRMING = "お支払いを確認しています…";
 const CANCEL_BY =
-  "更新日の前日の 23 時（日本時間）までに解約すれば、次の料金はかかりません";
+  "更新日の前日の 22 時（日本時間）までに解約すれば、次の料金はかかりません";
+const CHARGED_EARLY =
+  "お支払いは、お試しや契約の期間が終わる時刻の、最大 1 時間前に行われることがあります（日付が前日になることもあります）。";
 const DONE = /^プラスになりました/;
 const PHONE = { width: 375, height: 812 };
 const SIGN_IN = "このページを使うには、ログインしてください。";
@@ -463,10 +465,10 @@ test("the terms follow the period, with the dates in Japan", async ({
   await expect(row(page, "内容")).toHaveText("コトセト プラス（月払い）");
   await expect(row(page, "値段")).toHaveText("月 ¥480（税込）");
   await expect(row(page, "お試し")).toHaveText(
-    "14 日間無料。2027年1月31日の 23 時までに解約すれば、料金はかかりません",
+    "14 日間無料。2027年1月31日の 22 時（日本時間）までに解約すれば、料金はかかりません",
   );
   await expect(row(page, "支払いの時期")).toHaveText(
-    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は、解約するまで、毎月、自動で更新されます",
+    `お試しが終わる 2027年2月1日 に最初のお支払い。その後は、解約するまで、毎月、自動で更新されます。${CHARGED_EARLY}`,
   );
   await expect(row(page, "提供の時期")).toContainText("すぐに使えます");
   await expect(row(page, "解約")).toContainText("手数料はかかりません");
@@ -485,7 +487,7 @@ test("the terms follow the period, with the dates in Japan", async ({
   await expect(row(page, "内容")).toHaveText("コトセト プラス（年払い）");
   await expect(row(page, "値段")).toHaveText("年 ¥4,800（税込）");
   await expect(row(page, "支払いの時期")).toHaveText(
-    "お試しが終わる 2027年2月1日 に最初のお支払い。その後は、解約するまで、毎年、自動で更新されます",
+    `お試しが終わる 2027年2月1日 に最初のお支払い。その後は、解約するまで、毎年、自動で更新されます。${CHARGED_EARLY}`,
   );
 });
 
@@ -493,7 +495,7 @@ test("a person who has used the trial pays today", async ({ page }) => {
   await mockRevenueCat(page, { trial: false });
   await page.goto("/plus");
   await expect(row(page, "支払いの時期")).toHaveText(
-    "今日が最初のお支払いです。その後は、解約するまで、毎月、自動で更新されます",
+    `今日が最初のお支払いです。その後は、解約するまで、毎月、自動で更新されます。${CHARGED_EARLY}`,
   );
   await expect(row(page, "お試し")).toHaveCount(0);
   await expect(row(page, "提供の時期")).toContainText("すぐに使えます");
@@ -501,7 +503,7 @@ test("a person who has used the trial pays today", async ({ page }) => {
   await expect(row(page, "解約")).toContainText(CANCEL_BY);
   await page.getByRole("radio", { name: /年払い/ }).check();
   await expect(row(page, "支払いの時期")).toHaveText(
-    "今日が最初のお支払いです。その後は、解約するまで、毎年、自動で更新されます",
+    `今日が最初のお支払いです。その後は、解約するまで、毎年、自動で更新されます。${CHARGED_EARLY}`,
   );
 });
 

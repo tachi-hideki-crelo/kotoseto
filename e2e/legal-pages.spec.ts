@@ -192,15 +192,15 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   await expect(row("価格")).toContainText("年 ¥4,800（税込）");
   await expect(row("無料のお試し")).toContainText("14 日間");
   await expect(row("無料のお試し")).toContainText(
-    "前日の 23 時（日本時間）までに解約すれば、料金はかかりません",
+    "前日の 22 時（日本時間）までに解約すれば、料金はかかりません",
   );
   await expect(row("支払いの時期")).toContainText("お試しが終わる日");
   await expect(row("支払いの時期")).toContainText(
-    "終わる時刻の、最大 1 時間前に行われることがあります",
+    "終わる時刻の、最大 1 時間前に行われることがあります（日付が前日になることもあります）",
   );
   await expect(row("契約の更新")).toContainText("解約するまで");
   await expect(row("解約")).toContainText(
-    "次の更新日の前日の 23 時（日本時間）まで",
+    "次の更新日の前日の 22 時（日本時間）まで",
   );
   await expect(row("解約")).toContainText("解約の手数料はかかりません");
   await expect(row("月払いと年払いの切り替え")).toHaveText(SWITCHING);
