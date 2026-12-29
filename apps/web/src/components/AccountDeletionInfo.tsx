@@ -5,24 +5,12 @@ import {
   ACCOUNT_DELETION_KEPT,
   accountDeletionBillingNote,
 } from "@taskroom/shared";
-import { useEffect } from "react";
+import { usePublicPage } from "../lib/public-page";
 import LegalLinks from "./LegalLinks";
 
 // Public page (no login) registered as the data deletion URL for the stores.
 export default function AccountDeletionInfo() {
-  useEffect(() => {
-    const previous = document.title;
-    const canonical = document.querySelector<HTMLLinkElement>(
-      'link[rel="canonical"]',
-    );
-    const previousHref = canonical?.href;
-    document.title = "アカウントの削除（退会） — コトセト";
-    if (canonical) canonical.href = `${location.origin}/account-deletion`;
-    return () => {
-      document.title = previous;
-      if (canonical && previousHref) canonical.href = previousHref;
-    };
-  }, []);
+  usePublicPage("アカウントの削除（退会）");
   return (
     <main className="info-page">
       <article className="info-card">

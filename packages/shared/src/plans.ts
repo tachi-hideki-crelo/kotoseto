@@ -26,6 +26,9 @@ export const PLAN_LIMITS = {
   },
 } as const;
 
+// In one project, on every plan: also where a plan says unlimited.
+export const MAX_RECURRING_PER_PROJECT = 100;
+
 // Plus, in yen with tax. The same wherever it is sold.
 export const PLUS_PRICE = { month: 480, year: 4800 } as const;
 

@@ -159,6 +159,10 @@ test("every public page leads to the commerce disclosure", async ({ page }) => {
       .getByRole("link", { name: "特定商取引法に基づく表記", exact: true })
       .click();
     await expect(page).toHaveURL(/\/legal\/commerce$/);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      `${new URL(page.url()).origin}/legal/commerce`,
+    );
   }
   const sitemap = await page.request.get("/sitemap.xml");
   expect(await sitemap.text()).toContain(
@@ -170,6 +174,8 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   page,
 }) => {
   await page.goto("/legal/commerce");
+  // It stood here until the sale began.
+  await expect(page.getByText("販売は、まだ始めていません")).toHaveCount(0);
   const row = (label: string) =>
     page
       .locator(".legal-document dl > div")
@@ -189,15 +195,15 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   await expect(row("価格")).toContainText("年 ¥4,800（税込）");
   await expect(row("無料のお試し")).toContainText("14 日間");
   await expect(row("無料のお試し")).toContainText(
-    "前日の 23 時（日本時間）までに解約すれば、料金はかかりません",
+    "前日の 22 時（日本時間）までに解約すれば、料金はかかりません",
   );
   await expect(row("支払いの時期")).toContainText("お試しが終わる日");
   await expect(row("支払いの時期")).toContainText(
-    "終わる時刻の、最大 1 時間前に行われることがあります",
+    "終わる時刻の、最大 1 時間前に行われることがあります（日付が前日になることもあります）",
   );
   await expect(row("契約の更新")).toContainText("解約するまで");
   await expect(row("解約")).toContainText(
-    "次の更新日の前日の 23 時（日本時間）まで",
+    "次の更新日の前日の 22 時（日本時間）まで",
   );
   await expect(row("解約")).toContainText("解約の手数料はかかりません");
   await expect(row("月払いと年払いの切り替え")).toHaveText(SWITCHING);
@@ -210,6 +216,12 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
     "動作環境",
   ])
     await expect(row(label)).not.toBeEmpty();
+  await expect(
+    page
+      .getByRole("table")
+      .getByRole("row")
+      .filter({ hasText: "ホストのプロジェクト" }),
+  ).toContainText("3つ無制限");
 });
 
 test("the terms cover the paid plan and what follows it", async ({ page }) => {
@@ -223,8 +235,8 @@ test("the terms cover the paid plan and what follows it", async ({ page }) => {
     "年 ¥4,800",
     "解約するまで",
     "14 日間無料",
-    "お試しが終わる日の前日の 23 時（日本時間）までに",
-    "次の更新日の前日の 23 時（日本時間）までに",
+    "お試しが終わる日の前日の 22 時（日本時間）までに",
+    "次の更新日の前日の 22 時（日本時間）までに",
     "お試しは、1 人 1 回です",
     SWITCHING,
     "日割りの返金はありません",

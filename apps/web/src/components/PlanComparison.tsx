@@ -1,5 +1,6 @@
 import {
   formatStorageBytes,
+  MAX_RECURRING_PER_PROJECT,
   PLAN_LIMITS,
   type Plan,
   retentionPeriod,
@@ -50,8 +51,7 @@ export const HOST_PLAN_NOTE =
   "人数・添付の容量・定期タスク・完了したタスクの保存期間は、プロジェクトのホストのプランで決まります。";
 export const HOST_TOTAL_NOTE =
   "定期タスクと添付の容量は、自分がホストのプロジェクトの合計です。";
-export const RECURRING_NOTE =
-  "「無制限」の定期タスクも、1つのプロジェクトに作れるのは100件までです。";
+export const RECURRING_NOTE = `「無制限」の定期タスクも、1つのプロジェクトに作れるのは${MAX_RECURRING_PER_PROJECT}件までです。`;
 
 /** What each plan contains. The one list, also for people not signed in. */
 export default function PlanComparison() {

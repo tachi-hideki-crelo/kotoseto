@@ -5,16 +5,17 @@ import {
   retentionPeriod,
   TRIAL_DAYS,
 } from "@taskroom/shared";
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
 import { webContactUrl } from "../lib/contact";
 import { yen } from "../lib/format";
+import { usePublicPage } from "../lib/public-page";
 import LegalLinks from "./LegalLinks";
 import PlanComparison, {
   HOST_PLAN_NOTE,
   HOST_TOTAL_NOTE,
   RECURRING_NOTE,
 } from "./PlanComparison";
-import { CANCEL_BY } from "./PlusTerms";
+import { CANCEL_BY, CHARGED_EARLY } from "./PlusTerms";
 
 const ON_REQUEST = "請求があった場合に、遅滞なく開示します。";
 // Who runs and sells コトセト, for every place here that says so. A trade name
@@ -44,19 +45,7 @@ function LegalPage({
   title: string;
   children: ReactNode;
 }) {
-  // The page renders after load, so the browser cannot jump to #contact itself.
-  useEffect(() => {
-    if (location.hash)
-      // Not decoded: the ids are ASCII, and a malformed hash would throw.
-      document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  }, []);
-  useEffect(() => {
-    const previous = document.title;
-    document.title = `${title} — コトセト`;
-    return () => {
-      document.title = previous;
-    };
-  }, [title]);
+  usePublicPage(title);
   return (
     <main className="legal-page">
       <article className="legal-document">
@@ -473,8 +462,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
       最初のお支払い：お試しがあるときは、お試しが終わる日。お試しがないときは、申し込みのとき。
       <br />2 回目から：月払いは毎月、年払いは毎年の、契約の更新のとき。
       <br />
-      お支払いは、お試しや契約の期間が終わる時刻の、最大 1
-      時間前に行われることがあります。
+      {CHARGED_EARLY}
     </>,
   ],
   [
@@ -492,7 +480,7 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
   ["月払いと年払いの切り替え", SWITCHING],
   [
     "返金",
-    "途中で解約しても、日割りの返金はありません。退会すると、同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。",
+    "途中で解約しても、日割りの返金はありません。退会すると、Web 版で購入した契約は同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。",
   ],
   [
     "動作環境",
@@ -612,6 +600,7 @@ export function TermsOfUse() {
         </li>
         <li>
           プラスの契約は、解約するまで、月払いは毎月、年払いは毎年、自動で更新されます。料金は、申し込みのとき（無料のお試しがあるときは、お試しが終わる日）と、更新のたびにかかります。
+          {CHARGED_EARLY}
         </li>
         <li>
           はじめてプラスを申し込む方は、{TRIAL_DAYS}{" "}

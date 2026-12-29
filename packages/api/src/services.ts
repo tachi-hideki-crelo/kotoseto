@@ -9,6 +9,7 @@ import {
   DEFAULT_LAYOUT,
   layoutSchema,
   legacySummaryCards,
+  MAX_RECURRING_PER_PROJECT,
   type Message,
   type Notification,
   OPERATION_REUSED_MESSAGE,
@@ -1119,8 +1120,8 @@ export async function createTask(
   }
   if (recurrenceId) {
     guard.query +=
-      " AND (SELECT COUNT(*) FROM recurring_tasks WHERE project_id=?)<100";
-    guard.values.push(input.projectId);
+      " AND (SELECT COUNT(*) FROM recurring_tasks WHERE project_id=?)<?";
+    guard.values.push(input.projectId, MAX_RECURRING_PER_PROJECT);
     const count = await sql(
       ctx,
       "SELECT COUNT(*) AS count FROM recurring_tasks WHERE project_id=? AND NOT EXISTS(SELECT 1 FROM operations WHERE id=? AND user_id=?)",
@@ -1128,9 +1129,9 @@ export async function createTask(
       input.operationId,
       ctx.user.id,
     ).first<{ count: number }>();
-    if ((count?.count ?? 0) >= 100)
+    if ((count?.count ?? 0) >= MAX_RECURRING_PER_PROJECT)
       throw new ORPCError("BAD_REQUEST", {
-        message: "定期タスクは1プロジェクトにつき100件までです",
+        message: `定期タスクは1プロジェクトにつき${MAX_RECURRING_PER_PROJECT}件までです`,
       });
     if (planLimitsEnabled(ctx.env)) {
       // The host's series across all their projects, stopped ones included. A
