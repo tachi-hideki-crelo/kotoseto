@@ -62,6 +62,8 @@ export function givesPlusSql(now?: Date): string {
 // A failed renewal on the Web is retried for up to 30 days, the last ones
 // without Plus. The rest is margin: a button too many only finds no contract.
 const WEB_RETRY_DAYS = 60;
+/** SQL that is true for a row of subscriptions whose payment may be retried. */
+export const MAY_BE_RETRIED_SQL = `store='stripe' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-${WEB_RETRY_DAYS} days')`;
 // RevenueCat's Web purchases are saved as 'stripe'.
 const BILLING_STORES = new Map<string | null, BillingStore>([
   ["stripe", "web"],
@@ -187,7 +189,7 @@ export async function planStatus(
         ${views("page_layouts")} AS webViews,
         ${views("mobile_page_layouts")} AS mobileViews,
         (SELECT notice FROM subscriptions WHERE user_id=?1 AND source='revenuecat') AS notice,
-        EXISTS(SELECT 1 FROM subscriptions WHERE user_id=?1 AND source='revenuecat' AND store='stripe' AND (active=1 OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-${WEB_RETRY_DAYS} days'))) AS manageOnWeb`,
+        EXISTS(SELECT 1 FROM subscriptions WHERE user_id=?1 AND source='revenuecat' AND (active=1 AND store='stripe' OR ${MAY_BE_RETRIED_SQL})) AS manageOnWeb`,
     )
       .bind(ctx.user.id)
       .first<{

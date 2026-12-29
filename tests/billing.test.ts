@@ -421,19 +421,32 @@ describe("購入の状態の書き込み", () => {
     expect(await row()).toEqual(before);
   });
 
-  it("終わった行だけなら、404 で知らせることを消す", async () => {
-    revenueCat.set(USER, [rcSubscription(retry), rcSubscription(retry)]);
-    await sync();
-    expect(await row()).toMatchObject({ active: 0, notice: "contracts" });
-    revenueCat.set(USER, null);
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
-    try {
-      expect(await sync()).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(await row()).toMatchObject({ active: 0, notice: null });
-  });
+  it.each([
+    ["まだやり直しがありうる間は残す", 59, "contracts"],
+    ["やり直しがもう無い時期なら消す", 61, null],
+  ])(
+    "終わった行だけなら、404 のとき、知らせることは、%s",
+    async (_name, daysAgo, notice) => {
+      const ended = {
+        ...retry,
+        current_period_ends_at: Date.now() - daysAgo * DAY,
+      };
+      revenueCat.set(USER, [rcSubscription(ended), rcSubscription(ended)]);
+      await sync();
+      const before = await row();
+      expect(before).toMatchObject({ active: 0, notice: "contracts" });
+      revenueCat.set(USER, null);
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
+      try {
+        expect(await sync()).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+      const after = await row();
+      expect(after).toMatchObject({ active: 0, notice });
+      expect(after?.updated_at).not.toBe(before?.updated_at);
+    },
+  );
 
   it("expectCustomer を付けると、行が無くても 404 を投げる", async () => {
     revenueCat.set(USER, null);
