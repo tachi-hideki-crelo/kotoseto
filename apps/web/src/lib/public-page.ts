@@ -18,8 +18,9 @@ export function usePublicPage(title: string) {
     const before = { title: document.title, href: canonical?.href };
     document.title = `${title} — コトセト`;
     if (canonical)
+      // No lookbehind: Safari before 16.4 would not parse the whole bundle.
       canonical.href =
-        location.origin + location.pathname.replace(/(?<=.)\/$/, "");
+        location.origin + location.pathname.replace(/(.)\/$/, "$1");
     return () => {
       document.title = before.title;
       if (canonical && before.href) canonical.href = before.href;
