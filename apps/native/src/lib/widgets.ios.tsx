@@ -173,7 +173,7 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
                 : "表示するタスクはありません"}
           </Text>
         )}
-        {valid && snapshot.staleLabel && (
+        {valid && snapshot.staleLabel && (!calendar || weeks.length > 0) && (
           <Text modifiers={[font({ size: 10 }), foregroundStyle(colors.muted)]}>
             {snapshot.staleLabel}
           </Text>

@@ -376,3 +376,29 @@ it("adds the time of the last sync only to stale iOS content", () => {
     "アプリを開いて同期してください",
   ]);
 });
+
+it("shows no sync time on an iOS calendar that has no days to show", () => {
+  const render = isolatedWidgetRender();
+  const text = (days: unknown[]) =>
+    visibleText(
+      render(
+        {
+          expiresAt: Date.now() + 86400000,
+          staleLabel: "10/10 19:00 時点",
+          slots: [
+            {
+              slot: 1,
+              title: "カレンダー",
+              kind: "calendar",
+              monthLabel: "2026年10月",
+              tasks: [],
+              days,
+            },
+          ],
+        },
+        { configuration: { slot: "slotOne" }, widgetFamily: "systemLarge" },
+      ),
+    );
+  expect(text([])).not.toContain("10/10 19:00 時点");
+  expect(text(widgetMonthDays([], "2026-10-10"))).toContain("10/10 19:00 時点");
+});

@@ -245,6 +245,10 @@ interface WidgetTask {
   priority: Priority;
 }
 export async function readWidgets(ctx: Context) {
+  // Stamped before the first query: everything saved before this time is in the
+  // answer. The Android widget keeps the later stamp when reads arrive out of
+  // order, so a stamp taken at the end could pass an older read off as newer.
+  const updatedAt = new Date().toISOString();
   const saved = (
     await rows<Omit<WidgetSlot, "addButton"> & { addButton: number }>(
       ctx,
@@ -404,5 +408,5 @@ export async function readWidgets(ctx: Context) {
       notes,
     });
   }
-  return { updatedAt: new Date().toISOString(), slots: result };
+  return { updatedAt, slots: result };
 }

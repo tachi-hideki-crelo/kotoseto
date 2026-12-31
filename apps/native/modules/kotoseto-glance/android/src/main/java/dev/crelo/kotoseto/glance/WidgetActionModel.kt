@@ -86,7 +86,8 @@ internal fun widgetSnapshotMonth(monthDate: String?, today: String): String =
 // Any other failure can be temporary or concern a single task, so the content stays.
 internal fun clearsWidgets(status: Int?): Boolean = status == 401
 
-// Reads can arrive out of order. The server stamps each one, always in the same UTC format.
+// Reads can arrive out of order. The server stamps each one when it starts reading, always in the
+// same UTC format, so the later stamp has every change the earlier one has.
 internal fun acceptsWidgetRead(savedAt: String?, readAt: String): Boolean = savedAt.isNullOrEmpty() || readAt >= savedAt
 
 // A completion changes the saved content without a new stamp, so a read that started before it is
