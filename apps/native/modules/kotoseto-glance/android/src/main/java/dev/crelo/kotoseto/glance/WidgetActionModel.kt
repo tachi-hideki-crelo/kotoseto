@@ -86,14 +86,21 @@ internal fun widgetSnapshotMonth(monthDate: String?, today: String): String =
 // Any other failure can be temporary or concern a single task, so the content stays.
 internal fun clearsWidgets(status: Int?): Boolean = status == 401
 
-// Counts saves of the widget content, so a response that was requested before a newer save is dropped.
-// In memory only: a read never outlives the process that started it.
-internal class SnapshotGeneration {
-  private val saves = AtomicLong()
-  fun current(): Long = saves.get()
-  fun saved() { saves.incrementAndGet() }
-  fun isLatest(started: Long): Boolean = saves.get() == started
+// Reads can arrive out of order. The server stamps each one, always in the same UTC format.
+internal fun acceptsWidgetRead(savedAt: String?, readAt: String): Boolean = savedAt.isNullOrEmpty() || readAt >= savedAt
+
+// A completion changes the saved content without a new stamp, so a read that started before it is
+// dropped; the completion reads again by itself. In memory only: no read outlives its process.
+internal class CompletionCount {
+  private val count = AtomicLong()
+  fun current(): Long = count.get()
+  fun completed() { count.incrementAndGet() }
+  fun unchangedSince(started: Long): Boolean = count.get() == started
 }
+
+// The user may have logged in again while a request with the previous login was on its way.
+internal fun refusesStoredLogin(usedCookie: String, storedCookie: String?): Boolean =
+  storedCookie == null || storedCookie == usedCookie
 
 // A calendar shows its month, never its title, so one the plan does not cover is drawn as a list,
 // whose title says why it is empty. Mirrors widgetPayload in the app.

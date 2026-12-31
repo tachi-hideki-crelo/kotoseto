@@ -597,6 +597,8 @@ class KotosetoGlanceModule : Module() {
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
       snapshotLock.withLock {
         val expiresAt = JSONObject(json).optLong("expiresAt", 0)
+        // Clearing always goes through; an older read than the saved one does not.
+        if (expiresAt > 0 && !acceptsWidgetSnapshot(context, JSONObject(json))) return@withLock
         withContext(Dispatchers.IO) {
           // A complete replacement keeps revoked tasks out of the next render.
           saveWidgetSnapshot(context, json)

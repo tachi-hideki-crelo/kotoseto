@@ -105,17 +105,28 @@ class WidgetActionModelTest {
     assertTrue(clearsWidgets(401))
     for (status in listOf(null, 403, 404, 409, 429, 500)) assertFalse(clearsWidgets(status))
   }
-  @Test fun aSlowReadNeverReplacesContentSavedAfterItStarted() {
-    val generation = SnapshotGeneration()
-    val slow = generation.current()
-    generation.saved() // The app synced while the read was on its way.
-    assertFalse(generation.isLatest(slow))
-    // Of two reads started together, only the first to arrive is saved.
-    val first = generation.current(); val second = generation.current()
-    assertTrue(generation.isLatest(second))
-    generation.saved()
-    assertFalse(generation.isLatest(first))
-    assertTrue(generation.isLatest(generation.current()))
+  @Test fun anOlderReadNeverReplacesNewerContent() {
+    val older = "2026-12-31T09:00:00.000Z"; val newer = "2026-12-31T09:00:01.000Z"
+    // The app started reading, the widget refetched, then the app's answer arrived.
+    assertFalse(acceptsWidgetRead(newer, older))
+    assertTrue(acceptsWidgetRead(older, newer))
+    assertTrue(acceptsWidgetRead(older, older))
+    // Nothing saved, or cleared.
+    assertTrue(acceptsWidgetRead(null, older))
+    assertTrue(acceptsWidgetRead("", older))
+  }
+  @Test fun aReadStartedBeforeAnotherCompletionIsDropped() {
+    val completions = CompletionCount()
+    val first = completions.current()
+    completions.completed() // Another task was completed while the first read was on its way.
+    assertFalse(completions.unchangedSince(first))
+    assertTrue(completions.unchangedSince(completions.current()))
+  }
+  @Test fun aLateRefusalOfAnOldLoginKeepsTheNewOne() {
+    assertTrue(refusesStoredLogin("session=a", "session=a"))
+    assertFalse(refusesStoredLogin("session=a", "session=b"))
+    // The stored login ran out meanwhile; the refusal still concerns this content.
+    assertTrue(refusesStoredLogin("session=a", null))
   }
   @Test fun aLockedCalendarIsDrawnAsAListThatSaysWhy() {
     assertEquals("mine", widgetDisplayKind("calendar", true))
