@@ -117,6 +117,11 @@ class WidgetActionModelTest {
     assertFalse(generation.isLatest(first))
     assertTrue(generation.isLatest(generation.current()))
   }
+  @Test fun aLockedCalendarIsDrawnAsAListThatSaysWhy() {
+    assertEquals("mine", widgetDisplayKind("calendar", true))
+    assertEquals("calendar", widgetDisplayKind("calendar", false))
+    assertEquals("notes", widgetDisplayKind("notes", true))
+  }
   @Test fun unknownThemesFallBackToTheDeviceTheme() {
     assertEquals("light", normalizeWidgetTheme("light"))
     assertEquals("dark", normalizeWidgetTheme("dark"))

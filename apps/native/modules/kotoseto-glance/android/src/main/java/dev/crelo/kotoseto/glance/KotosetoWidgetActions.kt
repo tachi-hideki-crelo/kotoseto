@@ -341,6 +341,8 @@ private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloa
     if (!current()) return false
     // An app sync or another completion saved newer content meanwhile. Keep it.
     if (!snapshotGeneration.isLatest(started)) return true
+    // Content that was cleared must not come back, not even unseen in the file.
+    val previous = readSnapshot(context)?.takeIf { it.optLong("expiresAt") > 0 } ?: return true
     val freshSlots = fresh.getJSONArray("slots"); val month = today().take(7)
     for (i in 0 until freshSlots.length()) {
       val item = freshSlots.getJSONObject(i)
@@ -356,6 +358,7 @@ private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloa
         task.put("dueLabel", widgetDueLabel(if (task.isNull("dueDate")) null else task.optString("dueDate"),
           if (task.isNull("dueAt")) null else task.optString("dueAt")))
       }
+      item.put("kind", widgetDisplayKind(item.optString("kind"), item.optBoolean("locked")))
       if (item.optString("kind") == "calendar") {
         val days = JSONArray()
         for (day in monthDays(month, item.optJSONArray("days") ?: JSONArray())) days.put(JSONObject()
@@ -363,13 +366,11 @@ private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloa
         item.put("days", days)
       }
     }
-    val previous = readSnapshot(context)
     // Keep the app's display settings; the read response does not carry them.
     val now = System.currentTimeMillis()
-    // Content that was cleared meanwhile must not come back.
-    val expiresAt = if ((previous?.optLong("expiresAt") ?: 0) <= 0) 0 else now + widgetLifetimeMs
+    val expiresAt = now + widgetLifetimeMs
     fresh.put("staleAt", now + widgetStaleMs).put("expiresAt", expiresAt).put("updatedLabel", "")
-      .put("theme", normalizeWidgetTheme(previous?.optString("theme"))).put("hideCompleted", previous?.optBoolean("hideCompleted") ?: false)
+      .put("theme", normalizeWidgetTheme(previous.optString("theme"))).put("hideCompleted", previous.optBoolean("hideCompleted"))
     saveWidgetSnapshot(context, fresh.toString()); reconcileWidgetActions(context, fresh)
     publishPreviews(context, expiresAt)
     if (!reloadMonths) return true

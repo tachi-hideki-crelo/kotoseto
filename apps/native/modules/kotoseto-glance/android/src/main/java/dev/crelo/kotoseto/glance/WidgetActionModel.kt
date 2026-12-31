@@ -95,6 +95,10 @@ internal class SnapshotGeneration {
   fun isLatest(started: Long): Boolean = saves.get() == started
 }
 
+// A calendar shows its month, never its title, so one the plan does not cover is drawn as a list,
+// whose title says why it is empty. Mirrors widgetPayload in the app.
+internal fun widgetDisplayKind(kind: String, locked: Boolean): String = if (locked && kind == "calendar") "mine" else kind
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 
