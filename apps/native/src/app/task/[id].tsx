@@ -406,6 +406,9 @@ function TaskEditor({
   // Which save is running, so only that button says it is saving.
   const [savingDraft, setSavingDraft] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Kept after a failure: the delete may have gone through with only its
+  // answer lost, and the task then disappears from under this screen.
+  const [deleteSent, setDeleteSent] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
@@ -781,6 +784,7 @@ function TaskEditor({
     deleteStarted.current = true;
     setBusy(true);
     setDeleting(true);
+    setDeleteSent(true);
     setError(null);
     try {
       const input = { id: task.id, version: baseVersion };
@@ -932,6 +936,36 @@ function TaskEditor({
       setBusy(false);
     }
   }
+
+  // A sync can drop the task before the delete's own answer arrives.
+  if (editing && !task && deleteSent)
+    return (
+      <SafeAreaView style={styles.center}>
+        {deleting ? (
+          <>
+            <ActivityIndicator color={colors.foreground} />
+            <Text style={styles.note}>タスクを削除しています</Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.note}>
+              このタスクはもうありません。削除が済んだとみられます。
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setLeaving(true);
+                releaseHold();
+                if (router.canGoBack()) router.back();
+                else router.replace("/");
+              }}
+            >
+              <Text style={styles.link}>戻る</Text>
+            </Pressable>
+          </>
+        )}
+      </SafeAreaView>
+    );
 
   if (
     (!snapshot && (workspace.loading || workspace.sessionPending)) ||
