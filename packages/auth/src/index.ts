@@ -265,6 +265,18 @@ export function createAuth(
             message: "確認コードを入力してログインしてください。",
           });
       }),
+      // Changing the password ends the widget keys as resetting it does, also
+      // those whose login had already expired.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/change-password") return;
+        const changed = z
+          .object({ user: z.object({ id: z.string() }) })
+          .safeParse(ctx.context.returned);
+        if (!changed.success) return;
+        await env.DB.prepare("DELETE FROM widget_keys WHERE user_id=?")
+          .bind(changed.data.user.id)
+          .run();
+      }),
     },
     databaseHooks: {
       user: {

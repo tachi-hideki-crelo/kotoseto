@@ -466,6 +466,25 @@ it("ends every key on a password reset, also after the login expired", async () 
   expect(await works(a.key)).toBe(401);
 });
 
+it("ends every key on a password change, and none when it is refused", async () => {
+  const a = await expiredLogin();
+  const login = await request("/auth/sign-in/email", {
+    email: a.email,
+    password,
+  });
+  await run("UPDATE session SET email_confirmed=1 WHERE user_id=?", a.id);
+  const change = (currentPassword: string) =>
+    request(
+      "/auth/change-password",
+      { currentPassword, newPassword: "another-test-password-42" },
+      { cookie: cookies(login) },
+    );
+  expect((await change("wrong-password-42")).status).toBe(400);
+  expect(await works(a.key)).toBe(200);
+  expect((await change(password)).status).toBe(200);
+  expect(await works(a.key)).toBe(401);
+});
+
 it("ends every key on a suspension, also after the login expired", async () => {
   const a = await expiredLogin();
   // Refused by the suspension itself, before the key is even deleted.
@@ -557,4 +576,5 @@ it("bounds the refresh interval the operator can set", () => {
   expect(minutes("5")).toBe(30);
   expect(minutes("99999")).toBe(1440);
   expect(minutes("often")).toBe(60);
+  expect(minutes("")).toBe(60);
 });

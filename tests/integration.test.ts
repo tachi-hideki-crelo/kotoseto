@@ -3769,6 +3769,26 @@ describe("mobile authorization and delivery", () => {
     }
   });
 
+  it("issues a widget key to a local development account", async () => {
+    const { key } = await owner.widgets.issueKey({
+      installationId: crypto.randomUUID(),
+      platform: "android",
+    });
+    const response = await mf.dispatchFetch(
+      "http://localhost/api/native/widget/content?slots=2",
+      { headers: { Authorization: `Bearer ${key}` } },
+    );
+    expect(response.status).toBe(200);
+    // Without a key the development fallback account does not apply here.
+    expect(
+      (
+        await mf.dispatchFetch(
+          "http://localhost/api/native/widget/content?slots=2",
+        )
+      ).status,
+    ).toBe(401);
+  });
+
   it("lists only tasks without a deadline for the undated period and keeps calendars dated", async () => {
     const now = new Date().toISOString();
     await db

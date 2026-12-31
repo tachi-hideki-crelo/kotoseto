@@ -58,9 +58,11 @@ export async function issueWidgetKey(
     // Reinstalling the app leaves unused keys behind; the oldest go first.
     sql(
       ctx,
-      `DELETE FROM widget_keys WHERE user_id=? AND id NOT IN (SELECT id FROM widget_keys WHERE user_id=? ORDER BY created_at DESC,id LIMIT ${KEYS_PER_USER})`,
+      `DELETE FROM widget_keys WHERE user_id=? AND id NOT IN (SELECT id FROM widget_keys WHERE user_id=? ORDER BY id=? DESC,created_at DESC,id LIMIT ${KEYS_PER_USER})`,
       ctx.user.id,
       ctx.user.id,
+      // Never the one just issued, whatever the clock says.
+      input.installationId,
     ),
   ]);
   if (!issued.meta.changes)
@@ -92,7 +94,7 @@ export async function revokeWidgetKey(env: Env, keyId: string) {
 // How long a widget waits between refreshes. Raising the setting lowers the
 // load at once, without a new app version.
 export function widgetRefreshMinutes(env: Env): number {
-  const minutes = Number(env.WIDGET_REFRESH_MINUTES ?? "60");
+  const minutes = Number(env.WIDGET_REFRESH_MINUTES?.trim() || "60");
   return Number.isFinite(minutes)
     ? Math.min(1440, Math.max(30, Math.round(minutes)))
     : 60;
