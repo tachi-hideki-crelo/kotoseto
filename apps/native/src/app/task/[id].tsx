@@ -406,9 +406,10 @@ function TaskEditor({
   // Which save is running, so only that button says it is saving.
   const [savingDraft, setSavingDraft] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  // Kept after a failure: the delete may have gone through with only its
-  // answer lost, and the task then disappears from under this screen.
+  // Kept after a failure whose outcome is unknown: the delete may have gone
+  // through with only its answer lost. A refused one (a conflict) clears it.
   const [deleteSent, setDeleteSent] = useState(false);
+  const goneAfterDelete = editing && !task && deleteSent;
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
@@ -467,7 +468,9 @@ function TaskEditor({
   // Leaving is held while a save runs too, even with nothing unsaved: the
   // save closes this screen when it finishes and must not close another.
   // The guard has to be off before the held action is repeated.
-  const holding = (unsavedNewTask || unsavedEdit || busy) && !leaving;
+  // Once a deleted task is gone, its edits are nothing to ask about.
+  const holding =
+    (unsavedNewTask || (unsavedEdit && !goneAfterDelete) || busy) && !leaving;
   const releaseHold = usePreventRemove(holding, ({ repeat }) => {
     // A save still running would finish after leaving "without saving".
     if (busy) {
@@ -764,6 +767,10 @@ function TaskEditor({
     }
   }
   const canDelete = workspace.editable && !busy && !uploading && !conflict;
+  // Read when the confirmation is answered: a save or an upload may have
+  // started, or the connection dropped, since it was opened.
+  const canDeleteNow = useRef(canDelete);
+  canDeleteNow.current = canDelete;
   function confirmRemove() {
     if (!task || !canDelete) return;
     Alert.alert(
@@ -780,7 +787,7 @@ function TaskEditor({
     );
   }
   async function remove() {
-    if (!task || !canDelete || deleteStarted.current) return;
+    if (!task || !canDeleteNow.current || deleteStarted.current) return;
     deleteStarted.current = true;
     setBusy(true);
     setDeleting(true);
@@ -798,19 +805,21 @@ function TaskEditor({
         operationId: pendingDelete.current.id,
       });
     } catch (cause) {
-      deleteStarted.current = false;
       if (
         cause &&
         typeof cause === "object" &&
         "code" in cause &&
         cause.code === "CONFLICT"
       ) {
+        setDeleteSent(false);
         setConflict(true);
         setError(
           "ほかの変更が先に保存されたため、削除していません。最新の内容を確認してください。",
         );
       } else setError(errorMessage(cause));
       await workspace.refresh(true);
+      // Only now: another confirmation still open must not run alongside.
+      deleteStarted.current = false;
       setDeleting(false);
       setBusy(false);
       return;
@@ -938,7 +947,7 @@ function TaskEditor({
   }
 
   // A sync can drop the task before the delete's own answer arrives.
-  if (editing && !task && deleteSent)
+  if (goneAfterDelete)
     return (
       <SafeAreaView style={styles.center}>
         {deleting ? (
@@ -949,7 +958,7 @@ function TaskEditor({
         ) : (
           <>
             <Text style={styles.note}>
-              このタスクはもうありません。削除が済んだとみられます。
+              タスクが見つかりません。削除が済んだか、開く権限がなくなった可能性があります。
             </Text>
             <Pressable
               accessibilityRole="button"
