@@ -99,6 +99,10 @@ internal class SnapshotGeneration {
 // whose title says why it is empty. Mirrors widgetPayload in the app.
 internal fun widgetDisplayKind(kind: String, locked: Boolean): String = if (locked && kind == "calendar") "mine" else kind
 
+// The app adds the project's name to a title ("自分のタスク · Web制作"); the server's answer has the bare title.
+internal fun widgetRefetchedTitle(title: String, previous: String?, sameConfig: Boolean): String =
+  if (sameConfig && previous != null && previous.startsWith("$title · ")) previous else title
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 

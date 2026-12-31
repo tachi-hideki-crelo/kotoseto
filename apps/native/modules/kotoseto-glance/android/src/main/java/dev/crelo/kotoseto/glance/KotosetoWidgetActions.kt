@@ -351,6 +351,12 @@ private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloa
       item.put("config", config).put("available", !item.optBoolean("accessRevoked"))
       item.put("configLabel", "").put("monthLabel", "${month.take(4)}年${month.takeLast(2).toInt()}月")
         .put("name", if (item.isNull("name")) "" else item.optString("name"))
+      val before = rawSlot(context, item.optInt("slot"))
+      item.put("title", widgetRefetchedTitle(item.optString("title"), before?.optString("title"),
+        before != null && slotFingerprint(before) == slotFingerprint(item)))
+      // As in the app: only lists hold tasks. A calendar's include completed ones,
+      // which would pass for unfinished and drop the check just shown.
+      if (item.optString("kind") in setOf("calendar", "notes")) item.put("tasks", JSONArray())
       // The read response has no display-only fields; rebuild the deadline labels the app normally adds.
       val freshTasks = item.optJSONArray("tasks") ?: JSONArray()
       for (j in 0 until freshTasks.length()) {

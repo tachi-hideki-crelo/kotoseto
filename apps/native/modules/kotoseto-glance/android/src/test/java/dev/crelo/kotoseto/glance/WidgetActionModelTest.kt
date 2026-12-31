@@ -122,6 +122,14 @@ class WidgetActionModelTest {
     assertEquals("calendar", widgetDisplayKind("calendar", false))
     assertEquals("notes", widgetDisplayKind("notes", true))
   }
+  @Test fun aRefetchKeepsTheProjectNameTheAppAddedToTheTitle() {
+    assertEquals("自分のタスク · Web制作", widgetRefetchedTitle("自分のタスク", "自分のタスク · Web制作", true))
+    // Another setting, a new title from the server, or nothing saved before.
+    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", "自分のタスク · Web制作", false))
+    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", "プラスで使えます", true))
+    assertEquals("プラスで使えます", widgetRefetchedTitle("プラスで使えます", "自分のタスク · Web制作", true))
+    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", null, true))
+  }
   @Test fun unknownThemesFallBackToTheDeviceTheme() {
     assertEquals("light", normalizeWidgetTheme("light"))
     assertEquals("dark", normalizeWidgetTheme("dark"))
