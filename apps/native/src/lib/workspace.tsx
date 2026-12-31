@@ -40,6 +40,7 @@ import {
   syncSocketUrl,
 } from "./sync-socket";
 import { markOpenedByNotification, notificationLaunch } from "./welcome-guide";
+import { syncWidgets } from "./widget-sync";
 import {
   clearUserWidgets,
   publishUserWidgets,
@@ -172,12 +173,11 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           setData(next);
           setReachable(true);
           setAuthInvalid(false);
-          try {
-            const widgets = await api.widgets.read(undefined, {
-              signal: controller.signal,
-            });
-            if (currentGeneration === generation.current)
-              await publishUserWidgets(
+          await syncWidgets({
+            read: () =>
+              api.widgets.read(undefined, { signal: controller.signal }),
+            publish: (widgets) =>
+              publishUserWidgets(
                 userId,
                 widgetDisplayData(
                   widgets,
@@ -185,15 +185,14 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
                   next.layout.theme,
                   next.layout.completedTaskVisibility,
                 ),
-              );
-          } catch {
+              ),
+            clear: clearUserWidgets,
             // 復帰時に打ち切っただけなら、表示中のウィジェットは消さない。
-            if (
+            isCurrent: () =>
               currentGeneration === generation.current &&
-              !controller.signal.aborted
-            )
-              await clearUserWidgets().catch(() => undefined);
-          }
+              !controller.signal.aborted,
+            unauthorized: isUnauthorized,
+          });
           setError(
             cacheError
               ? "オフライン用のタスクを端末に保存できませんでした"

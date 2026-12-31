@@ -94,9 +94,17 @@ private fun writeAtomic(file: AtomicFile, json: String) {
   try { stream.write(json.toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
   catch (error: Exception) { file.failWrite(stream); throw error }
 }
+private val completions = CompletionCount()
 internal fun saveWidgetSnapshot(context: Context, json: String) = writeAtomic(snapshotFile(context), json)
+// False for a read the server answered before the content that is saved now.
+internal fun acceptsWidgetSnapshot(context: Context, snapshot: JSONObject): Boolean {
+  val saved = readSnapshot(context)?.takeIf { it.optLong("expiresAt") > 0 }
+  return acceptsWidgetRead(saved?.optString("updatedAt"), snapshot.optString("updatedAt"))
+}
 
 private class WidgetHttpError(val status: Int) : Exception("Widget request failed")
+// The stored login ran out before the content did. The server refused nothing, so the content stays.
+private class WidgetSessionMissing : Exception("Widget session missing")
 
 // Cookies are sent only to the fixed service origin. Redirects and raw errors never escape.
 private fun widgetRequest(session: JSONObject, path: String, body: JSONObject? = null): JSONObject {
@@ -159,11 +167,15 @@ internal fun readCalendarContent(context: Context, content: WidgetContent, widge
   if (!month.matches(Regex("20\\d{2}-(0[1-9]|1[0-2])"))) return content
   return content.copy(month = month, monthLabel = "${month.take(4)}年${month.takeLast(2).toInt()}月",
     days = monthDays(month, cache.optJSONArray("days") ?: JSONArray()), ranges = parseWidgetRanges(cache.optJSONArray("ranges")),
-    loading = cache.optBoolean("loading"), notice = cache.optString("notice"))
+    loading = cache.optBoolean("loading"), notice = cache.optString("notice"),
+    // This month was read after the app's last sync, so that time does not describe it.
+    staleLabel = "")
 }
 
 private fun toast(context: Context, text: String) { Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() } }
 
+// UNTITLED_NOTE in the app.
+private const val untitledNote = "無題のメモ"
 private const val actionWorkTag = "kotoseto-widget-actions"
 private fun feedbackFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, "kotoseto-widget-feedback.json"))
 private fun feedbackRoot(context: Context): JSONObject = try {
@@ -181,6 +193,11 @@ private fun rawSlot(context: Context, slot: Int): JSONObject? {
   val slots = readSnapshot(context)?.optJSONArray("slots") ?: return null
   for (i in 0 until slots.length()) if (slots.getJSONObject(i).optInt("slot") == slot) return slots.getJSONObject(i)
   return null
+}
+internal fun slotMonth(slot: JSONObject): String {
+  val days = slot.optJSONArray("days") ?: JSONArray()
+  val first = (0 until days.length()).firstNotNullOfOrNull { index -> days.optJSONObject(index)?.takeIf { it.optBoolean("inMonth") } }
+  return widgetSnapshotMonth(first?.optString("date"), today())
 }
 private fun taskFeedback(context: Context, id: String): JSONObject? = feedbackRoot(context).optJSONObject("tasks")?.optJSONObject(id)
 private fun writeTaskFeedback(context: Context, id: String, value: JSONObject) {
@@ -217,7 +234,7 @@ internal fun reconcileWidgetActions(context: Context, snapshot: JSONObject) {
     val cache = try { JSONObject(value as? String ?: "") } catch (_: Exception) { null }
     val slot = cache?.optInt("slot")?.let { valid[it] }
     if (owner == null || cache == null || cache.optString("ownerId") != owner || slot == null || !slot.optBoolean("available", true) || cache.optString("config") != slotFingerprint(slot)) edit.remove(key)
-    else if (cache.optString("month") == today().take(7) && !cache.optBoolean("loading")) {
+    else if (cache.optString("month") == slotMonth(slot) && !cache.optBoolean("loading")) {
       cache.put("days", slot.optJSONArray("days") ?: JSONArray()).put("ranges", slot.optJSONArray("ranges") ?: JSONArray())
       edit.putString(key, cache.toString())
     }
@@ -238,15 +255,18 @@ internal fun reconcileWidgetActions(context: Context, snapshot: JSONObject) {
   writeAtomic(feedbackFile(context), root.toString())
 }
 
-private fun failureMessage(cause: Exception): String = when ((cause as? WidgetHttpError)?.status) {
+private fun failureMessage(cause: Exception): String = if (cause is WidgetSessionMissing) "アプリを開いて同期してください"
+else when ((cause as? WidgetHttpError)?.status) {
   401 -> "再ログインして同期してください"
   403, 404 -> "アクセス権を確認してください"
   409 -> "ほかの変更があります。アプリで確認してください"
   429 -> "少し待ってから再試行してください"
   else -> "通信できませんでした。再試行してください"
 }
-private suspend fun revokeOnAuthFailure(context: Context, cause: Exception) {
-  if ((cause as? WidgetHttpError)?.status in setOf(401, 403, 404)) {
+// Pass the login the request used: a late refusal of a previous one must not clear the current one.
+private suspend fun revokeOnAuthFailure(context: Context, cause: Exception, used: JSONObject?) {
+  if (clearsWidgets((cause as? WidgetHttpError)?.status) && used != null &&
+    refusesStoredLogin(used.getString("cookie"), readSession(context)?.getString("cookie"))) {
     saveWidgetSession(context, ""); saveWidgetSnapshot(context, "{\"expiresAt\":0,\"slots\":[]}"); removePreviews(context)
   }
   Log.w("KotosetoWidget", "widget_action_failed_${(cause as? WidgetHttpError)?.status ?: 0}")
@@ -291,9 +311,11 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
     val owner = inputData.getString("ownerId") ?: return Result.failure()
     val token = inputData.getString("requestId") ?: return Result.failure()
     fun current(): Boolean = canApplyWidgetResult(owner, currentWidgetOwner(context), token, calendarEntry(context, widgetId)?.optString("requestId"))
+    var session: JSONObject? = null
     try {
-      val session = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetHttpError(401)
-      val result = withContext(Dispatchers.IO) { widgetRequest(session, "/api/native/widgets/$slot/calendar?month=$month") }
+      val used = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetSessionMissing()
+      session = used
+      val result = withContext(Dispatchers.IO) { widgetRequest(used, "/api/native/widgets/$slot/calendar?month=$month") }
       require(result.getString("month") == month && result.getInt("slot") == slot)
       snapshotLock.withLock {
         if (!current()) return Result.success()
@@ -312,11 +334,82 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
           cache.put("loading", false).put("notice", failureMessage(error))
           calendarCache(context).edit().putString("widget-$widgetId", cache.toString()).commit()
         }
-        revokeOnAuthFailure(context, error)
+        revokeOnAuthFailure(context, error, session)
       }
+      refetchAfterRefusal(context, error, reloadMonths = false, ::current)
       toast(context, failureMessage(error)); updateWidgets(context); return Result.failure()
     }
   }
+}
+
+// Replaces the saved content with the server's current one. Returns false when the result
+// belongs to a previous login or operation. Call it without holding snapshotLock.
+// A failed month read passes reloadMonths = false, or it would queue itself again.
+private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloadMonths: Boolean = true, current: () -> Boolean): Boolean {
+  val started = completions.current()
+  val fresh = withContext(Dispatchers.IO) { widgetRpc(session, "widgets/read") }
+  snapshotLock.withLock {
+    if (!current()) return false
+    // An app sync or another completion was faster and is newer. Keep it.
+    if (!completions.unchangedSince(started) || !acceptsWidgetSnapshot(context, fresh)) return true
+    // Content that was cleared must not come back, not even unseen in the file.
+    val previous = readSnapshot(context)?.takeIf { it.optLong("expiresAt") > 0 } ?: return true
+    val freshSlots = fresh.getJSONArray("slots"); val month = today().take(7)
+    for (i in 0 until freshSlots.length()) {
+      val item = freshSlots.getJSONObject(i)
+      val config = JSONObject()
+      for (key in listOf("kind", "projectId", "assignee", "period", "priority", "sort")) config.put(key, item.opt(key))
+      item.put("config", config).put("available", !item.optBoolean("accessRevoked"))
+      item.put("configLabel", "").put("monthLabel", "${month.take(4)}年${month.takeLast(2).toInt()}月")
+        .put("name", if (item.isNull("name")) "" else item.optString("name"))
+      val before = rawSlot(context, item.optInt("slot"))
+      item.put("title", widgetRefetchedTitle(item.optString("title"), before?.optString("title"),
+        before != null && slotFingerprint(before) == slotFingerprint(item)))
+      // As in the app: only lists hold tasks. A calendar's include completed ones,
+      // which would pass for unfinished and drop the check just shown.
+      if (item.optString("kind") in setOf("calendar", "notes")) item.put("tasks", JSONArray())
+      val notes = item.optJSONArray("notes") ?: JSONArray()
+      for (j in 0 until notes.length()) notes.getJSONObject(j).let { if (it.optString("title").isBlank()) it.put("title", untitledNote) }
+      // The read response has no display-only fields; rebuild the deadline labels the app normally adds.
+      val freshTasks = item.optJSONArray("tasks") ?: JSONArray()
+      for (j in 0 until freshTasks.length()) {
+        val task = freshTasks.getJSONObject(j)
+        task.put("dueLabel", widgetDueLabel(if (task.isNull("dueDate")) null else task.optString("dueDate"),
+          if (task.isNull("dueAt")) null else task.optString("dueAt")))
+      }
+      item.put("kind", widgetDisplayKind(item.optString("kind"), item.optBoolean("locked")))
+      if (item.optString("kind") == "calendar") {
+        val days = JSONArray()
+        for (day in monthDays(month, item.optJSONArray("days") ?: JSONArray())) days.put(JSONObject()
+          .put("date", day.date).put("count", if (day.hasTasks) 1 else 0).put("inMonth", day.inMonth))
+        item.put("days", days)
+      }
+    }
+    // Keep the app's display settings; the read response does not carry them.
+    val now = System.currentTimeMillis()
+    val expiresAt = now + widgetLifetimeMs
+    fresh.put("staleAt", now + widgetStaleMs).put("expiresAt", expiresAt).put("updatedLabel", "")
+      .put("theme", normalizeWidgetTheme(previous.optString("theme"))).put("hideCompleted", previous.optBoolean("hideCompleted"))
+    saveWidgetSnapshot(context, fresh.toString()); reconcileWidgetActions(context, fresh)
+    publishPreviews(context, expiresAt)
+    if (!reloadMonths) return true
+    val entries = calendarCache(context).all.toMap()
+    for ((key, value) in entries) {
+      val cache = try { JSONObject(value as? String ?: "") } catch (_: Exception) { continue }
+      val widgetId = key.removePrefix("widget-").toIntOrNull() ?: continue
+      if (cache.optString("ownerId") == session.getString("userId")) queueCalendar(context, widgetId, cache.optInt("slot"), cache.optString("month"), session)
+    }
+  }
+  return true
+}
+
+// The task or project is gone or out of reach. Drop it by reading the current content again.
+private suspend fun refetchAfterRefusal(context: Context, cause: Exception, reloadMonths: Boolean, current: () -> Boolean) {
+  if ((cause as? WidgetHttpError)?.status !in setOf(403, 404)) return
+  val session = snapshotLock.withLock { readSession(context)?.takeIf { current() } } ?: return
+  try { refetchSnapshot(context, session, reloadMonths, current) }
+  catch (cancelled: CancellationException) { throw cancelled }
+  catch (failure: Exception) { snapshotLock.withLock { if (current()) revokeOnAuthFailure(context, failure, session) } }
 }
 
 class CompleteWidgetTaskAction : ActionCallback {
@@ -362,10 +455,12 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
     val operation = inputData.getString("operationId") ?: return Result.failure()
     fun current(): Boolean = canApplyWidgetResult(owner, currentWidgetOwner(context), operation, taskFeedback(context, taskId)?.optString("operationId"))
     var committed = false
+    var session: JSONObject? = null
     try {
-      val session = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetHttpError(401)
+      val used = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetSessionMissing()
+      session = used
       withContext(Dispatchers.IO) {
-        val result = widgetRpc(session, "tasks/get", JSONObject().put("id", taskId))
+        val result = widgetRpc(used, "tasks/get", JSONObject().put("id", taskId))
         val task = result.getJSONObject("task")
         if (task.getString("status") != "done") {
           val input = JSONObject()
@@ -373,7 +468,7 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           val ids = JSONArray(); val attachments = result.optJSONArray("attachments") ?: JSONArray()
           for (i in 0 until attachments.length()) ids.put(attachments.getJSONObject(i).getString("id"))
           input.put("id", taskId).put("status", "done").put("attachmentIds", ids).put("operationId", operation)
-          widgetRpc(session, "tasks/update", input)
+          widgetRpc(used, "tasks/update", input)
         }
       }
       committed = true
@@ -391,47 +486,12 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           item.put("tasks", remaining)
         }
         if (snapshot != null) saveWidgetSnapshot(context, snapshot.toString())
+        completions.completed()
         WorkManager.getInstance(context).enqueueUniqueWork("kotoseto-feedback-$taskId", ExistingWorkPolicy.REPLACE,
           OneTimeWorkRequestBuilder<KotosetoFeedbackCleanupWorker>().setInitialDelay(60, TimeUnit.SECONDS).addTag(actionWorkTag).build())
       }
       updateWidgets(context); toast(context, "タスクを完了しました")
-      val fresh = withContext(Dispatchers.IO) { widgetRpc(session, "widgets/read") }
-      snapshotLock.withLock {
-        if (!current()) return Result.success()
-        val freshSlots = fresh.getJSONArray("slots"); val month = today().take(7)
-        for (i in 0 until freshSlots.length()) {
-          val item = freshSlots.getJSONObject(i)
-          val config = JSONObject()
-          for (key in listOf("kind", "projectId", "assignee", "period", "priority", "sort")) config.put(key, item.opt(key))
-          item.put("config", config).put("available", !item.optBoolean("accessRevoked"))
-          item.put("configLabel", "").put("monthLabel", "${month.take(4)}年${month.takeLast(2).toInt()}月")
-            .put("name", if (item.isNull("name")) "" else item.optString("name"))
-          // The read response has no display-only fields; rebuild the deadline labels the app normally adds.
-          val freshTasks = item.optJSONArray("tasks") ?: JSONArray()
-          for (j in 0 until freshTasks.length()) {
-            val task = freshTasks.getJSONObject(j)
-            task.put("dueLabel", widgetDueLabel(if (task.isNull("dueDate")) null else task.optString("dueDate"),
-              if (task.isNull("dueAt")) null else task.optString("dueAt")))
-          }
-          if (item.optString("kind") == "calendar") {
-            val days = JSONArray()
-            for (day in monthDays(month, item.optJSONArray("days") ?: JSONArray())) days.put(JSONObject()
-              .put("date", day.date).put("count", if (day.hasTasks) 1 else 0).put("inMonth", day.inMonth))
-            item.put("days", days)
-          }
-        }
-        val previous = readSnapshot(context)
-        // Keep the app's display settings; the read response does not carry them.
-        fresh.put("expiresAt", minOf(previous?.optLong("expiresAt") ?: 0, session.getLong("expiresAt"))).put("updatedLabel", "")
-          .put("theme", normalizeWidgetTheme(previous?.optString("theme"))).put("hideCompleted", previous?.optBoolean("hideCompleted") ?: false)
-        saveWidgetSnapshot(context, fresh.toString()); reconcileWidgetActions(context, fresh)
-        val entries = calendarCache(context).all.toMap()
-        for ((key, value) in entries) {
-          val cache = try { JSONObject(value as? String ?: "") } catch (_: Exception) { continue }
-          val widgetId = key.removePrefix("widget-").toIntOrNull() ?: continue
-          if (cache.optString("ownerId") == owner) queueCalendar(context, widgetId, cache.optInt("slot"), cache.optString("month"), session)
-        }
-      }
+      if (!refetchSnapshot(context, used, current = ::current)) return Result.success()
       updateWidgets(context); return Result.success()
     } catch (error: CancellationException) { throw error }
     catch (error: Exception) {
@@ -441,8 +501,9 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           feedback.put("phase", "error").put("expiresAt", System.currentTimeMillis() + 300000)
           writeTaskFeedback(context, taskId, feedback)
         }
-        revokeOnAuthFailure(context, error)
+        revokeOnAuthFailure(context, error, session)
       }
+      if (!committed) refetchAfterRefusal(context, error, reloadMonths = true, ::current)
       toast(context, if (committed) "完了しました。アプリで再同期してください" else failureMessage(error))
       updateWidgets(context); return if (committed) Result.success() else Result.failure()
     }

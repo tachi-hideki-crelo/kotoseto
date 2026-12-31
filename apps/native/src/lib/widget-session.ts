@@ -1,8 +1,15 @@
 import * as SecureStore from "expo-secure-store";
-import type { WidgetRead } from "./widgets-data";
+import {
+  type WidgetRead,
+  widgetLifetimeMs,
+  widgetSessionMs,
+} from "./widgets-data";
 
 const ownerKey = "kotoseto.widget.owner";
-const lifetimeMs = 24 * 3600_000;
+// The Android widget can renew its content by itself while it holds the login,
+// so the content can outlive the app's last sync by that much. The widget hides
+// expired content on its own; this only says when to erase what is left.
+const markerLifetimeMs = widgetLifetimeMs + widgetSessionMs;
 
 interface OwnerMarker {
   userId: string;
@@ -53,7 +60,7 @@ export function createWidgetSession(
         await publishSnapshot(data, userId);
         await SecureStore.setItemAsync(
           ownerKey,
-          JSON.stringify({ userId, expiresAt: Date.now() + lifetimeMs }),
+          JSON.stringify({ userId, expiresAt: Date.now() + markerLifetimeMs }),
         );
       });
     },
