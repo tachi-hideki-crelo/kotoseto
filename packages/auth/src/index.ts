@@ -111,13 +111,6 @@ export function createAuth(
       autoSignIn: true,
       resetPasswordTokenExpiresIn: 15 * 60,
       revokeSessionsOnPasswordReset: true,
-      // Also the widget keys whose login had already expired: no session is
-      // left to end them with.
-      onPasswordReset: async ({ user }) => {
-        await env.DB.prepare("DELETE FROM widget_keys WHERE user_id=?")
-          .bind(user.id)
-          .run();
-      },
       sendResetPassword: async ({ user, url, token }) => {
         if (new URL(url).origin !== env.APP_ORIGIN)
           throw new APIError("BAD_REQUEST", {
@@ -265,18 +258,6 @@ export function createAuth(
             message: "確認コードを入力してログインしてください。",
           });
       }),
-      // Changing the password ends the widget keys as resetting it does, also
-      // those whose login had already expired.
-      after: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/change-password") return;
-        const changed = z
-          .object({ user: z.object({ id: z.string() }) })
-          .safeParse(ctx.context.returned);
-        if (!changed.success) return;
-        await env.DB.prepare("DELETE FROM widget_keys WHERE user_id=?")
-          .bind(changed.data.user.id)
-          .run();
-      }),
     },
     databaseHooks: {
       user: {
@@ -362,16 +343,6 @@ export function createAuth(
               }
             }
             return { data: { ...session, emailConfirmed: false } };
-          },
-        },
-        delete: {
-          // Runs once the session is gone, so no key can be issued for it any
-          // more. A login that merely expired keeps its widget keys.
-          after: async (session) => {
-            if (new Date(session.expiresAt).getTime() <= Date.now()) return;
-            await env.DB.prepare("DELETE FROM widget_keys WHERE session_id=?")
-              .bind(session.id)
-              .run();
           },
         },
       },

@@ -599,6 +599,8 @@ export const widgetSlots = sqliteTable(
 );
 // What a home screen widget shows its requests with (packages/api/src/widget-key.ts).
 // session_id is not a foreign key: a login that merely expires keeps its keys.
+// Triggers in migration 0032 delete the keys with a session that is ended early
+// and when the password changes; Drizzle does not know about them.
 export const widgetKeys = sqliteTable(
   "widget_keys",
   {

@@ -127,7 +127,9 @@ export async function widgetContextFor(
     throw new ORPCError("UNAUTHORIZED", { message: "ログインしてください" });
   }
   // By person, not by key: new keys must not add to what one person can read.
-  await rateLimit(request, env, found.user.id, "widget-user");
+  // Giving a key up is never held back by what was read with it.
+  if (request.method !== "DELETE")
+    await rateLimit(request, env, found.user.id, "widget-user");
   return {
     key: found,
     context: {

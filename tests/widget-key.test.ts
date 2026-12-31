@@ -395,6 +395,20 @@ it("does not complete a reopened task again when a request is repeated", async (
     await task(`${id}-other`, "wk-again", a);
     expect(await complete(`${id}-other`, operationId)).toBe(409);
     expect(await status(`${id}-other`)).toBe("todo");
+    // Nor for the app's own change of this task.
+    const reopening = crypto.randomUUID();
+    const { version } = (await db
+      .prepare("SELECT version FROM tasks WHERE id=?")
+      .bind(id)
+      .first<{ version: number }>()) ?? { version: 0 };
+    const reopened = await request(
+      "/rpc/tasks/setStatus",
+      { json: { id, version, status: "in_progress", operationId: reopening } },
+      { cookie: a.cookie },
+    );
+    expect(reopened.status, await reopened.clone().text()).toBe(200);
+    expect(await complete(id, reopening)).toBe(409);
+    expect(await status(id)).toBe("in_progress");
     // A new tap does complete it.
     expect(await complete(id, crypto.randomUUID())).toBe(200);
     expect(await status(id)).toBe("done");
@@ -492,6 +506,45 @@ it("gives up only the key that was sent, not one issued meanwhile", async () => 
   if (!found) throw new Error("The key must work first");
   const next = await issue(a, old.installationId);
   await revokeWidgetKey({ DB: db } as unknown as Env, found);
+  expect(await works(next.key)).toBe(200);
+});
+
+it("cannot end a login without ending its keys", async () => {
+  const a = await person();
+  const { key } = await issue(a);
+  // If the keys cannot be deleted, the login is not deleted either.
+  await run(
+    "CREATE TRIGGER test_block BEFORE DELETE ON widget_keys BEGIN SELECT RAISE(ABORT,'blocked'); END",
+  );
+  try {
+    await request("/auth/sign-out", {}, { cookie: a.cookie });
+    expect(
+      await db
+        .prepare("SELECT COUNT(*) AS n FROM session WHERE user_id=?")
+        .bind(a.id)
+        .first(),
+    ).toEqual({ n: 1 });
+  } finally {
+    await run("DROP TRIGGER test_block");
+  }
+  await run("DELETE FROM session WHERE user_id=?", a.id);
+  expect(await works(key)).toBe(401);
+});
+
+it("ends the keys of someone who sets a first password", async () => {
+  const a = await person();
+  await run("UPDATE account SET password=NULL WHERE user_id=?", a.id);
+  const { key } = await issue(a);
+  await run(
+    "INSERT INTO account(id,account_id,provider_id,user_id,password,updated_at) VALUES(?,?,'credential',?,'hash',1)",
+    crypto.randomUUID(),
+    a.id,
+    a.id,
+  );
+  expect(await works(key)).toBe(401);
+  // An unrelated account update, such as new provider tokens, ends nothing.
+  const next = await issue(a);
+  await run("UPDATE account SET access_token='x' WHERE user_id=?", a.id);
   expect(await works(next.key)).toBe(200);
 });
 
@@ -605,7 +658,17 @@ it("limits each person whatever key they use, and bad keys by address", async ()
   expect(statuses.slice(0, 60).every((status) => status === 200)).toBe(true);
   expect(statuses[60]).toBe(429);
   // A new key does not start a new count.
-  expect(await works((await issue(someone)).key)).toBe(429);
+  const spare = await issue(someone);
+  expect(await works(spare.key)).toBe(429);
+  // Giving a key up still works.
+  expect(
+    (
+      await request("/native/widget/key", undefined, {
+        key: spare.key,
+        method: "DELETE",
+      })
+    ).status,
+  ).toBe(200);
   expect(await works(b.key)).toBe(200);
   const ip = "203.0.113.9";
   const bad = `kwk_${"B".repeat(43)}`;

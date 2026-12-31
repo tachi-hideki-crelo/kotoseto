@@ -7,6 +7,7 @@ import {
   atomic,
   digest,
   projectGuard,
+  replayOperation,
   setTaskStatus,
   sql,
   taskForUser,
@@ -137,41 +138,30 @@ export async function completeWidgetTask(
   input: z.infer<typeof widgetCompletionSchema>,
 ) {
   // A repeated request, its first response lost, succeeds without effect: the
-  // task may have been reopened, deleted or closed to this person since. Both
-  // ways below record the operation.
-  const prior = await sql(
-    ctx,
-    "SELECT kind,result FROM operations WHERE id=? AND user_id=?",
-    input.operationId,
-    ctx.user.id,
-  ).first<{ kind: string; result: string }>();
-  if (prior) {
-    if (
-      !["task.status", "widget.complete"].includes(prior.kind) ||
-      (JSON.parse(prior.result) as { id?: string }).id !== input.taskId
-    )
-      throw new ORPCError("CONFLICT", {
-        message: "操作をやり直してください",
-      });
-    return { success: true };
-  }
+  // task may have been reopened, deleted or closed to this person since. The
+  // record has its own kind and no version, so nothing else passes for it.
+  const kind = "widget.complete";
+  if (await replayOperation(ctx, kind, input)) return { success: true };
   const task = await taskForUser(ctx, input.taskId);
-  if (task.status === "done") {
+  if (task.status === "done")
     await atomic(
       ctx,
-      "widget.complete",
+      kind,
       input,
       projectGuard(ctx, task.projectId),
       { id: task.id },
       [],
     );
-    return { success: true };
-  }
-  await setTaskStatus(ctx, {
-    id: task.id,
-    version: task.version,
-    status: "done",
-    operationId: input.operationId,
-  });
+  else
+    await setTaskStatus(
+      ctx,
+      {
+        id: task.id,
+        version: task.version,
+        status: "done",
+        operationId: input.operationId,
+      },
+      { kind, input },
+    );
   return { success: true };
 }
