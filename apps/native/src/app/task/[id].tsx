@@ -405,10 +405,15 @@ function TaskEditor({
   const [busy, setBusy] = useState(false);
   // Which save is running, so only that button says it is saving.
   const [savingDraft, setSavingDraft] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingSave = useRef<PendingOperation | null>(null);
   const pendingStatus = useRef<PendingOperation | null>(null);
+  const pendingDelete = useRef<PendingOperation | null>(null);
+  // Two confirmations opened by a quick double tap must not both delete, or
+  // the second would close the screen behind this one.
+  const deleteStarted = useRef(false);
   const form = useRef<ScrollViewInstance>(null);
   const safeEdges = useKeyboardSafeEdges();
   const formContent = useRevealFocusedInput(form);
@@ -463,7 +468,9 @@ function TaskEditor({
   const releaseHold = usePreventRemove(holding, ({ repeat }) => {
     // A save still running would finish after leaving "without saving".
     if (busy) {
-      Alert.alert("保存中です", "保存が終わるまでお待ちください。");
+      if (deleting)
+        Alert.alert("削除中です", "削除が終わるまでお待ちください。");
+      else Alert.alert("保存中です", "保存が終わるまでお待ちください。");
       return;
     }
     if (editing) {
@@ -752,6 +759,65 @@ function TaskEditor({
     } finally {
       setBusy(false);
     }
+  }
+  const canDelete = workspace.editable && !busy && !uploading && !conflict;
+  function confirmRemove() {
+    if (!task || !canDelete) return;
+    Alert.alert(
+      "タスクを削除",
+      `「${task.title}」を削除しますか？\nチーム全員の共有データから削除されます。この操作は取り消せません。`,
+      [
+        { text: "キャンセル", style: "cancel" },
+        {
+          text: "削除する",
+          style: "destructive",
+          onPress: () => void remove(),
+        },
+      ],
+    );
+  }
+  async function remove() {
+    if (!task || !canDelete || deleteStarted.current) return;
+    deleteStarted.current = true;
+    setBusy(true);
+    setDeleting(true);
+    setError(null);
+    try {
+      const input = { id: task.id, version: baseVersion };
+      pendingDelete.current = operationFor(
+        pendingDelete.current,
+        input,
+        Crypto.randomUUID,
+      );
+      await api.tasks.delete({
+        ...input,
+        operationId: pendingDelete.current.id,
+      });
+    } catch (cause) {
+      deleteStarted.current = false;
+      if (
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        cause.code === "CONFLICT"
+      ) {
+        setConflict(true);
+        setError(
+          "ほかの変更が先に保存されたため、削除していません。最新の内容を確認してください。",
+        );
+      } else setError(errorMessage(cause));
+      await workspace.refresh(true);
+      setDeleting(false);
+      setBusy(false);
+      return;
+    }
+    // Close before refreshing: the refreshed workspace no longer has the
+    // task, and this screen would look for it again and show an error.
+    setLeaving(true);
+    releaseHold();
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+    await workspace.refresh(true);
   }
   async function save() {
     if (
@@ -1325,6 +1391,21 @@ function TaskEditor({
         <Text style={styles.note}>
           タスクの添付は完了後7日間保存します。チャットから引き継いだファイルもタスク側で保持します。
         </Text>
+        {editing && task && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="このタスクを削除"
+            accessibilityState={{ disabled: !canDelete }}
+            testID="task-delete"
+            disabled={!canDelete}
+            onPress={confirmRemove}
+            style={[styles.deleteButton, !canDelete && styles.disabled]}
+          >
+            <Text style={styles.deleteText}>
+              {deleting ? "削除中…" : "タスクを削除"}
+            </Text>
+          </Pressable>
+        )}
         {error && <Text style={styles.error}>{error}</Text>}
       </ScrollView>
       {/* The save button stays at the bottom, in reach without scrolling. */}
@@ -1351,7 +1432,7 @@ function TaskEditor({
             ]}
           >
             <Text style={styles.saveText}>
-              {busy && !savingDraft ? "保存中…" : "保存する"}
+              {busy && !savingDraft && !deleting ? "保存中…" : "保存する"}
             </Text>
           </Pressable>
           {!editing && (
@@ -1479,6 +1560,15 @@ const createStyles = (colors: AppColors) =>
       borderRadius: 8,
       backgroundColor: colors.secondary,
     },
+    deleteButton: {
+      alignItems: "center",
+      marginTop: 28,
+      padding: 13,
+      borderWidth: 1,
+      borderColor: colors.destructive,
+      borderRadius: 14,
+    },
+    deleteText: { color: colors.destructive, fontSize: 14, fontWeight: "700" },
     footer: {
       paddingHorizontal: 20,
       paddingTop: 12,
