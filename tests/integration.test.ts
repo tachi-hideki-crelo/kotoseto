@@ -215,7 +215,9 @@ beforeAll(async () => {
     "\n--> statement-breakpoint\n" +
     (await readFile("packages/db/migrations/0027_task_drafts.sql", "utf8")) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0029_plans.sql", "utf8"))
+    (await readFile("packages/db/migrations/0029_plans.sql", "utf8")) +
+    "--> statement-breakpoint" +
+    (await readFile("packages/db/migrations/0032_widget_keys.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())

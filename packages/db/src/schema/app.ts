@@ -597,6 +597,28 @@ export const widgetSlots = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.slot] })],
 );
+// What a home screen widget shows its requests with (packages/api/src/widget-key.ts).
+// session_id is not a foreign key: a login that merely expires keeps its keys.
+export const widgetKeys = sqliteTable(
+  "widget_keys",
+  {
+    // The installation's random id: one key per installation.
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    // SHA-256 of the key. The key itself is never stored.
+    keyHash: text("key_hash").notNull().unique(),
+    platform: text({ enum: ["ios", "android"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [
+    index("widget_key_user_idx").on(t.userId),
+    index("widget_key_session_idx").on(t.sessionId),
+  ],
+);
 export const invitations = sqliteTable(
   "invitations",
   {

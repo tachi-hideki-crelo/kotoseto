@@ -4,6 +4,7 @@ import {
   profilePersonColumns,
   profilePersonJoins,
 } from "@taskroom/api/profile";
+import { findWidgetKey } from "@taskroom/api/widget-key";
 import { authSecretReady, createAuth } from "@taskroom/auth";
 import { createDb } from "@taskroom/db";
 import type { Person } from "@taskroom/shared";
@@ -112,6 +113,32 @@ export async function contextFor(
     waitUntil,
   };
 }
+// For /api/native/widget/* only. The key alone decides who is asking; a cookie
+// sent along is ignored.
+export async function widgetContextFor(
+  request: Request,
+  env: Env,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<{ context: Context; keyId: string }> {
+  const found = await findWidgetKey(env, request.headers.get("Authorization"));
+  if (!found) {
+    await rateLimit(request, env);
+    throw new ORPCError("UNAUTHORIZED", { message: "ログインしてください" });
+  }
+  await rateLimit(request, env, found.keyId, "widget-key");
+  return {
+    keyId: found.keyId,
+    context: {
+      env,
+      request,
+      db: createDb(env),
+      user: found.user,
+      sessionId: `widget:${found.keyId}`,
+      local: isLocal(request, env),
+      waitUntil,
+    },
+  };
+}
 export function validOrigin(request: Request, env: Env) {
   const origin = request.headers.get("Origin");
   if (!origin) return request.headers.get("Sec-Fetch-Site") !== "cross-site";
@@ -130,7 +157,7 @@ export async function rateLimit(
   request: Request,
   env: Env,
   subject = request.headers.get("CF-Connecting-IP") ?? "local",
-  bucket: "requests" | "sync-ip" | "sync-user" = "requests",
+  bucket: "requests" | "sync-ip" | "sync-user" | "widget-key" = "requests",
 ) {
   const now = Date.now(),
     window = Math.floor(now / 60000);
@@ -140,7 +167,7 @@ export async function rateLimit(
   const limit =
     bucket === "sync-ip"
       ? 3000
-      : bucket === "sync-user"
+      : bucket === "sync-user" || bucket === "widget-key"
         ? 60
         : isLocal(request, env)
           ? 3000

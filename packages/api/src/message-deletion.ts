@@ -26,12 +26,13 @@ export function messageDeletionValues(
 }
 
 // Suspend an account. Arguments per statement, in order:
-//   [suspendedAtMs, userId], [userId], [userId]
+//   [suspendedAtMs, userId], [userId], [userId], [userId]
 // Sessions go so a signed-in client is cut off at once; pending invitations the
 // person sent are revoked so nothing from them can still be accepted.
 export const SUSPEND_SQL: readonly string[] = [
   "UPDATE user SET suspended_at=? WHERE id=? AND deleted_at IS NULL AND suspended_at IS NULL",
   "DELETE FROM session WHERE user_id=?",
+  "DELETE FROM widget_keys WHERE user_id=?",
   "UPDATE invitations SET revoked=1 WHERE inviter_id=? AND accepted_by IS NULL AND revoked=0",
 ];
 
@@ -41,7 +42,8 @@ export const SUSPEND_SQL: readonly string[] = [
 // when the first statement lifted a suspension (changes(), as atomic() uses).
 // A session written after this batch is a sign-in to an account that is no
 // longer suspended, so it is left alone.
-// Revoked invitations stay revoked.
+// Revoked invitations stay revoked. Widget keys went with the suspension, and
+// a suspended account cannot get a new one.
 export const UNSUSPEND_SQL: readonly string[] = [
   "UPDATE user SET suspended_at=NULL WHERE id=? AND suspended_at IS NOT NULL",
   "DELETE FROM session WHERE user_id=? AND changes()>0",
