@@ -136,9 +136,9 @@ export async function completeWidgetTask(
   ctx: Context,
   input: z.infer<typeof widgetCompletionSchema>,
 ) {
-  const task = await taskForUser(ctx, input.taskId);
-  // A repeated request, its first response lost, changes nothing: the task may
-  // have been reopened since. Both ways below record the operation.
+  // A repeated request, its first response lost, succeeds without effect: the
+  // task may have been reopened, deleted or closed to this person since. Both
+  // ways below record the operation.
   const prior = await sql(
     ctx,
     "SELECT kind,result FROM operations WHERE id=? AND user_id=?",
@@ -148,13 +148,14 @@ export async function completeWidgetTask(
   if (prior) {
     if (
       !["task.status", "widget.complete"].includes(prior.kind) ||
-      (JSON.parse(prior.result) as { id?: string }).id !== task.id
+      (JSON.parse(prior.result) as { id?: string }).id !== input.taskId
     )
       throw new ORPCError("CONFLICT", {
         message: "操作をやり直してください",
       });
     return { success: true };
   }
+  const task = await taskForUser(ctx, input.taskId);
   if (task.status === "done") {
     await atomic(
       ctx,

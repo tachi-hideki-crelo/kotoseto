@@ -398,6 +398,10 @@ it("does not complete a reopened task again when a request is repeated", async (
     // A new tap does complete it.
     expect(await complete(id, crypto.randomUUID())).toBe(200);
     expect(await status(id)).toBe("done");
+    // Repeated after the task is gone: what was asked for did happen.
+    await run("DELETE FROM tasks WHERE id=?", id);
+    expect(await complete(id, operationId)).toBe(200);
+    expect(await complete(id, crypto.randomUUID())).toBe(404);
   }
 });
 
@@ -589,8 +593,9 @@ it("ends every key when the account is deleted", async () => {
   ).toEqual({ n: 0 });
 });
 
-it("limits each key by itself and counts bad keys by address", async () => {
-  const a = await issue(await person()),
+it("limits each person whatever key they use, and bad keys by address", async () => {
+  const someone = await person();
+  const a = await issue(someone),
     b = await issue(await person());
   // Another minute would start the count again.
   const left = 60_000 - (Date.now() % 60_000);
@@ -599,6 +604,8 @@ it("limits each key by itself and counts bad keys by address", async () => {
   for (let i = 0; i < 61; i++) statuses.push(await works(a.key));
   expect(statuses.slice(0, 60).every((status) => status === 200)).toBe(true);
   expect(statuses[60]).toBe(429);
+  // A new key does not start a new count.
+  expect(await works((await issue(someone)).key)).toBe(429);
   expect(await works(b.key)).toBe(200);
   const ip = "203.0.113.9";
   const bad = `kwk_${"B".repeat(43)}`;

@@ -126,7 +126,8 @@ export async function widgetContextFor(
     if (request.method === "GET") await rateLimit(request, env);
     throw new ORPCError("UNAUTHORIZED", { message: "ログインしてください" });
   }
-  await rateLimit(request, env, found.keyId, "widget-key");
+  // By person, not by key: new keys must not add to what one person can read.
+  await rateLimit(request, env, found.user.id, "widget-user");
   return {
     key: found,
     context: {
@@ -158,7 +159,7 @@ export async function rateLimit(
   request: Request,
   env: Env,
   subject = request.headers.get("CF-Connecting-IP") ?? "local",
-  bucket: "requests" | "sync-ip" | "sync-user" | "widget-key" = "requests",
+  bucket: "requests" | "sync-ip" | "sync-user" | "widget-user" = "requests",
 ) {
   const now = Date.now(),
     window = Math.floor(now / 60000);
@@ -168,7 +169,7 @@ export async function rateLimit(
   const limit =
     bucket === "sync-ip"
       ? 3000
-      : bucket === "sync-user" || bucket === "widget-key"
+      : bucket === "sync-user" || bucket === "widget-user"
         ? 60
         : isLocal(request, env)
           ? 3000
