@@ -67,6 +67,24 @@ internal fun widgetBarPieces(segments: List<WidgetBarSegment>, cellWidth: Float)
   }
 }
 
+// Content is still shown after a day, marked with the time of its sync, and leaves after a week.
+internal const val widgetStaleMs = 24 * 3600_000L
+internal const val widgetLifetimeMs = 7 * 24 * 3600_000L
+
+// Empty while the content is fresh. A snapshot from an older version has no staleAt (0).
+internal fun widgetStaleLabel(updatedAt: String?, staleAt: Long, now: Long): String {
+  if (staleAt <= 0 || now < staleAt) return ""
+  val time = widgetDueLabel(null, updatedAt)
+  return if (time.isEmpty()) "前回の内容" else "$time 時点"
+}
+
+// The month a saved calendar shows. It can be behind today's when the content is stale.
+internal fun widgetSnapshotMonth(monthDate: String?, today: String): String =
+  (if (monthDate.isNullOrEmpty()) today else monthDate).take(7)
+
+// Any other failure can be temporary or concern a single task, so the content stays.
+internal fun clearsWidgets(status: Int?): Boolean = status == 401
+
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now
 

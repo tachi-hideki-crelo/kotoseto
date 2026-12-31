@@ -1,8 +1,7 @@
 import * as SecureStore from "expo-secure-store";
-import type { WidgetRead } from "./widgets-data";
+import { type WidgetRead, widgetLifetimeMs } from "./widgets-data";
 
 const ownerKey = "kotoseto.widget.owner";
-const lifetimeMs = 24 * 3600_000;
 
 interface OwnerMarker {
   userId: string;
@@ -53,7 +52,7 @@ export function createWidgetSession(
         await publishSnapshot(data, userId);
         await SecureStore.setItemAsync(
           ownerKey,
-          JSON.stringify({ userId, expiresAt: Date.now() + lifetimeMs }),
+          JSON.stringify({ userId, expiresAt: Date.now() + widgetLifetimeMs }),
         );
       });
     },

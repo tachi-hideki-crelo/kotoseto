@@ -10,6 +10,11 @@ import {
 import type { api } from "./api";
 import { deadlineTimeInput } from "./deadline-input";
 
+// Content older than a day is still shown, marked with the time of its sync.
+export const widgetStaleMs = 24 * 3600_000;
+// After this the widget shows only the message to open the app.
+export const widgetLifetimeMs = 7 * 24 * 3600_000;
+
 export type WidgetTheme = "light" | "dark" | "system";
 export type WidgetRead = Awaited<ReturnType<typeof api.widgets.read>> & {
   theme?: WidgetTheme;
@@ -43,6 +48,9 @@ export interface WidgetPayload {
   // "Hide on completion" removes a task from the widget as soon as it is checked.
   hideCompleted: boolean;
   updatedLabel: string;
+  staleAt: number;
+  // Set only on the iOS timeline entries that show stale content.
+  staleLabel: string;
   expiresAt: number;
   slots: Array<{
     slot: number;
@@ -253,7 +261,9 @@ export function widgetPayload(data: WidgetRead): WidgetPayload {
       minute: "2-digit",
       hour12: false,
     }),
-    expiresAt: Date.now() + 24 * 3600_000,
+    staleAt: Date.now() + widgetStaleMs,
+    staleLabel: "",
+    expiresAt: Date.now() + widgetLifetimeMs,
     slots: data.slots.map((slot) => {
       // The placed widgets head a calendar with its month, never its title, so
       // a locked one is drawn as a list to show why it is empty.
@@ -318,7 +328,54 @@ export function emptyWidgetPayload(): WidgetPayload {
     theme: "system",
     hideCompleted: false,
     updatedLabel: "",
+    staleAt: 0,
+    staleLabel: "",
     expiresAt: 0,
     slots: [],
   };
+}
+
+// The iOS widget draws at most this many rows.
+const iosWidgetRows = 3;
+
+// iOS renders entries ahead of time, so everything that changes with the clock
+// is planned here: the highlighted day, the stale label and the end.
+export function widgetTimeline(
+  payload: WidgetPayload,
+  now: number,
+): Array<{ date: Date; props: WidgetPayload }> {
+  const times = [now, payload.staleAt];
+  // Tokyo has no daylight saving time, so its midnights are a day apart.
+  const today = new Date(`${tokyoDate(new Date(now))}T00:00:00+09:00`);
+  for (
+    let midnight = today.getTime() + 86400_000;
+    midnight < payload.expiresAt;
+    midnight += 86400_000
+  )
+    times.push(midnight);
+  const staleLabel = `${widgetDueLabel(null, payload.updatedAt)} 時点`;
+  return [
+    ...[...new Set(times)]
+      .sort((a, b) => a - b)
+      .map((time) => {
+        const date = tokyoDate(new Date(time));
+        return {
+          date: new Date(time),
+          props: {
+            ...payload,
+            staleLabel: time >= payload.staleAt ? staleLabel : "",
+            slots: payload.slots.map((slot) => ({
+              ...slot,
+              tasks: slot.tasks.slice(0, iosWidgetRows),
+              notes: slot.notes.slice(0, iosWidgetRows),
+              days: slot.days.map((day) => ({
+                ...day,
+                isToday: day.date === date,
+              })),
+            })),
+          },
+        };
+      }),
+    { date: new Date(payload.expiresAt), props: emptyWidgetPayload() },
+  ];
 }

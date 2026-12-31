@@ -339,3 +339,40 @@ it("gives every widget setting row a theme text color so it stays readable in da
   expect(source).not.toContain("<Text>");
   expect(source).toContain("optionText: { color: colors.foreground }");
 });
+
+it("adds the time of the last sync only to stale iOS content", () => {
+  const render = isolatedWidgetRender();
+  const text = (staleLabel: string, expiresAt = Date.now() + 86400000) =>
+    visibleText(
+      render(
+        {
+          expiresAt,
+          staleLabel,
+          slots: [
+            {
+              slot: 1,
+              title: "自分のタスク",
+              kind: "mine",
+              tasks: [{ id: "t1", title: "原稿を確認" }],
+              days: [],
+              notes: [],
+            },
+          ],
+        },
+        {
+          configuration: { slot: "slotOne" },
+          widgetFamily: "systemSmall",
+        },
+      ),
+    );
+  expect(text("")).toEqual(["自分のタスク", "原稿を確認"]);
+  expect(text("10/10 19:00 時点")).toEqual([
+    "自分のタスク",
+    "原稿を確認",
+    "10/10 19:00 時点",
+  ]);
+  expect(text("10/10 19:00 時点", 0)).toEqual([
+    "コトセト",
+    "アプリを開いて同期してください",
+  ]);
+});

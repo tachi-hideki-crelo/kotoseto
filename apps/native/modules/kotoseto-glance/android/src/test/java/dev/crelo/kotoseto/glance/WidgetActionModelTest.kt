@@ -87,6 +87,24 @@ class WidgetActionModelTest {
     assertFalse(canApplyWidgetResult("owner-a", null, "request-1", null))
     assertFalse(canApplyWidgetResult("", "", "", ""))
   }
+  @Test fun contentIsMarkedWithItsSyncTimeOnceItIsADayOld() {
+    val updatedAt = "2026-12-30T09:30:00.000Z"
+    assertEquals("", widgetStaleLabel(updatedAt, 200, 199))
+    assertEquals("12/30 18:30 時点", widgetStaleLabel(updatedAt, 200, 200))
+    assertEquals("12/30 18:30 時点", widgetStaleLabel(updatedAt, 200, 201))
+    // A snapshot saved by an older version has no stale time.
+    assertEquals("", widgetStaleLabel(updatedAt, 0, 201))
+    assertEquals("前回の内容", widgetStaleLabel(null, 200, 201))
+  }
+  @Test fun aStaleCalendarKeepsTheMonthItWasSavedFor() {
+    assertEquals("2026-12", widgetSnapshotMonth("2026-12-01", "2027-01-02"))
+    assertEquals("2027-01", widgetSnapshotMonth(null, "2027-01-02"))
+    assertEquals("2027-01", widgetSnapshotMonth("", "2027-01-02"))
+  }
+  @Test fun onlyARefusedLoginClearsTheWidgets() {
+    assertTrue(clearsWidgets(401))
+    for (status in listOf(null, 403, 404, 409, 429, 500)) assertFalse(clearsWidgets(status))
+  }
   @Test fun unknownThemesFallBackToTheDeviceTheme() {
     assertEquals("light", normalizeWidgetTheme("light"))
     assertEquals("dark", normalizeWidgetTheme("dark"))
