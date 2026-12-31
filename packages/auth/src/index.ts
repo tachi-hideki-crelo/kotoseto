@@ -235,6 +235,23 @@ export function createAuth(
               ctx.headers?.get("cf-connecting-ip"),
             );
         }
+        // The library's own sign-out reports success, and drops the cookie,
+        // even when the session could not be deleted. Delete it here first, so
+        // a failure is reported and the same sign-out can be retried.
+        if (ctx.path === "/sign-out") {
+          const token = await ctx.getSignedCookie(
+            ctx.context.authCookies.sessionToken.name,
+            ctx.context.secret,
+          );
+          try {
+            if (token) await ctx.context.internalAdapter.deleteSession(token);
+          } catch (error) {
+            ctx.context.logger.error("Failed to delete session", error);
+            throw new APIError("INTERNAL_SERVER_ERROR", {
+              message: "ログアウトできませんでした。もう一度お試しください。",
+            });
+          }
+        }
         const publicPaths = [
           "/get-session",
           "/sign-out",

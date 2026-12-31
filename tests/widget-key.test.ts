@@ -517,7 +517,10 @@ it("cannot end a login without ending its keys", async () => {
     "CREATE TRIGGER test_block BEFORE DELETE ON widget_keys BEGIN SELECT RAISE(ABORT,'blocked'); END",
   );
   try {
-    await request("/auth/sign-out", {}, { cookie: a.cookie });
+    const refused = await request("/auth/sign-out", {}, { cookie: a.cookie });
+    // Says so, and leaves the cookie, so the same sign-out can be retried.
+    expect(refused.status).toBe(500);
+    expect(refused.headers.getSetCookie()).toEqual([]);
     expect(
       await db
         .prepare("SELECT COUNT(*) AS n FROM session WHERE user_id=?")
@@ -527,8 +530,32 @@ it("cannot end a login without ending its keys", async () => {
   } finally {
     await run("DROP TRIGGER test_block");
   }
-  await run("DELETE FROM session WHERE user_id=?", a.id);
+  const retried = await request("/auth/sign-out", {}, { cookie: a.cookie });
+  expect(retried.status).toBe(200);
+  expect(cookies(retried)).toContain("session_token=;");
   expect(await works(key)).toBe(401);
+  // Signing out again, or without a login, is still fine.
+  expect(
+    (await request("/auth/sign-out", {}, { cookie: a.cookie })).status,
+  ).toBe(200);
+  expect((await request("/auth/sign-out", {})).status).toBe(200);
+});
+
+it("does not let another site sign someone out", async () => {
+  const a = await person();
+  const { key } = await issue(a);
+  const response = await mf.dispatchFetch(`${origin}/api/auth/sign-out`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "198.51.100.77",
+      Origin: "https://evil.example.test",
+      Cookie: a.cookie,
+    },
+    body: "{}",
+  });
+  expect(response.status).toBe(403);
+  expect(await works(key)).toBe(200);
 });
 
 it("ends the keys of someone who sets a first password", async () => {
