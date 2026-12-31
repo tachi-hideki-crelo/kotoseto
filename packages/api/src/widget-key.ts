@@ -3,7 +3,14 @@ import { idSchema, type Person } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context, Env } from "./context";
 import { profilePersonColumns, profilePersonJoins } from "./profile";
-import { digest, setTaskStatus, sql, taskForUser } from "./services";
+import {
+  atomic,
+  digest,
+  projectGuard,
+  setTaskStatus,
+  sql,
+  taskForUser,
+} from "./services";
 
 // A widget key lets one installation's home screen widget read its own slots
 // and complete tasks without the app's login. It is accepted only by
@@ -70,25 +77,38 @@ export async function issueWidgetKey(
   return { key, expiresAt };
 }
 
+export interface FoundWidgetKey {
+  keyId: string;
+  keyHash: string;
+  user: Person;
+}
+
 // Every reason a key does not work gives the same null.
 export async function findWidgetKey(
   env: Env,
   authorization: string | null,
-): Promise<{ keyId: string; user: Person } | null> {
+): Promise<FoundWidgetKey | null> {
   const key = authorization?.match(keyPattern)?.[1];
   if (!key) return null;
+  const keyHash = await digest(key);
   const row = await env.DB.prepare(
     `SELECT k.id AS keyId,${profilePersonColumns} FROM widget_keys k JOIN user u ON u.id=k.user_id ${profilePersonJoins} WHERE k.key_hash=? AND k.expires_at>? AND u.email_verified=1 AND u.deleted_at IS NULL AND u.suspended_at IS NULL`,
   )
-    .bind(await digest(key), Date.now())
+    .bind(keyHash, Date.now())
     .first<Person & { keyId: string }>();
   if (!row) return null;
   const { keyId, ...user } = row;
-  return { keyId, user };
+  return { keyId, keyHash, user };
 }
 
-export async function revokeWidgetKey(env: Env, keyId: string) {
-  await env.DB.prepare("DELETE FROM widget_keys WHERE id=?").bind(keyId).run();
+// Only this very key: the installation may have been given a new one meanwhile.
+export async function revokeWidgetKey(
+  env: Env,
+  key: Pick<FoundWidgetKey, "keyId" | "keyHash">,
+) {
+  await env.DB.prepare("DELETE FROM widget_keys WHERE id=? AND key_hash=?")
+    .bind(key.keyId, key.keyHash)
+    .run();
 }
 
 // How long a widget waits between refreshes. Raising the setting lowers the
@@ -117,8 +137,35 @@ export async function completeWidgetTask(
   input: z.infer<typeof widgetCompletionSchema>,
 ) {
   const task = await taskForUser(ctx, input.taskId);
-  // Also the answer to a repeated request whose first response was lost.
-  if (task.status === "done") return { success: true };
+  // A repeated request, its first response lost, changes nothing: the task may
+  // have been reopened since. Both ways below record the operation.
+  const prior = await sql(
+    ctx,
+    "SELECT kind,result FROM operations WHERE id=? AND user_id=?",
+    input.operationId,
+    ctx.user.id,
+  ).first<{ kind: string; result: string }>();
+  if (prior) {
+    if (
+      !["task.status", "widget.complete"].includes(prior.kind) ||
+      (JSON.parse(prior.result) as { id?: string }).id !== task.id
+    )
+      throw new ORPCError("CONFLICT", {
+        message: "操作をやり直してください",
+      });
+    return { success: true };
+  }
+  if (task.status === "done") {
+    await atomic(
+      ctx,
+      "widget.complete",
+      input,
+      projectGuard(ctx, task.projectId),
+      { id: task.id },
+      [],
+    );
+    return { success: true };
+  }
   await setTaskStatus(ctx, {
     id: task.id,
     version: task.version,

@@ -4,7 +4,11 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { cleanupMobile } from "../apps/server/src/jobs";
 import type { Env } from "../packages/api/src/context";
 import { SUSPEND_SQL } from "../packages/api/src/message-deletion";
-import { widgetRefreshMinutes } from "../packages/api/src/widget-key";
+import {
+  findWidgetKey,
+  revokeWidgetKey,
+  widgetRefreshMinutes,
+} from "../packages/api/src/widget-key";
 
 const origin = "https://taskroom.example.test";
 const password = "test-only-password-42";
@@ -357,6 +361,46 @@ it("completes a task once, changing nothing else", async () => {
   expect(await large.json()).toHaveProperty("message");
 });
 
+it("does not complete a reopened task again when a request is repeated", async () => {
+  const a = await person();
+  await project("wk-again", a);
+  const { key } = await issue(a);
+  const status = async (id: string) =>
+    (
+      await db
+        .prepare("SELECT status FROM tasks WHERE id=?")
+        .bind(id)
+        .first<{ status: string }>()
+    )?.status;
+  const complete = async (taskId: string, operationId: string) =>
+    (await request("/native/widget/complete", { taskId, operationId }, { key }))
+      .status;
+  // Once for a task the request completed, once for one that already was.
+  for (const [id, before] of [
+    ["wk-again-open", "todo"],
+    ["wk-again-done", "done"],
+  ]) {
+    await task(id, "wk-again", a);
+    await run("UPDATE tasks SET status=? WHERE id=?", before, id);
+    const operationId = crypto.randomUUID();
+    expect(await complete(id, operationId)).toBe(200);
+    expect(await status(id)).toBe("done");
+    await run(
+      "UPDATE tasks SET status='todo',version=version+1 WHERE id=?",
+      id,
+    );
+    expect(await complete(id, operationId)).toBe(200);
+    expect(await status(id)).toBe("todo");
+    // The same operation never stands for another task.
+    await task(`${id}-other`, "wk-again", a);
+    expect(await complete(`${id}-other`, operationId)).toBe(409);
+    expect(await status(`${id}-other`)).toBe("todo");
+    // A new tap does complete it.
+    expect(await complete(id, crypto.randomUUID())).toBe(200);
+    expect(await status(id)).toBe("done");
+  }
+});
+
 it("refuses bad slot lists and months", async () => {
   const { key } = await issue(await person());
   for (const slots of ["", "0", "5", "1,", "1;2", "1,2,3,4,1"])
@@ -395,6 +439,13 @@ it("keeps the ten newest keys of a person", async () => {
   expect(await works(keys[0].key)).toBe(401);
   expect(await works(keys[1].key)).toBe(200);
   expect(await works(keys[10].key)).toBe(200);
+  // The newest stays even when the others look as new or newer.
+  await run(
+    "UPDATE widget_keys SET created_at=? WHERE user_id=?",
+    Date.now() + DAY,
+    a.id,
+  );
+  expect(await works((await issue(a)).key)).toBe(200);
 });
 
 it("ends the login's keys on sign out and leaves the other logins' alone", async () => {
@@ -425,6 +476,19 @@ it("lets the app give up its key without a login", async () => {
     ).status,
   ).toBe(200);
   expect(await works(key)).toBe(401);
+});
+
+it("gives up only the key that was sent, not one issued meanwhile", async () => {
+  const a = await person();
+  const old = await issue(a);
+  const found = await findWidgetKey(
+    { DB: db } as unknown as Env,
+    `Bearer ${old.key}`,
+  );
+  if (!found) throw new Error("The key must work first");
+  const next = await issue(a, old.installationId);
+  await revokeWidgetKey({ DB: db } as unknown as Env, found);
+  expect(await works(next.key)).toBe(200);
 });
 
 // The login is long gone, so nothing but the user's id connects the key.

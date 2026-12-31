@@ -4,7 +4,7 @@ import {
   profilePersonColumns,
   profilePersonJoins,
 } from "@taskroom/api/profile";
-import { findWidgetKey } from "@taskroom/api/widget-key";
+import { type FoundWidgetKey, findWidgetKey } from "@taskroom/api/widget-key";
 import { authSecretReady, createAuth } from "@taskroom/auth";
 import { createDb } from "@taskroom/db";
 import type { Person } from "@taskroom/shared";
@@ -119,7 +119,7 @@ export async function widgetContextFor(
   request: Request,
   env: Env,
   waitUntil: (p: Promise<unknown>) => void,
-): Promise<{ context: Context; keyId: string }> {
+): Promise<{ context: Context; key: FoundWidgetKey }> {
   const found = await findWidgetKey(env, request.headers.get("Authorization"));
   if (!found) {
     // Anything but a GET was already counted by address on its way in.
@@ -128,7 +128,7 @@ export async function widgetContextFor(
   }
   await rateLimit(request, env, found.keyId, "widget-key");
   return {
-    keyId: found.keyId,
+    key: found,
     context: {
       env,
       request,

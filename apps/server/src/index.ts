@@ -248,8 +248,8 @@ app.post(
 );
 // The app gives the key up on sign out, also when its login has expired.
 app.delete("/api/native/widget/key", async (c) => {
-  const { keyId } = await widgetContext(c);
-  await revokeWidgetKey(c.env, keyId);
+  const { key } = await widgetContext(c);
+  await revokeWidgetKey(c.env, key);
   return c.json({ success: true });
 });
 app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
