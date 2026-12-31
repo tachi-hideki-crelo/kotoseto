@@ -59,7 +59,7 @@ it("clears expired widgets and confirmed signed-out sessions", async () => {
   expect(cleared).toBe(1);
 });
 
-it("keeps the widget when the app is opened within seven days and clears it after", async () => {
+it("keeps content the Android widget renewed on its last day of login, then clears it", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));
   let cleared = 0;
@@ -71,10 +71,11 @@ it("keeps the widget when the app is opened within seven days and clears it afte
   );
   await session.publish("user-a", {} as WidgetRead);
   cleared = 0;
-  vi.setSystemTime(new Date("2026-10-17T09:59:59Z"));
+  // Renewed 23 hours after the sync, so it is valid until 10-18 09:00.
+  vi.setSystemTime(new Date("2026-10-18T08:59:59Z"));
   await session.reconcile("user-a", false);
   expect(cleared).toBe(0);
-  vi.setSystemTime(new Date("2026-10-17T10:00:00Z"));
+  vi.setSystemTime(new Date("2026-10-18T10:00:00Z"));
   await session.reconcile("user-a", false);
   expect(cleared).toBe(1);
 });

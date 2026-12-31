@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicLong
 
 internal fun shiftedWidgetMonth(month: String, delta: Int): String {
   require(month.matches(Regex("20\\d{2}-(0[1-9]|1[0-2])")))
@@ -84,6 +85,15 @@ internal fun widgetSnapshotMonth(monthDate: String?, today: String): String =
 
 // Any other failure can be temporary or concern a single task, so the content stays.
 internal fun clearsWidgets(status: Int?): Boolean = status == 401
+
+// Counts saves of the widget content, so a response that was requested before a newer save is dropped.
+// In memory only: a read never outlives the process that started it.
+internal class SnapshotGeneration {
+  private val saves = AtomicLong()
+  fun current(): Long = saves.get()
+  fun saved() { saves.incrementAndGet() }
+  fun isLatest(started: Long): Boolean = saves.get() == started
+}
 
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now

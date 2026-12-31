@@ -447,7 +447,7 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       if (content.tasks.isEmpty()) Text("表示するタスクはありません", style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     }
     // Opening the app syncs. The small size has room for the time only.
-    if (content.staleLabel.isNotEmpty()) Text(if (compact) content.staleLabel else "${content.staleLabel}・タップで更新",
+    if (content.staleLabel.isNotEmpty() && !(content.calendar && content.days.isEmpty())) Text(if (compact) content.staleLabel else "${content.staleLabel}・タップで更新",
       modifier = GlanceModifier.fillMaxWidth().clickable(actionStartActivity(intent)),
       style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
     if (content.notice.isNotEmpty()) Text(content.notice, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 2)

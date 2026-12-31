@@ -94,7 +94,8 @@ private fun writeAtomic(file: AtomicFile, json: String) {
   try { stream.write(json.toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
   catch (error: Exception) { file.failWrite(stream); throw error }
 }
-internal fun saveWidgetSnapshot(context: Context, json: String) = writeAtomic(snapshotFile(context), json)
+private val snapshotGeneration = SnapshotGeneration()
+internal fun saveWidgetSnapshot(context: Context, json: String) { writeAtomic(snapshotFile(context), json); snapshotGeneration.saved() }
 
 private class WidgetHttpError(val status: Int) : Exception("Widget request failed")
 // The stored login ran out before the content did. The server refused nothing, so the content stays.
@@ -334,9 +335,12 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
 // belongs to a previous login or operation. Call it without holding snapshotLock.
 // A failed month read passes reloadMonths = false, or it would queue itself again.
 private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloadMonths: Boolean = true, current: () -> Boolean): Boolean {
+  val started = snapshotLock.withLock { snapshotGeneration.current() }
   val fresh = withContext(Dispatchers.IO) { widgetRpc(session, "widgets/read") }
   snapshotLock.withLock {
     if (!current()) return false
+    // An app sync or another completion saved newer content meanwhile. Keep it.
+    if (!snapshotGeneration.isLatest(started)) return true
     val freshSlots = fresh.getJSONArray("slots"); val month = today().take(7)
     for (i in 0 until freshSlots.length()) {
       val item = freshSlots.getJSONObject(i)
@@ -383,7 +387,7 @@ private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloa
 private suspend fun refetchAfterRefusal(context: Context, cause: Exception, reloadMonths: Boolean, current: () -> Boolean) {
   if ((cause as? WidgetHttpError)?.status !in setOf(403, 404)) return
   try {
-    snapshotLock.withLock { readSession(context) }?.let { refetchSnapshot(context, it, reloadMonths, current) }
+    snapshotLock.withLock { readSession(context)?.takeIf { current() } }?.let { refetchSnapshot(context, it, reloadMonths, current) }
   } catch (cancelled: CancellationException) { throw cancelled }
   catch (failure: Exception) { snapshotLock.withLock { if (current()) revokeOnAuthFailure(context, failure) } }
 }

@@ -105,6 +105,18 @@ class WidgetActionModelTest {
     assertTrue(clearsWidgets(401))
     for (status in listOf(null, 403, 404, 409, 429, 500)) assertFalse(clearsWidgets(status))
   }
+  @Test fun aSlowReadNeverReplacesContentSavedAfterItStarted() {
+    val generation = SnapshotGeneration()
+    val slow = generation.current()
+    generation.saved() // The app synced while the read was on its way.
+    assertFalse(generation.isLatest(slow))
+    // Of two reads started together, only the first to arrive is saved.
+    val first = generation.current(); val second = generation.current()
+    assertTrue(generation.isLatest(second))
+    generation.saved()
+    assertFalse(generation.isLatest(first))
+    assertTrue(generation.isLatest(generation.current()))
+  }
   @Test fun unknownThemesFallBackToTheDeviceTheme() {
     assertEquals("light", normalizeWidgetTheme("light"))
     assertEquals("dark", normalizeWidgetTheme("dark"))
