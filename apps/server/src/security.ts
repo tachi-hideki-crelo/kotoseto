@@ -122,7 +122,8 @@ export async function widgetContextFor(
 ): Promise<{ context: Context; keyId: string }> {
   const found = await findWidgetKey(env, request.headers.get("Authorization"));
   if (!found) {
-    await rateLimit(request, env);
+    // Anything but a GET was already counted by address on its way in.
+    if (request.method === "GET") await rateLimit(request, env);
     throw new ORPCError("UNAUTHORIZED", { message: "ログインしてください" });
   }
   await rateLimit(request, env, found.keyId, "widget-key");

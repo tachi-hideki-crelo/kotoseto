@@ -314,6 +314,11 @@ it("completes a task once, changing nothing else", async () => {
   await run(
     "INSERT INTO attachment_links(attachment_id,target_type,target_id) VALUES('wk-file','task','wk-done-task')",
   );
+  // Saved by an older path: a start after the deadline would fail a full
+  // check of the task, which completing it must not do.
+  await run(
+    "UPDATE tasks SET start_date='2026-12-31',due_date='2026-12-01' WHERE id='wk-done-task'",
+  );
   const { key } = await issue(a);
   const row = () =>
     db
@@ -343,6 +348,13 @@ it("completes a task once, changing nothing else", async () => {
     expect(
       (await request("/native/widget/complete", bad, { key })).status,
     ).toBe(400);
+  const large = await request(
+    "/native/widget/complete",
+    { ...body, note: "x".repeat(2000) },
+    { key },
+  );
+  expect(large.status).toBe(413);
+  expect(await large.json()).toHaveProperty("message");
 });
 
 it("refuses bad slot lists and months", async () => {
@@ -506,16 +518,19 @@ it("limits each key by itself and counts bad keys by address", async () => {
   expect(statuses[60]).toBe(429);
   expect(await works(b.key)).toBe(200);
   const ip = "203.0.113.9";
-  await request("/native/widget/content?slots=1", undefined, {
-    key: `kwk_${"B".repeat(43)}`,
+  const bad = `kwk_${"B".repeat(43)}`;
+  await request("/native/widget/content?slots=1", undefined, { key: bad, ip });
+  await request("/native/widget/key", undefined, {
+    key: bad,
     ip,
+    method: "DELETE",
   });
   expect(
     await db
       .prepare("SELECT count FROM request_limits WHERE key LIKE ?")
       .bind(`${ip}:%`)
       .first(),
-  ).toEqual({ count: 1 });
+  ).toEqual({ count: 2 });
 }, 90_000);
 
 it("removes expired keys with the daily cleanup only", async () => {

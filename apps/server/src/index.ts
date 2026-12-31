@@ -235,7 +235,11 @@ app.get("/api/native/widget/calendar", async (c) => {
 });
 app.post(
   "/api/native/widget/complete",
-  bodyLimit({ maxSize: 1024 }),
+  bodyLimit({
+    maxSize: 1024,
+    onError: (c) =>
+      c.json({ message: "送信データのサイズが上限を超えています" }, 413),
+  }),
   async (c) => {
     const { context } = await widgetContext(c);
     const input = widgetCompletionSchema.parse(await c.req.json());

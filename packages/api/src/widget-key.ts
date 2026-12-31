@@ -3,15 +3,7 @@ import { idSchema, type Person } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context, Env } from "./context";
 import { profilePersonColumns, profilePersonJoins } from "./profile";
-import {
-  activeAttachmentLinkSql,
-  attachmentCutoff,
-  digest,
-  rows,
-  sql,
-  taskForUser,
-  updateTask,
-} from "./services";
+import { digest, setTaskStatus, sql, taskForUser } from "./services";
 
 // A widget key lets one installation's home screen widget read its own slots
 // and complete tasks without the app's login. It is accepted only by
@@ -84,7 +76,7 @@ export async function findWidgetKey(
   const key = authorization?.match(keyPattern)?.[1];
   if (!key) return null;
   const row = await env.DB.prepare(
-    `SELECT k.id AS keyId,${profilePersonColumns} FROM widget_keys k JOIN user u ON u.id=k.user_id ${profilePersonJoins} WHERE k.key_hash=? AND k.expires_at>? AND u.deleted_at IS NULL AND u.suspended_at IS NULL`,
+    `SELECT k.id AS keyId,${profilePersonColumns} FROM widget_keys k JOIN user u ON u.id=k.user_id ${profilePersonJoins} WHERE k.key_hash=? AND k.expires_at>? AND u.email_verified=1 AND u.deleted_at IS NULL AND u.suspended_at IS NULL`,
   )
     .bind(await digest(key), Date.now())
     .first<Person & { keyId: string }>();
@@ -117,7 +109,7 @@ export const widgetCompletionSchema = z
   })
   .strict();
 
-// Changes the status only; everything else stays as it is on the server.
+// The same change as the app's check: the status only, at the current version.
 export async function completeWidgetTask(
   ctx: Context,
   input: z.infer<typeof widgetCompletionSchema>,
@@ -125,27 +117,11 @@ export async function completeWidgetTask(
   const task = await taskForUser(ctx, input.taskId);
   // Also the answer to a repeated request whose first response was lost.
   if (task.status === "done") return { success: true };
-  const attachments = await rows<{ id: string }>(
-    ctx,
-    // The files the app would send back: the ones still available on the task.
-    `SELECT a.id FROM attachments a JOIN attachment_links l ON l.attachment_id=a.id WHERE a.project_id=? AND l.target_type='task' AND l.target_id=? AND a.ready=1 AND ${activeAttachmentLinkSql}`,
-    task.projectId,
-    task.id,
-    attachmentCutoff(),
-    attachmentCutoff(),
-  );
-  await updateTask(ctx, {
+  await setTaskStatus(ctx, {
     id: task.id,
     version: task.version,
-    operationId: input.operationId,
-    title: task.title,
-    description: task.description,
     status: "done",
-    priority: task.priority,
-    assigneeId: task.assigneeId,
-    dueDate: task.dueDate,
-    dueAt: task.dueAt,
-    attachmentIds: attachments.map((item) => item.id),
+    operationId: input.operationId,
   });
   return { success: true };
 }
