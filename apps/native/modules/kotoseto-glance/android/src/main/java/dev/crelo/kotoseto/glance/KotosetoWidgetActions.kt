@@ -161,7 +161,9 @@ internal fun readCalendarContent(context: Context, content: WidgetContent, widge
   if (!month.matches(Regex("20\\d{2}-(0[1-9]|1[0-2])"))) return content
   return content.copy(month = month, monthLabel = "${month.take(4)}年${month.takeLast(2).toInt()}月",
     days = monthDays(month, cache.optJSONArray("days") ?: JSONArray()), ranges = parseWidgetRanges(cache.optJSONArray("ranges")),
-    loading = cache.optBoolean("loading"), notice = cache.optString("notice"))
+    loading = cache.optBoolean("loading"), notice = cache.optString("notice"),
+    // This month was read after the app's last sync, so that time does not describe it.
+    staleLabel = "")
 }
 
 private fun toast(context: Context, text: String) { Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() } }
@@ -184,7 +186,7 @@ private fun rawSlot(context: Context, slot: Int): JSONObject? {
   for (i in 0 until slots.length()) if (slots.getJSONObject(i).optInt("slot") == slot) return slots.getJSONObject(i)
   return null
 }
-private fun slotMonth(slot: JSONObject): String {
+internal fun slotMonth(slot: JSONObject): String {
   val days = slot.optJSONArray("days") ?: JSONArray()
   val first = (0 until days.length()).firstNotNullOfOrNull { index -> days.optJSONObject(index)?.takeIf { it.optBoolean("inMonth") } }
   return widgetSnapshotMonth(first?.optString("date"), today())
@@ -322,6 +324,7 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
         }
         revokeOnAuthFailure(context, error)
       }
+      refetchAfterRefusal(context, error, reloadMonths = false, ::current)
       toast(context, failureMessage(error)); updateWidgets(context); return Result.failure()
     }
   }
@@ -329,7 +332,8 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
 
 // Replaces the saved content with the server's current one. Returns false when the result
 // belongs to a previous login or operation. Call it without holding snapshotLock.
-private suspend fun refetchSnapshot(context: Context, session: JSONObject, current: () -> Boolean): Boolean {
+// A failed month read passes reloadMonths = false, or it would queue itself again.
+private suspend fun refetchSnapshot(context: Context, session: JSONObject, reloadMonths: Boolean = true, current: () -> Boolean): Boolean {
   val fresh = withContext(Dispatchers.IO) { widgetRpc(session, "widgets/read") }
   snapshotLock.withLock {
     if (!current()) return false
@@ -363,7 +367,8 @@ private suspend fun refetchSnapshot(context: Context, session: JSONObject, curre
     fresh.put("staleAt", now + widgetStaleMs).put("expiresAt", expiresAt).put("updatedLabel", "")
       .put("theme", normalizeWidgetTheme(previous?.optString("theme"))).put("hideCompleted", previous?.optBoolean("hideCompleted") ?: false)
     saveWidgetSnapshot(context, fresh.toString()); reconcileWidgetActions(context, fresh)
-    schedulePreviewExpiry(context, expiresAt)
+    publishPreviews(context, expiresAt)
+    if (!reloadMonths) return true
     val entries = calendarCache(context).all.toMap()
     for ((key, value) in entries) {
       val cache = try { JSONObject(value as? String ?: "") } catch (_: Exception) { continue }
@@ -372,6 +377,15 @@ private suspend fun refetchSnapshot(context: Context, session: JSONObject, curre
     }
   }
   return true
+}
+
+// The task or project is gone or out of reach. Drop it by reading the current content again.
+private suspend fun refetchAfterRefusal(context: Context, cause: Exception, reloadMonths: Boolean, current: () -> Boolean) {
+  if ((cause as? WidgetHttpError)?.status !in setOf(403, 404)) return
+  try {
+    snapshotLock.withLock { readSession(context) }?.let { refetchSnapshot(context, it, reloadMonths, current) }
+  } catch (cancelled: CancellationException) { throw cancelled }
+  catch (failure: Exception) { snapshotLock.withLock { if (current()) revokeOnAuthFailure(context, failure) } }
 }
 
 class CompleteWidgetTaskAction : ActionCallback {
@@ -450,7 +464,7 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           OneTimeWorkRequestBuilder<KotosetoFeedbackCleanupWorker>().setInitialDelay(60, TimeUnit.SECONDS).addTag(actionWorkTag).build())
       }
       updateWidgets(context); toast(context, "タスクを完了しました")
-      if (!refetchSnapshot(context, session, ::current)) return Result.success()
+      if (!refetchSnapshot(context, session, current = ::current)) return Result.success()
       updateWidgets(context); return Result.success()
     } catch (error: CancellationException) { throw error }
     catch (error: Exception) {
@@ -462,11 +476,7 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
         }
         revokeOnAuthFailure(context, error)
       }
-      // The task is gone or out of reach. Drop it by reading the current content again.
-      if ((error as? WidgetHttpError)?.status in setOf(403, 404)) try {
-        snapshotLock.withLock { readSession(context) }?.let { refetchSnapshot(context, it, ::current) }
-      } catch (cancelled: CancellationException) { throw cancelled }
-      catch (failure: Exception) { snapshotLock.withLock { if (current()) revokeOnAuthFailure(context, failure) } }
+      if (!committed) refetchAfterRefusal(context, error, reloadMonths = true, ::current)
       toast(context, if (committed) "完了しました。アプリで再同期してください" else failureMessage(error))
       updateWidgets(context); return if (committed) Result.success() else Result.failure()
     }

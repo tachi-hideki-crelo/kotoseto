@@ -147,7 +147,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         item.optString("configLabel", "").take(120), root.optString("updatedLabel", ""),
         withTaskFeedback(context, slot, titles, root.optBoolean("hideCompleted")), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
         if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
-        month = widgetSnapshotMonth(days.firstOrNull { it.inMonth }?.date, today), theme = normalizeWidgetTheme(root.optString("theme")),
+        month = slotMonth(item), theme = normalizeWidgetTheme(root.optString("theme")),
         name = if (item.isNull("name")) "" else item.optString("name").take(30), ranges = ranges,
         noteList = noteList, notes = notes, addButton = noteList && item.optBoolean("addButton"),
         staleLabel = widgetStaleLabel(root.optString("updatedAt"), root.optLong("staleAt", 0), System.currentTimeMillis())
@@ -552,9 +552,17 @@ private fun previewWork(delay: Long) = OneTimeWorkRequestBuilder<KotosetoPreview
   .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 31, TimeUnit.MINUTES).build()
 
 // Previews outlive the app's process, so removing them at the end of the content needs its own work.
-internal fun schedulePreviewExpiry(context: Context, expiresAt: Long) {
-  if (Build.VERSION.SDK_INT >= 35) WorkManager.getInstance(context)
-    .enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.REPLACE, previewWork(expiresAt - System.currentTimeMillis()))
+internal suspend fun publishPreviews(context: Context, expiresAt: Long) {
+  val work = WorkManager.getInstance(context)
+  if (expiresAt <= System.currentTimeMillis()) {
+    work.cancelUniqueWork(previewRetryWork)
+    work.cancelUniqueWork(previewExpiryWork)
+    removePreviews(context)
+    return
+  }
+  if (Build.VERSION.SDK_INT >= 35) work.enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.REPLACE, previewWork(expiresAt - System.currentTimeMillis()))
+  if (refreshPreviews(context)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31)))
+  else work.cancelUniqueWork(previewRetryWork)
 }
 
 class KotosetoPreviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
@@ -595,17 +603,7 @@ class KotosetoGlanceModule : Module() {
           reconcileWidgetActions(context, JSONObject(json))
         }
         updateProviderDefinitions(context)
-        val work = WorkManager.getInstance(context)
-        if (expiresAt <= System.currentTimeMillis()) {
-          work.cancelUniqueWork(previewRetryWork)
-          work.cancelUniqueWork(previewExpiryWork)
-          removePreviews(context)
-        }
-        if (expiresAt > System.currentTimeMillis()) {
-          schedulePreviewExpiry(context, expiresAt)
-          if (refreshPreviews(context)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31)))
-          else work.cancelUniqueWork(previewRetryWork)
-        }
+        publishPreviews(context, expiresAt)
         updateWidgets(context)
       }
     }

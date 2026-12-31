@@ -353,7 +353,8 @@ export function widgetTimeline(
     midnight += 86400_000
   )
     times.push(midnight);
-  const staleLabel = `${widgetDueLabel(null, payload.updatedAt)} 時点`;
+  const syncedAt = widgetDueLabel(null, payload.updatedAt);
+  const staleLabel = syncedAt ? `${syncedAt} 時点` : "前回の内容";
   return [
     ...[...new Set(times)]
       .sort((a, b) => a - b)
