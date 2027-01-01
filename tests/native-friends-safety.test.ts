@@ -59,6 +59,9 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: host }));
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: { getItemSync: () => null, setItemSync: vi.fn() },
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "operation-id" }));
 vi.mock("expo-router", () => ({
   router: state.router,
