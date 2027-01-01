@@ -75,6 +75,10 @@ test("the settings install the app and explain a failure", async ({ page }) => {
   await finish(page);
   await expect(alert).toHaveCount(0);
   await expect(installed).toBeInViewport({ ratio: 1 });
+  // Browsers put the app where it is hard to find, so say how to open it.
+  await expect(installed).toContainText(
+    "パソコンの検索欄で「コトセト」と検索すると開けます",
+  );
   await expect(row).toBeVisible();
 });
 
@@ -92,5 +96,12 @@ test("the page links a manifest with the id that the API needs", async ({
   await page.goto("/help");
   const href = await page.locator('link[rel="manifest"]').getAttribute("href");
   const manifest = await (await page.request.get(href as string)).json();
-  expect(manifest).toMatchObject({ id: "/", start_url: "/", scope: "/" });
+  expect(manifest).toMatchObject({
+    id: "/",
+    start_url: "/",
+    scope: "/",
+    // Chrome names the installed app after `name`, not `short_name`.
+    name: "コトセト",
+    short_name: "コトセト",
+  });
 });

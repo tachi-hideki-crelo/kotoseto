@@ -105,6 +105,13 @@ export function HelpPage() {
               メニューバーの「ファイル」→「Dockに追加」を押します。
             </li>
           </ul>
+          <p>
+            入れたあとは、パソコンの検索欄で「コトセト」と検索すると開けます（Mac
+            は ⌘ + スペース、Windows はスタートメニュー）。Mac では、Finder
+            の「移動」→「ホーム」の中の「アプリケーション」フォルダ（Chrome
+            なら、その中の「Chrome
+            Apps」）に入ります。別々のブラウザで入れると、アプリも別々にできます。
+          </p>
         </Section>
 
         <Section id="projects">

@@ -21,7 +21,8 @@ export default defineConfig({
         // navigator.install() needs it. The same as the default (start_url),
         // so apps that are already installed stay the same app.
         id: "/",
-        name: "コトセト — チームのタスク管理",
+        // Chrome shows it as the name of the installed app.
+        name: "コトセト",
         short_name: "コトセト",
         description:
           "やることが整う。毎日が進む。タスクと会話をひとつの場所で管理するKotoseto。",
