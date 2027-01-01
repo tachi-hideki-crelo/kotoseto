@@ -239,6 +239,7 @@ test("an account is deleted after choosing what happens to each shared project",
   await next.click();
 
   await expect(dialog).toContainText("消えるもの");
+  await expect(dialog).toContainText("購入の状態");
   await expect(dialog).toContainText("残るもの");
   await expect(dialog).toContainText("退会したユーザー");
   await expect(dialog).toContainText("Google カレンダー");

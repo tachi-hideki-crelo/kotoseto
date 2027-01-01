@@ -291,7 +291,7 @@ GitHubの公開用トークンは専用アカウントのWorkers Scripts Write�
    CLOUDFLARE_ACCOUNT_ID=3190db9afa5dd4f904afce396da579d8 bunx wrangler d1 execute taskroom --remote --command "SELECT retention_tier,COUNT(*) AS n FROM projects GROUP BY retention_tier"
    ```
 
-4. **すぐに、PRをマージします。** 【許可】GitHubの Actions の「Deploy Kotoseto production」が成功するまで待ちます。**成功したら、3のSQLをもう一度実行します。**【許可】SQLのあと、公開が終わるまでに作られたプロジェクトにも、猶予を付けるためです。
+4. **すぐに、PRをマージします。** その直前に、「前もって済ませること」の7のSQLをもう一度実行し、前の日の確認のあとに登録した人がいないことを確かめます。【許可】いれば、伝えてからマージします。マージも【許可】。GitHubの Actions の「Deploy Kotoseto production」が成功するまで待ちます。**成功したら、3のSQLをもう一度実行します。**【許可】SQLのあと、公開が終わるまでに作られたプロジェクトにも、猶予を付けるためです。
    - **失敗したとき:** 新しい版は公開されていません。原因を直して、もう一度マージします。3のSQLは、そのままで害はありません（切り替えを切っている間、古いタスクが1年を過ぎても消えないだけです）。
    - **マージが次の日以降になったとき:** マージの直前に2と3をもう一度行います。3は、何度実行しても同じ結果になります。
 
