@@ -4,6 +4,7 @@ import {
   profilePersonColumns,
   profilePersonJoins,
 } from "@taskroom/api/profile";
+import { type FoundWidgetKey, findWidgetKey } from "@taskroom/api/widget-key";
 import { authSecretReady, createAuth } from "@taskroom/auth";
 import { createDb } from "@taskroom/db";
 import type { Person } from "@taskroom/shared";
@@ -112,6 +113,36 @@ export async function contextFor(
     waitUntil,
   };
 }
+// For /api/native/widget/* only. The key alone decides who is asking; a cookie
+// sent along is ignored.
+export async function widgetContextFor(
+  request: Request,
+  env: Env,
+  waitUntil: (p: Promise<unknown>) => void,
+): Promise<{ context: Context; key: FoundWidgetKey }> {
+  const found = await findWidgetKey(env, request.headers.get("Authorization"));
+  if (!found) {
+    // Anything but a GET was already counted by address on its way in.
+    if (request.method === "GET") await rateLimit(request, env);
+    throw new ORPCError("UNAUTHORIZED", { message: "ログインしてください" });
+  }
+  // By person, not by key: new keys must not add to what one person can read.
+  // Giving a key up is never held back by what was read with it.
+  if (request.method !== "DELETE")
+    await rateLimit(request, env, found.user.id, "widget-user");
+  return {
+    key: found,
+    context: {
+      env,
+      request,
+      db: createDb(env),
+      user: found.user,
+      sessionId: `widget:${found.keyId}`,
+      local: isLocal(request, env),
+      waitUntil,
+    },
+  };
+}
 export function validOrigin(request: Request, env: Env) {
   const origin = request.headers.get("Origin");
   if (!origin) return request.headers.get("Sec-Fetch-Site") !== "cross-site";
@@ -130,7 +161,7 @@ export async function rateLimit(
   request: Request,
   env: Env,
   subject = request.headers.get("CF-Connecting-IP") ?? "local",
-  bucket: "requests" | "sync-ip" | "sync-user" = "requests",
+  bucket: "requests" | "sync-ip" | "sync-user" | "widget-user" = "requests",
 ) {
   const now = Date.now(),
     window = Math.floor(now / 60000);
@@ -140,7 +171,7 @@ export async function rateLimit(
   const limit =
     bucket === "sync-ip"
       ? 3000
-      : bucket === "sync-user"
+      : bucket === "sync-user" || bucket === "widget-user"
         ? 60
         : isLocal(request, env)
           ? 3000

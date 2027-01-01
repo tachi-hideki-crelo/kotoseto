@@ -15,6 +15,7 @@ import {
   type WidgetPayload,
   type WidgetRead,
   widgetPayload,
+  widgetTimeline,
 } from "./widgets-data";
 
 const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
@@ -29,6 +30,8 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
           theme: "system",
           hideCompleted: false,
           updatedLabel: "",
+          staleAt: 0,
+          staleLabel: "",
           expiresAt: 0,
           slots: [],
         };
@@ -170,6 +173,11 @@ const KotosetoWidget = createWidget<WidgetPayload, { slot: string }>(
                 : "表示するタスクはありません"}
           </Text>
         )}
+        {valid && snapshot.staleLabel && (!calendar || weeks.length > 0) && (
+          <Text modifiers={[font({ size: 10 }), foregroundStyle(colors.muted)]}>
+            {snapshot.staleLabel}
+          </Text>
+        )}
       </VStack>
     );
   },
@@ -194,11 +202,12 @@ function withoutNulls<T>(value: T): T {
 }
 
 export async function publishWidgets(data: WidgetRead) {
-  const payload = widgetPayload(data);
-  KotosetoWidget.updateTimeline([
-    { date: new Date(), props: withoutNulls(payload) },
-    { date: new Date(payload.expiresAt), props: emptyWidgetPayload() },
-  ]);
+  KotosetoWidget.updateTimeline(
+    widgetTimeline(widgetPayload(data), Date.now()).map((entry) => ({
+      date: entry.date,
+      props: withoutNulls(entry.props),
+    })),
+  );
 }
 
 export async function clearWidgets() {

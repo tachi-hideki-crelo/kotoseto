@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicLong
 
 internal fun shiftedWidgetMonth(month: String, delta: Int): String {
   require(month.matches(Regex("20\\d{2}-(0[1-9]|1[0-2])")))
@@ -66,6 +67,49 @@ internal fun widgetBarPieces(segments: List<WidgetBarSegment>, cellWidth: Float)
     WidgetBarPiece(lead + body + trail, lead, trail, bar.done)
   }
 }
+
+// Content is still shown after a day, marked with the time of its sync, and leaves after a week.
+internal const val widgetStaleMs = 24 * 3600_000L
+internal const val widgetLifetimeMs = 7 * 24 * 3600_000L
+
+// Empty while the content is fresh. A snapshot from an older version has no staleAt (0).
+internal fun widgetStaleLabel(updatedAt: String?, staleAt: Long, now: Long): String {
+  if (staleAt <= 0 || now < staleAt) return ""
+  val time = widgetDueLabel(null, updatedAt)
+  return if (time.isEmpty()) "前回の内容" else "$time 時点"
+}
+
+// The month a saved calendar shows. It can be behind today's when the content is stale.
+internal fun widgetSnapshotMonth(monthDate: String?, today: String): String =
+  (if (monthDate.isNullOrEmpty()) today else monthDate).take(7)
+
+// Any other failure can be temporary or concern a single task, so the content stays.
+internal fun clearsWidgets(status: Int?): Boolean = status == 401
+
+// Reads can arrive out of order. The server stamps each one when it starts reading, always in the
+// same UTC format, so the later stamp has every change the earlier one has.
+internal fun acceptsWidgetRead(savedAt: String?, readAt: String): Boolean = savedAt.isNullOrEmpty() || readAt >= savedAt
+
+// A completion changes the saved content without a new stamp, so a read that started before it is
+// dropped; the completion reads again by itself. In memory only: no read outlives its process.
+internal class CompletionCount {
+  private val count = AtomicLong()
+  fun current(): Long = count.get()
+  fun completed() { count.incrementAndGet() }
+  fun unchangedSince(started: Long): Boolean = count.get() == started
+}
+
+// The user may have logged in again while a request with the previous login was on its way.
+internal fun refusesStoredLogin(usedCookie: String, storedCookie: String?): Boolean =
+  storedCookie == null || storedCookie == usedCookie
+
+// A calendar shows its month, never its title, so one the plan does not cover is drawn as a list,
+// whose title says why it is empty. Mirrors widgetPayload in the app.
+internal fun widgetDisplayKind(kind: String, locked: Boolean): String = if (locked && kind == "calendar") "mine" else kind
+
+// The app adds the project's name to a title ("自分のタスク · Web制作"); the server's answer has the bare title.
+internal fun widgetRefetchedTitle(title: String, previous: String?, sameConfig: Boolean): String =
+  if (sameConfig && previous != null && previous.startsWith("$title · ")) previous else title
 
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now

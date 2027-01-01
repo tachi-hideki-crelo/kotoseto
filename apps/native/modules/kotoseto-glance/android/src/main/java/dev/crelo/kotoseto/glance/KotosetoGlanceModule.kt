@@ -147,9 +147,10 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         item.optString("configLabel", "").take(120), root.optString("updatedLabel", ""),
         withTaskFeedback(context, slot, titles, root.optBoolean("hideCompleted")), item.optString("kind") == "calendar", item.optString("monthLabel").take(20),
         if (days.size in 28..42 && days.size % 7 == 0) days else emptyList(), true,
-        month = today.take(7), theme = normalizeWidgetTheme(root.optString("theme")),
+        month = slotMonth(item), theme = normalizeWidgetTheme(root.optString("theme")),
         name = if (item.isNull("name")) "" else item.optString("name").take(30), ranges = ranges,
-        noteList = noteList, notes = notes, addButton = noteList && item.optBoolean("addButton")
+        noteList = noteList, notes = notes, addButton = noteList && item.optBoolean("addButton"),
+        staleLabel = widgetStaleLabel(root.optString("updatedAt"), root.optLong("staleAt", 0), System.currentTimeMillis())
       )
     }
     WidgetContent.empty(slot)
@@ -188,7 +189,9 @@ internal data class WidgetContent(
   val noteList: Boolean = false,
   val notes: List<WidgetNote> = emptyList(),
   // A memo widget can show an "add memo" button that opens a new memo in the app.
-  val addButton: Boolean = false
+  val addButton: Boolean = false,
+  // The time of the last sync, set only once the content is a day old.
+  val staleLabel: String = ""
 ) {
   companion object {
     fun empty(slot: Int) = WidgetContent(
@@ -343,7 +346,8 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       }
       val rowCount = (content.days.size / 7).coerceAtLeast(4)
       // Reserve the month header, the weekday row and the optional name line.
-      val reserved = headerHeight.value + (if (compact) 14 else 22) + (if (namedCalendar) 16 else 0)
+      val reserved = headerHeight.value + (if (compact) 14 else 22) + (if (namedCalendar) 16 else 0) +
+        (if (content.staleLabel.isNotEmpty()) 14 else 0)
       // Up to two bar lanes per week (one when compact) sit along the bottom of each row.
       val laneCount = if (content.ranges.isEmpty()) 0 else if (compact) 1 else 2
       val barSpace = laneCount * 5
@@ -442,6 +446,10 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       }
       if (content.tasks.isEmpty()) Text("表示するタスクはありません", style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     }
+    // Opening the app syncs. The small size has room for the time only.
+    if (content.staleLabel.isNotEmpty() && !(content.calendar && content.days.isEmpty())) Text(if (compact) content.staleLabel else "${content.staleLabel}・タップで更新",
+      modifier = GlanceModifier.fillMaxWidth().clickable(actionStartActivity(intent)),
+      style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
     if (content.notice.isNotEmpty()) Text(content.notice, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 2)
   }
 }
@@ -500,7 +508,7 @@ internal suspend fun refreshPreviews(context: Context): Boolean {
       store.edit().remove(key).remove("$key-retry-at").apply()
       continue
     }
-    val fingerprint = MessageDigest.getInstance("SHA-256").digest(content.copy(updatedLabel = "").toString().toByteArray()).joinToString("") { "%02x".format(it) }
+    val fingerprint = MessageDigest.getInstance("SHA-256").digest(content.copy(updatedLabel = "", staleLabel = "").toString().toByteArray()).joinToString("") { "%02x".format(it) }
     if (store.getString(key, null) == fingerprint) continue
     AppWidgetManager.getInstance(context).removeWidgetPreview(ComponentName(context, receiver.java), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
     store.edit().remove(key).apply()
@@ -543,6 +551,20 @@ private fun previewWork(delay: Long) = OneTimeWorkRequestBuilder<KotosetoPreview
   .setInitialDelay(delay.coerceAtLeast(0), TimeUnit.MILLISECONDS)
   .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 31, TimeUnit.MINUTES).build()
 
+// Previews outlive the app's process, so removing them at the end of the content needs its own work.
+internal suspend fun publishPreviews(context: Context, expiresAt: Long) {
+  val work = WorkManager.getInstance(context)
+  if (expiresAt <= System.currentTimeMillis()) {
+    work.cancelUniqueWork(previewRetryWork)
+    work.cancelUniqueWork(previewExpiryWork)
+    removePreviews(context)
+    return
+  }
+  if (Build.VERSION.SDK_INT >= 35) work.enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.REPLACE, previewWork(expiresAt - System.currentTimeMillis()))
+  if (refreshPreviews(context)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31)))
+  else work.cancelUniqueWork(previewRetryWork)
+}
+
 class KotosetoPreviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
   override suspend fun doWork(): Result = try {
     snapshotLock.withLock {
@@ -574,24 +596,17 @@ class KotosetoGlanceModule : Module() {
     AsyncFunction("setSnapshot") Coroutine { json: String ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
       snapshotLock.withLock {
-        val expiresAt = JSONObject(json).optLong("expiresAt", 0)
+        val snapshot = JSONObject(json)
+        val expiresAt = snapshot.optLong("expiresAt", 0)
+        // Clearing always goes through; an older read than the saved one does not.
+        if (expiresAt > 0 && !acceptsWidgetSnapshot(context, snapshot)) return@withLock
         withContext(Dispatchers.IO) {
           // A complete replacement keeps revoked tasks out of the next render.
           saveWidgetSnapshot(context, json)
-          reconcileWidgetActions(context, JSONObject(json))
+          reconcileWidgetActions(context, snapshot)
         }
         updateProviderDefinitions(context)
-        val work = WorkManager.getInstance(context)
-        if (expiresAt <= System.currentTimeMillis()) {
-          work.cancelUniqueWork(previewRetryWork)
-          work.cancelUniqueWork(previewExpiryWork)
-          removePreviews(context)
-        }
-        if (expiresAt > System.currentTimeMillis()) {
-          if (Build.VERSION.SDK_INT >= 35) work.enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.REPLACE, previewWork(expiresAt - System.currentTimeMillis()))
-          if (refreshPreviews(context)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31)))
-          else work.cancelUniqueWork(previewRetryWork)
-        }
+        publishPreviews(context, expiresAt)
         updateWidgets(context)
       }
     }

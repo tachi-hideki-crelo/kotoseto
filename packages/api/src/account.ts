@@ -340,6 +340,7 @@ export const PERSONAL_TABLES = [
   "page_layouts",
   "mobile_page_layouts",
   "widget_slots",
+  "widget_keys",
   "notifications",
   "push_devices",
   "friends",

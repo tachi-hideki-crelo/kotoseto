@@ -5,6 +5,7 @@ import {
   emptyWidgetPayload,
   type WidgetRead,
   widgetPayload,
+  widgetSessionMs,
 } from "./widgets-data";
 
 interface GlanceModule {
@@ -31,7 +32,7 @@ export async function publishWidgets(data: WidgetRead, userId?: string) {
           userId,
           cookie,
           origin: API_ORIGIN,
-          expiresAt: Date.now() + 86400000,
+          expiresAt: Date.now() + widgetSessionMs,
         }),
       );
     }

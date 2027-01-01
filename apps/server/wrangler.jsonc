@@ -17,6 +17,7 @@
     "REVENUECAT_PROJECT_ID": "projf4fc6487",
     "REVENUECAT_WEB_KEY": "rcb_NSJDjBIrSciWBLjMYQQIQqZhlbzL",
     "REVENUECAT_ENVIRONMENT": "production",
+    "WIDGET_REFRESH_MINUTES": "60",
     "APP_ENV": "production",
     "APP_ORIGIN": "https://kotoseto.com",
     "STORAGE_TOTAL_LIMIT_BYTES": "107374182400",
@@ -26,7 +27,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.60\",\"versionCode\":61,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.60/09a35f9e0e120643a909fbbd7582165d07048a82b707c496e45525f043621da9.apk\",\"sha256\":\"09a35f9e0e120643a909fbbd7582165d07048a82b707c496e45525f043621da9\",\"notes\":\"タスクの編集を保存せずに閉じるとき、確認を出すようにしました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.61\",\"versionCode\":62,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.61/c33ee3ae57479072ef2bc2318f572c7dc3d8425c645a42ef62c902d93dda6379.apk\",\"sha256\":\"c33ee3ae57479072ef2bc2318f572c7dc3d8425c645a42ef62c902d93dda6379\",\"notes\":\"タスクの編集画面から、タスクを削除できるようにしました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },

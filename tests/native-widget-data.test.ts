@@ -8,6 +8,7 @@ import {
   widgetDueLabel,
   widgetMonthDays,
   widgetPayload,
+  widgetTimeline,
 } from "../apps/native/src/lib/widgets-data";
 
 const task = {
@@ -38,8 +39,13 @@ const slot = {
   days: [],
   ranges: [],
   notes: [],
+  projectName: "Web制作",
 } as WidgetRead["slots"][number];
-const data: WidgetRead = { updatedAt: "2026-10-10T10:00:00Z", slots: [slot] };
+const data: WidgetRead = {
+  updatedAt: "2026-10-10T10:00:00Z",
+  month: "2026-10",
+  slots: [slot],
+};
 
 afterEach(() => vi.useRealTimers());
 
@@ -196,7 +202,7 @@ it("drops a revoked calendar's start-to-deadline ranges along with its tasks", (
   expect(widgetPayload(revoked).slots[0].ranges).toEqual([]);
 });
 
-it("keeps independent slots, Tokyo dates, daily totals and the 24-hour snapshot lifetime", () => {
+it("keeps independent slots, Tokyo dates, daily totals, the 24-hour freshness and the 7-day lifetime", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));
   const snapshot = widgetPayload({
@@ -221,8 +227,62 @@ it("keeps independent slots, Tokyo dates, daily totals and the 24-hour snapshot 
     snapshot.slots[1].days.find((day) => day.date === "2026-10-11")?.count,
   ).toBe(25);
   expect(snapshot.slots[1].tasks).toEqual([]);
-  expect(snapshot.expiresAt).toBe(Date.now() + 86400000);
-  expect(emptyWidgetPayload()).toMatchObject({ expiresAt: 0, slots: [] });
+  expect(snapshot.staleAt).toBe(Date.now() + 86400000);
+  expect(snapshot.expiresAt).toBe(Date.now() + 7 * 86400000);
+  expect(snapshot.staleLabel).toBe("");
+  expect(emptyWidgetPayload()).toMatchObject({
+    staleAt: 0,
+    expiresAt: 0,
+    slots: [],
+  });
+});
+
+it("plans the iOS timeline: each Tokyo midnight, the stale label and the end", () => {
+  vi.useFakeTimers();
+  // 19:00 in Tokyo.
+  vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));
+  const now = Date.now();
+  const payload = widgetPayload({
+    ...data,
+    updatedAt: "2026-10-10T10:00:00.000Z",
+    slots: [
+      {
+        ...slot,
+        tasks: Array.from({ length: 5 }, (_, index) => ({
+          ...slot.tasks[0],
+          id: `task-${index}`,
+        })),
+      },
+      { ...slot, slot: 2, kind: "calendar", period: "month", days: [] },
+    ],
+  });
+  const timeline = widgetTimeline(payload, now);
+  const at = (iso: string) =>
+    timeline.find((entry) => entry.date.toISOString() === iso)?.props;
+  const today = (iso: string) =>
+    at(iso)
+      ?.slots[1].days.filter((day) => day.isToday)
+      .map((day) => day.date);
+
+  // Now, seven midnights, the stale moment and the end.
+  expect(timeline).toHaveLength(10);
+  const times = timeline.map((entry) => entry.date.getTime());
+  expect(times).toEqual([...times].sort((a, b) => a - b));
+  expect(times[0]).toBe(now);
+
+  expect(at("2026-10-10T10:00:00.000Z")?.staleLabel).toBe("");
+  // Midnight in Tokyo moves the highlighted day before the label appears.
+  expect(at("2026-10-10T15:00:00.000Z")?.staleLabel).toBe("");
+  expect(today("2026-10-10T10:00:00.000Z")).toEqual(["2026-10-10"]);
+  expect(today("2026-10-10T15:00:00.000Z")).toEqual(["2026-10-11"]);
+  expect(at("2026-10-11T10:00:00.000Z")?.staleLabel).toBe("10/10 19:00 時点");
+  expect(today("2026-10-16T15:00:00.000Z")).toEqual(["2026-10-17"]);
+  expect(timeline.at(-1)).toEqual({
+    date: new Date(now + 7 * 86400000),
+    props: emptyWidgetPayload(),
+  });
+  // Repeated entries keep only the rows the iOS widget draws.
+  expect(timeline[0].props.slots[0].tasks).toHaveLength(3);
 });
 
 it("shows a Monday-first full month including overdue dates and the last day", () => {

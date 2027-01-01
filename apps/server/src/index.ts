@@ -3,6 +3,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { closeDueBilling, resyncBilling } from "@taskroom/api/billing";
 import type { Env } from "@taskroom/api/context";
 import { dispatchDueCalendars } from "@taskroom/api/google-calendar";
+import { readWidgets } from "@taskroom/api/mobile";
 import { parseNativeRelease } from "@taskroom/api/native-release";
 import { appRouter } from "@taskroom/api/routers/index";
 import { member } from "@taskroom/api/services";
@@ -12,6 +13,13 @@ import {
   widgetCalendarInput,
   widgetDayInput,
 } from "@taskroom/api/widget-calendar";
+import {
+  completeWidgetTask,
+  revokeWidgetKey,
+  widgetCompletionSchema,
+  widgetRefreshMinutes,
+  widgetSlotsInput,
+} from "@taskroom/api/widget-key";
 import {
   appleClientSecret,
   appleReady,
@@ -30,7 +38,7 @@ import {
 import { createDb } from "@taskroom/db";
 import { idSchema, planLimitErrorData } from "@taskroom/shared";
 import { APIError } from "better-auth/api";
-import { Hono } from "hono";
+import { Hono, type Context as HonoContext } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError, z } from "zod";
 import { cleanupDeletedFiles } from "./file-deletions";
@@ -47,6 +55,7 @@ import {
   isLocal,
   rateLimit,
   validOrigin,
+  widgetContextFor,
 } from "./security";
 
 export { SyncRoom } from "./sync";
@@ -204,6 +213,44 @@ app.get("/api/native/widgets/:slot/day", async (c) => {
     ...(updatedAt || id ? { cursor: { updatedAt, id } } : {}),
   });
   return c.json(await readWidgetDay(context, input));
+});
+// What the home screen widget asks for by itself, with its own key.
+const widgetContext = (c: HonoContext<{ Bindings: Env }>) =>
+  widgetContextFor(c.req.raw, c.env, (p) => c.executionCtx.waitUntil(p));
+app.get("/api/native/widget/content", async (c) => {
+  const { context } = await widgetContext(c);
+  const slots = widgetSlotsInput.parse(c.req.query("slots"));
+  return c.json({
+    ...(await readWidgets(context, slots)),
+    refreshAfterMinutes: widgetRefreshMinutes(c.env),
+  });
+});
+app.get("/api/native/widget/calendar", async (c) => {
+  const { context } = await widgetContext(c);
+  const input = widgetCalendarInput.parse({
+    slot: c.req.query("slot"),
+    month: c.req.query("month"),
+  });
+  return c.json(await readWidgetCalendar(context, input));
+});
+app.post(
+  "/api/native/widget/complete",
+  bodyLimit({
+    maxSize: 1024,
+    onError: (c) =>
+      c.json({ message: "送信データのサイズが上限を超えています" }, 413),
+  }),
+  async (c) => {
+    const { context } = await widgetContext(c);
+    const input = widgetCompletionSchema.parse(await c.req.json());
+    return c.json(await completeWidgetTask(context, input));
+  },
+);
+// The app gives the key up on sign out, also when its login has expired.
+app.delete("/api/native/widget/key", async (c) => {
+  const { key } = await widgetContext(c);
+  await revokeWidgetKey(c.env, key);
+  return c.json({ success: true });
 });
 app.on(["GET", "POST"], "/api/auth/confirmation/:action", async (c) => {
   if (c.req.method === "GET") await rateLimit(c.req.raw, c.env);

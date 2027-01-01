@@ -215,7 +215,9 @@ beforeAll(async () => {
     "\n--> statement-breakpoint\n" +
     (await readFile("packages/db/migrations/0027_task_drafts.sql", "utf8")) +
     "\n--> statement-breakpoint\n" +
-    (await readFile("packages/db/migrations/0029_plans.sql", "utf8"))
+    (await readFile("packages/db/migrations/0029_plans.sql", "utf8")) +
+    "--> statement-breakpoint" +
+    (await readFile("packages/db/migrations/0032_widget_keys.sql", "utf8"))
   )
     .split("--> statement-breakpoint")
     .map((s) => s.trim())
@@ -3765,6 +3767,26 @@ describe("mobile authorization and delivery", () => {
         .bind("project-web", "demo-owner", "admin")
         .run();
     }
+  });
+
+  it("issues a widget key to a local development account", async () => {
+    const { key } = await owner.widgets.issueKey({
+      installationId: crypto.randomUUID(),
+      platform: "android",
+    });
+    const response = await mf.dispatchFetch(
+      "http://localhost/api/native/widget/content?slots=2",
+      { headers: { Authorization: `Bearer ${key}` } },
+    );
+    expect(response.status).toBe(200);
+    // Without a key the development fallback account does not apply here.
+    expect(
+      (
+        await mf.dispatchFetch(
+          "http://localhost/api/native/widget/content?slots=2",
+        )
+      ).status,
+    ).toBe(401);
   });
 
   it("lists only tasks without a deadline for the undated period and keeps calendars dated", async () => {

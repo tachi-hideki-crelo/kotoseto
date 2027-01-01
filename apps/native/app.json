@@ -5,7 +5,7 @@
     "slug": "kotoseto",
     "scheme": "kotoseto",
     "platforms": ["ios", "android"],
-    "version": "0.1.60",
+    "version": "0.1.61",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -27,7 +27,7 @@
       }
     },
     "android": {
-      "versionCode": 61,
+      "versionCode": 62,
       "softwareKeyboardLayoutMode": "resize",
       "package": "dev.crelo.kotoseto",
       "googleServicesFile": "./google-services.json",

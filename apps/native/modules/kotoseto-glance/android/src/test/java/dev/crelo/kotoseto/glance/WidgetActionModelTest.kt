@@ -87,6 +87,60 @@ class WidgetActionModelTest {
     assertFalse(canApplyWidgetResult("owner-a", null, "request-1", null))
     assertFalse(canApplyWidgetResult("", "", "", ""))
   }
+  @Test fun contentIsMarkedWithItsSyncTimeOnceItIsADayOld() {
+    val updatedAt = "2026-12-30T09:30:00.000Z"
+    assertEquals("", widgetStaleLabel(updatedAt, 200, 199))
+    assertEquals("12/30 18:30 時点", widgetStaleLabel(updatedAt, 200, 200))
+    assertEquals("12/30 18:30 時点", widgetStaleLabel(updatedAt, 200, 201))
+    // A snapshot saved by an older version has no stale time.
+    assertEquals("", widgetStaleLabel(updatedAt, 0, 201))
+    assertEquals("前回の内容", widgetStaleLabel(null, 200, 201))
+  }
+  @Test fun aStaleCalendarKeepsTheMonthItWasSavedFor() {
+    assertEquals("2026-12", widgetSnapshotMonth("2026-12-01", "2027-01-02"))
+    assertEquals("2027-01", widgetSnapshotMonth(null, "2027-01-02"))
+    assertEquals("2027-01", widgetSnapshotMonth("", "2027-01-02"))
+  }
+  @Test fun onlyARefusedLoginClearsTheWidgets() {
+    assertTrue(clearsWidgets(401))
+    for (status in listOf(null, 403, 404, 409, 429, 500)) assertFalse(clearsWidgets(status))
+  }
+  @Test fun anOlderReadNeverReplacesNewerContent() {
+    val older = "2026-12-31T09:00:00.000Z"; val newer = "2026-12-31T09:00:01.000Z"
+    // The app started reading, the widget refetched, then the app's answer arrived.
+    assertFalse(acceptsWidgetRead(newer, older))
+    assertTrue(acceptsWidgetRead(older, newer))
+    assertTrue(acceptsWidgetRead(older, older))
+    // Nothing saved, or cleared.
+    assertTrue(acceptsWidgetRead(null, older))
+    assertTrue(acceptsWidgetRead("", older))
+  }
+  @Test fun aReadStartedBeforeAnotherCompletionIsDropped() {
+    val completions = CompletionCount()
+    val first = completions.current()
+    completions.completed() // Another task was completed while the first read was on its way.
+    assertFalse(completions.unchangedSince(first))
+    assertTrue(completions.unchangedSince(completions.current()))
+  }
+  @Test fun aLateRefusalOfAnOldLoginKeepsTheNewOne() {
+    assertTrue(refusesStoredLogin("session=a", "session=a"))
+    assertFalse(refusesStoredLogin("session=a", "session=b"))
+    // The stored login ran out meanwhile; the refusal still concerns this content.
+    assertTrue(refusesStoredLogin("session=a", null))
+  }
+  @Test fun aLockedCalendarIsDrawnAsAListThatSaysWhy() {
+    assertEquals("mine", widgetDisplayKind("calendar", true))
+    assertEquals("calendar", widgetDisplayKind("calendar", false))
+    assertEquals("notes", widgetDisplayKind("notes", true))
+  }
+  @Test fun aRefetchKeepsTheProjectNameTheAppAddedToTheTitle() {
+    assertEquals("自分のタスク · Web制作", widgetRefetchedTitle("自分のタスク", "自分のタスク · Web制作", true))
+    // Another setting, a new title from the server, or nothing saved before.
+    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", "自分のタスク · Web制作", false))
+    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", "プラスで使えます", true))
+    assertEquals("プラスで使えます", widgetRefetchedTitle("プラスで使えます", "自分のタスク · Web制作", true))
+    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", null, true))
+  }
   @Test fun unknownThemesFallBackToTheDeviceTheme() {
     assertEquals("light", normalizeWidgetTheme("light"))
     assertEquals("dark", normalizeWidgetTheme("dark"))

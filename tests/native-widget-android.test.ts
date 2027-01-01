@@ -41,6 +41,7 @@ it("waits for the latest saved snapshot before asking the launcher to add that s
   );
   const published = widgets.publishWidgets({
     updatedAt: "2026-10-10T10:00:00Z",
+    month: "2026-10",
     slots: [],
   } as WidgetRead);
   const pinned = widgets.requestAddWidget(3);
@@ -82,6 +83,7 @@ it("publishes an encrypted native-session handoff before the snapshot and revoke
   const widgets = await import("../apps/native/src/lib/widgets.android");
   await widgets.publishUserWidgets("user-a", {
     updatedAt: new Date().toISOString(),
+    month: "2026-10",
     slots: [],
   } as WidgetRead);
   const calls = fake.setSession.mock.calls;

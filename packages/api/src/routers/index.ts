@@ -112,6 +112,7 @@ import {
 } from "../services";
 import { storageUsage } from "../storage";
 import { tasksForDay } from "../task-day";
+import { issueWidgetKey, widgetKeyRequestSchema } from "../widget-key";
 
 const projectFields = z.object({
   name: z.string().trim().min(1).max(60),
@@ -1032,6 +1033,13 @@ export const appRouter = {
       .handler(({ context, input }) =>
         runService("widgets.configure", context, () =>
           saveWidgetSlot(context, input),
+        ),
+      ),
+    issueKey: p
+      .input(widgetKeyRequestSchema)
+      .handler(({ context, input }) =>
+        runService("widgets.issueKey", context, () =>
+          issueWidgetKey(context, input),
         ),
       ),
   },

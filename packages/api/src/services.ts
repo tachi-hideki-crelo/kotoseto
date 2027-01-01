@@ -1502,13 +1502,18 @@ export async function updateTask(
 export async function setTaskStatus(
   ctx: Context,
   input: { id: string; version: number; status: Status; operationId: string },
+  // What a repeated request is recognized by, when it is not `input` itself.
+  operation: { kind: string; input: { operationId: string } } = {
+    kind: "task.status",
+    input,
+  },
 ) {
   const task = await taskForUser(ctx, input.id);
   const now = new Date().toISOString();
   const result = await atomic(
     ctx,
-    "task.status",
-    input,
+    operation.kind,
+    operation.input,
     projectGuard(ctx, task.projectId),
     { id: input.id, version: input.version + 1 },
     [
