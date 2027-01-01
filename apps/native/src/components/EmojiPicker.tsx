@@ -158,6 +158,8 @@ const createStyles = (colors: AppColors) =>
     picker: { paddingTop: 16, gap: 12, flexShrink: 1 },
     search: {
       marginHorizontal: 20,
+      // The placeholder's Japanese font is taller than Latin letters.
+      minHeight: 50,
       borderWidth: 1,
       borderColor: colors.input,
       backgroundColor: colors.card,
