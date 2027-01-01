@@ -76,7 +76,9 @@ test("the settings install the app and explain a failure", async ({ page }) => {
   await expect(alert).toHaveCount(0);
   await expect(installed).toBeInViewport({ ratio: 1 });
   // Browsers put the app where it is hard to find, so say how to open it.
-  await expect(installed).toContainText("「コトセト」と検索");
+  await expect(installed).toContainText(
+    "パソコンの検索欄で「コトセト」と検索すると開けます",
+  );
   await expect(row).toBeVisible();
 });
 

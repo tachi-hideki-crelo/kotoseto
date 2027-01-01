@@ -321,7 +321,7 @@ function InstallAppRow() {
       />
       {result === "installed" && (
         <p ref={resultRef} className="form-hint" role="status">
-          アプリとして使えるようになりました。次からは、「コトセト」と検索すると開けます（Mac
+          アプリとして使えるようになりました。次からは、パソコンの検索欄で「コトセト」と検索すると開けます（Mac
           は ⌘ + スペース、Windows はスタートメニュー）。
         </p>
       )}
