@@ -1,9 +1,4 @@
-import {
-  isProjectHost,
-  PROJECT_COLORS,
-  PROJECT_EMOJIS,
-  type Project,
-} from "@taskroom/shared";
+import { isProjectHost, PROJECT_COLORS, type Project } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../components/Avatar";
 import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
+import { EmojiPicker } from "../../components/EmojiPicker";
 import { ModalSheet } from "../../components/ModalSheet";
 import { ProjectInvitation } from "../../components/ProjectInvitation";
 import { SafetySheet, type SafetyTarget } from "../../components/SafetySheet";
@@ -557,31 +553,13 @@ function ProjectEditor({ project }: { project?: Project }) {
         visible={emojiOpen}
         onClose={() => setEmojiOpen(false)}
       >
-        <ScrollView contentContainerStyle={styles.emojiOptions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="絵文字なし"
-            accessibilityState={{ selected: !emoji }}
-            disabled={editDisabled}
-            onPress={() => chooseEmoji(null)}
-            style={[styles.emoji, !emoji && styles.selected]}
-          >
-            <Text style={styles.emojiText}>−</Text>
-          </Pressable>
-          {PROJECT_EMOJIS.map((item) => (
-            <Pressable
-              key={item}
-              accessibilityRole="button"
-              accessibilityLabel={`絵文字 ${item}`}
-              accessibilityState={{ selected: emoji === item }}
-              disabled={editDisabled}
-              onPress={() => chooseEmoji(item)}
-              style={[styles.emoji, emoji === item && styles.selected]}
-            >
-              <Text style={styles.emojiText}>{item}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        <EmojiPicker
+          userId={workspace.userId ?? ""}
+          value={emoji ?? null}
+          allowNone
+          disabled={editDisabled}
+          onChoose={chooseEmoji}
+        />
       </ModalSheet>
       <ConfirmActionSheet
         title={
@@ -654,12 +632,6 @@ const createStyles = (colors: AppColors) =>
     nameRow: { flexDirection: "row", alignItems: "center", gap: 10 },
     nameInput: { flex: 1 },
     emojiText: { color: colors.foreground, fontSize: 24 },
-    emojiOptions: {
-      padding: 20,
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 8,
-    },
     emoji: {
       minWidth: 44,
       height: 44,
@@ -670,7 +642,6 @@ const createStyles = (colors: AppColors) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    selected: { borderColor: colors.primary, backgroundColor: colors.accent },
     save: {
       backgroundColor: colors.primary,
       padding: 16,
