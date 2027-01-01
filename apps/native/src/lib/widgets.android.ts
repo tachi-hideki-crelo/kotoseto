@@ -73,7 +73,10 @@ export function renewWidgetKey(userId: string, loginId: string) {
   // Counted when asked for, not when its turn comes: signing out while it waits
   // ends it too.
   const clearsBefore = clears;
-  renewal = renewal.then(() => renewKey(userId, loginId, clearsBefore));
+  renewal = renewal
+    .then(() => renewKey(userId, loginId, clearsBefore))
+    // Whatever happened, the next one still gets its turn.
+    .catch(() => undefined);
   return renewal;
 }
 const keyTimeoutMs = 30_000;

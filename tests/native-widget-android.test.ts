@@ -175,6 +175,17 @@ it("keeps the content when no key can be had", async () => {
   await expect(
     widgets.renewWidgetKey("user-a", "login-1"),
   ).resolves.toBeUndefined();
+  fake.setKeyRenewal.mockImplementation(() => {
+    throw new Error("no context");
+  });
+  await expect(
+    widgets.renewWidgetKey("user-a", "login-1"),
+  ).resolves.toBeUndefined();
+  // Nor does a failure keep the next one from its turn.
+  fake.setKeyRenewal.mockReset();
+  fake.setSession.mockClear();
+  await widgets.renewWidgetKey("user-a", "login-1");
+  expect(fake.setSession).toHaveBeenCalledOnce();
   expect(fake.setSnapshot).not.toHaveBeenCalled();
 });
 
