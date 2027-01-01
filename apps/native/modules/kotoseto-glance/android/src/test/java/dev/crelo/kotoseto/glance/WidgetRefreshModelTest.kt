@@ -139,6 +139,21 @@ class WidgetRefreshModelTest {
     assertThrows(IOException::class.java) { widgetRequest(closed, key, "/api/native/widget/content?slots=1") }
   }
 
+  @Test fun aKeyThatWasReplacedMeanwhileIsTriedOnce() {
+    fun run(stored: String?, refuses: Set<String>, status: Int = 401): List<String> {
+      val tried = mutableListOf<String>()
+      try { withStoredKey("old", { stored }) { tried += it; if (it in refuses) throw WidgetHttpError(status) } } catch (_: WidgetHttpError) { tried += "failed" }
+      return tried
+    }
+    assertEquals(listOf("old"), run("new", emptySet()))
+    assertEquals(listOf("old", "new"), run("new", setOf("old")))
+    assertEquals(listOf("old", "new", "failed"), run("new", setOf("old", "new")))
+    // The same key, none at all, or a refusal that is not about the key.
+    assertEquals(listOf("old", "failed"), run("old", setOf("old")))
+    assertEquals(listOf("old", "failed"), run(null, setOf("old")))
+    assertEquals(listOf("old", "failed"), run("new", setOf("old"), 403))
+  }
+
   @Test fun anOversizedAnswerIsDropped() {
     serving({ answer(200, """{"a":"${"x".repeat(300 * 1024)}"}""") }) { origin ->
       assertThrows(IllegalArgumentException::class.java) { widgetRequest(origin, key, "/api/native/widget/content?slots=1") }

@@ -108,8 +108,10 @@ internal fun saveWidgetSnapshot(context: Context, json: String) = writeAtomic(sn
 
 // The widget has no usable key: none was issued yet, or it ran out. The server refused nothing, so the content stays.
 internal class WidgetSessionMissing : Exception("Widget session missing")
-private fun widgetRequest(session: JSONObject, path: String, body: JSONObject? = null): JSONObject =
-  widgetRequest(widgetApiOrigin, session.getString("key"), path, body)
+private fun widgetRequest(context: Context, session: JSONObject, path: String, body: JSONObject? = null): JSONObject =
+  withStoredKey(session.getString("key"), { readSession(context)?.takeIf { it.optString("userId") == session.getString("userId") }?.getString("key") }) {
+    widgetRequest(widgetApiOrigin, it, path, body)
+  }
 
 // Ends the key on the server too. Best effort: signing out ends it there as well.
 internal fun releaseWidgetKey(session: JSONObject) {
@@ -297,7 +299,7 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
     try {
       val used = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetSessionMissing()
       session = used
-      val result = withContext(Dispatchers.IO) { widgetRequest(used, "/api/native/widget/calendar?slot=$slot&month=$month") }
+      val result = withContext(Dispatchers.IO) { widgetRequest(context, used, "/api/native/widget/calendar?slot=$slot&month=$month") }
       require(result.getString("month") == month && result.getInt("slot") == slot)
       snapshotLock.withLock {
         if (!current()) return Result.success()
@@ -332,7 +334,7 @@ internal suspend fun refetchSnapshot(context: Context, session: JSONObject, relo
   val placed = placedWidgetSlots(context)
   if (placed.isEmpty()) return true
   val started = completions.current()
-  val fresh = withContext(Dispatchers.IO) { widgetRequest(session, "/api/native/widget/content?slots=${placed.joinToString(",")}") }
+  val fresh = withContext(Dispatchers.IO) { widgetRequest(context, session, "/api/native/widget/content?slots=${placed.joinToString(",")}") }
   snapshotLock.withLock {
     if (!current()) return false
     saveRefreshInterval(context, fresh.optInt("refreshAfterMinutes"))
@@ -442,7 +444,7 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
       val used = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetSessionMissing()
       session = used
       withContext(Dispatchers.IO) {
-        widgetRequest(used, "/api/native/widget/complete", JSONObject().put("taskId", taskId).put("operationId", operation))
+        widgetRequest(context, used, "/api/native/widget/complete", JSONObject().put("taskId", taskId).put("operationId", operation))
       }
       committed = true
       snapshotLock.withLock {

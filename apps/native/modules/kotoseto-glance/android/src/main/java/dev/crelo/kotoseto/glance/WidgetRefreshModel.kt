@@ -54,6 +54,15 @@ internal fun widgetReadTitle(slot: JSONObject): String {
 
 internal class WidgetHttpError(val status: Int) : Exception("Widget request failed")
 
+// The app may have stored a new key since the work read its own; that one is tried once. Every
+// request can be sent again: a completion carries its operation's id.
+internal fun <T> withStoredKey(used: String, stored: () -> String?, request: (String) -> T): T = try { request(used) }
+catch (refused: WidgetHttpError) {
+  val newer = if (refused.status == 401) stored() else null
+  if (newer == null || newer == used) throw refused
+  request(newer)
+}
+
 // The key goes only to the fixed service origin. Redirects and raw errors never escape.
 internal fun widgetRequest(origin: String, key: String, path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST"): JSONObject {
   require(path.startsWith("/api/native/widget/") && !path.contains(".."))

@@ -80,8 +80,9 @@ class RefreshWidgetAction : ActionCallback {
     catch (error: CancellationException) { throw error }
     catch (_: Exception) { Log.w("KotosetoWidget", "tapped_widget_update_failed") }
     finally {
-      // Without waiting for a connection, so that being offline is said at once.
-      WorkManager.getInstance(context).enqueueUniqueWork(tappedWork, ExistingWorkPolicy.KEEP,
+      // Without waiting for a connection, so that being offline is said at once. Replaces one that
+      // is just ending, or nothing would end the message.
+      WorkManager.getInstance(context).enqueueUniqueWork(tappedWork, ExistingWorkPolicy.REPLACE,
         OneTimeWorkRequestBuilder<KotosetoRefreshWorker>().setInputData(workDataOf(tappedKey to true)).build())
     }
   }
@@ -105,7 +106,8 @@ class KotosetoRefreshWorker(context: Context, parameters: WorkerParameters) : Co
       scheduleWidgetRefresh(context)
       return Result.success()
     }
-    fun current(): Boolean = readSession(context)?.optString("key") == session.getString("key")
+    // A new key for the same user changes nothing about the answer.
+    fun current(): Boolean = readSession(context)?.optString("userId") == session.getString("userId")
     try {
       if (refetchSnapshot(context, session, reloadMonths = false, ::current)) updateWidgets(context)
       scheduleWidgetRefresh(context)

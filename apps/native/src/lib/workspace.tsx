@@ -32,6 +32,7 @@ import {
 import { clearReportedMessages } from "./reported-messages";
 import { confirmedSessionUserId } from "./session-confirmation";
 import { resetStoredSession } from "./session-storage";
+import { createSignOutGate } from "./sign-out-gate";
 import {
   REFRESH_DEBOUNCE_MS,
   reconnectDelayMs,
@@ -97,12 +98,18 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     controller: AbortController;
     superseded: boolean;
   } | null>(null);
+  const [signOutGate] = useState(createSignOutGate);
   const openingNotification = useRef<string | null>(null);
   const handledNotification = useRef<string | null>(null);
 
   const refresh = useCallback(
     async (afterWrite = false): Promise<boolean> => {
-      if (!userId || !online || !isForegroundState(AppState.currentState))
+      if (
+        !userId ||
+        !online ||
+        signOutGate.isClosed() ||
+        !isForegroundState(AppState.currentState)
+      )
         return false;
       const requestedGeneration = generation.current;
       while (refreshing.current?.generation === requestedGeneration) {
@@ -239,7 +246,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       refreshing.current = entry;
       return entry.promise;
     },
-    [online, userId, loginId],
+    [online, userId, loginId, signOutGate],
   );
 
   // バックグラウンドから戻ったときは、裏で止まったままの取得を打ち切り、
@@ -265,6 +272,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
+    signOutGate.open();
     generation.current += 1;
     setData(null);
     setReachable(false);
@@ -518,6 +526,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   // push registration) and stops showing it.
   const clearLocalData = useCallback(async () => {
     generation.current += 1;
+    refreshing.current?.controller.abort();
     Notifications.clearLastNotificationResponse();
     setData(null);
     setReachable(false);
@@ -529,12 +538,15 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   }, [authUserId]);
 
   const logout = useCallback(async () => {
-    const cleanup = await clearLocalData();
-    const result = await authClient.signOut();
-    if (result.error)
-      throw new Error("ログアウトできませんでした。再試行してください。");
+    const cleanup = await signOutGate.run(async () => {
+      const cleared = await clearLocalData();
+      const result = await authClient.signOut();
+      if (result.error)
+        throw new Error("ログアウトできませんでした。再試行してください。");
+      return cleared;
+    });
     if (localCleanupFailed(cleanup)) throw new Error(loggedOutButLocalDataKept);
-  }, [clearLocalData]);
+  }, [clearLocalData, signOutGate]);
 
   // After the server deleted the account: same cleanup as logout, but a failed
   // sign-out is harmless (the server already removed every session). The
@@ -542,13 +554,16 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   // Reported-message memory is dropped here only: logout keeps it so a post
   // reported earlier stays folded after signing back in.
   const forgetAccount = useCallback(async () => {
-    const cleanup = await clearLocalData();
-    if (authUserId) clearReportedMessages(authUserId);
-    await authClient.signOut().catch(() => undefined);
+    const cleanup = await signOutGate.run(async () => {
+      const cleared = await clearLocalData();
+      if (authUserId) clearReportedMessages(authUserId);
+      await authClient.signOut().catch(() => undefined);
+      return cleared;
+    });
     const stored = await resetStoredSession(SecureStore, AUTH_STORAGE_PREFIX);
     if (stored.left) await session.refetch().catch(() => undefined);
     return stored.ok && !localCleanupFailed(cleanup);
-  }, [authUserId, clearLocalData, session.refetch]);
+  }, [authUserId, clearLocalData, session.refetch, signOutGate]);
 
   const confirmSession = useCallback(async () => {
     const result = await authClient.getSession({
