@@ -1,9 +1,20 @@
 package dev.crelo.kotoseto.glance
 
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONArray
 import org.json.JSONObject
+
+// The widgets are drawn while the content is being written. Android's AtomicFile loses the write
+// then: reading deletes its unfinished file. Here a reader gets the old or the new text, whole.
+internal fun replaceFile(file: File, text: String) {
+  val unfinished = File("${file.path}.new")
+  FileOutputStream(unfinished).use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+  if (!unfinished.renameTo(file)) throw IOException("Could not replace the file")
+}
 
 // The server says how long to wait between refreshes, so that the load can be lowered
 // without a new app version. Anything else it says falls back to an hour.

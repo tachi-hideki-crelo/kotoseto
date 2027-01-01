@@ -1,5 +1,6 @@
 package dev.crelo.kotoseto.glance
 
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -32,6 +33,20 @@ class WidgetRefreshModelTest {
     .put("updatedAt", updatedAt).put("staleAt", expiresAt - 6).put("expiresAt", expiresAt).put("theme", "dark")
     .put("slots", org.json.JSONArray(slots.map { JSONObject(it) }))
   private fun titles(root: JSONObject) = widgetSlots(root).associate { it.getInt("slot") to it.getString("title") }
+
+  @Test fun contentCanBeReadWhileItIsWritten() {
+    val file = File.createTempFile("widget", ".json")
+    try {
+      fun text(round: Int) = "$round:" + "x".repeat(20_000) + ":$round"
+      replaceFile(file, text(0))
+      var torn = 0; var done = false
+      val readers = List(4) { thread { while (!done) { val read = file.readText(); if (read != text(read.substringBefore(":").toIntOrNull() ?: -1)) torn++ } } }
+      for (round in 1..300) { replaceFile(file, text(round)); assertEquals(text(round), file.readText()) }
+      done = true; readers.forEach { it.join() }
+      assertEquals(0, torn)
+      assertFalse(File("${file.path}.new").exists())
+    } finally { file.delete() }
+  }
 
   @Test fun aRefreshReplacesOnlyTheSlotsItRead() {
     // Saved by the app, or an older version: one time for all slots.

@@ -6,7 +6,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.AtomicFile
 import android.util.Base64
 import android.util.Log
 import android.widget.Toast
@@ -45,7 +44,7 @@ internal val widgetSlotKey = ActionParameters.Key<Int>("slot")
 internal val widgetTaskKey = ActionParameters.Key<String>("taskId")
 internal const val widgetApiOrigin = "https://kotoseto.com"
 private const val sessionKeyAlias = "kotoseto-widget-session-v1"
-private fun sessionFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, "kotoseto-widget-session.enc"))
+private fun sessionFile(context: Context) = File(context.noBackupFilesDir, "kotoseto-widget-session.enc")
 internal fun calendarCache(context: Context) = context.getSharedPreferences("kotoseto-widget-calendar", Context.MODE_PRIVATE)
 
 private fun encryptionKey(): SecretKey {
@@ -77,39 +76,40 @@ internal fun saveWidgetSession(context: Context, json: String) {
   }
   if (currentWidgetOwner(context) != owner) {
     sessionFile(context).delete(); calendarCache(context).edit().clear().apply()
-    writeAtomic(feedbackFile(context), JSONObject().put("ownerId", owner).put("tasks", JSONObject()).toString())
+    replaceFile(feedbackFile(context), JSONObject().put("ownerId", owner).put("tasks", JSONObject()).toString())
     WorkManager.getInstance(context).cancelAllWorkByTag(actionWorkTag)
   }
   // Reading drops what an older version stored, so that it does not pass for a key.
-  if (encrypted != null) writeAtomic(sessionFile(context), encrypted) else readSession(context)
+  if (encrypted != null) replaceFile(sessionFile(context), encrypted) else readSession(context)
 }
 
 // Cheap enough to ask while drawing. Only readSession tells whether the key still works.
-internal fun hasWidgetKey(context: Context): Boolean = sessionFile(context).baseFile.exists()
+internal fun hasWidgetKey(context: Context): Boolean = sessionFile(context).exists()
 
-internal fun readSession(context: Context): JSONObject? = try {
-  val encrypted = JSONObject(sessionFile(context).openRead().bufferedReader().use { it.readText() })
+// Call it while holding snapshotLock: it deletes what is no use.
+internal fun readSession(context: Context): JSONObject? {
+  val session = storedSession(context) ?: return null
+  // Before the widget had its own key, the app's login was kept here. An expired key is no use either.
+  if (usableSession(session)) return session
+  sessionFile(context).delete()
+  return null
+}
+private fun usableSession(session: JSONObject) = isWidgetKey(session.optString("key")) && session.optLong("expiresAt") > System.currentTimeMillis()
+private fun storedSession(context: Context): JSONObject? = try {
+  val encrypted = JSONObject(sessionFile(context).readText())
   val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
     init(Cipher.DECRYPT_MODE, encryptionKey(), GCMParameterSpec(128, Base64.decode(encrypted.getString("iv"), Base64.NO_WRAP)))
   }
-  val session = JSONObject(String(cipher.doFinal(Base64.decode(encrypted.getString("data"), Base64.NO_WRAP)), Charsets.UTF_8))
-  // Before the widget had its own key, the app's login was kept here. An expired key is no use either.
-  if (isWidgetKey(session.optString("key")) && session.optLong("expiresAt") > System.currentTimeMillis()) session
-  else { sessionFile(context).delete(); null }
+  JSONObject(String(cipher.doFinal(Base64.decode(encrypted.getString("data"), Base64.NO_WRAP)), Charsets.UTF_8))
 } catch (_: Exception) { null }
 
-private fun writeAtomic(file: AtomicFile, json: String) {
-  val stream = file.startWrite()
-  try { stream.write(json.toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
-  catch (error: Exception) { file.failWrite(stream); throw error }
-}
 private val completions = CompletionCount()
-internal fun saveWidgetSnapshot(context: Context, json: String) = writeAtomic(snapshotFile(context), json)
+internal fun saveWidgetSnapshot(context: Context, json: String) = replaceFile(snapshotFile(context), json)
 
 // The widget has no usable key: none was issued yet, or it ran out. The server refused nothing, so the content stays.
 internal class WidgetSessionMissing : Exception("Widget session missing")
 private fun widgetRequest(context: Context, session: JSONObject, path: String, body: JSONObject? = null): JSONObject =
-  withStoredKey(session.getString("key"), { readSession(context)?.takeIf { it.optString("userId") == session.getString("userId") }?.getString("key") }) {
+  withStoredKey(session.getString("key"), { storedSession(context)?.takeIf { usableSession(it) && it.optString("userId") == session.getString("userId") }?.getString("key") }) {
     widgetRequest(widgetApiOrigin, it, path, body)
   }
 
@@ -155,9 +155,9 @@ internal fun toast(context: Context, text: String) { Handler(Looper.getMainLoope
 // UNTITLED_NOTE in the app.
 private const val untitledNote = "無題のメモ"
 private const val actionWorkTag = "kotoseto-widget-actions"
-private fun feedbackFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, "kotoseto-widget-feedback.json"))
+private fun feedbackFile(context: Context) = File(context.noBackupFilesDir, "kotoseto-widget-feedback.json")
 private fun feedbackRoot(context: Context): JSONObject = try {
-  JSONObject(feedbackFile(context).openRead().bufferedReader().use { it.readText() })
+  JSONObject(feedbackFile(context).readText())
 } catch (_: Exception) { JSONObject().put("tasks", JSONObject()) }
 private fun currentWidgetOwner(context: Context): String? = feedbackRoot(context).optString("ownerId").takeIf { it.isNotEmpty() }
 private fun calendarEntry(context: Context, id: Int): JSONObject? = try {
@@ -176,7 +176,7 @@ internal fun slotMonth(slot: JSONObject): String {
 private fun taskFeedback(context: Context, id: String): JSONObject? = feedbackRoot(context).optJSONObject("tasks")?.optJSONObject(id)
 private fun writeTaskFeedback(context: Context, id: String, value: JSONObject) {
   val root = feedbackRoot(context); val tasks = root.optJSONObject("tasks") ?: JSONObject()
-  tasks.put(id, value); root.put("tasks", tasks); writeAtomic(feedbackFile(context), root.toString())
+  tasks.put(id, value); root.put("tasks", tasks); replaceFile(feedbackFile(context), root.toString())
 }
 // With "hide on completion", a checked task stays checked while saving and leaves once done; a failure keeps it.
 internal fun withTaskFeedback(context: Context, slot: Int, tasks: List<WidgetTask>, hideCompleted: Boolean = false): List<WidgetTask> {
@@ -226,7 +226,7 @@ internal fun reconcileWidgetActions(context: Context, snapshot: JSONObject) {
       (item.optString("phase") == "done" && id in unfinished)
   }.toList()
   for (id in remove) feedback.remove(id)
-  writeAtomic(feedbackFile(context), root.toString())
+  replaceFile(feedbackFile(context), root.toString())
 }
 
 internal fun failureMessage(cause: Exception): String = if (cause is WidgetSessionMissing) "アプリを開いて同期してください"

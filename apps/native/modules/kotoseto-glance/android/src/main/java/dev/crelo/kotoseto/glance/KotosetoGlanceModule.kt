@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.util.AtomicFile
 import android.util.Log
 import androidx.collection.intSetOf
 import androidx.compose.runtime.Composable
@@ -105,10 +104,10 @@ internal val receivers = listOf(
   KotosetoWidgetReceiver4::class
 )
 
-internal fun snapshotFile(context: Context) = AtomicFile(File(context.noBackupFilesDir, filename))
+internal fun snapshotFile(context: Context) = File(context.noBackupFilesDir, filename)
 
 internal fun readSnapshot(context: Context): JSONObject? = try {
-  JSONObject(snapshotFile(context).openRead().bufferedReader().use { it.readText() })
+  JSONObject(snapshotFile(context).readText())
 } catch (_: Exception) {
   null
 }
