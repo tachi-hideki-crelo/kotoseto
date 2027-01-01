@@ -2,7 +2,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   isProjectHost,
   PROJECT_COLORS,
-  PROJECT_EMOJIS,
   type Project,
   type Snapshot,
 } from "@taskroom/shared";
@@ -16,6 +15,7 @@ import { useOperation } from "../lib/workspace";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import { ConfirmAction } from "./ConfirmAction";
 import { Avatar, Button, Field, Modal } from "./common";
+import EmojiPicker from "./EmojiPicker";
 import { ProjectInvitation } from "./ProjectInvitation";
 import { SafetyMenu } from "./SafetyMenu";
 export default function ProjectDialog({
@@ -237,42 +237,19 @@ export default function ProjectDialog({
               </div>
             </Field>
             {emojiOpen && (
-              <fieldset
+              <EmojiPicker
                 id={emojiPickerId}
-                className="emoji-picker"
+                legend="プロジェクトの絵文字"
+                userId={snapshot.user.id}
+                value={emoji ?? null}
+                allowNone
                 disabled={editDisabled}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setEmojiOpen(false);
-                    emojiTrigger.current?.focus();
-                  }
+                onChoose={chooseEmoji}
+                onClose={() => {
+                  setEmojiOpen(false);
+                  emojiTrigger.current?.focus();
                 }}
-              >
-                <legend>プロジェクトの絵文字</legend>
-                <div className="emoji-options">
-                  <button
-                    type="button"
-                    aria-label="絵文字なし"
-                    aria-pressed={!emoji}
-                    onClick={() => chooseEmoji(null)}
-                  >
-                    −
-                  </button>
-                  {PROJECT_EMOJIS.map((item) => (
-                    <button
-                      type="button"
-                      key={item}
-                      aria-label={`絵文字 ${item}`}
-                      aria-pressed={emoji === item}
-                      onClick={() => chooseEmoji(item)}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
+              />
             )}
             <Field label="説明">
               <textarea

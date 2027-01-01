@@ -3653,6 +3653,15 @@ dialog::backdrop {
     grid-template-columns: 82px minmax(0, 1fr);
     gap: 8px;
   }
+  /* One line to swipe through, so the emojis stay in view. */
+  .emoji-groups {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .emoji-groups button {
+    flex-shrink: 0;
+  }
+  .emoji-picker input,
   .field input,
   .field select,
   .field textarea,
@@ -4303,6 +4312,49 @@ dialog::backdrop {
 }
 :where(.multi-select:disabled .multi-select-options) > button:disabled {
   opacity: 1;
+}
+.emoji-picker input {
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 12px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background: var(--background);
+  color: var(--foreground);
+}
+.emoji-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+.emoji-groups button {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+.emoji-groups button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+/* The same height for every group and result, so the form below stays put. */
+.emoji-scroll {
+  height: 260px;
+  margin-top: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.emoji-result {
+  margin: 0 0 7px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.emoji-options + .emoji-result {
+  margin-top: 14px;
 }
 .emoji-options {
   display: grid;
