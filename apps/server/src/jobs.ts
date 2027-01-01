@@ -364,6 +364,9 @@ export async function cleanupMobile(env: Env, now = new Date()) {
     env.DB.prepare(
       "DELETE FROM session WHERE expires_at<=? OR (email_confirmed=0 AND created_at<=?)",
     ).bind(now.getTime(), now.getTime() - CONFIRMATION_WINDOW),
+    env.DB.prepare("DELETE FROM widget_keys WHERE expires_at<=?").bind(
+      now.getTime(),
+    ),
     env.DB.prepare(
       "DELETE FROM login_confirmation_challenges WHERE expires_at<=?",
     ).bind(now.getTime()),

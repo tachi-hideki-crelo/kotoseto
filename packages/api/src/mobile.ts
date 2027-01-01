@@ -244,7 +244,8 @@ interface WidgetTask {
   dueAt: string | null;
   priority: Priority;
 }
-export async function readWidgets(ctx: Context) {
+// `only` limits the read to the slots that are in use; the others cost nothing.
+export async function readWidgets(ctx: Context, only?: ReadonlySet<number>) {
   // Stamped before the first query: everything saved before this time is in the
   // answer. The Android widget keeps the later stamp when reads arrive out of
   // order, so a stamp taken at the end could pass an older read off as newer.
@@ -270,6 +271,7 @@ export async function readWidgets(ctx: Context) {
   const usable = await usableWidgetSlots(ctx);
   const result = [];
   for (let slot = 1; slot <= 4; slot++) {
+    if (only && !only.has(slot)) continue;
     const locked = slot > usable;
     const config: WidgetSlot = saved.find((item) => item.slot === slot) ?? {
       slot,
@@ -401,6 +403,7 @@ export async function readWidgets(ctx: Context) {
                 ? "メモ"
                 : "自分のタスク",
       color: membership?.color ?? "#62866b",
+      projectName: membership?.name ?? null,
       accessRevoked: !accessible,
       tasks,
       days,
@@ -408,5 +411,6 @@ export async function readWidgets(ctx: Context) {
       notes,
     });
   }
-  return { updatedAt, slots: result };
+  // The month the calendars were counted for, whatever day it is on arrival.
+  return { updatedAt, month: today.slice(0, 7), slots: result };
 }

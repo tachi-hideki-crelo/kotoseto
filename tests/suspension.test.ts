@@ -178,9 +178,10 @@ describe("account suspension", () => {
       new Set([0]),
     );
 
-    expect(SUSPEND_SQL.length).toBe(3);
+    expect(SUSPEND_SQL.length).toBe(4);
     await batch(db, SUSPEND_SQL, [
       [now, "demo-member"],
+      ["demo-member"],
       ["demo-member"],
       ["demo-member"],
     ]);
@@ -226,6 +227,7 @@ describe("account suspension", () => {
         [5, "demo-leaver"],
         ["demo-leaver"],
         ["demo-leaver"],
+        ["demo-leaver"],
       ]);
       expect(
         await db
@@ -256,6 +258,7 @@ describe("account suspension", () => {
       );
     await batch(db, SUSPEND_SQL, [
       [7, "demo-outsider"],
+      ["demo-outsider"],
       ["demo-outsider"],
       ["demo-outsider"],
     ]);
@@ -370,7 +373,7 @@ describe("suspension with a real session", () => {
     expect((await request("/rpc/snapshot", { json: {} }, cookie)).status).toBe(
       401,
     );
-    await batch(realDb, SUSPEND_SQL, [[Date.now(), id], [id], [id]]);
+    await batch(realDb, SUSPEND_SQL, [[Date.now(), id], [id], [id], [id]]);
     const sessions = () =>
       realDb
         .prepare("SELECT COUNT(*) AS n FROM session WHERE user_id=?")

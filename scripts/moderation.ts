@@ -197,7 +197,7 @@ export function commandStatements(
       return SUSPEND_SQL.map((template, i) =>
         inlineSql(
           template,
-          [[now.getTime(), command.id], [command.id], [command.id]][i],
+          i === 0 ? [now.getTime(), command.id] : [command.id],
         ),
       );
     case "unsuspend":

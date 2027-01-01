@@ -39,8 +39,13 @@ const slot = {
   days: [],
   ranges: [],
   notes: [],
+  projectName: "Web制作",
 } as WidgetRead["slots"][number];
-const data: WidgetRead = { updatedAt: "2026-10-10T10:00:00Z", slots: [slot] };
+const data: WidgetRead = {
+  updatedAt: "2026-10-10T10:00:00Z",
+  month: "2026-10",
+  slots: [slot],
+};
 
 afterEach(() => vi.useRealTimers());
 

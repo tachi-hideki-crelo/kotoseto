@@ -14,6 +14,7 @@
   },
   "vars": {
     "PLAN_LIMITS_ENABLED": "false",
+    "WIDGET_REFRESH_MINUTES": "60",
     "APP_ENV": "production",
     "APP_ORIGIN": "https://kotoseto.com",
     "STORAGE_TOTAL_LIMIT_BYTES": "107374182400",
