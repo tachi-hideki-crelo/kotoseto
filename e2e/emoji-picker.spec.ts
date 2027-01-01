@@ -127,6 +127,14 @@ for (const colorScheme of ["light", "dark"] as const)
           document.documentElement.clientWidth,
       ),
     ).toBe(true);
+    // The groups stay on one line, which is swiped through.
+    const first = await picker
+      .getByRole("button", { name: "よく使う", exact: true })
+      .boundingBox();
+    const last = await picker
+      .getByRole("button", { name: "記号", exact: true })
+      .boundingBox();
+    expect(last?.y).toBe(first?.y);
     for (const button of await picker.getByRole("button").all()) {
       const box = await button.boundingBox();
       expect(box?.width).toBeGreaterThanOrEqual(44);

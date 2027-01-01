@@ -3653,15 +3653,6 @@ dialog::backdrop {
     grid-template-columns: 82px minmax(0, 1fr);
     gap: 8px;
   }
-  /* One line to swipe through, so the emojis stay in view. */
-  .emoji-groups {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-  }
-  .emoji-groups button {
-    flex-shrink: 0;
-  }
-  .emoji-picker input,
   .field input,
   .field select,
   .field textarea,
@@ -4340,6 +4331,19 @@ dialog::backdrop {
 .emoji-groups button[aria-pressed="true"] {
   border-color: var(--primary);
   background: var(--accent);
+}
+@media (max-width: 640px) {
+  .emoji-picker input {
+    font-size: 16px;
+  }
+  /* One line to swipe through, so the emojis stay in view. */
+  .emoji-groups {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .emoji-groups button {
+    flex-shrink: 0;
+  }
 }
 /* The same height for every group and result, so the form below stays put. */
 .emoji-scroll {
