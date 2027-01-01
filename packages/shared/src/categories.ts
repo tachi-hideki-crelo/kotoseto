@@ -15,11 +15,15 @@ export const MAX_PROJECT_CATEGORIES = 30;
 // In a filter's category IDs: tasks without a category.
 export const NO_CATEGORY = "none";
 
-/** Equal for two names that read the same: width, case and invisible characters do not count. */
+// What takes no ink: format characters, those a font leaves out, and the blank
+// braille pattern.
+const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+/** Equal for two names that read the same: width, case, runs of spaces and invisible characters do not count. */
 export function categoryNameKey(name: string): string {
   return name
     .normalize("NFKC")
-    .replace(/\p{Cf}/gu, "")
+    .replace(UNSEEN, "")
+    .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
 }
@@ -34,7 +38,7 @@ export const categoryNameSchema = z
     "カテゴリの名前に使えない文字が入っています",
   )
   .refine(
-    (name) => /[^\p{C}\p{Z}\p{M}]/u.test(name),
+    (name) => /[^\p{C}\p{Z}\p{M}]/u.test(categoryNameKey(name)),
     "カテゴリの名前を入力してください",
   );
 

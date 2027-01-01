@@ -415,6 +415,26 @@ describe("managing a project's categories", () => {
       ),
     ).toEqual({ deleted: true });
 
+    // One of the found ones is gone and another is there: as many as before.
+    const swapped = await project();
+    const doomed = await category(swapped, "消える方");
+    const empty = await project();
+    const swap = {
+      fromProjectId: swapped,
+      projectId: empty,
+      operationId: op(),
+    };
+    await expect(
+      copyCategories(
+        context("COUNT(*) AS count", async () => {
+          await client().categories.delete({ id: doomed, operationId: op() });
+          await category(swapped, "増えた方");
+        }),
+        swap,
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await listed(empty)).toEqual([]);
+
     // The name is taken between the look at both lists and the copy.
     await expect(
       copyCategories(

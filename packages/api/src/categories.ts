@@ -290,11 +290,16 @@ export async function copyCategories(
     );
     const guard = projectGuard(ctx, input.projectId);
     const source = projectGuard(ctx, input.fromProjectId);
-    guard.query += ` AND ${source.query} AND (SELECT COUNT(*) ${missing})=? AND (SELECT COUNT(*) FROM task_categories WHERE project_id=?)+?<=?`;
+    // Exactly the ones found: no more, and none of them gone.
+    guard.query += ` AND ${source.query} AND (SELECT COUNT(*) ${missing})=? AND (SELECT COUNT(*) ${missing} AND s.id IN (SELECT value FROM json_each(?)))=? AND (SELECT COUNT(*) FROM task_categories WHERE project_id=?)+?<=?`;
     guard.values.push(
       ...source.values,
       input.fromProjectId,
       input.projectId,
+      found.length,
+      input.fromProjectId,
+      input.projectId,
+      JSON.stringify(found.map(({ id }) => id)),
       found.length,
       input.projectId,
       found.length,
