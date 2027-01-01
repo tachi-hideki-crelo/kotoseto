@@ -208,7 +208,7 @@ describe("managing a project's categories", () => {
     const projectId = await project();
     const id = await category(projectId, "Web");
     const other = await category(projectId, "別の名前");
-    for (const name of ["ｗｅｂ", "WEB​"])
+    for (const name of ["ｗｅｂ", "WEB\u200B"])
       await expect(category(projectId, name), name).rejects.toMatchObject({
         code: "CONFLICT",
         message: "同じ名前のカテゴリがすでにあります",

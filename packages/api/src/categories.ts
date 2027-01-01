@@ -113,25 +113,32 @@ export async function createCategory(
     await member(ctx, input.projectId);
     await explainRefusal(ctx, input.projectId, input.name);
   };
-  const result = await resendable(ctx, kind, input, check, () =>
-    atomic(ctx, kind, input, guard, { id }, [
-      sql(
-        ctx,
-        "INSERT INTO task_categories(id,project_id,name,name_key,emoji,color,position,version,created_at,updated_at) SELECT ?,?,?,?,?,?,COALESCE(MAX(position),-1)+1,1,?,? FROM task_categories WHERE project_id=?",
-        id,
-        input.projectId,
-        input.name,
-        categoryNameKey(input.name),
-        input.emoji,
-        input.color,
-        now,
-        now,
-        input.projectId,
-      ),
-    ]),
+  return resendable(ctx, kind, input, check, () =>
+    atomic(
+      ctx,
+      kind,
+      input,
+      guard,
+      { id },
+      [
+        sql(
+          ctx,
+          "INSERT INTO task_categories(id,project_id,name,name_key,emoji,color,position,version,created_at,updated_at) SELECT ?,?,?,?,?,?,COALESCE(MAX(position),-1)+1,1,?,? FROM task_categories WHERE project_id=?",
+          id,
+          input.projectId,
+          input.name,
+          categoryNameKey(input.name),
+          input.emoji,
+          input.color,
+          now,
+          now,
+          input.projectId,
+        ),
+      ],
+      false,
+      () => notify(ctx, input.projectId),
+    ),
   );
-  notify(ctx, input.projectId);
-  return result;
 }
 
 export async function updateCategory(
@@ -144,7 +151,7 @@ export async function updateCategory(
     projectId = await categoryProject(ctx, input.id);
     await explainRefusal(ctx, projectId, input.name, input.id);
   };
-  const result = await resendable(ctx, kind, input, check, () => {
+  return resendable(ctx, kind, input, check, () => {
     const guard = projectGuard(ctx, projectId);
     guard.query +=
       " AND EXISTS(SELECT 1 FROM task_categories WHERE id=? AND version=?)";
@@ -169,11 +176,9 @@ export async function updateCategory(
         ),
       ],
       true,
+      () => notify(ctx, projectId),
     );
   });
-  // Empty when the change had been made before: then it was told of before.
-  if (projectId) notify(ctx, projectId);
-  return result;
 }
 
 /** Takes the category out of the tasks that had it. The tasks stay. */
@@ -187,7 +192,7 @@ export async function deleteCategory(
     projectId = await categoryProject(ctx, input.id);
     await projectHost(ctx, projectId);
   };
-  const result = await resendable(ctx, kind, input, check, () =>
+  return resendable(ctx, kind, input, check, () =>
     atomic(
       ctx,
       kind,
@@ -219,10 +224,9 @@ export async function deleteCategory(
         ),
       ],
       true,
+      () => notify(ctx, projectId),
     ),
   );
-  if (projectId) notify(ctx, projectId);
-  return result;
 }
 
 /** `ids`: all of the project's categories in the new order. */
@@ -244,7 +248,7 @@ export async function reorderCategories(
     ids,
     input.ids.length,
   );
-  const result = await atomic(
+  return atomic(
     ctx,
     "category.reorder",
     input,
@@ -259,9 +263,9 @@ export async function reorderCategories(
         input.projectId,
       ),
     ],
+    false,
+    () => notify(ctx, input.projectId),
   );
-  notify(ctx, input.projectId);
-  return result;
 }
 
 /** Adds another project's categories at the end, except names already there. */
@@ -277,7 +281,7 @@ export async function copyCategories(
     ]);
   const missing =
     "FROM task_categories s WHERE s.project_id=? AND NOT EXISTS(SELECT 1 FROM task_categories d WHERE d.project_id=? AND d.name_key=s.name_key)";
-  const result = await resendable(ctx, kind, input, check, async () => {
+  return resendable(ctx, kind, input, check, async () => {
     const found = await rows<{ id: string }>(
       ctx,
       `SELECT s.id ${missing} ORDER BY s.position,s.id`,
@@ -304,21 +308,28 @@ export async function copyCategories(
     if ((count?.count ?? 0) + found.length > MAX_PROJECT_CATEGORIES)
       throw tooMany();
     const now = new Date().toISOString();
-    return atomic(ctx, kind, input, guard, { copied: found.length }, [
-      sql(
-        ctx,
-        "INSERT INTO task_categories(id,project_id,name,name_key,emoji,color,position,version,created_at,updated_at) SELECT json_extract(n.value,'$.id'),?,s.name,s.name_key,s.emoji,s.color,(SELECT COALESCE(MAX(position),-1)+1 FROM task_categories WHERE project_id=?)+n.key,1,?,? FROM json_each(?) n JOIN task_categories s ON s.id=json_extract(n.value,'$.from') AND s.project_id=?",
-        input.projectId,
-        input.projectId,
-        now,
-        now,
-        JSON.stringify(
-          found.map(({ id }) => ({ id: crypto.randomUUID(), from: id })),
+    return atomic(
+      ctx,
+      kind,
+      input,
+      guard,
+      { copied: found.length },
+      [
+        sql(
+          ctx,
+          "INSERT INTO task_categories(id,project_id,name,name_key,emoji,color,position,version,created_at,updated_at) SELECT json_extract(n.value,'$.id'),?,s.name,s.name_key,s.emoji,s.color,(SELECT COALESCE(MAX(position),-1)+1 FROM task_categories WHERE project_id=?)+n.key,1,?,? FROM json_each(?) n JOIN task_categories s ON s.id=json_extract(n.value,'$.from') AND s.project_id=?",
+          input.projectId,
+          input.projectId,
+          now,
+          now,
+          JSON.stringify(
+            found.map(({ id }) => ({ id: crypto.randomUUID(), from: id })),
+          ),
+          input.fromProjectId,
         ),
-        input.fromProjectId,
-      ),
-    ]);
+      ],
+      false,
+      () => notify(ctx, input.projectId),
+    );
   });
-  notify(ctx, input.projectId);
-  return result;
 }

@@ -42,7 +42,7 @@ describe("category names", () => {
   });
 
   it("refuses what cannot be seen or would break a line", () => {
-    for (const name of ["​", "　", "a\nb", "a\u0000", "a‮b"])
+    for (const name of ["\u200B", "　", "a\nb", "a\u0000", "a\u202Eb"])
       expect(parse(name).success, JSON.stringify(name)).toBe(false);
   });
 
@@ -62,7 +62,7 @@ describe("category names", () => {
 
   it("compares names as they read", () => {
     const key = categoryNameKey("Web デザイン");
-    for (const name of ["ＷＥＢ デザイン", "web ﾃﾞｻﾞｲﾝ", " Web​ デザイン "])
+    for (const name of ["ＷＥＢ デザイン", "web ﾃﾞｻﾞｲﾝ", " Web\u200B デザイン "])
       expect(categoryNameKey(name), name).toBe(key);
     expect(categoryNameKey("Webデザイン")).not.toBe(key);
   });

@@ -30,7 +30,7 @@ export const categoryNameSchema = z
   .max(20, "カテゴリの名前は20文字までです")
   // No line breaks, control characters or marks that turn the text around.
   .regex(
-    /^[^\p{Cc}\p{Zl}\p{Zp}‪-‮⁦-⁩]*$/u,
+    /^[^\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]*$/u,
     "カテゴリの名前に使えない文字が入っています",
   )
   .refine(
