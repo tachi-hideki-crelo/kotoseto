@@ -3,7 +3,7 @@ import { canInstallApp, installApp } from "../apps/web/src/lib/app-install";
 
 function browser({
   install = vi.fn(async () => ({})) as unknown,
-  platform = "macOS" as string | undefined,
+  platform = "macOS" as string | null,
   displayMode = "browser",
 } = {}) {
   vi.stubGlobal("navigator", {
@@ -23,7 +23,8 @@ describe("canInstallApp", () => {
     expect(canInstallApp()).toBe(true);
   });
   it("does not need the browser to name its platform", () => {
-    browser({ platform: undefined });
+    browser({ platform: null });
+    expect(navigator).not.toHaveProperty("userAgentData");
     expect(canInstallApp()).toBe(true);
   });
   it("stays hidden in a browser without the API", () => {
