@@ -106,7 +106,7 @@ internal class KeyRenewal {
 }
 
 // The app may have been given a new key while a request with the previous one was on its way.
-internal fun refusesStoredKey(used: String, stored: String?): Boolean = stored == null || stored == used
+internal fun refusesStoredKey(refused: String, stored: String?): Boolean = stored == null || stored == refused
 
 // A calendar shows its month, never its title, so one the plan does not cover is drawn as a list,
 // whose title says why it is empty. Mirrors widgetPayload in the app.

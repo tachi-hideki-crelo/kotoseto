@@ -63,7 +63,8 @@ internal fun widgetReadTitle(slot: JSONObject): String {
   return if (project.isEmpty() || named || slot.optBoolean("locked") || slot.optString("kind") == "project") title else "$title · $project"
 }
 
-internal class WidgetHttpError(val status: Int) : Exception("Widget request failed")
+// key is the one the server answered to. It stays out of the message, which may be logged.
+internal class WidgetHttpError(val status: Int, val key: String) : Exception("Widget request failed")
 
 // The app may have stored a new key since the work read its own; that one is tried once. Every
 // request can be sent again: a completion carries its operation's id.
@@ -90,7 +91,7 @@ internal fun widgetRequest(origin: String, key: String, path: String, body: JSON
       connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
     }
     val status = connection.responseCode
-    if (status !in 200..299) throw WidgetHttpError(status)
+    if (status !in 200..299) throw WidgetHttpError(status, key)
     val bytes = connection.inputStream.use { it.readBytesLimited(256 * 1024) }
     return JSONObject(String(bytes, Charsets.UTF_8))
   } finally { connection.disconnect() }

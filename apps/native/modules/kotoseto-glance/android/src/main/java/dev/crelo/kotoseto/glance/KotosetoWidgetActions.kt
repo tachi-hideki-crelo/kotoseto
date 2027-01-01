@@ -243,12 +243,13 @@ else when ((cause as? WidgetHttpError)?.status) {
 private val keyRenewal = KeyRenewal()
 internal fun setKeyRenewal(active: Boolean) = keyRenewal.set(active, SystemClock.elapsedRealtime())
 
-// Pass the key the request used: a late refusal of a previous one must not clear the current one.
+// Goes by the key that was refused: a late refusal of a previous one must not clear the current one.
 // Clearing cancels the widget's work, this one too, so it must not stop halfway.
-internal suspend fun revokeOnAuthFailure(context: Context, cause: Exception, used: JSONObject?) {
-  Log.w("KotosetoWidget", "widget_action_failed_${(cause as? WidgetHttpError)?.status ?: 0}")
-  if (clearsWidgets((cause as? WidgetHttpError)?.status) && used != null && !keyRenewal.active(SystemClock.elapsedRealtime()) &&
-    refusesStoredKey(used.getString("key"), readSession(context)?.getString("key"))) withContext(NonCancellable) {
+internal suspend fun revokeOnAuthFailure(context: Context, cause: Exception) {
+  val refused = cause as? WidgetHttpError
+  Log.w("KotosetoWidget", "widget_action_failed_${refused?.status ?: 0}")
+  if (refused != null && clearsWidgets(refused.status) && !keyRenewal.active(SystemClock.elapsedRealtime()) &&
+    refusesStoredKey(refused.key, readSession(context)?.getString("key"))) withContext(NonCancellable) {
     saveWidgetSession(context, ""); saveWidgetSnapshot(context, "{\"expiresAt\":0,\"slots\":[]}"); removePreviews(context)
     scheduleWidgetRefresh(context); updateWidgets(context)
   }
@@ -295,10 +296,8 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
     val owner = inputData.getString("ownerId") ?: return Result.failure()
     val token = inputData.getString("requestId") ?: return Result.failure()
     fun current(): Boolean = canApplyWidgetResult(owner, currentWidgetOwner(context), token, calendarEntry(context, widgetId)?.optString("requestId"))
-    var session: JSONObject? = null
     try {
       val used = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetSessionMissing()
-      session = used
       val result = withContext(Dispatchers.IO) { widgetRequest(context, used, "/api/native/widget/calendar?slot=$slot&month=$month") }
       require(result.getString("month") == month && result.getInt("slot") == slot)
       snapshotLock.withLock {
@@ -318,7 +317,7 @@ class KotosetoCalendarWorker(context: Context, parameters: WorkerParameters) : C
           cache.put("loading", false).put("notice", failureMessage(error))
           calendarCache(context).edit().putString("widget-$widgetId", cache.toString()).commit()
         }
-        revokeOnAuthFailure(context, error, session)
+        revokeOnAuthFailure(context, error)
       }
       refetchAfterRefusal(context, error, reloadMonths = false, ::current)
       toast(context, failureMessage(error)); updateWidgets(context); return Result.failure()
@@ -393,7 +392,7 @@ private suspend fun refetchAfterRefusal(context: Context, cause: Exception, relo
   val session = snapshotLock.withLock { readSession(context)?.takeIf { current() } } ?: return
   try { refetchSnapshot(context, session, reloadMonths, current) }
   catch (cancelled: CancellationException) { throw cancelled }
-  catch (failure: Exception) { snapshotLock.withLock { if (current()) revokeOnAuthFailure(context, failure, session) } }
+  catch (failure: Exception) { snapshotLock.withLock { if (current()) revokeOnAuthFailure(context, failure) } }
 }
 
 class CompleteWidgetTaskAction : ActionCallback {
@@ -439,10 +438,8 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
     val operation = inputData.getString("operationId") ?: return Result.failure()
     fun current(): Boolean = canApplyWidgetResult(owner, currentWidgetOwner(context), operation, taskFeedback(context, taskId)?.optString("operationId"))
     var committed = false
-    var session: JSONObject? = null
     try {
       val used = snapshotLock.withLock { readSession(context)?.takeIf { it.optString("userId") == owner && current() } } ?: throw WidgetSessionMissing()
-      session = used
       withContext(Dispatchers.IO) {
         widgetRequest(context, used, "/api/native/widget/complete", JSONObject().put("taskId", taskId).put("operationId", operation))
       }
@@ -476,7 +473,7 @@ class KotosetoCompleteTaskWorker(context: Context, parameters: WorkerParameters)
           feedback.put("phase", "error").put("expiresAt", System.currentTimeMillis() + 300000)
           writeTaskFeedback(context, taskId, feedback)
         }
-        revokeOnAuthFailure(context, error, session)
+        revokeOnAuthFailure(context, error)
       }
       if (!committed) refetchAfterRefusal(context, error, reloadMonths = true, ::current)
       toast(context, if (committed) "完了しました。アプリで再同期してください" else failureMessage(error))

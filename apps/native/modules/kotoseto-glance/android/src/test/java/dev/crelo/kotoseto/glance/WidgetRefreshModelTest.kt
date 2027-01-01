@@ -157,7 +157,7 @@ class WidgetRefreshModelTest {
   @Test fun aKeyThatWasReplacedMeanwhileIsTriedOnce() {
     fun run(stored: String?, refuses: Set<String>, status: Int = 401): List<String> {
       val tried = mutableListOf<String>()
-      try { withStoredKey("old", { stored }) { tried += it; if (it in refuses) throw WidgetHttpError(status) } } catch (_: WidgetHttpError) { tried += "failed" }
+      try { withStoredKey("old", { stored }) { tried += it; if (it in refuses) throw WidgetHttpError(status, it) } } catch (_: WidgetHttpError) { tried += "failed" }
       return tried
     }
     assertEquals(listOf("old"), run("new", emptySet()))
@@ -167,6 +167,22 @@ class WidgetRefreshModelTest {
     assertEquals(listOf("old", "failed"), run("old", setOf("old")))
     assertEquals(listOf("old", "failed"), run(null, setOf("old")))
     assertEquals(listOf("old", "failed"), run("new", setOf("old"), 403))
+  }
+
+  // Whether the content is cleared depends on the key that was refused last, not on the first one.
+  @Test fun aRefusalNamesTheKeyItWasAbout() {
+    val newer = "kwk_" + "b".repeat(43)
+    fun refusedKey(stored: String?): String = serving({ answer(401, "no") }) { origin ->
+      assertThrows(WidgetHttpError::class.java) {
+        withStoredKey(key, { stored }) { widgetRequest(origin, it, "/api/native/widget/content?slots=1") }
+      }.key
+    }
+    assertEquals(newer, refusedKey(newer))
+    assertTrue(refusesStoredKey(refusedKey(newer), newer))
+    assertEquals(key, refusedKey(key))
+    assertEquals(key, refusedKey(null))
+    // It must not reach the log with the error.
+    assertFalse(WidgetHttpError(401, key).toString().contains(key))
   }
 
   @Test fun anOversizedAnswerIsDropped() {
