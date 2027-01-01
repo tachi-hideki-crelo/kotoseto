@@ -105,6 +105,8 @@ class KotosetoRefreshWorker(context: Context, parameters: WorkerParameters) : Co
     catch (error: Exception) {
       if (tapped) toast(context, failureMessage(error))
       snapshotLock.withLock { revokeOnAuthFailure(context, error, session) }
+      // The content may have become a day old meanwhile, which only drawing it again shows.
+      updateWidgets(context)
       // The server's own errors wait for the next round, not to add to its load.
       return if (!tapped && error is IOException && runAttemptCount < 2) Result.retry() else Result.failure()
     }

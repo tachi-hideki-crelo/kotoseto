@@ -450,10 +450,10 @@ private fun WidgetLayout(content: WidgetContent, context: Context, canRefresh: B
       }
       if (content.tasks.isEmpty()) Text("表示するタスクはありません", style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     }
-    // Without a key only opening the app refreshes. The small size has room for the time only.
+    // Without a key only opening the app refreshes. The small size has no room for the words.
     if (content.staleLabel.isNotEmpty() && !(content.calendar && content.days.isEmpty())) {
       val line = GlanceModifier.fillMaxWidth()
-      Text(if (canRefresh && refreshing) "更新中…" else if (compact) content.staleLabel else "${content.staleLabel}・タップで更新",
+      Text(if (canRefresh && refreshing) "更新中…" else if (compact) "${content.staleLabel} ↻" else "${content.staleLabel}・タップで更新",
         modifier = if (!canRefresh) line.clickable(actionStartActivity(intent)) else if (refreshing) line else line.clickable(actionRunCallback<RefreshWidgetAction>()),
         style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
     }
