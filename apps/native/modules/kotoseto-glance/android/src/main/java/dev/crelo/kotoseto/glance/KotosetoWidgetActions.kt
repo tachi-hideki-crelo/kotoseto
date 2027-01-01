@@ -3,7 +3,6 @@ package dev.crelo.kotoseto.glance
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -237,18 +236,13 @@ else when ((cause as? WidgetHttpError)?.status) {
   429 -> "少し待ってから再試行してください"
   else -> "通信できませんでした。再試行してください"
 }
-// While the app is asking for a new key, the server may already refuse the stored one. That says
-// nothing about the user, so the content waits for the new key. In memory: the app and the widget's
-// work share the process. It ends by itself in case the app never says so.
-private val keyRenewal = KeyRenewal()
-internal fun setKeyRenewal(active: Boolean) = keyRenewal.set(active, SystemClock.elapsedRealtime())
 
 // Goes by the key that was refused: a late refusal of a previous one must not clear the current one.
 // Clearing cancels the widget's work, this one too, so it must not stop halfway.
 internal suspend fun revokeOnAuthFailure(context: Context, cause: Exception) {
   val refused = cause as? WidgetHttpError
   Log.w("KotosetoWidget", "widget_action_failed_${refused?.status ?: 0}")
-  if (refused != null && clearsWidgets(refused.status) && !keyRenewal.active(SystemClock.elapsedRealtime()) &&
+  if (refused != null && clearsWidgets(refused.status) &&
     refusesStoredKey(refused.key, readSession(context)?.getString("key"))) withContext(NonCancellable) {
     saveWidgetSession(context, ""); saveWidgetSnapshot(context, "{\"expiresAt\":0,\"slots\":[]}"); removePreviews(context)
     scheduleWidgetRefresh(context); updateWidgets(context)

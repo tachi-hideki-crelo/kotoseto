@@ -24,7 +24,8 @@ const keyPattern = /^Bearer (kwk_[A-Za-z0-9_-]{43})$/;
 
 export const widgetKeyRequestSchema = z
   .object({
-    // Random and known only to the installation, which replaces its own key.
+    // Random and known only to the installation. It has two and takes them in
+    // turn, so that its key works until it has stored the next one.
     installationId: z.uuid(),
     platform: z.enum(["ios", "android"]),
   })

@@ -8,7 +8,6 @@ const fake = vi.hoisted(() => ({
   setSession: vi.fn<(_json: string) => Promise<void>>(),
   sessionStatus: vi.fn<() => Promise<string | null>>(),
   checkSession: vi.fn<() => Promise<boolean>>(),
-  setKeyRenewal: vi.fn<(_active: boolean) => void>(),
 }));
 const issueKey = vi.hoisted(() => vi.fn());
 const storage = vi.hoisted(() => new Map<string, string>());
@@ -41,7 +40,6 @@ beforeEach(() => {
   fake.setSession.mockReset().mockResolvedValue(undefined);
   fake.sessionStatus.mockReset().mockResolvedValue(null);
   fake.checkSession.mockReset().mockResolvedValue(false);
-  fake.setKeyRenewal.mockReset();
   issueKey.mockReset().mockResolvedValue({
     key: "kwk_test",
     expiresAt: 9e15,
@@ -140,6 +138,7 @@ it("asks for a key only without one, a day later, or after another login", async
     {
       userId: "user-a",
       loginId: "login-1",
+      installationId: expect.any(String),
       origin: "https://taskroom.crelo1119.workers.dev",
       key: "kwk_test",
       issuedAt: expect.any(Number),
@@ -160,9 +159,55 @@ it("asks for a key only without one, a day later, or after another login", async
   status(-hour);
   await widgets.renewWidgetKey("user-a", "login-1");
   expect(issueKey).toHaveBeenCalledTimes(5);
-  // One installation, so that each key replaces the last one on the server.
-  const ids = issueKey.mock.calls.map(([input]) => input.installationId);
-  expect(new Set(ids).size).toBe(1);
+});
+
+it("keeps the stored key working until the next one is stored", async () => {
+  const widgets = await import("../apps/native/src/lib/widgets.android");
+  // The server's side: one key per id, replaced as the next one is issued.
+  const server = new Map<string, string>();
+  let lost = false;
+  issueKey.mockImplementation(async ({ installationId }) => {
+    const key = `kwk_${server.size}_${issueKey.mock.calls.length}`;
+    server.set(installationId, key);
+    if (lost) throw new Error("timeout");
+    return { key, expiresAt: 9e15, userId: "user-a" };
+  });
+  let device: { key: string; installationId: string } | null = null;
+  fake.setSession.mockImplementation(async (json) => {
+    device = JSON.parse(json);
+  });
+  // A day later each time.
+  fake.sessionStatus.mockImplementation(
+    async () => device && JSON.stringify({ ...device, issuedAt: 0 }),
+  );
+  const works = () =>
+    device && server.get(device.installationId) === device.key;
+  const renew = () => widgets.renewWidgetKey("user-a", "login-1");
+
+  await renew();
+  const first = device;
+  expect(works()).toBe(true);
+  // Issued on the server, but the answer never arrives, however often.
+  lost = true;
+  await renew();
+  await renew();
+  expect(device).toBe(first);
+  expect(works()).toBe(true);
+  // Nor does the device manage to store it.
+  lost = false;
+  fake.setSession.mockRejectedValueOnce(new Error("key store"));
+  await renew();
+  expect(device).toBe(first);
+  expect(works()).toBe(true);
+
+  for (let day = 0; day < 3; day++) {
+    const before = device;
+    await renew();
+    expect(device).not.toEqual(before);
+    expect(works()).toBe(true);
+  }
+  // No more than two rows per device, whatever happens.
+  expect(server.size).toBe(2);
 });
 
 it("keeps the content when no key can be had", async () => {
@@ -175,21 +220,18 @@ it("keeps the content when no key can be had", async () => {
   await expect(
     widgets.renewWidgetKey("user-a", "login-1"),
   ).resolves.toBeUndefined();
-  fake.setKeyRenewal.mockImplementation(() => {
-    throw new Error("no context");
-  });
+  fake.sessionStatus.mockRejectedValueOnce(new Error("no context"));
   await expect(
     widgets.renewWidgetKey("user-a", "login-1"),
   ).resolves.toBeUndefined();
   // Nor does a failure keep the next one from its turn.
-  fake.setKeyRenewal.mockReset();
   fake.setSession.mockClear();
   await widgets.renewWidgetKey("user-a", "login-1");
   expect(fake.setSession).toHaveBeenCalledOnce();
   expect(fake.setSnapshot).not.toHaveBeenCalled();
 });
 
-it("asks for one key at a time and says while the old one may be refused", async () => {
+it("asks for one key at a time", async () => {
   const widgets = await import("../apps/native/src/lib/widgets.android");
   const answers: Array<() => void> = [];
   issueKey.mockImplementation(
@@ -208,13 +250,11 @@ it("asks for one key at a time and says while the old one may be refused", async
     widgets.renewWidgetKey("user-a", "login-1"),
   ];
   await vi.waitFor(() => expect(issueKey).toHaveBeenCalledOnce());
-  expect(fake.setKeyRenewal.mock.calls).toEqual([[true]]);
   answers[0]();
   await Promise.all(both);
   // The second found the first one's key.
   expect(issueKey).toHaveBeenCalledOnce();
   expect(fake.setSession).toHaveBeenCalledOnce();
-  expect(fake.setKeyRenewal).toHaveBeenLastCalledWith(false);
 });
 
 it("does not store a key that arrives after signing out", async () => {

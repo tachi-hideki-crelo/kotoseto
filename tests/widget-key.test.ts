@@ -444,6 +444,28 @@ it("replaces the key of the same installation, also for another person", async (
   expect(await works(other.key)).toBe(200);
 });
 
+it("keeps the device's key until it gives it up, when it asks with its other id", async () => {
+  const a = await person();
+  const old = await issue(a);
+  // The answer to this one is lost; the device still has the old key.
+  const lost = await issue(a);
+  expect(await works(old.key)).toBe(200);
+  const next = await issue(a, lost.installationId);
+  expect(await works(lost.key)).toBe(401);
+  expect(await works(old.key)).toBe(200);
+  await request("/native/widget/key", undefined, {
+    key: old.key,
+    method: "DELETE",
+  });
+  expect(await works(old.key)).toBe(401);
+  expect(await works(next.key)).toBe(200);
+  // Signing out ends both, also one the device never gave up.
+  const spare = await issue(a, old.installationId);
+  await request("/auth/sign-out", {}, { cookie: a.cookie });
+  expect(await works(next.key)).toBe(401);
+  expect(await works(spare.key)).toBe(401);
+});
+
 it("keeps the ten newest keys of a person", async () => {
   const a = await person();
   const keys = [];

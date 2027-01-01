@@ -19,9 +19,6 @@ interface GlanceModule {
   // Whether a placed widget has a key. If so, it also starts a refresh in the
   // background; if the server refuses the key, that clears the widgets.
   checkSession(): Promise<boolean>;
-  // While true, a refused key does not clear the widgets: the server replaces
-  // the key before the device has the new one.
-  setKeyRenewal(active: boolean): void;
 }
 const native = requireOptionalNativeModule<GlanceModule>("KotosetoGlance");
 let pending: Promise<void> = Promise.resolve();
@@ -56,13 +53,23 @@ export async function clearWidgets() {
 
 // Every sync would be too often; each renewal starts the key's 90 days again.
 const keyRenewalMs = 24 * 3600_000;
-const installationKey = "kotoseto.widget.installation";
-async function installationId(): Promise<string> {
-  const saved = await SecureStore.getItemAsync(installationKey);
-  if (saved) return saved;
-  const created = Crypto.randomUUID();
-  await SecureStore.setItemAsync(installationKey, created);
-  return created;
+// The server keeps one key per id and ends the previous one as it issues the
+// next. Two ids taken in turn keep the device's key working until the new one
+// is stored, also when the answer is lost on its way.
+const installationKeys = [
+  "kotoseto.widget.installation",
+  "kotoseto.widget.installation.other",
+];
+async function spareInstallationId(used?: string): Promise<string> {
+  for (const name of installationKeys) {
+    const saved = await SecureStore.getItemAsync(name);
+    if (saved && saved !== used) return saved;
+    if (saved) continue;
+    const created = Crypto.randomUUID();
+    await SecureStore.setItemAsync(name, created);
+    return created;
+  }
+  throw new Error("No spare installation id");
 }
 
 // Gives the widget the key it refreshes itself with. Never rejects: without one
@@ -89,6 +96,7 @@ async function renewKey(userId: string, loginId: string, clearsBefore: number) {
       userId: string;
       loginId: string;
       issuedAt: number;
+      installationId: string;
     } | null;
     const age = Date.now() - (status?.issuedAt ?? 0);
     // A new login takes the key over, so that signing out of it ends the key.
@@ -100,11 +108,10 @@ async function renewKey(userId: string, loginId: string, clearsBefore: number) {
     )
       return;
     const input = {
-      installationId: await installationId(),
+      installationId: await spareInstallationId(status?.installationId),
       platform: "android" as const,
     };
     if (clears !== clearsBefore) return;
-    native.setKeyRenewal(true);
     const issued = await api.widgets.issueKey(input, {
       signal: controller.signal,
     });
@@ -112,10 +119,12 @@ async function renewKey(userId: string, loginId: string, clearsBefore: number) {
       // Signing out has ended this key on the server. Another user's key, asked
       // for with a login that came later, is replaced by their own renewal.
       if (clears !== clearsBefore || issued.userId !== userId) return;
+      // Also gives up the previous key, now that it has been replaced.
       await native.setSession(
         JSON.stringify({
           userId,
           loginId,
+          installationId: input.installationId,
           origin: API_ORIGIN,
           key: issued.key,
           issuedAt: Date.now(),
@@ -127,7 +136,6 @@ async function renewKey(userId: string, loginId: string, clearsBefore: number) {
     // Offline, a server error or a device without a working key store.
   } finally {
     clearTimeout(timeout);
-    native.setKeyRenewal(false);
   }
 }
 

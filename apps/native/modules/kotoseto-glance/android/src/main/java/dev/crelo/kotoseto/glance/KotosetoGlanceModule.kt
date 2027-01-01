@@ -613,20 +613,23 @@ class KotosetoGlanceModule : Module() {
     AsyncFunction("setSession") Coroutine { json: String ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
       val released = snapshotLock.withLock { withContext(Dispatchers.IO) {
-        val previous = if (json.isEmpty()) readSession(context) else null
-        saveWidgetSession(context, json); scheduleWidgetRefresh(context); previous
+        val previous = readSession(context)
+        saveWidgetSession(context, json); scheduleWidgetRefresh(context)
+        // Given up only now that the device no longer holds it: signed out, or a new key is stored.
+        val kept = readSession(context)?.getString("key")
+        previous?.takeIf { it.getString("key") != kept }
       } }
       // The first key makes the refresh line work without opening the app.
       if (hasWidgetKey(context)) updateWidgets(context)
       // Logging out does not wait for this.
       if (released != null) releases.launch { releaseWidgetKey(released) }
     }
-    Function("setKeyRenewal") { active: Boolean -> setKeyRenewal(active) }
     // Who the key belongs to, never the key itself.
     AsyncFunction("sessionStatus") Coroutine { ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
       val session = snapshotLock.withLock { withContext(Dispatchers.IO) { readSession(context) } }
-      session?.let { JSONObject().put("userId", it.optString("userId")).put("loginId", it.optString("loginId")).put("issuedAt", it.optLong("issuedAt")).toString() }
+      session?.let { JSONObject().put("userId", it.optString("userId")).put("loginId", it.optString("loginId")).put("issuedAt", it.optLong("issuedAt"))
+        .put("installationId", it.optString("installationId")).toString() }
     }
     // The app lost its login, which may have run out or been ended. Only the server can tell from
     // the key, so this starts a refresh, whose refusal clears the widgets. False without a key, or

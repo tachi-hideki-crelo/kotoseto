@@ -99,12 +99,6 @@ internal class CompletionCount {
   fun unchangedSince(started: Long): Boolean = count.get() == started
 }
 
-internal class KeyRenewal {
-  @Volatile private var until = 0L
-  fun set(active: Boolean, now: Long) { until = if (active) now + 60_000 else 0 }
-  fun active(now: Long): Boolean = now < until
-}
-
 // The app may have been given a new key while a request with the previous one was on its way.
 internal fun refusesStoredKey(refused: String, stored: String?): Boolean = stored == null || stored == refused
 
