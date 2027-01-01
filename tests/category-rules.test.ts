@@ -36,8 +36,11 @@ describe("category names", () => {
 
   it("trims, and takes 1 to 20 characters", () => {
     expect(parse("  買い物 ").data?.name).toBe("買い物");
-    expect(parse("あ".repeat(20)).success).toBe(true);
-    for (const name of ["", "   ", "あ".repeat(21)])
+    for (const character of ["あ", "𠮷", "🛒"]) {
+      expect(parse(character.repeat(20)).success, character).toBe(true);
+      expect(parse(character.repeat(21)).success, character).toBe(false);
+    }
+    for (const name of ["", "   "])
       expect(parse(name).success, JSON.stringify(name)).toBe(false);
   });
 

@@ -67,7 +67,7 @@ export async function tasksForDay(
       : null;
     if (category) {
       conditions.push(
-        `(EXISTS(SELECT 1 FROM json_each(tasks.category_ids) WHERE value IN (SELECT value FROM json_each(?)))${category.none ? " OR category_ids='[]'" : ""})`,
+        `(EXISTS(SELECT 1 FROM json_each(tasks.category_ids) WHERE value IN (SELECT value FROM json_each(?)))${category.none ? " OR json_array_length(category_ids)=0" : ""})`,
       );
       values.push(JSON.stringify([...category.ids]));
     }

@@ -281,6 +281,8 @@ describe("managing a project's categories", () => {
           operationId: op(),
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // Twenty characters, each of them two units long in JavaScript.
+    await category(await project(), "𠮷".repeat(20));
     // Markup is only text.
     await category(projectId, "<b>x</b>'; --");
     expect(await listed(projectId)).toMatchObject([{ name: "<b>x</b>'; --" }]);
