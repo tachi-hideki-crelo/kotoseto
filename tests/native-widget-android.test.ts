@@ -42,7 +42,11 @@ beforeEach(() => {
   fake.sessionStatus.mockReset().mockResolvedValue(null);
   fake.checkSession.mockReset().mockResolvedValue(false);
   fake.setKeyRenewal.mockReset();
-  issueKey.mockReset().mockResolvedValue({ key: "kwk_test", expiresAt: 9e15 });
+  issueKey.mockReset().mockResolvedValue({
+    key: "kwk_test",
+    expiresAt: 9e15,
+    userId: "user-a",
+  });
   storage.clear();
 });
 
@@ -180,7 +184,9 @@ it("asks for one key at a time and says while the old one may be refused", async
   issueKey.mockImplementation(
     () =>
       new Promise((resolve) => {
-        answers.push(() => resolve({ key: "kwk_first", expiresAt: 9e15 }));
+        answers.push(() =>
+          resolve({ key: "kwk_first", expiresAt: 9e15, userId: "user-a" }),
+        );
       }),
   );
   fake.setSession.mockImplementation(async (json) => {
@@ -212,9 +218,49 @@ it("does not store a key that arrives after signing out", async () => {
   const renewed = widgets.renewWidgetKey("user-a", "login-1");
   await vi.waitFor(() => expect(issueKey).toHaveBeenCalledOnce());
   await widgets.clearUserWidgets();
-  answer({ key: "kwk_late", expiresAt: 9e15 });
+  answer({ key: "kwk_late", expiresAt: 9e15, userId: "user-a" });
   await renewed;
   expect(stored()).toEqual([null]);
+});
+
+it("drops a renewal that was still waiting when the user signed out", async () => {
+  const widgets = await import("../apps/native/src/lib/widgets.android");
+  let answer = (_: unknown) => {};
+  issueKey.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  const first = widgets.renewWidgetKey("user-a", "login-1");
+  const waiting = widgets.renewWidgetKey("user-a", "login-1");
+  await vi.waitFor(() => expect(issueKey).toHaveBeenCalledOnce());
+  await widgets.clearUserWidgets();
+  // Someone else signs in before the first answer arrives.
+  const theirs = widgets.renewWidgetKey("user-b", "login-2");
+  issueKey.mockResolvedValue({
+    key: "kwk_b",
+    expiresAt: 9e15,
+    userId: "user-b",
+  });
+  answer({ key: "kwk_a", expiresAt: 9e15, userId: "user-a" });
+  await Promise.all([first, waiting, theirs]);
+  expect(issueKey).toHaveBeenCalledTimes(2);
+  expect(stored()).toEqual([
+    null,
+    expect.objectContaining({ userId: "user-b", key: "kwk_b" }),
+  ]);
+});
+
+it("never stores a key the server issued to another user", async () => {
+  const widgets = await import("../apps/native/src/lib/widgets.android");
+  issueKey.mockResolvedValue({
+    key: "kwk_b",
+    expiresAt: 9e15,
+    userId: "user-b",
+  });
+  await widgets.renewWidgetKey("user-a", "login-1");
+  expect(stored()).toEqual([]);
 });
 
 it("lets the key decide when only the login is lost", async () => {

@@ -79,7 +79,7 @@ async function issue(
   );
   expect(response.status, await response.clone().text()).toBe(200);
   const { json } = (await response.json()) as {
-    json: { key: string; expiresAt: number };
+    json: { key: string; expiresAt: number; userId: string };
   };
   return { ...json, installationId };
 }
@@ -175,7 +175,8 @@ it("reads the owner's slots with the key alone and stores only its hash", async 
   const a = await person();
   await project("wk-read", a);
   await task("wk-read-task", "wk-read", a);
-  const { key, expiresAt } = await issue(a);
+  const { key, expiresAt, userId } = await issue(a);
+  expect(userId).toBe(a.id);
   expect(key).toMatch(/^kwk_[A-Za-z0-9_-]{43}$/);
   expect(Math.abs(expiresAt - (Date.now() + 90 * DAY))).toBeLessThan(60_000);
 

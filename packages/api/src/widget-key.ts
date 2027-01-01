@@ -75,7 +75,8 @@ export async function issueWidgetKey(
   ]);
   if (!issued.meta.changes)
     throw new ORPCError("UNAUTHORIZED", { message: "ログインしてください" });
-  return { key, expiresAt };
+  // Whose key it is, as the server sees it: the app may have changed users since it asked.
+  return { key, expiresAt, userId: ctx.user.id };
 }
 
 export interface FoundWidgetKey {

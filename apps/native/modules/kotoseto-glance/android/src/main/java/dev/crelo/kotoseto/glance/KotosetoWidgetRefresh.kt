@@ -66,7 +66,8 @@ private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType
 
 internal fun refreshWidgetsNow(context: Context) {
   if (!hasWidgetKey(context)) return
-  WorkManager.getInstance(context).enqueueUniqueWork(nowWork, ExistingWorkPolicy.KEEP,
+  // Replaces one under way, which may have started before this widget was placed.
+  WorkManager.getInstance(context).enqueueUniqueWork(nowWork, ExistingWorkPolicy.REPLACE,
     OneTimeWorkRequestBuilder<KotosetoRefreshWorker>().setConstraints(connected)
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES).build())
 }

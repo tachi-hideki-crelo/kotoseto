@@ -70,15 +70,17 @@ async function installationId(): Promise<string> {
 // time, or the key stored last might not be the one the server kept.
 let renewal: Promise<void> = Promise.resolve();
 export function renewWidgetKey(userId: string, loginId: string) {
-  renewal = renewal.then(() => renewKey(userId, loginId));
+  // Counted when asked for, not when its turn comes: signing out while it waits
+  // ends it too.
+  const clearsBefore = clears;
+  renewal = renewal.then(() => renewKey(userId, loginId, clearsBefore));
   return renewal;
 }
 const keyTimeoutMs = 30_000;
-async function renewKey(userId: string, loginId: string) {
-  if (!native) return;
+async function renewKey(userId: string, loginId: string, clearsBefore: number) {
+  if (!native || clears !== clearsBefore) return;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), keyTimeoutMs);
-  const clearsBefore = clears;
   try {
     const status = JSON.parse((await native.sessionStatus()) ?? "null") as {
       userId: string;
@@ -98,13 +100,15 @@ async function renewKey(userId: string, loginId: string) {
       installationId: await installationId(),
       platform: "android" as const,
     };
+    if (clears !== clearsBefore) return;
     native.setKeyRenewal(true);
     const issued = await api.widgets.issueKey(input, {
       signal: controller.signal,
     });
     await ordered(async () => {
-      // Signing out has ended this key on the server.
-      if (clears !== clearsBefore) return;
+      // Signing out has ended this key on the server. Another user's key, asked
+      // for with a login that came later, is replaced by their own renewal.
+      if (clears !== clearsBefore || issued.userId !== userId) return;
       await native.setSession(
         JSON.stringify({
           userId,
