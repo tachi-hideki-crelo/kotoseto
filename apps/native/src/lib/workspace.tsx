@@ -21,6 +21,7 @@ import { API_ORIGIN, AUTH_STORAGE_PREFIX, authClient } from "./auth";
 import { clearTaskCache, loadTaskCache, saveTaskCache } from "./cache";
 import { useNetworkState } from "./network-state";
 import { disablePush, syncPush } from "./push";
+import { clearRecentEmojis } from "./recent-emojis";
 import {
   isForegroundState,
   isNetworkOnline,
@@ -553,12 +554,15 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   // After the server deleted the account: same cleanup as logout, but a failed
   // sign-out is harmless (the server already removed every session). The
   // stored session is reset either way so the app cannot reuse the dead cookie.
-  // Reported-message memory is dropped here only: logout keeps it so a post
+  // Reported-message and emoji memory is dropped here only: logout keeps it so a post
   // reported earlier stays folded after signing back in.
   const forgetAccount = useCallback(async () => {
     const cleanup = await signOutGate.run(async () => {
       const cleared = await clearLocalData();
-      if (authUserId) clearReportedMessages(authUserId);
+      if (authUserId) {
+        clearReportedMessages(authUserId);
+        clearRecentEmojis(authUserId);
+      }
       await authClient.signOut().catch(() => undefined);
       return cleared;
     });

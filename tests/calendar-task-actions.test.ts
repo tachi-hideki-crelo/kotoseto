@@ -483,7 +483,7 @@ describe("day task pagination and project colors/emojis", () => {
     ).toBe("🎨");
     await client().projects.update({
       ...fields,
-      emoji: "🚀",
+      emoji: "🛒",
       operationId: op(),
     });
     await expect(
@@ -512,7 +512,7 @@ describe("day task pagination and project colors/emojis", () => {
       (await client().snapshot()).projects.find(
         (project) => project.id === projectId,
       ),
-    ).toMatchObject({ emoji: "🚀", color: "#62866b" });
+    ).toMatchObject({ emoji: "🛒", color: "#62866b" });
     await client().projects.update({
       ...fields,
       emoji: null,
