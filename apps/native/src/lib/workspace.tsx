@@ -43,8 +43,10 @@ import { markOpenedByNotification, notificationLaunch } from "./welcome-guide";
 import { syncWidgets } from "./widget-sync";
 import {
   clearUserWidgets,
+  loseUserWidgetsLogin,
   publishUserWidgets,
   reconcileUserWidgets,
+  renewWidgetKey,
 } from "./widgets";
 import { widgetDisplayData } from "./widgets-data";
 
@@ -74,6 +76,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   const session = authClient.useSession();
   const authUserId = session.data?.user.id ?? null;
   const userId = confirmedSessionUserId(session.data);
+  const loginId = session.data?.session.id;
   const network = useNetworkState();
   const online = isNetworkOnline(network);
   const [data, setData] = useState<Snapshot | null>(null);
@@ -110,7 +113,10 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       if (generation.current !== requestedGeneration) return false;
       const currentGeneration = requestedGeneration;
       setLoading(true);
-      const invalidate = async (message: string): Promise<void> => {
+      const invalidate = async (
+        message: string,
+        clearWidgets: () => Promise<void>,
+      ): Promise<void> => {
         const invalidGeneration = ++generation.current;
         Notifications.clearLastNotificationResponse();
         setData(null);
@@ -119,7 +125,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
         setLoading(false);
         const cleanup = await Promise.allSettled([
           clearTaskCache(userId),
-          clearUserWidgets(),
+          clearWidgets(),
         ]);
         if (cleanup.some((result) => result.status === "rejected")) {
           if (generation.current === invalidGeneration)
@@ -158,6 +164,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           if (next.user.id !== userId) {
             await invalidate(
               "ログイン状態を確認できません。再ログインしてください。",
+              clearUserWidgets,
             );
             return false;
           }
@@ -187,12 +194,15 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
                 ),
               ),
             clear: clearUserWidgets,
+            loseLogin: loseUserWidgetsLogin,
             // 復帰時に打ち切っただけなら、表示中のウィジェットは消さない。
             isCurrent: () =>
               currentGeneration === generation.current &&
               !controller.signal.aborted,
             unauthorized: isUnauthorized,
           });
+          if (loginId && currentGeneration === generation.current)
+            void renewWidgetKey(userId, loginId);
           setError(
             cacheError
               ? "オフライン用のタスクを端末に保存できませんでした"
@@ -209,6 +219,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
             setReachable(false);
             await invalidate(
               "アクセス権を確認できません。再ログインしてください。",
+              loseUserWidgetsLogin,
             );
             return false;
           }
@@ -228,7 +239,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       refreshing.current = entry;
       return entry.promise;
     },
-    [online, userId],
+    [online, userId, loginId],
   );
 
   // バックグラウンドから戻ったときは、裏で止まったままの取得を打ち切り、

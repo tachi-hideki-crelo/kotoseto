@@ -4,6 +4,7 @@ export async function syncWidgets<T>(options: {
   read: () => Promise<T>;
   publish: (data: T) => Promise<void>;
   clear: () => Promise<void>;
+  loseLogin: () => Promise<void>;
   // False once this sync was aborted or replaced by a newer one.
   isCurrent: () => boolean;
   unauthorized: (cause: unknown) => boolean;
@@ -14,7 +15,8 @@ export async function syncWidgets<T>(options: {
     data = await options.read();
   } catch (cause) {
     // Offline or a server error: the last content stays until it expires.
-    if (options.isCurrent() && options.unauthorized(cause)) await clear();
+    if (options.isCurrent() && options.unauthorized(cause))
+      await options.loseLogin().catch(clear);
     return;
   }
   if (!options.isCurrent()) return;

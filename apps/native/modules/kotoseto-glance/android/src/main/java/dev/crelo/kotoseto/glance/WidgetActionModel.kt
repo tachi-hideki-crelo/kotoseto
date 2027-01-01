@@ -99,17 +99,12 @@ internal class CompletionCount {
   fun unchangedSince(started: Long): Boolean = count.get() == started
 }
 
-// The user may have logged in again while a request with the previous login was on its way.
-internal fun refusesStoredLogin(usedCookie: String, storedCookie: String?): Boolean =
-  storedCookie == null || storedCookie == usedCookie
+// The app may have been given a new key while a request with the previous one was on its way.
+internal fun refusesStoredKey(used: String, stored: String?): Boolean = stored == null || stored == used
 
 // A calendar shows its month, never its title, so one the plan does not cover is drawn as a list,
 // whose title says why it is empty. Mirrors widgetPayload in the app.
 internal fun widgetDisplayKind(kind: String, locked: Boolean): String = if (locked && kind == "calendar") "mine" else kind
-
-// The app adds the project's name to a title ("自分のタスク · Web制作"); the server's answer has the bare title.
-internal fun widgetRefetchedTitle(title: String, previous: String?, sameConfig: Boolean): String =
-  if (sameConfig && previous != null && previous.startsWith("$title · ")) previous else title
 
 internal fun canBeginTaskAction(phase: String?, expiresAt: Long, now: Long): Boolean =
   phase !in setOf("pending", "done") || expiresAt <= now

@@ -68,9 +68,12 @@ import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -93,7 +96,7 @@ internal const val widgetNoteLimit = 50
 private const val previewRetryWork = "kotoseto-widget-preview-retry"
 private const val previewExpiryWork = "kotoseto-widget-preview-expiry"
 private const val calendarMetadata = "dev.crelo.kotoseto.CALENDAR_WIDGET"
-private val receivers = listOf(
+internal val receivers = listOf(
   KotosetoWidgetReceiver1::class,
   KotosetoWidgetReceiver2::class,
   KotosetoWidgetReceiver3::class,
@@ -111,11 +114,11 @@ internal fun readSnapshot(context: Context): JSONObject? = try {
 internal fun readSlot(context: Context, slot: Int): WidgetContent {
   return try {
     val root = readSnapshot(context) ?: return WidgetContent.empty(slot)
-    if (root.optLong("expiresAt", 0) <= System.currentTimeMillis()) return WidgetContent.empty(slot)
     val slots = root.optJSONArray("slots") ?: return WidgetContent.empty(slot)
     for (index in 0 until slots.length()) {
       val item = slots.optJSONObject(index) ?: continue
       if (item.optInt("slot") != slot) continue
+      if (widgetSlotTime(root, item, "expiresAt") <= System.currentTimeMillis()) return WidgetContent.empty(slot)
       if (!item.optBoolean("available", true)) return WidgetContent.empty(slot)
       val tasks = item.optJSONArray("tasks")
       val titles = ArrayList<WidgetTask>()
@@ -150,7 +153,7 @@ internal fun readSlot(context: Context, slot: Int): WidgetContent {
         month = slotMonth(item), theme = normalizeWidgetTheme(root.optString("theme")),
         name = if (item.isNull("name")) "" else item.optString("name").take(30), ranges = ranges,
         noteList = noteList, notes = notes, addButton = noteList && item.optBoolean("addButton"),
-        staleLabel = widgetStaleLabel(root.optString("updatedAt"), root.optLong("staleAt", 0), System.currentTimeMillis())
+        staleLabel = widgetStaleLabel(widgetSlotUpdatedAt(root, item), widgetSlotTime(root, item, "staleAt"), System.currentTimeMillis())
       )
     }
     WidgetContent.empty(slot)
@@ -287,13 +290,14 @@ open class KotosetoGlanceWidget(private val slot: Int) : GlanceAppWidget() {
       // Observe each saved replacement so logout and access revocation hide old titles.
       val revision by snapshotRevision.collectAsState()
       val content = remember(revision) { readCalendarContent(context, readSlot(context, slot), (id as? AppWidgetId)?.appWidgetId) }
-      WidgetLayout(content, context)
+      val refreshing by refreshingWidgets.collectAsState()
+      WidgetLayout(content, context, remember(revision) { hasWidgetKey(context) }, refreshing)
     }
   }
 }
 
 @Composable
-private fun WidgetLayout(content: WidgetContent, context: Context) {
+private fun WidgetLayout(content: WidgetContent, context: Context, canRefresh: Boolean = false, refreshing: Boolean = false) {
   val size = LocalSize.current
   val palette = widgetPalette(content.theme)
   val ink = palette.ink
@@ -446,10 +450,13 @@ private fun WidgetLayout(content: WidgetContent, context: Context) {
       }
       if (content.tasks.isEmpty()) Text("表示するタスクはありません", style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 2)
     }
-    // Opening the app syncs. The small size has room for the time only.
-    if (content.staleLabel.isNotEmpty() && !(content.calendar && content.days.isEmpty())) Text(if (compact) content.staleLabel else "${content.staleLabel}・タップで更新",
-      modifier = GlanceModifier.fillMaxWidth().clickable(actionStartActivity(intent)),
-      style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
+    // Without a key only opening the app refreshes. The small size has room for the time only.
+    if (content.staleLabel.isNotEmpty() && !(content.calendar && content.days.isEmpty())) {
+      val line = GlanceModifier.fillMaxWidth()
+      Text(if (canRefresh && refreshing) "更新中…" else if (compact) content.staleLabel else "${content.staleLabel}・タップで更新",
+        modifier = if (!canRefresh) line.clickable(actionStartActivity(intent)) else if (refreshing) line else line.clickable(actionRunCallback<RefreshWidgetAction>()),
+        style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
+    }
     if (content.notice.isNotEmpty()) Text(content.notice, style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 2)
   }
 }
@@ -459,14 +466,19 @@ class KotosetoGlanceWidget2 : KotosetoGlanceWidget(2)
 class KotosetoGlanceWidget3 : KotosetoGlanceWidget(3)
 class KotosetoGlanceWidget4 : KotosetoGlanceWidget(4)
 
-class KotosetoWidgetReceiver1 : GlanceAppWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget1() }
-class KotosetoWidgetReceiver2 : GlanceAppWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget2() }
-class KotosetoWidgetReceiver3 : GlanceAppWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget3() }
-class KotosetoWidgetReceiver4 : GlanceAppWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget4() }
+// The first widget of a slot is filled at once; the slot was not refreshed while it was not placed.
+abstract class KotosetoWidgetReceiver : GlanceAppWidgetReceiver() {
+  override fun onEnabled(context: Context) { super.onEnabled(context); scheduleWidgetRefresh(context); refreshWidgetsNow(context) }
+  override fun onDisabled(context: Context) { super.onDisabled(context); scheduleWidgetRefresh(context) }
+}
+class KotosetoWidgetReceiver1 : KotosetoWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget1() }
+class KotosetoWidgetReceiver2 : KotosetoWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget2() }
+class KotosetoWidgetReceiver3 : KotosetoWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget3() }
+class KotosetoWidgetReceiver4 : KotosetoWidgetReceiver() { override val glanceAppWidget = KotosetoGlanceWidget4() }
 
 private fun previewsStore(context: Context) = context.getSharedPreferences("kotoseto-widget-previews", Context.MODE_PRIVATE)
 
-private fun updateProviderDefinitions(context: Context) {
+internal fun updateProviderDefinitions(context: Context) {
   if (Build.VERSION.SDK_INT < 28) return
   val slots = readSnapshot(context)?.optJSONArray("slots") ?: return
   val manager = AppWidgetManager.getInstance(context)
@@ -582,12 +594,33 @@ class KotosetoPreviewWorker(context: Context, parameters: WorkerParameters) : Co
   }
 }
 
+private val releases = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
 class KotosetoGlanceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("KotosetoGlance")
     AsyncFunction("setSession") Coroutine { json: String ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
-      snapshotLock.withLock { withContext(Dispatchers.IO) { saveWidgetSession(context, json) } }
+      val released = snapshotLock.withLock { withContext(Dispatchers.IO) {
+        val previous = if (json.isEmpty()) readSession(context) else null
+        saveWidgetSession(context, json); scheduleWidgetRefresh(context); previous
+      } }
+      // Logging out does not wait for this.
+      if (released != null) releases.launch { releaseWidgetKey(released) }
+    }
+    // Who the key belongs to, never the key itself.
+    AsyncFunction("sessionStatus") Coroutine { ->
+      val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
+      val session = snapshotLock.withLock { withContext(Dispatchers.IO) { readSession(context) } }
+      session?.let { JSONObject().put("userId", it.optString("userId")).put("loginId", it.optString("loginId")).put("issuedAt", it.optLong("issuedAt")).toString() }
+    }
+    // The app lost its login, which may have run out or been ended. Only the server can tell
+    // from the key: a refusal clears the widgets. False without a key.
+    AsyncFunction("checkSession") Coroutine { ->
+      val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
+      val usable = snapshotLock.withLock { withContext(Dispatchers.IO) { readSession(context) != null } }
+      if (usable) refreshWidgetsNow(context)
+      usable
     }
     AsyncFunction("installedVersion") { installedAppVersion(appContext.reactContext ?: throw IllegalStateException("React context unavailable")) }
     AsyncFunction("installUpdate") Coroutine { json: String ->
@@ -596,13 +629,12 @@ class KotosetoGlanceModule : Module() {
     AsyncFunction("setSnapshot") Coroutine { json: String ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
       snapshotLock.withLock {
-        val snapshot = JSONObject(json)
+        val read = JSONObject(json)
+        // Clearing always goes through. Otherwise a slot the widget read later by itself stays.
+        val snapshot = if (read.optLong("expiresAt", 0) > 0) mergeWidgetSlots(readSnapshot(context), read) else read
         val expiresAt = snapshot.optLong("expiresAt", 0)
-        // Clearing always goes through; an older read than the saved one does not.
-        if (expiresAt > 0 && !acceptsWidgetSnapshot(context, snapshot)) return@withLock
         withContext(Dispatchers.IO) {
-          // A complete replacement keeps revoked tasks out of the next render.
-          saveWidgetSnapshot(context, json)
+          saveWidgetSnapshot(context, snapshot.toString())
           reconcileWidgetActions(context, snapshot)
         }
         updateProviderDefinitions(context)
