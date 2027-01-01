@@ -301,7 +301,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     return () => {
       generation.current += 1;
     };
-  }, [userId]);
+  }, [userId, signOutGate]);
 
   const sessionFailed = Boolean(session.error);
   const confirmedOnline =
