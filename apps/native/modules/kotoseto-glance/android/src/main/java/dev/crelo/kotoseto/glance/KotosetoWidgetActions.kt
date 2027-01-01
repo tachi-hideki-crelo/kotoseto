@@ -3,6 +3,7 @@ package dev.crelo.kotoseto.glance
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
@@ -105,7 +106,7 @@ private val completions = CompletionCount()
 internal fun saveWidgetSnapshot(context: Context, json: String) = writeAtomic(snapshotFile(context), json)
 
 // The widget has no usable key: none was issued yet, or it ran out. The server refused nothing, so the content stays.
-private class WidgetSessionMissing : Exception("Widget session missing")
+internal class WidgetSessionMissing : Exception("Widget session missing")
 private fun widgetRequest(session: JSONObject, path: String, body: JSONObject? = null): JSONObject =
   widgetRequest(widgetApiOrigin, session.getString("key"), path, body)
 
@@ -233,11 +234,17 @@ else when ((cause as? WidgetHttpError)?.status) {
   429 -> "少し待ってから再試行してください"
   else -> "通信できませんでした。再試行してください"
 }
+// While the app is asking for a new key, the server may already refuse the stored one. That says
+// nothing about the user, so the content waits for the new key. In memory: the app and the widget's
+// work share the process. It ends by itself in case the app never says so.
+private val keyRenewal = KeyRenewal()
+internal fun setKeyRenewal(active: Boolean) = keyRenewal.set(active, SystemClock.elapsedRealtime())
+
 // Pass the key the request used: a late refusal of a previous one must not clear the current one.
 // Clearing cancels the widget's work, this one too, so it must not stop halfway.
 internal suspend fun revokeOnAuthFailure(context: Context, cause: Exception, used: JSONObject?) {
   Log.w("KotosetoWidget", "widget_action_failed_${(cause as? WidgetHttpError)?.status ?: 0}")
-  if (clearsWidgets((cause as? WidgetHttpError)?.status) && used != null &&
+  if (clearsWidgets((cause as? WidgetHttpError)?.status) && used != null && !keyRenewal.active(SystemClock.elapsedRealtime()) &&
     refusesStoredKey(used.getString("key"), readSession(context)?.getString("key"))) withContext(NonCancellable) {
     saveWidgetSession(context, ""); saveWidgetSnapshot(context, "{\"expiresAt\":0,\"slots\":[]}"); removePreviews(context)
     scheduleWidgetRefresh(context); updateWidgets(context)

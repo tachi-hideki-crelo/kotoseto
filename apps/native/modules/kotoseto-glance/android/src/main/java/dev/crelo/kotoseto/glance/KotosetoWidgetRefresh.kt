@@ -48,6 +48,8 @@ internal fun scheduleWidgetRefresh(context: Context) {
   val store = refreshStore(context)
   if (!hasWidgetKey(context) || placedWidgetSlots(context).isEmpty()) {
     store.edit().remove("scheduled").apply()
+    // A tapped refresh that is cancelled before it starts cannot say that it ended.
+    refreshingWidgets.value = false
     work.cancelUniqueWork(periodicWork); work.cancelUniqueWork(nowWork); work.cancelUniqueWork(tappedWork)
     return
   }
@@ -91,7 +93,7 @@ class KotosetoRefreshWorker(context: Context, parameters: WorkerParameters) : Co
     val context = applicationContext
     val session = snapshotLock.withLock { readSession(context) }
     if (session == null) {
-      if (tapped) toast(context, "アプリを開いて同期してください")
+      if (tapped) toast(context, failureMessage(WidgetSessionMissing()))
       // Ends the schedule when what was stored is gone; a new key starts it again.
       scheduleWidgetRefresh(context)
       return Result.success()

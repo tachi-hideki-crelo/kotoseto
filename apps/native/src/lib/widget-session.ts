@@ -45,6 +45,8 @@ export function createWidgetSession(
     );
     return result;
   }
+  // If the device cannot say, nothing vouches for the content.
+  const keeps = () => keepsItself().catch(() => false);
   async function clearStored() {
     await clearSnapshot();
     await SecureStore.deleteItemAsync(ownerKey);
@@ -67,7 +69,7 @@ export function createWidgetSession(
     // The login may have run out or been ended; the app cannot tell which.
     loseLogin() {
       return ordered(async () => {
-        if (!(await keepsItself())) await clearStored();
+        if (!(await keeps())) await clearStored();
       });
     },
     reconcile(userId: string | null, signedOutConfirmed: boolean) {
@@ -79,7 +81,7 @@ export function createWidgetSession(
         else if (
           (marker.expiresAt <= Date.now() ||
             (userId === null && signedOutConfirmed)) &&
-          !(await keepsItself())
+          !(await keeps())
         )
           await clearStored();
       });

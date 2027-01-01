@@ -38,4 +38,4 @@
 
 ## このあと
 
-- マージのあと、Android の新しい版を配る（別の PR）。配る前に、Cloudflare が Workers Paid かを持ち主に確かめる。
+- マージのあと、Android の新しい版を配る（別の PR）。Cloudflare は Workers Free のまま（2027-01-01 に持ち主が確認）。今の利用者の数なら上限に届かない。上げる目安は `docs/OPERATIONS.md` の「ウィジェットの鍵」。

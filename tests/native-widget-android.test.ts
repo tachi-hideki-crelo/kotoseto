@@ -8,6 +8,7 @@ const fake = vi.hoisted(() => ({
   setSession: vi.fn<(_json: string) => Promise<void>>(),
   sessionStatus: vi.fn<() => Promise<string | null>>(),
   checkSession: vi.fn<() => Promise<boolean>>(),
+  setKeyRenewal: vi.fn<(_active: boolean) => void>(),
 }));
 const issueKey = vi.hoisted(() => vi.fn());
 const storage = vi.hoisted(() => new Map<string, string>());
@@ -40,6 +41,7 @@ beforeEach(() => {
   fake.setSession.mockReset().mockResolvedValue(undefined);
   fake.sessionStatus.mockReset().mockResolvedValue(null);
   fake.checkSession.mockReset().mockResolvedValue(false);
+  fake.setKeyRenewal.mockReset();
   issueKey.mockReset().mockResolvedValue({ key: "kwk_test", expiresAt: 9e15 });
   storage.clear();
 });
@@ -170,6 +172,32 @@ it("keeps the content when no key can be had", async () => {
     widgets.renewWidgetKey("user-a", "login-1"),
   ).resolves.toBeUndefined();
   expect(fake.setSnapshot).not.toHaveBeenCalled();
+});
+
+it("asks for one key at a time and says while the old one may be refused", async () => {
+  const widgets = await import("../apps/native/src/lib/widgets.android");
+  const answers: Array<() => void> = [];
+  issueKey.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answers.push(() => resolve({ key: "kwk_first", expiresAt: 9e15 }));
+      }),
+  );
+  fake.setSession.mockImplementation(async (json) => {
+    fake.sessionStatus.mockResolvedValue(json);
+  });
+  const both = [
+    widgets.renewWidgetKey("user-a", "login-1"),
+    widgets.renewWidgetKey("user-a", "login-1"),
+  ];
+  await vi.waitFor(() => expect(issueKey).toHaveBeenCalledOnce());
+  expect(fake.setKeyRenewal.mock.calls).toEqual([[true]]);
+  answers[0]();
+  await Promise.all(both);
+  // The second found the first one's key.
+  expect(issueKey).toHaveBeenCalledOnce();
+  expect(fake.setSession).toHaveBeenCalledOnce();
+  expect(fake.setKeyRenewal).toHaveBeenLastCalledWith(false);
 });
 
 it("does not store a key that arrives after signing out", async () => {

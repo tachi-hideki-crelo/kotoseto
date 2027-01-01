@@ -1,5 +1,6 @@
 // Reads the widgets' content after a task sync and hands it to the device.
-// Never rejects: the tasks themselves are already up to date.
+// Never rejects: the tasks themselves are already up to date. True once the
+// device has the content.
 export async function syncWidgets<T>(options: {
   read: () => Promise<T>;
   publish: (data: T) => Promise<void>;
@@ -8,7 +9,7 @@ export async function syncWidgets<T>(options: {
   // False once this sync was aborted or replaced by a newer one.
   isCurrent: () => boolean;
   unauthorized: (cause: unknown) => boolean;
-}): Promise<void> {
+}): Promise<boolean> {
   const clear = () => options.clear().catch(() => undefined);
   let data: T;
   try {
@@ -17,13 +18,15 @@ export async function syncWidgets<T>(options: {
     // Offline or a server error: the last content stays until it expires.
     if (options.isCurrent() && options.unauthorized(cause))
       await options.loseLogin().catch(clear);
-    return;
+    return false;
   }
-  if (!options.isCurrent()) return;
+  if (!options.isCurrent()) return false;
   try {
     await options.publish(data);
+    return true;
   } catch {
     // A half-finished write could leave another account's content behind.
     if (options.isCurrent()) await clear();
+    return false;
   }
 }

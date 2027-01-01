@@ -21,14 +21,14 @@ const failing = (message: string) =>
 
 it("publishes what it read", async () => {
   const { options, run } = setup();
-  await run();
+  expect(await run()).toBe(true);
   expect(options.publish).toHaveBeenCalledWith("tasks");
   expect(options.clear).not.toHaveBeenCalled();
 });
 
 it("keeps the last widget content when only the widget read fails", async () => {
   const { options, run } = setup({ read: failing("500") });
-  await run();
+  expect(await run()).toBe(false);
   expect(options.publish).not.toHaveBeenCalled();
   expect(options.clear).not.toHaveBeenCalled();
 });
@@ -73,5 +73,5 @@ it("does not fail the task sync when clearing fails too", async () => {
     publish: failing("storage"),
     clear: failing("storage"),
   });
-  await expect(run()).resolves.toBeUndefined();
+  await expect(run()).resolves.toBe(false);
 });

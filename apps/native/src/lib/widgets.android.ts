@@ -16,9 +16,12 @@ interface GlanceModule {
   setSession(json: string): Promise<void>;
   // Whose key the device has and since when, or null. Never the key itself.
   sessionStatus(): Promise<string | null>;
-  // Asks the server whether the key still works; a refusal clears the widgets.
-  // False without a key.
+  // Whether the device has a key. If so, it also starts a refresh in the
+  // background; if the server refuses the key, that clears the widgets.
   checkSession(): Promise<boolean>;
+  // While true, a refused key does not clear the widgets: the server replaces
+  // the key before the device has the new one.
+  setKeyRenewal(active: boolean): void;
 }
 const native = requireOptionalNativeModule<GlanceModule>("KotosetoGlance");
 let pending: Promise<void> = Promise.resolve();
@@ -63,9 +66,18 @@ async function installationId(): Promise<string> {
 }
 
 // Gives the widget the key it refreshes itself with. Never rejects: without one
-// the content stays and only ages, and the next sync tries again.
-export async function renewWidgetKey(userId: string, loginId: string) {
+// the content stays and only ages, and the next sync tries again. One at a
+// time, or the key stored last might not be the one the server kept.
+let renewal: Promise<void> = Promise.resolve();
+export function renewWidgetKey(userId: string, loginId: string) {
+  renewal = renewal.then(() => renewKey(userId, loginId));
+  return renewal;
+}
+const keyTimeoutMs = 30_000;
+async function renewKey(userId: string, loginId: string) {
   if (!native) return;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), keyTimeoutMs);
   const clearsBefore = clears;
   try {
     const status = JSON.parse((await native.sessionStatus()) ?? "null") as {
@@ -82,9 +94,13 @@ export async function renewWidgetKey(userId: string, loginId: string) {
       age < keyRenewalMs
     )
       return;
-    const issued = await api.widgets.issueKey({
+    const input = {
       installationId: await installationId(),
-      platform: "android",
+      platform: "android" as const,
+    };
+    native.setKeyRenewal(true);
+    const issued = await api.widgets.issueKey(input, {
+      signal: controller.signal,
     });
     await ordered(async () => {
       // Signing out has ended this key on the server.
@@ -102,6 +118,9 @@ export async function renewWidgetKey(userId: string, loginId: string) {
     });
   } catch {
     // Offline, a server error or a device without a working key store.
+  } finally {
+    clearTimeout(timeout);
+    native.setKeyRenewal(false);
   }
 }
 

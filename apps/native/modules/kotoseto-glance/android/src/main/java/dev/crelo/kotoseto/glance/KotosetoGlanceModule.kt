@@ -453,7 +453,7 @@ private fun WidgetLayout(content: WidgetContent, context: Context, canRefresh: B
     // Without a key only opening the app refreshes. The small size has no room for the words.
     if (content.staleLabel.isNotEmpty() && !(content.calendar && content.days.isEmpty())) {
       val line = GlanceModifier.fillMaxWidth()
-      Text(if (canRefresh && refreshing) "更新中…" else if (compact) "${content.staleLabel} ↻" else "${content.staleLabel}・タップで更新",
+      Text(if (canRefresh && refreshing) "更新中…" else if (compact) content.staleLabel + (if (canRefresh) " ↻" else "") else "${content.staleLabel}・タップで更新",
         modifier = if (!canRefresh) line.clickable(actionStartActivity(intent)) else if (refreshing) line else line.clickable(actionRunCallback<RefreshWidgetAction>()),
         style = TextStyle(color = muted, fontSize = 9.sp), maxLines = 1)
     }
@@ -605,17 +605,20 @@ class KotosetoGlanceModule : Module() {
         val previous = if (json.isEmpty()) readSession(context) else null
         saveWidgetSession(context, json); scheduleWidgetRefresh(context); previous
       } }
+      // The first key makes the refresh line work without opening the app.
+      if (hasWidgetKey(context)) updateWidgets(context)
       // Logging out does not wait for this.
       if (released != null) releases.launch { releaseWidgetKey(released) }
     }
+    Function("setKeyRenewal") { active: Boolean -> setKeyRenewal(active) }
     // Who the key belongs to, never the key itself.
     AsyncFunction("sessionStatus") Coroutine { ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
       val session = snapshotLock.withLock { withContext(Dispatchers.IO) { readSession(context) } }
       session?.let { JSONObject().put("userId", it.optString("userId")).put("loginId", it.optString("loginId")).put("issuedAt", it.optLong("issuedAt")).toString() }
     }
-    // The app lost its login, which may have run out or been ended. Only the server can tell
-    // from the key: a refusal clears the widgets. False without a key.
+    // The app lost its login, which may have run out or been ended. Only the server can tell from
+    // the key, so this starts a refresh, whose refusal clears the widgets. False without a key.
     AsyncFunction("checkSession") Coroutine { ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
       val usable = snapshotLock.withLock { withContext(Dispatchers.IO) { readSession(context) != null } }

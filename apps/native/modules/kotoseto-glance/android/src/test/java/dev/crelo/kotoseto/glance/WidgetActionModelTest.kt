@@ -128,6 +128,15 @@ class WidgetActionModelTest {
     // The stored key ran out meanwhile; the refusal still concerns this content.
     assertTrue(refusesStoredKey("kwk_a", null))
   }
+  @Test fun aRefusalWhileTheKeyIsBeingRenewedIsNotFinal() {
+    val renewal = KeyRenewal()
+    assertFalse(renewal.active(5))
+    renewal.set(true, 1000)
+    assertTrue(renewal.active(1000)); assertTrue(renewal.active(60_999))
+    assertFalse(renewal.active(61_000)) // The app never said that it ended.
+    renewal.set(true, 1000); renewal.set(false, 2000)
+    assertFalse(renewal.active(2000))
+  }
   @Test fun aLockedCalendarIsDrawnAsAListThatSaysWhy() {
     assertEquals("mine", widgetDisplayKind("calendar", true))
     assertEquals("calendar", widgetDisplayKind("calendar", false))

@@ -180,7 +180,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           setData(next);
           setReachable(true);
           setAuthInvalid(false);
-          await syncWidgets({
+          const published = await syncWidgets({
             read: () =>
               api.widgets.read(undefined, { signal: controller.signal }),
             publish: (widgets) =>
@@ -201,7 +201,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
               !controller.signal.aborted,
             unauthorized: isUnauthorized,
           });
-          if (loginId && currentGeneration === generation.current)
+          if (published && loginId && currentGeneration === generation.current)
             void renewWidgetKey(userId, loginId);
           setError(
             cacheError

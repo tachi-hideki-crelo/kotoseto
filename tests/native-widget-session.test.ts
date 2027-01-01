@@ -84,12 +84,16 @@ it("leaves a widget with its own key alone, except for another user or a sign ou
   vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));
   let cleared = 0;
   let key = true;
+  let fails = false;
   const session = createWidgetSession(
     async () => undefined,
     async () => {
       cleared++;
     },
-    async () => key,
+    async () => {
+      if (fails) throw new Error("no context");
+      return key;
+    },
   );
   const publish = async () => {
     await session.publish("user-a", {} as WidgetRead);
@@ -116,4 +120,13 @@ it("leaves a widget with its own key alone, except for another user or a sign ou
   await session.loseLogin();
   expect(cleared).toBe(1);
   expect(storage.size).toBe(0);
+
+  // The device cannot even say whether it has one.
+  await publish();
+  fails = true;
+  await session.loseLogin();
+  expect(cleared).toBe(1);
+  await publish();
+  await session.reconcile(null, true);
+  expect(cleared).toBe(1);
 });
