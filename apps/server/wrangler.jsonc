@@ -24,7 +24,7 @@
     "REPORT_MAIL_TO": "info@crelo.dev",
     "CLOUDFLARE_ACCOUNT_ID": "3190db9afa5dd4f904afce396da579d8",
     "D1_DATABASE_ID": "d3cbf823-65d1-4cff-93aa-b780202774cf",
-    "ANDROID_RELEASE": "{\"version\":\"0.1.61\",\"versionCode\":62,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.61/c33ee3ae57479072ef2bc2318f572c7dc3d8425c645a42ef62c902d93dda6379.apk\",\"sha256\":\"c33ee3ae57479072ef2bc2318f572c7dc3d8425c645a42ef62c902d93dda6379\",\"notes\":\"タスクの編集画面から、タスクを削除できるようにしました。\"}",
+    "ANDROID_RELEASE": "{\"version\":\"0.1.62\",\"versionCode\":63,\"packageName\":\"dev.crelo.kotoseto\",\"downloadUrl\":\"https://taskroom.crelo1119.workers.dev/api/native/apk/0.1.62/8adbf06734f3880b44713e2d308f968a48d9d5dd36c47f64197779c964abb61d.apk\",\"sha256\":\"8adbf06734f3880b44713e2d308f968a48d9d5dd36c47f64197779c964abb61d\",\"notes\":\"ウィジェットが、アプリを開かなくても約1時間ごとに更新されるようになりました。\"}",
     "GOOGLE_CALENDAR_ENABLED": "true",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFtv9J7gJig9zH9T"
   },
