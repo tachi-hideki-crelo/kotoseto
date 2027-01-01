@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   inputs: new Map<string, Props>(),
   user: "owner",
   online: true,
+  signingOut: false,
   key: "owner" as string | null,
   read: vi.fn(),
   configure: vi.fn(async () => {}),
@@ -134,6 +135,7 @@ vi.mock("../apps/native/src/lib/workspace", () => ({
       projects: [{ id: "project-web", name: "制作" }],
     },
     refresh: state.refresh,
+    isSigningOut: () => state.signingOut,
   }),
 }));
 const routePath = "../apps/native/src/app/widgets";
@@ -170,6 +172,7 @@ beforeEach(() => {
   state.platform.OS = "ios";
   state.user = "owner";
   state.online = true;
+  state.signingOut = false;
   state.key = "owner";
   state.values = [data, { 1: { ...slot } }, false, null];
   state.refs = [];
@@ -306,6 +309,23 @@ it("publishes saved widgets even when a manual refresh runs during configuration
   await vi.waitFor(() => expect(state.values[2]).toBe(false));
   expect(state.read).toHaveBeenCalledTimes(2);
   expect(state.publish).toHaveBeenCalledTimes(1);
+});
+
+it("does not put the widgets back when signing out starts during a save", async () => {
+  let release = () => {};
+  state.read.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve(data);
+      }),
+  );
+  render();
+  state.buttons.get("保存して反映")?.onPress?.();
+  await vi.waitFor(() => expect(state.read).toHaveBeenCalledOnce());
+  state.signingOut = true;
+  release();
+  await vi.waitFor(() => expect(state.values[2]).toBe(false));
+  expect(state.publish).not.toHaveBeenCalled();
 });
 
 it.each([false, true])(

@@ -24,7 +24,8 @@ const keyPattern = /^Bearer (kwk_[A-Za-z0-9_-]{43})$/;
 
 export const widgetKeyRequestSchema = z
   .object({
-    // Random and known only to the installation, which replaces its own key.
+    // Random and known only to the installation. It has two and takes them in
+    // turn, so that its key works until it has stored the next one.
     installationId: z.uuid(),
     platform: z.enum(["ios", "android"]),
   })
@@ -66,16 +67,19 @@ export async function issueWidgetKey(
     // Reinstalling the app leaves unused keys behind; the oldest go first.
     sql(
       ctx,
-      `DELETE FROM widget_keys WHERE user_id=? AND id NOT IN (SELECT id FROM widget_keys WHERE user_id=? ORDER BY id=? DESC,created_at DESC,id LIMIT ${KEYS_PER_USER})`,
+      `DELETE FROM widget_keys WHERE user_id=? AND id NOT IN (SELECT id FROM widget_keys WHERE user_id=? ORDER BY id=? DESC,session_id=? DESC,created_at DESC,id LIMIT ${KEYS_PER_USER})`,
       ctx.user.id,
       ctx.user.id,
-      // Never the one just issued, whatever the clock says.
+      // Never the one just issued, whatever the clock says, nor the one this
+      // login's device uses until it has stored the new one.
       input.installationId,
+      ctx.sessionId,
     ),
   ]);
   if (!issued.meta.changes)
     throw new ORPCError("UNAUTHORIZED", { message: "ログインしてください" });
-  return { key, expiresAt };
+  // Whose key it is, as the server sees it: the app may have changed users since it asked.
+  return { key, expiresAt, userId: ctx.user.id };
 }
 
 export interface FoundWidgetKey {

@@ -148,6 +148,9 @@ test("the privacy policy covers Sign in with Apple and its revision date", async
       "Google と Apple から受け取るアクセス用と更新用のトークンは暗号化して保存します",
     ),
   ).toBeVisible();
+  await expect(
+    page.getByText("ウィジェットを更新するための鍵は、発行から90日で"),
+  ).toBeVisible();
   await expect(page.getByText("2027年1月20日改定")).toBeVisible();
 });
 

@@ -79,7 +79,7 @@ async function issue(
   );
   expect(response.status, await response.clone().text()).toBe(200);
   const { json } = (await response.json()) as {
-    json: { key: string; expiresAt: number };
+    json: { key: string; expiresAt: number; userId: string };
   };
   return { ...json, installationId };
 }
@@ -175,7 +175,8 @@ it("reads the owner's slots with the key alone and stores only its hash", async 
   const a = await person();
   await project("wk-read", a);
   await task("wk-read-task", "wk-read", a);
-  const { key, expiresAt } = await issue(a);
+  const { key, expiresAt, userId } = await issue(a);
+  expect(userId).toBe(a.id);
   expect(key).toMatch(/^kwk_[A-Za-z0-9_-]{43}$/);
   expect(Math.abs(expiresAt - (Date.now() + 90 * DAY))).toBeLessThan(60_000);
 
@@ -443,6 +444,28 @@ it("replaces the key of the same installation, also for another person", async (
   expect(await works(other.key)).toBe(200);
 });
 
+it("keeps the device's key until it gives it up, when it asks with its other id", async () => {
+  const a = await person();
+  const old = await issue(a);
+  // The answer to this one is lost; the device still has the old key.
+  const lost = await issue(a);
+  expect(await works(old.key)).toBe(200);
+  const next = await issue(a, lost.installationId);
+  expect(await works(lost.key)).toBe(401);
+  expect(await works(old.key)).toBe(200);
+  await request("/native/widget/key", undefined, {
+    key: old.key,
+    method: "DELETE",
+  });
+  expect(await works(old.key)).toBe(401);
+  expect(await works(next.key)).toBe(200);
+  // Signing out ends both, also one the device never gave up.
+  const spare = await issue(a, old.installationId);
+  await request("/auth/sign-out", {}, { cookie: a.cookie });
+  expect(await works(next.key)).toBe(401);
+  expect(await works(spare.key)).toBe(401);
+});
+
 it("keeps the ten newest keys of a person", async () => {
   const a = await person();
   const keys = [];
@@ -464,6 +487,33 @@ it("keeps the ten newest keys of a person", async () => {
     a.id,
   );
   expect(await works((await issue(a)).key)).toBe(200);
+});
+
+it("keeps the key a device still uses, also as the oldest of ten", async () => {
+  const a = await person();
+  const used = await issue(a);
+  // Nine newer ones of other devices.
+  for (let i = 0; i < 9; i++) {
+    const login = await request("/auth/sign-in/email", {
+      email: a.email,
+      password,
+    });
+    await run("UPDATE session SET email_confirmed=1 WHERE user_id=?", a.id);
+    await issue({ cookie: cookies(login) });
+  }
+  await run(
+    "UPDATE widget_keys SET created_at=created_at-1000 WHERE id=?",
+    used.installationId,
+  );
+  // The answer to this one is lost, so the device goes on with the old key.
+  await issue(a);
+  expect(await works(used.key)).toBe(200);
+  expect(
+    await db
+      .prepare("SELECT COUNT(*) n FROM widget_keys WHERE user_id=?")
+      .bind(a.id)
+      .first(),
+  ).toEqual({ n: 10 });
 });
 
 it("ends the login's keys on sign out and leaves the other logins' alone", async () => {

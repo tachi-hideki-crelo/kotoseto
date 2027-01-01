@@ -1,15 +1,10 @@
 import * as SecureStore from "expo-secure-store";
-import {
-  type WidgetRead,
-  widgetLifetimeMs,
-  widgetSessionMs,
-} from "./widgets-data";
+import { type WidgetRead, widgetLifetimeMs } from "./widgets-data";
 
 const ownerKey = "kotoseto.widget.owner";
-// The Android widget can renew its content by itself while it holds the login,
-// so the content can outlive the app's last sync by that much. The widget hides
-// expired content on its own; this only says when to erase what is left.
-const markerLifetimeMs = widgetLifetimeMs + widgetSessionMs;
+// The widget hides expired content on its own; this only says when to erase
+// what is left. A widget that refreshes itself keeps its content for longer.
+const markerLifetimeMs = widgetLifetimeMs;
 
 interface OwnerMarker {
   userId: string;
@@ -38,6 +33,8 @@ function readMarker(raw: string | null): OwnerMarker | null {
 export function createWidgetSession(
   publishSnapshot: (data: WidgetRead, userId?: string) => Promise<void>,
   clearSnapshot: () => Promise<void>,
+  // Whether the widget can go on without the app's login, with its own key.
+  keepsItself: () => Promise<boolean> = async () => false,
 ) {
   let pending: Promise<void> = Promise.resolve();
   function ordered<T>(operation: () => Promise<T>): Promise<T> {
@@ -48,6 +45,8 @@ export function createWidgetSession(
     );
     return result;
   }
+  // If the device cannot say, nothing vouches for the content.
+  const keeps = () => keepsItself().catch(() => false);
   async function clearStored() {
     await clearSnapshot();
     await SecureStore.deleteItemAsync(ownerKey);
@@ -67,15 +66,22 @@ export function createWidgetSession(
     clear() {
       return ordered(clearStored);
     },
+    // The login may have run out or been ended; the app cannot tell which.
+    loseLogin() {
+      return ordered(async () => {
+        if (!(await keeps())) await clearStored();
+      });
+    },
     reconcile(userId: string | null, signedOutConfirmed: boolean) {
       return ordered(async () => {
         const raw = await SecureStore.getItemAsync(ownerKey);
         const marker = readMarker(raw);
-        if (
-          !marker ||
-          marker.expiresAt <= Date.now() ||
-          (userId !== null && marker.userId !== userId) ||
-          (userId === null && signedOutConfirmed)
+        if (!marker || (userId !== null && marker.userId !== userId))
+          await clearStored();
+        else if (
+          (marker.expiresAt <= Date.now() ||
+            (userId === null && signedOutConfirmed)) &&
+          !(await keeps())
         )
           await clearStored();
       });

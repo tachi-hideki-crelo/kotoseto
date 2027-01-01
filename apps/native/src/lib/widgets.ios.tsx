@@ -218,7 +218,11 @@ export async function requestAddWidget(_slot: number): Promise<boolean> {
   return false;
 }
 
+// The iOS widget does not refresh itself, so it is given no key.
+export async function renewWidgetKey(_userId: string, _loginId: string) {}
+
 const session = createWidgetSession(publishWidgets, clearWidgets);
 export const publishUserWidgets = session.publish;
 export const clearUserWidgets = session.clear;
+export const loseUserWidgetsLogin = session.loseLogin;
 export const reconcileUserWidgets = session.reconcile;

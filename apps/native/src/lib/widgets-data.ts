@@ -14,8 +14,6 @@ import { deadlineTimeInput } from "./deadline-input";
 export const widgetStaleMs = 24 * 3600_000;
 // After this the widget shows only the message to open the app.
 export const widgetLifetimeMs = 7 * 24 * 3600_000;
-// How long the Android widget may use the app's login for its own requests.
-export const widgetSessionMs = 24 * 3600_000;
 
 export type WidgetTheme = "light" | "dark" | "system";
 export type WidgetRead = Awaited<ReturnType<typeof api.widgets.read>> & {

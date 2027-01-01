@@ -221,6 +221,8 @@ function WidgetSettings() {
         continue;
       }
       if (!outcome.ok) throw outcome.cause;
+      // Signing out has just cleared what this would save again.
+      if (workspace.isSigningOut()) return false;
       setData(outcome.next);
       // A slot unlocked since the last read had no true addButton until now.
       setDraft((current) => draftsFrom(outcome.next, current, dirty.current));

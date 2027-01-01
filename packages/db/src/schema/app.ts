@@ -604,7 +604,7 @@ export const widgetSlots = sqliteTable(
 export const widgetKeys = sqliteTable(
   "widget_keys",
   {
-    // The installation's random id: one key per installation.
+    // A random id of the installation, which has two and uses them in turn.
     id: text().primaryKey(),
     userId: text("user_id")
       .notNull()
