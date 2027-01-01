@@ -143,7 +143,8 @@ export async function saveDraft(
       [
         sql(
           ctx,
-          `UPDATE task_drafts SET project_id=${memberProject},data=?,version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? RETURNING ${writtenColumns}`,
+          // An older client leaves the categories out: the draft keeps them.
+          `UPDATE task_drafts SET project_id=${memberProject},data=${input.fields.categoryIds ? "?" : "json_patch(?,json_object('categoryIds',json_extract(data,'$.categoryIds')))"},version=version+1,updated_at=? WHERE id=? AND user_id=? AND version=? RETURNING ${writtenColumns}`,
           input.projectId,
           ctx.user.id,
           data,

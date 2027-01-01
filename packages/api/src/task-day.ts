@@ -1,14 +1,15 @@
 import {
   type CompletedTaskVisibility,
+  categoryFilter,
   TASK_SUMMARY_PAGE_SIZE,
-  type Task,
   tokyoDate,
   type ViewConfig,
   viewSelections,
 } from "@taskroom/shared";
+import { readCategories } from "./categories";
 import { completedVisibilitySql } from "./completed-visibility";
 import type { Context } from "./context";
-import { member, sql, taskColumns } from "./services";
+import { member, sql, type TaskRow, taskColumns, toTask } from "./services";
 
 export async function tasksForDay(
   ctx: Context,
@@ -61,6 +62,15 @@ export async function tasksForDay(
     match("project_id", selected.projectIds);
     match("status", selected.statuses);
     match("priority", selected.priorities);
+    const category = selected.categoryIds.length
+      ? categoryFilter(selected.categoryIds, await readCategories(ctx))
+      : null;
+    if (category) {
+      conditions.push(
+        `(EXISTS(SELECT 1 FROM json_each(tasks.category_ids) WHERE value IN (SELECT value FROM json_each(?)))${category.none ? " OR category_ids='[]'" : ""})`,
+      );
+      values.push(JSON.stringify([...category.ids]));
+    }
     if (selected.assignees.length) {
       const assignees: string[] = [];
       for (const item of selected.assignees) {
@@ -117,8 +127,8 @@ export async function tasksForDay(
       ...values,
     ),
   ]);
-  const records = page.results as unknown as Task[];
-  const tasks = records.slice(0, TASK_SUMMARY_PAGE_SIZE);
+  const records = page.results as unknown as TaskRow[];
+  const tasks = records.slice(0, TASK_SUMMARY_PAGE_SIZE).map(toTask);
   const last = tasks.at(-1);
   return {
     tasks,

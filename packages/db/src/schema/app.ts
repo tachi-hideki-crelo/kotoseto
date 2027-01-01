@@ -168,6 +168,32 @@ export const projectMembers = sqliteTable(
     index("member_user_idx").on(t.userId),
   ],
 );
+// What people sort a project's tasks by, shared by everyone in it.
+export const taskCategories = sqliteTable(
+  "task_categories",
+  {
+    id: text().primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    // categoryNameKey(name): names that read the same are one category.
+    nameKey: text("name_key").notNull(),
+    emoji: text().notNull(),
+    color: text().notNull(),
+    position: integer().notNull(),
+    version: integer().notNull().default(1),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("task_category_name_unique").on(t.projectId, t.nameKey),
+    check("task_category_name", sql`length(${t.name}) BETWEEN 1 AND 20`),
+    check("task_category_emoji", sql`length(${t.emoji}) BETWEEN 1 AND 16`),
+    check("task_category_position", sql`${t.position}>=0`),
+    check("task_category_version", sql`${t.version}>0`),
+  ],
+);
 export const recurringTasks = sqliteTable(
   "recurring_tasks",
   {
@@ -233,6 +259,12 @@ export const tasks = sqliteTable(
       { onDelete: "set null" },
     ),
     recurringOccurrence: integer("recurring_occurrence"),
+    // Up to three IDs of the project's task_categories. Migration 0033 checks
+    // the form; a check here would make Drizzle rebuild the table.
+    categoryIds: text("category_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
   },
   (t) => [
     index("task_project_idx").on(t.projectId),
@@ -593,6 +625,12 @@ export const widgetSlots = sqliteTable(
     addButton: integer("add_button", { mode: "boolean" })
       .notNull()
       .default(false),
+    // The categories whose tasks the widget shows; none for all. Checked like
+    // tasks.category_ids.
+    categoryIds: text("category_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.slot] })],

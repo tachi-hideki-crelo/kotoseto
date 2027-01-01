@@ -2,12 +2,14 @@ import { ORPCError, type RouterClient } from "@orpc/server";
 import {
   accountDeletionInput,
   calendarSettingsSchema,
+  categoryFieldsSchema,
   completedTaskVisibilitySchema,
   dateOnlySchema,
   guideNameSchema,
   idSchema,
   layoutPlatformSchema,
   layoutSaveSchema,
+  MAX_PROJECT_CATEGORIES,
   type Notification,
   noteFieldsSchema,
   operationSchema,
@@ -26,6 +28,13 @@ import { z } from "zod";
 import { deleteAccount, prepareDeletion } from "../account";
 import { manageSubscription, plusCheckout, refreshPlan } from "../billing";
 import { addBlock, listBlocks, removeBlock } from "../blocks";
+import {
+  copyCategories,
+  createCategory,
+  deleteCategory,
+  reorderCategories,
+  updateCategory,
+} from "../categories";
 import {
   listChatThreads,
   readChatThread,
@@ -645,6 +654,71 @@ export const appRouter = {
       )
       .handler(({ context, input }) =>
         runService("task.delete", context, () => deleteTask(context, input)),
+      ),
+  },
+  categories: {
+    create: p
+      .input(
+        operationSchema
+          .extend(categoryFieldsSchema.shape)
+          .extend({ projectId: idSchema })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("category.create", context, () =>
+          createCategory(context, input),
+        ),
+      ),
+    update: p
+      .input(
+        operationSchema
+          .extend(categoryFieldsSchema.shape)
+          .extend({ id: idSchema, version: z.number().int().positive() })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("category.update", context, () =>
+          updateCategory(context, input),
+        ),
+      ),
+    delete: p
+      .input(operationSchema.extend({ id: idSchema }).strict())
+      .handler(({ context, input }) =>
+        runService("category.delete", context, () =>
+          deleteCategory(context, input),
+        ),
+      ),
+    reorder: p
+      .input(
+        operationSchema
+          .extend({
+            projectId: idSchema,
+            ids: z
+              .array(idSchema)
+              .min(1)
+              .max(MAX_PROJECT_CATEGORIES)
+              .refine(
+                (ids) => new Set(ids).size === ids.length,
+                "選択項目が重複しています",
+              ),
+          })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("category.reorder", context, () =>
+          reorderCategories(context, input),
+        ),
+      ),
+    copy: p
+      .input(
+        operationSchema
+          .extend({ fromProjectId: idSchema, projectId: idSchema })
+          .strict(),
+      )
+      .handler(({ context, input }) =>
+        runService("category.copy", context, () =>
+          copyCategories(context, input),
+        ),
       ),
   },
   projects: {

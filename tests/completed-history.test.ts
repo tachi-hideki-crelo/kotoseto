@@ -79,6 +79,7 @@ beforeAll(async () => {
       "0025_account_deletion",
       "0026_report_block",
       "0029_plans",
+      "0033_task_categories",
     ]) {
       const migration = await readFile(
         `packages/db/migrations/${name}.sql`,
