@@ -617,6 +617,8 @@ class KotosetoGlanceModule : Module() {
         saveWidgetSession(context, json); scheduleWidgetRefresh(context)
         // Given up only now that the device no longer holds it: signed out, or a new key is stored.
         val kept = readSession(context)?.getString("key")
+        // The previous key was refused after the app had published the content.
+        if (kept != null && isWidgetCleared(readSnapshot(context))) refreshWidgetsNow(context)
         previous?.takeIf { it.getString("key") != kept }
       } }
       // The first key makes the refresh line work without opening the app.

@@ -244,7 +244,7 @@ internal suspend fun revokeOnAuthFailure(context: Context, cause: Exception) {
   Log.w("KotosetoWidget", "widget_action_failed_${refused?.status ?: 0}")
   if (refused != null && clearsWidgets(refused.status) &&
     refusesStoredKey(refused.key, readSession(context)?.getString("key"))) withContext(NonCancellable) {
-    saveWidgetSession(context, ""); saveWidgetSnapshot(context, "{\"expiresAt\":0,\"slots\":[]}"); removePreviews(context)
+    saveWidgetSession(context, ""); saveWidgetSnapshot(context, clearedWidgetContent(readSnapshot(context)).toString()); removePreviews(context)
     scheduleWidgetRefresh(context); updateWidgets(context)
   }
 }
@@ -333,8 +333,8 @@ internal suspend fun refetchSnapshot(context: Context, session: JSONObject, relo
     saveRefreshInterval(context, fresh.optInt("refreshAfterMinutes"))
     // Another completion was faster. It reads again by itself.
     if (!completions.unchangedSince(started)) return true
-    // Content that was cleared must not come back, not even unseen in the file.
-    val previous = readSnapshot(context)?.takeIf { it.optLong("expiresAt") > 0 } ?: return true
+    // Clearing forgets the user too, so what was cleared before current() held again is read anew:
+    // an old key can be refused just before the app stores the next one.
     val month = fresh.getString("month")
     for (item in widgetSlots(fresh)) {
       val config = JSONObject()
@@ -362,11 +362,7 @@ internal suspend fun refetchSnapshot(context: Context, session: JSONObject, relo
         item.put("days", days)
       }
     }
-    // Keep the app's display settings; the read response does not carry them.
-    val now = System.currentTimeMillis()
-    fresh.put("staleAt", now + widgetStaleMs).put("expiresAt", now + widgetLifetimeMs).put("updatedLabel", "")
-      .put("theme", normalizeWidgetTheme(previous.optString("theme"))).put("hideCompleted", previous.optBoolean("hideCompleted"))
-    val merged = mergeWidgetSlots(previous, fresh)
+    val merged = applyWidgetRead(readSnapshot(context), fresh, System.currentTimeMillis())
     saveWidgetSnapshot(context, merged.toString()); reconcileWidgetActions(context, merged)
     updateProviderDefinitions(context); publishPreviews(context)
     if (!reloadMonths) return true

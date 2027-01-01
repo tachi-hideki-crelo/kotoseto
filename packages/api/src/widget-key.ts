@@ -67,11 +67,13 @@ export async function issueWidgetKey(
     // Reinstalling the app leaves unused keys behind; the oldest go first.
     sql(
       ctx,
-      `DELETE FROM widget_keys WHERE user_id=? AND id NOT IN (SELECT id FROM widget_keys WHERE user_id=? ORDER BY id=? DESC,created_at DESC,id LIMIT ${KEYS_PER_USER})`,
+      `DELETE FROM widget_keys WHERE user_id=? AND id NOT IN (SELECT id FROM widget_keys WHERE user_id=? ORDER BY id=? DESC,session_id=? DESC,created_at DESC,id LIMIT ${KEYS_PER_USER})`,
       ctx.user.id,
       ctx.user.id,
-      // Never the one just issued, whatever the clock says.
+      // Never the one just issued, whatever the clock says, nor the one this
+      // login's device uses until it has stored the new one.
       input.installationId,
+      ctx.sessionId,
     ),
   ]);
   if (!issued.meta.changes)

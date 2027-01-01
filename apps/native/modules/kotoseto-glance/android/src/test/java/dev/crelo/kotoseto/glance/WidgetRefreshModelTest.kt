@@ -91,6 +91,23 @@ class WidgetRefreshModelTest {
     assertEquals(mapOf(1 to "mine"), titles(mergeWidgetSlots(null, root("2027-01-01T00:00:00.000Z", 100, """{"slot":1,"title":"mine"}"""))))
   }
 
+  @Test fun aNewKeyBringsBackWhatARefusedOneCleared() {
+    val saved = root("2027-01-01T00:00:00.000Z", 100, """{"slot":1,"title":"mine"}""", """{"slot":2,"title":"old 2"}""").put("theme", "dark").put("hideCompleted", true)
+    val cleared = JSONObject(clearedWidgetContent(saved).toString())
+    assertTrue(isWidgetCleared(cleared)); assertTrue(isWidgetCleared(null)); assertFalse(isWidgetCleared(saved))
+    // Only the display settings are left.
+    assertEquals(setOf("expiresAt", "slots", "theme", "hideCompleted"), cleared.keys().asSequence().toSet())
+    assertEquals(0, cleared.getJSONArray("slots").length())
+    fun read() = JSONObject("""{"updatedAt":"2027-01-01T01:00:00.000Z","slots":[{"slot":1,"title":"new 1"}]}""")
+    val back = applyWidgetRead(cleared, read(), 1000)
+    assertEquals(mapOf(1 to "new 1"), titles(back)); assertFalse(isWidgetCleared(back))
+    assertEquals("dark", back.getString("theme")); assertTrue(back.getBoolean("hideCompleted"))
+    assertEquals(1000 + widgetStaleMs, widgetSlotTime(back, widgetSlots(back).first(), "staleAt"))
+    // Without anything cleared, the slot that was not read stays.
+    assertEquals(mapOf(1 to "new 1", 2 to "old 2"), titles(applyWidgetRead(saved, read(), 1000)))
+    assertEquals("system", applyWidgetRead(null, read(), 1000).getString("theme"))
+  }
+
   @Test fun titlesNameTheProjectAsTheAppDoes() {
     fun title(json: String) = widgetReadTitle(JSONObject(json))
     assertEquals("自分のタスク · Web制作", title("""{"kind":"mine","title":"自分のタスク","name":null,"projectName":"Web制作"}"""))

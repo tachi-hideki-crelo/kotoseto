@@ -41,12 +41,25 @@ internal fun widgetSlots(root: JSONObject?): List<JSONObject> {
 internal fun nextWidgetExpiry(root: JSONObject?, now: Long): Long? =
   widgetSlots(root).map { widgetSlotTime(root!!, it, "expiresAt") }.filter { it > now }.minOrNull()
 
+// Nothing was saved yet, or it was cleared.
+internal fun isWidgetCleared(root: JSONObject?): Boolean = root == null || root.optLong("expiresAt") <= 0
+
+// What is left of content whose key was refused: the display settings, which say nothing about the
+// user and which a read does not carry, should a new key bring the content back.
+internal fun clearedWidgetContent(saved: JSONObject?): JSONObject = withDisplaySettings(saved, JSONObject().put("expiresAt", 0).put("slots", JSONArray()))
+private fun withDisplaySettings(saved: JSONObject?, root: JSONObject): JSONObject =
+  root.put("theme", normalizeWidgetTheme(saved?.optString("theme"))).put("hideCompleted", saved?.optBoolean("hideCompleted") ?: false)
+
+// What the widget read by itself, over the saved content or in place of what was cleared.
+internal fun applyWidgetRead(saved: JSONObject?, read: JSONObject, now: Long): JSONObject = mergeWidgetSlots(saved,
+  withDisplaySettings(saved, read.put("staleAt", now + widgetStaleMs).put("expiresAt", now + widgetLifetimeMs).put("updatedLabel", "")))
+
 // Puts newly read slots over the saved ones. Of the same slot the later read stays, and a
 // slot that was not read keeps what it had. The display settings are those of `read`.
 internal fun mergeWidgetSlots(saved: JSONObject?, read: JSONObject): JSONObject {
   val merged = sortedMapOf<Int, JSONObject>()
   // Cleared content (0) must not come back.
-  for (root in listOfNotNull(saved?.takeIf { it.optLong("expiresAt") > 0 }, read)) for (item in widgetSlots(root)) {
+  for (root in listOfNotNull(saved?.takeUnless(::isWidgetCleared), read)) for (item in widgetSlots(root)) {
     for (name in slotTimes) if (!item.has(name) && root.has(name)) item.put(name, root.get(name))
     val before = merged[item.optInt("slot")]
     if (before == null || acceptsWidgetRead(before.optString("updatedAt"), item.optString("updatedAt"))) merged[item.optInt("slot")] = item

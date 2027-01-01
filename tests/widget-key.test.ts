@@ -489,6 +489,33 @@ it("keeps the ten newest keys of a person", async () => {
   expect(await works((await issue(a)).key)).toBe(200);
 });
 
+it("keeps the key a device still uses, also as the oldest of ten", async () => {
+  const a = await person();
+  const used = await issue(a);
+  // Nine newer ones of other devices.
+  for (let i = 0; i < 9; i++) {
+    const login = await request("/auth/sign-in/email", {
+      email: a.email,
+      password,
+    });
+    await run("UPDATE session SET email_confirmed=1 WHERE user_id=?", a.id);
+    await issue({ cookie: cookies(login) });
+  }
+  await run(
+    "UPDATE widget_keys SET created_at=created_at-1000 WHERE id=?",
+    used.installationId,
+  );
+  // The answer to this one is lost, so the device goes on with the old key.
+  await issue(a);
+  expect(await works(used.key)).toBe(200);
+  expect(
+    await db
+      .prepare("SELECT COUNT(*) n FROM widget_keys WHERE user_id=?")
+      .bind(a.id)
+      .first(),
+  ).toEqual({ n: 10 });
+});
+
 it("ends the login's keys on sign out and leaves the other logins' alone", async () => {
   const a = await person();
   const login = await request("/auth/sign-in/email", {
