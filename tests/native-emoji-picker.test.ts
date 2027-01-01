@@ -100,7 +100,13 @@ describe("the phone's emoji picker", () => {
     expect(screen.remember).toHaveBeenCalledExactlyOnceWith("u1", "🛒");
     screen.search("ぞぞぞ");
     expect(render()).toContain("見つかりませんでした");
-    screen.search("");
+    // The groups stay, and one of them ends the search.
+    const starter = screen.buttons.get("よく使う");
+    expect(starter?.accessibilityState?.selected).toBe(false);
+    press("食べ物");
+    render();
+    expect(has("絵文字 🍙")).toBe(true);
+    press("よく使う");
     render();
     expect(has("絵文字 🎨")).toBe(true);
   });

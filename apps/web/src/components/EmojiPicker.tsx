@@ -97,20 +97,22 @@ export default function EmojiPicker({
         maxLength={40}
         autoComplete="off"
       />
-      {!searching && (
-        <div className="emoji-groups">
-          {[{ id: STARTER, label: "よく使う" }, ...EMOJI_GROUPS].map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              aria-pressed={group === item.id}
-              onClick={() => setGroup(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Stays during a search, so that nothing below it moves. */}
+      <div className="emoji-groups">
+        {[{ id: STARTER, label: "よく使う" }, ...EMOJI_GROUPS].map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            aria-pressed={!searching && group === item.id}
+            onClick={() => {
+              setQuery("");
+              setGroup(item.id);
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
       {/* A new list starts at its top. */}
       <div className="emoji-scroll" key={searching ? `found ${query}` : group}>
         {searching ? (

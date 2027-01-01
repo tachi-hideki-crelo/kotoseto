@@ -152,4 +152,15 @@ for (const colorScheme of ["light", "dark"] as const)
     });
     await picker.getByRole("button", { name: "記号", exact: true }).click();
     expect((await picker.boundingBox())?.height).toBe(before?.height);
+    // Nor does a search move the form, whether it finds anything or not.
+    const search = picker.getByRole("searchbox");
+    for (const words of ["くだもの", "ぞぞぞ"]) {
+      await search.fill(words);
+      expect((await picker.boundingBox())?.height).toBe(before?.height);
+    }
+    await picker.getByRole("button", { name: "食べ物", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(
+      picker.getByRole("button", { name: "絵文字 🍙", exact: true }),
+    ).toBeVisible();
   });

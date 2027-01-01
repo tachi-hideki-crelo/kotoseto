@@ -81,32 +81,38 @@ export function EmojiPicker({
         autoCorrect={false}
         returnKeyType="search"
       />
-      {!searching && (
-        // A row that does not grow: a ScrollView takes all the height it can.
-        <View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.groups}
-          >
-            {[{ id: STARTER, label: "よく使う" }, ...EMOJI_GROUPS].map(
-              (item) => (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: group === item.id, disabled }}
-                  disabled={disabled}
-                  onPress={() => setGroup(item.id)}
-                  style={[styles.group, group === item.id && styles.selected]}
-                >
-                  <Text style={styles.groupText}>{item.label}</Text>
-                </Pressable>
-              ),
-            )}
-          </ScrollView>
-        </View>
-      )}
+      {/* Stays during a search, so that the sheet keeps its height. The View
+          around it does not grow: a ScrollView takes all the height it can. */}
+      <View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.groups}
+        >
+          {[{ id: STARTER, label: "よく使う" }, ...EMOJI_GROUPS].map((item) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected: !searching && group === item.id,
+                disabled,
+              }}
+              disabled={disabled}
+              onPress={() => {
+                setQuery("");
+                setGroup(item.id);
+              }}
+              style={[
+                styles.group,
+                !searching && group === item.id && styles.selected,
+              ]}
+            >
+              <Text style={styles.groupText}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
       <ScrollView
         // A new list starts at its top.
         key={searching ? `found ${query}` : group}
