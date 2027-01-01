@@ -62,6 +62,8 @@ interface WorkspaceState {
   error: string | null;
   refresh: (afterWrite?: boolean) => Promise<boolean>;
   logout: () => Promise<void>;
+  // While true, nothing may be saved on the device for this user.
+  isSigningOut: () => boolean;
   // Resolves to false when some local data could not be cleared.
   forgetAccount: () => Promise<boolean>;
   confirmSession: () => Promise<void>;
@@ -594,6 +596,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
         error,
         refresh,
         logout,
+        isSigningOut: signOutGate.isClosed,
         forgetAccount,
         confirmSession,
       }}

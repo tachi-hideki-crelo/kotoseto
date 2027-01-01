@@ -122,6 +122,7 @@ function HomeScreen() {
   >({});
   const [movingTasks, setMovingTasks] = useState<Set<string>>(() => new Set());
   const taskWrites = useRef(new Set<string>());
+  const loggingOut = useRef(false);
   const pendingTaskMoves = useRef<Record<string, PendingOperation>>({});
   const snapshot = useMemo(
     () =>
@@ -641,10 +642,14 @@ function HomeScreen() {
   }
 
   async function logout() {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
     try {
       await workspace.logout();
     } catch (cause) {
       Alert.alert("ログアウト", errorMessage(cause));
+    } finally {
+      loggingOut.current = false;
     }
   }
 

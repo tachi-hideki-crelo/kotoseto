@@ -48,3 +48,50 @@ it("lets the app sync again when signing out failed", async () => {
   app.sync();
   expect(app.content()).toBe("synced again");
 });
+
+it("stays closed while another sign-out is under way or has worked", async () => {
+  const app = device();
+  const server = () => {
+    let finish = () => {};
+    let fail = () => {};
+    const answer = new Promise<void>((resolve, reject) => {
+      finish = resolve;
+      fail = () => reject(new Error("offline"));
+    });
+    return { answer, finish, fail };
+  };
+  // A double tap: one fails first, the other ends the login.
+  const [a, b] = [server(), server()];
+  const first = app.signOut(a.answer);
+  const second = app.signOut(b.answer);
+  a.fail();
+  await expect(first).rejects.toThrow("offline");
+  app.sync();
+  expect(app.content()).toBe("");
+  b.finish();
+  await second;
+  app.sync();
+  expect(app.content()).toBe("");
+
+  // The other way round.
+  app.gate.open();
+  const [c, d] = [server(), server()];
+  const third = app.signOut(c.answer);
+  const fourth = app.signOut(d.answer);
+  c.finish();
+  await third;
+  d.fail();
+  await expect(fourth).rejects.toThrow("offline");
+  app.sync();
+  expect(app.content()).toBe("");
+
+  // Nobody is signed out when both fail.
+  app.gate.open();
+  const [e, f] = [server(), server()];
+  const both = [app.signOut(e.answer), app.signOut(f.answer)];
+  e.fail();
+  f.fail();
+  await Promise.allSettled(both);
+  app.sync();
+  expect(app.content()).toBe("synced again");
+});

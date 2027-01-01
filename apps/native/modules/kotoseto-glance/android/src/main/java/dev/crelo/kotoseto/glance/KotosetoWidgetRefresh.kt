@@ -104,6 +104,8 @@ class KotosetoRefreshWorker(context: Context, parameters: WorkerParameters) : Co
       if (tapped) toast(context, failureMessage(WidgetSessionMissing()))
       // Ends the schedule when what was stored is gone; a new key starts it again.
       scheduleWidgetRefresh(context)
+      // An expired key was just dropped: the content must no longer offer a refresh.
+      updateWidgets(context)
       return Result.success()
     }
     // A new key for the same user changes nothing about the answer.
