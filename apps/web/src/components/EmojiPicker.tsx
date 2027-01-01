@@ -111,7 +111,8 @@ export default function EmojiPicker({
           ))}
         </div>
       )}
-      <div className="emoji-scroll">
+      {/* A new list starts at its top. */}
+      <div className="emoji-scroll" key={searching ? `found ${query}` : group}>
         {searching ? (
           <>
             <p className="emoji-result" role="status">

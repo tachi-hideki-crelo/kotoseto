@@ -112,5 +112,6 @@ describe("the phone's emoji picker", () => {
     const chosen = screen.buttons.get("絵文字 🛒");
     expect(chosen?.accessibilityState?.selected).toBe(true);
     expect(chosen?.disabled).toBe(true);
+    expect(screen.buttons.get("食べ物")?.disabled).toBe(true);
   });
 });

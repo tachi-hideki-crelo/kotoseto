@@ -74,6 +74,7 @@ export function EmojiPicker({
         style={styles.search}
         value={query}
         onChangeText={setQuery}
+        editable={!disabled}
         placeholder="絵文字を検索（例：かいもの）"
         placeholderTextColor={colors.faded}
         maxLength={40}
@@ -94,7 +95,8 @@ export function EmojiPicker({
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: group === item.id }}
+                  accessibilityState={{ selected: group === item.id, disabled }}
+                  disabled={disabled}
                   onPress={() => setGroup(item.id)}
                   style={[styles.group, group === item.id && styles.selected]}
                 >
@@ -107,7 +109,7 @@ export function EmojiPicker({
       )}
       <ScrollView
         // A new list starts at its top.
-        key={searching ? "found" : group}
+        key={searching ? `found ${query}` : group}
         style={styles.list}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"

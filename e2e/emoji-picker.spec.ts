@@ -90,6 +90,14 @@ test("an emoji is found by words, never saves the form, and is offered again", a
   await expect(
     picker.getByRole("button", { name: "絵文字 🍙", exact: true }),
   ).toBeVisible();
+  // Another group starts at its top, however far this one was scrolled.
+  await picker
+    .getByRole("button", { name: "絵文字 🍽️", exact: true })
+    .scrollIntoViewIfNeeded();
+  await picker.getByRole("button", { name: "仕事", exact: true }).click();
+  await expect(
+    picker.getByRole("button", { name: "絵文字なし", exact: true }),
+  ).toBeInViewport();
   await picker.getByRole("button", { name: "絵文字なし", exact: true }).click();
   await expect(trigger).toHaveText("");
 });
