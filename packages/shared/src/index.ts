@@ -20,6 +20,7 @@ import {
 
 export * from "./account-deletion";
 export * from "./contact";
+export * from "./emojis";
 
 // Shown when a suspended account tries to sign in or use a leftover session.
 export const SUSPENDED_MESSAGE = `このアカウントは利用停止中です。お問い合わせ: ${CONTACT_EMAIL}`;
@@ -86,33 +87,6 @@ export const PROJECT_COLORS = [
   "#bf9c50",
   "#698e94",
 ];
-export const PROJECT_EMOJIS = [
-  "📁",
-  "💻",
-  "🎨",
-  "📣",
-  "📝",
-  "📅",
-  "✅",
-  "🚀",
-  "⭐",
-  "💡",
-  "🎯",
-  "📊",
-  "📷",
-  "🎬",
-  "🎵",
-  "🏠",
-  "🏢",
-  "🛍️",
-  "☕",
-  "🌿",
-  "🌸",
-  "🐱",
-  "🐶",
-  "🌈",
-] as const;
-export const projectEmojiSchema = z.enum(PROJECT_EMOJIS).nullable();
 export const idSchema = z
   .string()
   .min(1)
@@ -749,7 +723,7 @@ export interface Project {
   name: string;
   description: string;
   color: string;
-  emoji?: (typeof PROJECT_EMOJIS)[number] | null;
+  emoji?: string | null;
   role: "admin" | "member";
   createdAt: string;
   completionNotificationsEnabled?: boolean;
