@@ -92,9 +92,12 @@ export function TaskView({
             ),
         view,
         snapshot.user.id,
+        new Date(),
+        snapshot.categories,
       ),
     [
       snapshot.tasks,
+      snapshot.categories,
       snapshot.user.id,
       snapshot.layout.completedTaskVisibility,
       view,

@@ -291,6 +291,8 @@ function HomeScreen() {
               ),
           view,
           snapshot.user.id,
+          new Date(),
+          snapshot.categories,
         )
     : [];
   const summary = {

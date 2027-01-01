@@ -106,7 +106,10 @@ export const categoryFieldsSchema = z.object({
   color: z.enum(PROJECT_COLORS),
 });
 export type CategoryFields = z.infer<typeof categoryFieldsSchema>;
-const uniqueSelections = <T extends z.ZodType>(schema: T, maximum: number) =>
+export const uniqueSelections = <T extends z.ZodType>(
+  schema: T,
+  maximum: number,
+) =>
   z
     .array(schema)
     .max(maximum)
@@ -555,6 +558,7 @@ export const viewSchema = z.object({
   priorities: uniqueSelections(prioritySchema, 5).optional(),
   periods: uniqueSelections(periodSchema, 4).optional(),
   // Category IDs and NO_CATEGORY; see categoryFilter for what they select.
+  // Saving a view without it keeps the saved ones: send [] for all tasks.
   categoryIds: uniqueSelections(idSchema, 200).optional(),
 });
 export const SUMMARY_CARD_IDS = [

@@ -22,6 +22,7 @@ import {
   taskCreationSchema,
   taskDraftFieldsSchema,
   taskFieldsSchema,
+  uniqueSelections,
   viewSchema,
 } from "@taskroom/shared";
 import { z } from "zod";
@@ -693,14 +694,7 @@ export const appRouter = {
         operationSchema
           .extend({
             projectId: idSchema,
-            ids: z
-              .array(idSchema)
-              .min(1)
-              .max(MAX_PROJECT_CATEGORIES)
-              .refine(
-                (ids) => new Set(ids).size === ids.length,
-                "選択項目が重複しています",
-              ),
+            ids: uniqueSelections(idSchema, MAX_PROJECT_CATEGORIES),
           })
           .strict(),
       )

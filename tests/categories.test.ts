@@ -4,7 +4,12 @@ import { RPCLink } from "@orpc/client/fetch";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateRecurringTasks } from "../apps/server/src/recurring";
-import type { Env } from "../packages/api/src/context";
+import {
+  copyCategories,
+  createCategory,
+  deleteCategory,
+} from "../packages/api/src/categories";
+import type { Context, Env } from "../packages/api/src/context";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
 import {
   DEFAULT_LAYOUT,
@@ -361,15 +366,91 @@ describe("managing a project's categories", () => {
     ).toEqual({ copied: 0 });
   });
 
+  it("answers a request overtaken by its own resend like the resend", async () => {
+    const projectId = await project();
+    const from = await project();
+    const source = await category(from, "元");
+    const env = (await mf.getBindings()) as unknown as Env;
+    // Runs `meanwhile` right before the first query that contains `text`.
+    const context = (text = "", meanwhile = async () => {}) => {
+      let waiting = Boolean(text);
+      const prepare = (query: string) => {
+        const statement = db.prepare(query);
+        if (!waiting || !query.includes(text)) return statement;
+        return {
+          bind: (...values: unknown[]) => ({
+            first: async () => {
+              waiting = false;
+              await meanwhile();
+              return statement.bind(...values).first();
+            },
+          }),
+        };
+      };
+      const DB = { prepare, batch: db.batch.bind(db) };
+      return {
+        env: { ...env, DB },
+        user: { id: OWNER },
+        waitUntil: () => {},
+      } as unknown as Context;
+    };
+    const create = { projectId, name: "二重", ...look, operationId: op() };
+    let first: unknown;
+    const late = await createCategory(
+      context("AS same", async () => {
+        first = await createCategory(context(), create);
+      }),
+      create,
+    );
+    expect(late).toEqual(first);
+    expect(await listed(projectId)).toHaveLength(1);
+
+    const remove = { id: (first as { id: string }).id, operationId: op() };
+    expect(
+      await deleteCategory(
+        context("WHERE c.id=?", async () => {
+          await deleteCategory(context(), remove);
+        }),
+        remove,
+      ),
+    ).toEqual({ deleted: true });
+
+    // The name is taken between the look at both lists and the copy.
+    await expect(
+      copyCategories(
+        context("COUNT(*) AS count", async () => {
+          const taken = await category(projectId, "元");
+          await category(from, "代わり");
+          await db
+            .prepare("UPDATE task_categories SET position=9 WHERE id IN (?,?)")
+            .bind(taken, source)
+            .run();
+        }),
+        { fromProjectId: from, projectId, operationId: op() },
+      ),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
   it("answers a resent creation and deletion as before", async () => {
     const projectId = await project();
     const create = { projectId, name: "再送", ...look, operationId: op() };
     const made = await client().categories.create(create);
     expect(await client().categories.create(create)).toEqual(made);
+    const change = {
+      id: made.id,
+      version: 1,
+      name: "再送2",
+      ...look,
+      operationId: op(),
+    };
+    expect(await client().categories.update(change)).toEqual({ version: 2 });
+    expect(await client().categories.update(change)).toEqual({ version: 2 });
     const remove = { id: made.id, operationId: op() };
     expect(await client().categories.delete(remove)).toEqual({ deleted: true });
     expect(await client().categories.delete(remove)).toEqual({ deleted: true });
     expect(await listed(projectId)).toEqual([]);
+    // Even after the category itself is gone.
+    expect(await client().categories.update(change)).toEqual({ version: 2 });
   });
 
   it("go with their project", async () => {

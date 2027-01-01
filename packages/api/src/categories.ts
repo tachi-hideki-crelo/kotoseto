@@ -70,40 +70,66 @@ async function explainRefusal(
   if (!except && (row?.count ?? 0) >= MAX_PROJECT_CATEGORIES) throw tooMany();
 }
 
+// Answers a resent request with its stored result, also when that request was
+// carried out only while this one was being checked. `check` refuses in words
+// what the guard and the unique index would refuse in `write` without any.
+async function resendable<T>(
+  ctx: Context,
+  kind: string,
+  input: { operationId: string },
+  check: () => Promise<unknown>,
+  write: () => Promise<T>,
+): Promise<T> {
+  const prior = await replayOperation<T>(ctx, kind, input);
+  if (prior) return prior;
+  try {
+    await check();
+    return await write();
+  } catch (error) {
+    const stored = await replayOperation<T>(ctx, kind, input);
+    if (stored) return stored;
+    // What made the write fail may have come up after the check.
+    await check();
+    if (error instanceof Error && /UNIQUE constraint/.test(error.message))
+      throw new ORPCError("CONFLICT", {
+        message: "カテゴリが別の端末で更新されました。もう一度お試しください",
+      });
+    throw error;
+  }
+}
+
 export async function createCategory(
   ctx: Context,
   input: CategoryFields & { projectId: string; operationId: string },
 ) {
   const kind = "category.create";
-  const prior = await replayOperation<{ id: string }>(ctx, kind, input);
-  if (prior) return prior;
-  await member(ctx, input.projectId);
-  await explainRefusal(ctx, input.projectId, input.name);
   const guard = projectGuard(ctx, input.projectId);
   guard.query +=
     " AND (SELECT COUNT(*) FROM task_categories WHERE project_id=?)<?";
   guard.values.push(input.projectId, MAX_PROJECT_CATEGORIES);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  const result = await atomic(ctx, kind, input, guard, { id }, [
-    sql(
-      ctx,
-      "INSERT INTO task_categories(id,project_id,name,name_key,emoji,color,position,version,created_at,updated_at) SELECT ?,?,?,?,?,?,COALESCE(MAX(position),-1)+1,1,?,? FROM task_categories WHERE project_id=?",
-      id,
-      input.projectId,
-      input.name,
-      categoryNameKey(input.name),
-      input.emoji,
-      input.color,
-      now,
-      now,
-      input.projectId,
-    ),
-  ]).catch(async (error: unknown) => {
-    // Someone else took the name or the last place in between.
+  const check = async () => {
+    await member(ctx, input.projectId);
     await explainRefusal(ctx, input.projectId, input.name);
-    throw error;
-  });
+  };
+  const result = await resendable(ctx, kind, input, check, () =>
+    atomic(ctx, kind, input, guard, { id }, [
+      sql(
+        ctx,
+        "INSERT INTO task_categories(id,project_id,name,name_key,emoji,color,position,version,created_at,updated_at) SELECT ?,?,?,?,?,?,COALESCE(MAX(position),-1)+1,1,?,? FROM task_categories WHERE project_id=?",
+        id,
+        input.projectId,
+        input.name,
+        categoryNameKey(input.name),
+        input.emoji,
+        input.color,
+        now,
+        now,
+        input.projectId,
+      ),
+    ]),
+  );
   notify(ctx, input.projectId);
   return result;
 }
@@ -113,39 +139,40 @@ export async function updateCategory(
   input: CategoryFields & { id: string; version: number; operationId: string },
 ) {
   const kind = "category.update";
-  const prior = await replayOperation<{ version: number }>(ctx, kind, input);
-  if (prior) return prior;
-  const projectId = await categoryProject(ctx, input.id);
-  await explainRefusal(ctx, projectId, input.name, input.id);
-  const guard = projectGuard(ctx, projectId);
-  guard.query +=
-    " AND EXISTS(SELECT 1 FROM task_categories WHERE id=? AND version=?)";
-  guard.values.push(input.id, input.version);
-  const result = await atomic(
-    ctx,
-    kind,
-    input,
-    guard,
-    { version: input.version + 1 },
-    [
-      sql(
-        ctx,
-        "UPDATE task_categories SET name=?,name_key=?,emoji=?,color=?,version=version+1,updated_at=? WHERE id=? AND version=?",
-        input.name,
-        categoryNameKey(input.name),
-        input.emoji,
-        input.color,
-        new Date().toISOString(),
-        input.id,
-        input.version,
-      ),
-    ],
-    true,
-  ).catch(async (error: unknown) => {
+  let projectId = "";
+  const check = async () => {
+    projectId = await categoryProject(ctx, input.id);
     await explainRefusal(ctx, projectId, input.name, input.id);
-    throw error;
+  };
+  const result = await resendable(ctx, kind, input, check, () => {
+    const guard = projectGuard(ctx, projectId);
+    guard.query +=
+      " AND EXISTS(SELECT 1 FROM task_categories WHERE id=? AND version=?)";
+    guard.values.push(input.id, input.version);
+    return atomic(
+      ctx,
+      kind,
+      input,
+      guard,
+      { version: input.version + 1 },
+      [
+        sql(
+          ctx,
+          "UPDATE task_categories SET name=?,name_key=?,emoji=?,color=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+          input.name,
+          categoryNameKey(input.name),
+          input.emoji,
+          input.color,
+          new Date().toISOString(),
+          input.id,
+          input.version,
+        ),
+      ],
+      true,
+    );
   });
-  notify(ctx, projectId);
+  // Empty when the change had been made before: then it was told of before.
+  if (projectId) notify(ctx, projectId);
   return result;
 }
 
@@ -155,43 +182,46 @@ export async function deleteCategory(
   input: { id: string; operationId: string },
 ) {
   const kind = "category.delete";
-  const prior = await replayOperation<{ deleted: boolean }>(ctx, kind, input);
-  if (prior) return prior;
-  const projectId = await categoryProject(ctx, input.id);
-  await projectHost(ctx, projectId);
-  const result = await atomic(
-    ctx,
-    kind,
-    input,
-    projectHostGuard(ctx, projectId),
-    { deleted: true },
-    [
-      sql(
-        ctx,
-        "DELETE FROM task_categories WHERE id=? AND project_id=?",
-        input.id,
-        projectId,
-      ),
-      // The tasks' versions stay: an open task can still be saved, and the
-      // save drops the category (keptCategoriesSql).
-      sql(
-        ctx,
-        "UPDATE tasks SET category_ids=(SELECT json_group_array(value) FROM json_each(tasks.category_ids) WHERE value<>?) WHERE project_id=? AND EXISTS(SELECT 1 FROM json_each(tasks.category_ids) WHERE value=?)",
-        input.id,
-        projectId,
-        input.id,
-      ),
-      sql(
-        ctx,
-        "UPDATE recurring_tasks SET template_json=json_set(template_json,'$.categoryIds',json((SELECT json_group_array(value) FROM json_each(recurring_tasks.template_json,'$.categoryIds') WHERE value<>?))) WHERE project_id=? AND EXISTS(SELECT 1 FROM json_each(recurring_tasks.template_json,'$.categoryIds') WHERE value=?)",
-        input.id,
-        projectId,
-        input.id,
-      ),
-    ],
-    true,
+  let projectId = "";
+  const check = async () => {
+    projectId = await categoryProject(ctx, input.id);
+    await projectHost(ctx, projectId);
+  };
+  const result = await resendable(ctx, kind, input, check, () =>
+    atomic(
+      ctx,
+      kind,
+      input,
+      projectHostGuard(ctx, projectId),
+      { deleted: true },
+      [
+        sql(
+          ctx,
+          "DELETE FROM task_categories WHERE id=? AND project_id=?",
+          input.id,
+          projectId,
+        ),
+        // The tasks' versions stay: an open task can still be saved, and the
+        // save drops the category (keptCategoriesSql).
+        sql(
+          ctx,
+          "UPDATE tasks SET category_ids=(SELECT json_group_array(value) FROM json_each(tasks.category_ids) WHERE value<>?) WHERE project_id=? AND EXISTS(SELECT 1 FROM json_each(tasks.category_ids) WHERE value=?)",
+          input.id,
+          projectId,
+          input.id,
+        ),
+        sql(
+          ctx,
+          "UPDATE recurring_tasks SET template_json=json_set(template_json,'$.categoryIds',json((SELECT json_group_array(value) FROM json_each(recurring_tasks.template_json,'$.categoryIds') WHERE value<>?))) WHERE project_id=? AND EXISTS(SELECT 1 FROM json_each(recurring_tasks.template_json,'$.categoryIds') WHERE value=?)",
+          input.id,
+          projectId,
+          input.id,
+        ),
+      ],
+      true,
+    ),
   );
-  notify(ctx, projectId);
+  if (projectId) notify(ctx, projectId);
   return result;
 }
 
@@ -240,45 +270,41 @@ export async function copyCategories(
   input: { fromProjectId: string; projectId: string; operationId: string },
 ) {
   const kind = "category.copy";
-  const prior = await replayOperation<{ copied: number }>(ctx, kind, input);
-  if (prior) return prior;
-  await member(ctx, input.fromProjectId);
-  await member(ctx, input.projectId);
+  const check = () =>
+    Promise.all([
+      member(ctx, input.fromProjectId),
+      member(ctx, input.projectId),
+    ]);
   const missing =
     "FROM task_categories s WHERE s.project_id=? AND NOT EXISTS(SELECT 1 FROM task_categories d WHERE d.project_id=? AND d.name_key=s.name_key)";
-  const found = await rows<{ id: string }>(
-    ctx,
-    `SELECT s.id ${missing} ORDER BY s.position,s.id`,
-    input.fromProjectId,
-    input.projectId,
-  );
-  const guard = projectGuard(ctx, input.projectId);
-  const source = projectGuard(ctx, input.fromProjectId);
-  guard.query += ` AND ${source.query} AND (SELECT COUNT(*) ${missing})=? AND (SELECT COUNT(*) FROM task_categories WHERE project_id=?)+?<=?`;
-  guard.values.push(
-    ...source.values,
-    input.fromProjectId,
-    input.projectId,
-    found.length,
-    input.projectId,
-    found.length,
-    MAX_PROJECT_CATEGORIES,
-  );
-  const count = await sql(
-    ctx,
-    "SELECT COUNT(*) AS count FROM task_categories WHERE project_id=?",
-    input.projectId,
-  ).first<{ count: number }>();
-  if ((count?.count ?? 0) + found.length > MAX_PROJECT_CATEGORIES)
-    throw tooMany();
-  const now = new Date().toISOString();
-  const result = await atomic(
-    ctx,
-    kind,
-    input,
-    guard,
-    { copied: found.length },
-    [
+  const result = await resendable(ctx, kind, input, check, async () => {
+    const found = await rows<{ id: string }>(
+      ctx,
+      `SELECT s.id ${missing} ORDER BY s.position,s.id`,
+      input.fromProjectId,
+      input.projectId,
+    );
+    const guard = projectGuard(ctx, input.projectId);
+    const source = projectGuard(ctx, input.fromProjectId);
+    guard.query += ` AND ${source.query} AND (SELECT COUNT(*) ${missing})=? AND (SELECT COUNT(*) FROM task_categories WHERE project_id=?)+?<=?`;
+    guard.values.push(
+      ...source.values,
+      input.fromProjectId,
+      input.projectId,
+      found.length,
+      input.projectId,
+      found.length,
+      MAX_PROJECT_CATEGORIES,
+    );
+    const count = await sql(
+      ctx,
+      "SELECT COUNT(*) AS count FROM task_categories WHERE project_id=?",
+      input.projectId,
+    ).first<{ count: number }>();
+    if ((count?.count ?? 0) + found.length > MAX_PROJECT_CATEGORIES)
+      throw tooMany();
+    const now = new Date().toISOString();
+    return atomic(ctx, kind, input, guard, { copied: found.length }, [
       sql(
         ctx,
         "INSERT INTO task_categories(id,project_id,name,name_key,emoji,color,position,version,created_at,updated_at) SELECT json_extract(n.value,'$.id'),?,s.name,s.name_key,s.emoji,s.color,(SELECT COALESCE(MAX(position),-1)+1 FROM task_categories WHERE project_id=?)+n.key,1,?,? FROM json_each(?) n JOIN task_categories s ON s.id=json_extract(n.value,'$.from') AND s.project_id=?",
@@ -291,8 +317,8 @@ export async function copyCategories(
         ),
         input.fromProjectId,
       ),
-    ],
-  );
+    ]);
+  });
   notify(ctx, input.projectId);
   return result;
 }
