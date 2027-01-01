@@ -32,6 +32,7 @@ import {
 import { clearReportedMessages } from "./reported-messages";
 import { confirmedSessionUserId } from "./session-confirmation";
 import { resetStoredSession } from "./session-storage";
+import { createSignOutGate } from "./sign-out-gate";
 import {
   REFRESH_DEBOUNCE_MS,
   reconnectDelayMs,
@@ -43,8 +44,10 @@ import { markOpenedByNotification, notificationLaunch } from "./welcome-guide";
 import { syncWidgets } from "./widget-sync";
 import {
   clearUserWidgets,
+  loseUserWidgetsLogin,
   publishUserWidgets,
   reconcileUserWidgets,
+  renewWidgetKey,
 } from "./widgets";
 import { widgetDisplayData } from "./widgets-data";
 
@@ -59,6 +62,8 @@ interface WorkspaceState {
   error: string | null;
   refresh: (afterWrite?: boolean) => Promise<boolean>;
   logout: () => Promise<void>;
+  // While true, nothing may be saved on the device for this user.
+  isSigningOut: () => boolean;
   // Resolves to false when some local data could not be cleared.
   forgetAccount: () => Promise<boolean>;
   confirmSession: () => Promise<void>;
@@ -74,6 +79,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   const session = authClient.useSession();
   const authUserId = session.data?.user.id ?? null;
   const userId = confirmedSessionUserId(session.data);
+  const loginId = session.data?.session.id;
   const network = useNetworkState();
   const online = isNetworkOnline(network);
   const [data, setData] = useState<Snapshot | null>(null);
@@ -94,12 +100,18 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     controller: AbortController;
     superseded: boolean;
   } | null>(null);
+  const [signOutGate] = useState(createSignOutGate);
   const openingNotification = useRef<string | null>(null);
   const handledNotification = useRef<string | null>(null);
 
   const refresh = useCallback(
     async (afterWrite = false): Promise<boolean> => {
-      if (!userId || !online || !isForegroundState(AppState.currentState))
+      if (
+        !userId ||
+        !online ||
+        signOutGate.isClosed() ||
+        !isForegroundState(AppState.currentState)
+      )
         return false;
       const requestedGeneration = generation.current;
       while (refreshing.current?.generation === requestedGeneration) {
@@ -110,7 +122,10 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       if (generation.current !== requestedGeneration) return false;
       const currentGeneration = requestedGeneration;
       setLoading(true);
-      const invalidate = async (message: string): Promise<void> => {
+      const invalidate = async (
+        message: string,
+        clearWidgets: () => Promise<void>,
+      ): Promise<void> => {
         const invalidGeneration = ++generation.current;
         Notifications.clearLastNotificationResponse();
         setData(null);
@@ -119,7 +134,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
         setLoading(false);
         const cleanup = await Promise.allSettled([
           clearTaskCache(userId),
-          clearUserWidgets(),
+          clearWidgets(),
         ]);
         if (cleanup.some((result) => result.status === "rejected")) {
           if (generation.current === invalidGeneration)
@@ -158,6 +173,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           if (next.user.id !== userId) {
             await invalidate(
               "ログイン状態を確認できません。再ログインしてください。",
+              clearUserWidgets,
             );
             return false;
           }
@@ -173,7 +189,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
           setData(next);
           setReachable(true);
           setAuthInvalid(false);
-          await syncWidgets({
+          const published = await syncWidgets({
             read: () =>
               api.widgets.read(undefined, { signal: controller.signal }),
             publish: (widgets) =>
@@ -187,12 +203,15 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
                 ),
               ),
             clear: clearUserWidgets,
+            loseLogin: loseUserWidgetsLogin,
             // 復帰時に打ち切っただけなら、表示中のウィジェットは消さない。
             isCurrent: () =>
               currentGeneration === generation.current &&
               !controller.signal.aborted,
             unauthorized: isUnauthorized,
           });
+          if (published && loginId && currentGeneration === generation.current)
+            void renewWidgetKey(userId, loginId);
           setError(
             cacheError
               ? "オフライン用のタスクを端末に保存できませんでした"
@@ -209,6 +228,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
             setReachable(false);
             await invalidate(
               "アクセス権を確認できません。再ログインしてください。",
+              loseUserWidgetsLogin,
             );
             return false;
           }
@@ -228,7 +248,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
       refreshing.current = entry;
       return entry.promise;
     },
-    [online, userId],
+    [online, userId, loginId, signOutGate],
   );
 
   // バックグラウンドから戻ったときは、裏で止まったままの取得を打ち切り、
@@ -254,6 +274,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
+    signOutGate.open();
     generation.current += 1;
     setData(null);
     setReachable(false);
@@ -282,7 +303,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
     return () => {
       generation.current += 1;
     };
-  }, [userId]);
+  }, [userId, signOutGate]);
 
   const sessionFailed = Boolean(session.error);
   const confirmedOnline =
@@ -507,6 +528,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   // push registration) and stops showing it.
   const clearLocalData = useCallback(async () => {
     generation.current += 1;
+    refreshing.current?.controller.abort();
     Notifications.clearLastNotificationResponse();
     setData(null);
     setReachable(false);
@@ -518,12 +540,15 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   }, [authUserId]);
 
   const logout = useCallback(async () => {
-    const cleanup = await clearLocalData();
-    const result = await authClient.signOut();
-    if (result.error)
-      throw new Error("ログアウトできませんでした。再試行してください。");
+    const cleanup = await signOutGate.run(async () => {
+      const cleared = await clearLocalData();
+      const result = await authClient.signOut();
+      if (result.error)
+        throw new Error("ログアウトできませんでした。再試行してください。");
+      return cleared;
+    });
     if (localCleanupFailed(cleanup)) throw new Error(loggedOutButLocalDataKept);
-  }, [clearLocalData]);
+  }, [clearLocalData, signOutGate]);
 
   // After the server deleted the account: same cleanup as logout, but a failed
   // sign-out is harmless (the server already removed every session). The
@@ -531,13 +556,16 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
   // Reported-message memory is dropped here only: logout keeps it so a post
   // reported earlier stays folded after signing back in.
   const forgetAccount = useCallback(async () => {
-    const cleanup = await clearLocalData();
-    if (authUserId) clearReportedMessages(authUserId);
-    await authClient.signOut().catch(() => undefined);
+    const cleanup = await signOutGate.run(async () => {
+      const cleared = await clearLocalData();
+      if (authUserId) clearReportedMessages(authUserId);
+      await authClient.signOut().catch(() => undefined);
+      return cleared;
+    });
     const stored = await resetStoredSession(SecureStore, AUTH_STORAGE_PREFIX);
     if (stored.left) await session.refetch().catch(() => undefined);
     return stored.ok && !localCleanupFailed(cleanup);
-  }, [authUserId, clearLocalData, session.refetch]);
+  }, [authUserId, clearLocalData, session.refetch, signOutGate]);
 
   const confirmSession = useCallback(async () => {
     const result = await authClient.getSession({
@@ -568,6 +596,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
         error,
         refresh,
         logout,
+        isSigningOut: signOutGate.isClosed,
         forgetAccount,
         confirmSession,
       }}

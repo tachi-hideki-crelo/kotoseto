@@ -59,7 +59,7 @@ it("clears expired widgets and confirmed signed-out sessions", async () => {
   expect(cleared).toBe(1);
 });
 
-it("keeps content the Android widget renewed on its last day of login, then clears it", async () => {
+it("erases content a week after the last sync when the widget has no key", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));
   let cleared = 0;
@@ -71,11 +71,62 @@ it("keeps content the Android widget renewed on its last day of login, then clea
   );
   await session.publish("user-a", {} as WidgetRead);
   cleared = 0;
-  // Renewed 23 hours after the sync, so it is valid until 10-18 09:00.
-  vi.setSystemTime(new Date("2026-10-18T08:59:59Z"));
+  vi.setSystemTime(new Date("2026-10-17T09:59:59Z"));
   await session.reconcile("user-a", false);
   expect(cleared).toBe(0);
-  vi.setSystemTime(new Date("2026-10-18T10:00:00Z"));
+  vi.setSystemTime(new Date("2026-10-17T10:00:00Z"));
   await session.reconcile("user-a", false);
+  expect(cleared).toBe(1);
+});
+
+it("leaves a widget with its own key alone, except for another user or a sign out", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-10T10:00:00Z"));
+  let cleared = 0;
+  let key = true;
+  let fails = false;
+  const session = createWidgetSession(
+    async () => undefined,
+    async () => {
+      cleared++;
+    },
+    async () => {
+      if (fails) throw new Error("no context");
+      return key;
+    },
+  );
+  const publish = async () => {
+    await session.publish("user-a", {} as WidgetRead);
+    cleared = 0;
+  };
+  await publish();
+  // The login ran out, and the app is opened again two months later.
+  await session.loseLogin();
+  await session.reconcile(null, true);
+  vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+  await session.reconcile(null, true);
+  await session.reconcile("user-a", true);
+  expect(cleared).toBe(0);
+  await session.reconcile("user-b", true);
+  expect(cleared).toBe(1);
+
+  await publish();
+  await session.clear();
+  expect(cleared).toBe(1);
+
+  // No key, or one the server has refused meanwhile.
+  await publish();
+  key = false;
+  await session.loseLogin();
+  expect(cleared).toBe(1);
+  expect(storage.size).toBe(0);
+
+  // The device cannot even say whether it has one.
+  await publish();
+  fails = true;
+  await session.loseLogin();
+  expect(cleared).toBe(1);
+  await publish();
+  await session.reconcile(null, true);
   expect(cleared).toBe(1);
 });

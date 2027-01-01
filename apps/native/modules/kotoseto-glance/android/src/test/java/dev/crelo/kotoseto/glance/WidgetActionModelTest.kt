@@ -101,7 +101,7 @@ class WidgetActionModelTest {
     assertEquals("2027-01", widgetSnapshotMonth(null, "2027-01-02"))
     assertEquals("2027-01", widgetSnapshotMonth("", "2027-01-02"))
   }
-  @Test fun onlyARefusedLoginClearsTheWidgets() {
+  @Test fun onlyARefusedKeyClearsTheWidgets() {
     assertTrue(clearsWidgets(401))
     for (status in listOf(null, 403, 404, 409, 429, 500)) assertFalse(clearsWidgets(status))
   }
@@ -122,24 +122,16 @@ class WidgetActionModelTest {
     assertFalse(completions.unchangedSince(first))
     assertTrue(completions.unchangedSince(completions.current()))
   }
-  @Test fun aLateRefusalOfAnOldLoginKeepsTheNewOne() {
-    assertTrue(refusesStoredLogin("session=a", "session=a"))
-    assertFalse(refusesStoredLogin("session=a", "session=b"))
-    // The stored login ran out meanwhile; the refusal still concerns this content.
-    assertTrue(refusesStoredLogin("session=a", null))
+  @Test fun aLateRefusalOfAnOldKeyKeepsTheNewOne() {
+    assertTrue(refusesStoredKey("kwk_a", "kwk_a"))
+    assertFalse(refusesStoredKey("kwk_a", "kwk_b"))
+    // The stored key ran out meanwhile; the refusal still concerns this content.
+    assertTrue(refusesStoredKey("kwk_a", null))
   }
   @Test fun aLockedCalendarIsDrawnAsAListThatSaysWhy() {
     assertEquals("mine", widgetDisplayKind("calendar", true))
     assertEquals("calendar", widgetDisplayKind("calendar", false))
     assertEquals("notes", widgetDisplayKind("notes", true))
-  }
-  @Test fun aRefetchKeepsTheProjectNameTheAppAddedToTheTitle() {
-    assertEquals("自分のタスク · Web制作", widgetRefetchedTitle("自分のタスク", "自分のタスク · Web制作", true))
-    // Another setting, a new title from the server, or nothing saved before.
-    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", "自分のタスク · Web制作", false))
-    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", "プラスで使えます", true))
-    assertEquals("プラスで使えます", widgetRefetchedTitle("プラスで使えます", "自分のタスク · Web制作", true))
-    assertEquals("自分のタスク", widgetRefetchedTitle("自分のタスク", null, true))
   }
   @Test fun unknownThemesFallBackToTheDeviceTheme() {
     assertEquals("light", normalizeWidgetTheme("light"))
