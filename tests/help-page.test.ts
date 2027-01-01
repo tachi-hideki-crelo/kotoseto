@@ -21,6 +21,8 @@ it("lays out the help page with a table of contents and the FAQ", () => {
     expect(html, id).toContain(`href="#${id}"`);
   }
   expect(html.match(/<summary>/g)).toHaveLength(8);
+  // Linked from the settings when the install button fails.
+  expect(html).toContain('<h3 id="install">パソコンにアプリとして入れる</h3>');
   expect(html).toContain('href="/support"');
   expect(html).toContain('href="/?guide=welcome"');
   expect(html).toContain('href="/account-deletion"');

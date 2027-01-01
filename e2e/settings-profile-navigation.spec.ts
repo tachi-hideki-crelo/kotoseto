@@ -18,6 +18,10 @@ async function login(page: Page) {
 test("header and sidebar open the settings menu; profile is a separate dialog", async ({
   page,
 }) => {
+  // The install row depends on the browser; web-install.spec.ts covers it.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "install", { value: undefined });
+  });
   await login(page);
   await expect(
     page.getByRole("button", { name: "設定とアカウント", exact: true }),
