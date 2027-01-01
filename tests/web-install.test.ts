@@ -45,7 +45,7 @@ describe("canInstallApp", () => {
 describe("installApp", () => {
   it("installs the current site", async () => {
     const install = browser();
-    await installApp();
+    await expect(installApp()).resolves.toBe(true);
     expect(install).toHaveBeenCalledExactlyOnceWith();
   });
   it("treats a cancelled dialog as a normal end", async () => {
@@ -54,7 +54,7 @@ describe("installApp", () => {
         throw new DOMException("cancelled", "AbortError");
       },
     });
-    await expect(installApp()).resolves.toBeUndefined();
+    await expect(installApp()).resolves.toBe(false);
   });
   it("reports any other failure", async () => {
     browser({
@@ -63,6 +63,10 @@ describe("installApp", () => {
       },
     });
     await expect(installApp()).rejects.toMatchObject({ name: "DataError" });
+  });
+  it("does not pass for an install where the API is missing", async () => {
+    browser({ install: null });
+    await expect(installApp()).rejects.toBeInstanceOf(TypeError);
   });
   it("rejects instead of throwing when the browser throws at once", async () => {
     browser({

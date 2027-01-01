@@ -47,6 +47,7 @@ test("the settings install the app and explain a failure", async ({ page }) => {
   const dialog = await openWithInstall(page);
   const row = dialog.getByRole("button", { name: ROW, exact: true });
   const alert = dialog.getByRole("alert");
+  const installed = dialog.getByText("アプリとして使えるようになりました");
 
   // A second click while the browser's dialog is open does not call again.
   await row.click();
@@ -55,6 +56,7 @@ test("the settings install the app and explain a failure", async ({ page }) => {
   // Cancelling says nothing and leaves the row usable.
   await finish(page, "AbortError");
   await expect(alert).toHaveCount(0);
+  await expect(installed).toHaveCount(0);
 
   await row.click();
   expect(await calls(page)).toBe(2);
@@ -72,6 +74,7 @@ test("the settings install the app and explain a failure", async ({ page }) => {
   await expect(alert).toHaveCount(0);
   await finish(page);
   await expect(alert).toHaveCount(0);
+  await expect(installed).toBeInViewport({ ratio: 1 });
   await expect(row).toBeVisible();
 });
 

@@ -27,7 +27,7 @@
 
 **Files:** Create `apps/web/src/lib/app-install.ts`、Modify `apps/web/vite.config.ts`、Test `tests/web-install.test.ts`
 
-**Interfaces:** Produces `canInstallApp(): boolean`、`installApp(): Promise<void>`（取り消しは成功と同じく正常に終わり、ほかのエラーは投げる）
+**Interfaces:** Produces `canInstallApp(): boolean`、`installApp(): Promise<boolean>`（入れたら true、取り消したら false、ほかのエラーは投げる）
 
 - [ ] 失敗するテストを書く（対応ブラウザ、非対応、アプリの窓、Android、成功、`AbortError`、`DataError`、同期のエラー）→ `bunx vitest run tests/web-install.test.ts` が失敗する
 - [ ] 実装し、マニフェストに `id: "/"` を足す → 同じコマンドが通る → コミット

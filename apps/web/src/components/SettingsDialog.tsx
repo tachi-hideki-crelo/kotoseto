@@ -290,23 +290,23 @@ export default function SettingsDialog({
 }
 // Shown only where the browser can install the site as an app.
 function InstallAppRow() {
-  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<"installed" | "failed" | null>(null);
   // The browser's dialog is open; a second call would only fail.
   const installing = useRef(false);
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const resultRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (failed) errorRef.current?.scrollIntoView({ block: "nearest" });
-  }, [failed]);
+    if (result) resultRef.current?.scrollIntoView({ block: "nearest" });
+  }, [result]);
   if (!canInstallApp()) return null;
   async function install() {
     if (installing.current) return;
     installing.current = true;
-    setFailed(false);
+    setResult(null);
     try {
-      await installApp();
+      if (await installApp()) setResult("installed");
     } catch (cause) {
       console.error("App install failed", cause);
-      setFailed(true);
+      setResult("failed");
     } finally {
       installing.current = false;
     }
@@ -319,8 +319,13 @@ function InstallAppRow() {
         description="専用の窓で、タブを探さずに開けます"
         onClick={() => void install()}
       />
-      {failed && (
-        <p ref={errorRef} className="form-error" role="alert">
+      {result === "installed" && (
+        <p ref={resultRef} className="form-hint" role="status">
+          アプリとして使えるようになりました。次からは、パソコンのアプリの一覧からも開けます。
+        </p>
+      )}
+      {result === "failed" && (
+        <p ref={resultRef} className="form-error" role="alert">
           アプリとして入れられませんでした。ブラウザのメニューから入れてください。
           <a href="/help#install" target="_blank" rel="noreferrer">
             入れ方を見る
