@@ -11,6 +11,7 @@ import {
   ChevronRight,
   CircleCheck,
   CreditCard,
+  MonitorDown,
   Palette,
   Repeat2,
   Sparkles,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
+import { canInstallApp, installApp } from "../lib/app-install";
 import { webContactUrl } from "../lib/contact";
 import { useRevealPlanLimit } from "../lib/plan-limit";
 import BlockedUsersSettings from "./BlockedUsersSettings";
@@ -159,6 +161,7 @@ export default function SettingsDialog({
               description="繰り返し設定の確認・停止・削除を行います"
               onClick={onRecurring}
             />
+            <InstallAppRow />
             <h3>ヘルプ</h3>
             <SettingsRow
               icon={BookOpen}
@@ -283,6 +286,48 @@ export default function SettingsDialog({
         <p className="form-hint">コトセト Web バージョン {__APP_VERSION__}</p>
       </div>
     </Modal>
+  );
+}
+// Shown only where the browser can install the site as an app.
+function InstallAppRow() {
+  const [failed, setFailed] = useState(false);
+  // The browser's dialog is open; a second call would only fail.
+  const installing = useRef(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (failed) errorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [failed]);
+  if (!canInstallApp()) return null;
+  async function install() {
+    if (installing.current) return;
+    installing.current = true;
+    setFailed(false);
+    try {
+      await installApp();
+    } catch (cause) {
+      console.error("App install failed", cause);
+      setFailed(true);
+    } finally {
+      installing.current = false;
+    }
+  }
+  return (
+    <>
+      <SettingsRow
+        icon={MonitorDown}
+        title="パソコンにアプリとして入れる"
+        description="専用の窓で、タブを探さずに開けます"
+        onClick={() => void install()}
+      />
+      {failed && (
+        <p ref={errorRef} className="form-error" role="alert">
+          アプリとして入れられませんでした。ブラウザのメニューから入れてください。
+          <a href="/help#install" target="_blank" rel="noreferrer">
+            入れ方を見る
+          </a>
+        </p>
+      )}
+    </>
   );
 }
 // A row opens a settings section (onClick) or another page in a new tab

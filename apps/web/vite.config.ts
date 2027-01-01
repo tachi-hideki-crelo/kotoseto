@@ -18,6 +18,9 @@ export default defineConfig({
       injectRegister: "auto",
       includeAssets: ["kotoseto-icon.svg", "kotoseto-icon-180.png"],
       manifest: {
+        // navigator.install() needs it. The same as the default (start_url),
+        // so apps that are already installed stay the same app.
+        id: "/",
         name: "コトセト — チームのタスク管理",
         short_name: "コトセト",
         description:
