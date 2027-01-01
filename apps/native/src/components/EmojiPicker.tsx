@@ -126,17 +126,20 @@ export function EmojiPicker({
             {recent.length > 0 && (
               <>
                 <Text style={styles.hint}>最近使ったもの</Text>
-                {options(recent)}
+                {options(recent, allowNone)}
                 <Text style={styles.hint}>おすすめ</Text>
               </>
             )}
             {options(
               STARTER_EMOJIS.filter((emoji) => !recent.includes(emoji)),
-              allowNone,
+              allowNone && !recent.length,
             )}
           </>
         ) : (
-          options(EMOJI_GROUPS.find((item) => item.id === group)?.emojis ?? [])
+          options(
+            EMOJI_GROUPS.find((item) => item.id === group)?.emojis ?? [],
+            allowNone,
+          )
         )}
       </ScrollView>
     </View>

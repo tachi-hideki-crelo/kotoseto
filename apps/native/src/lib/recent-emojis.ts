@@ -14,6 +14,8 @@ export function recentEmojis(userId: string): string[] {
 }
 
 export function rememberEmoji(userId: string, emoji: string) {
+  // Signed out: there is nobody to remember it for.
+  if (!userId) return;
   try {
     Storage.setItemSync(
       storageKey(userId),
@@ -21,5 +23,14 @@ export function rememberEmoji(userId: string, emoji: string) {
     );
   } catch {
     // A full or unavailable store: picking still works.
+  }
+}
+
+// 退会のときだけ呼ぶ。ログアウトでは消さない。
+export function clearRecentEmojis(userId: string) {
+  try {
+    Storage.removeItemSync(storageKey(userId));
+  } catch {
+    // Nothing else to do: the list holds only emojis.
   }
 }

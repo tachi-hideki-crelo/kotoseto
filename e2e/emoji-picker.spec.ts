@@ -90,7 +90,6 @@ test("an emoji is found by words, never saves the form, and is offered again", a
   await expect(
     picker.getByRole("button", { name: "絵文字 🍙", exact: true }),
   ).toBeVisible();
-  await picker.getByRole("button", { name: "よく使う", exact: true }).click();
   await picker.getByRole("button", { name: "絵文字なし", exact: true }).click();
   await expect(trigger).toHaveText("");
 });

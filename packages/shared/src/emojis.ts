@@ -533,8 +533,12 @@ export function emojiName(emoji: string): string {
 export function searchEmojis(query: string): string[] {
   const wanted = searchable(query).split(/\s+/).filter(Boolean);
   if (!wanted.length) return [];
+  // An emoji typed or pasted into the search, in either of its written forms.
+  const bare = (text: string) => text.replaceAll("\uFE0F", "").trim();
+  const same = EMOJIS.filter((emoji) => bare(emoji) === bare(query));
+  if (same.length) return same;
   return EMOJIS.filter((emoji) =>
-    wanted.every((word) => emoji === word || words.get(emoji)?.includes(word)),
+    wanted.every((word) => words.get(emoji)?.includes(word)),
   );
 }
 

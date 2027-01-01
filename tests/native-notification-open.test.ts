@@ -58,6 +58,7 @@ vi.mock("../apps/native/src/lib/network-state", () => ({
   useNetworkState: () => ({ isConnected: true }),
 }));
 vi.mock("../apps/native/src/lib/push", () => ({}));
+vi.mock("../apps/native/src/lib/recent-emojis", () => ({}));
 vi.mock("../apps/native/src/lib/reported-messages", () => ({}));
 vi.mock("../apps/native/src/lib/welcome-guide", () => ({
   markOpenedByNotification: () => {},

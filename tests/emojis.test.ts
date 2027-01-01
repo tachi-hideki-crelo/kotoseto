@@ -79,7 +79,10 @@ describe("searching emojis", () => {
       expect(searchEmojis(query), query).toContain("🛒");
     expect(searchEmojis("ネコ")).toContain("🐱");
     expect(searchEmojis("ok")).toContain("🆗");
-    expect(searchEmojis("🛒")).toEqual(["🛒"]);
+    for (const emoji of EMOJIS) {
+      expect(searchEmojis(emoji)).toEqual([emoji]);
+      expect(searchEmojis(emoji.replace("\uFE0F", ""))).toEqual([emoji]);
+    }
   });
 
   it("needs every word, and finds nothing for a blank or unknown query", () => {

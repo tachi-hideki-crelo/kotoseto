@@ -89,6 +89,7 @@ import { clearCache } from "./lib/cache";
 import type { LayoutUpdate } from "./lib/layout-writes";
 import { setLoginScreenVisible } from "./lib/login-screen";
 import { onPlanLimit } from "./lib/plan-limit";
+import { clearRecentEmojis } from "./lib/recent-emojis";
 import { useLayoutEditor } from "./lib/use-layout-editor";
 import {
   forgetGuideRequest,
@@ -583,6 +584,7 @@ export default function App() {
   // The server already removed every session, so a failed sign-out is harmless.
   // Cleanup is best effort: whatever fails, the page must still leave.
   async function afterAccountDeletion() {
+    if (snapshot) clearRecentEmojis(snapshot.user.id);
     try {
       await signOutRequest().catch(() => undefined);
       await leaveSession();

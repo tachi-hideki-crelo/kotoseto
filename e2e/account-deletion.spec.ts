@@ -203,6 +203,13 @@ test("an account is deleted after choosing what happens to each shared project",
   const handedId = await project(handed, true);
   const removedId = await project(removed, true);
   await login(page, "demo-leaver");
+  const recent = () =>
+    page.evaluate(() =>
+      localStorage.getItem("kotoseto.recent-emojis.demo-leaver"),
+    );
+  await page.evaluate(() =>
+    localStorage.setItem("kotoseto.recent-emojis.demo-leaver", '["🎨"]'),
+  );
 
   const settings = await openSettings(page);
   await settings.getByRole("button", { name: "退会", exact: true }).click();
@@ -242,6 +249,7 @@ test("an account is deleted after choosing what happens to each shared project",
 
   await expect(page.locator(".login-screen")).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
+  expect(await recent()).toBeNull();
   await expect(client("demo-leaver").snapshot()).rejects.toMatchObject({
     code: "UNAUTHORIZED",
   });

@@ -126,20 +126,21 @@ export default function EmojiPicker({
             {recent.length > 0 && (
               <>
                 <p className="emoji-result">最近使ったもの</p>
-                {options(recent, "recent")}
+                {options(recent, "recent", allowNone)}
                 <p className="emoji-result">おすすめ</p>
               </>
             )}
             {options(
               STARTER_EMOJIS.filter((emoji) => !recent.includes(emoji)),
               STARTER,
-              allowNone,
+              allowNone && !recent.length,
             )}
           </>
         ) : (
           options(
             EMOJI_GROUPS.find((item) => item.id === group)?.emojis ?? [],
             group,
+            allowNone,
           )
         )}
       </div>

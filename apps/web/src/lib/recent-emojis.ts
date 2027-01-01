@@ -22,3 +22,12 @@ export function rememberEmoji(userId: string, emoji: string) {
     // Private mode or a full disk: picking still works.
   }
 }
+
+// 退会のときだけ呼ぶ。ログアウトでは消さない。
+export function clearRecentEmojis(userId: string) {
+  try {
+    localStorage.removeItem(storageKey(userId));
+  } catch {
+    // Nothing else to do: the list holds only emojis.
+  }
+}
