@@ -7,6 +7,7 @@ import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +54,19 @@ class WidgetRefreshModelTest {
     assertEquals(mapOf(1 to "app 1", 2 to "widget 2"), titles(merged))
     assertEquals("light", merged.getString("theme"))
     assertEquals(300L, merged.getLong("expiresAt"))
+  }
+
+  @Test fun eachSlotEndsAtItsOwnTime() {
+    val merged = mergeWidgetSlots(root("2027-01-01T00:00:00.000Z", 100, """{"slot":1}""", """{"slot":2}""", """{"slot":3}"""),
+      root("2027-01-01T01:00:00.000Z", 200, """{"slot":2}"""))
+    assertEquals(100L, nextWidgetExpiry(merged, 0))
+    // Slots 1 and 3, which were not refreshed, have ended; slot 2 goes on.
+    assertEquals(200L, nextWidgetExpiry(merged, 100))
+    assertNull(nextWidgetExpiry(merged, 200))
+    // One time for all slots, cleared content and none at all.
+    assertEquals(100L, nextWidgetExpiry(root("2027-01-01T00:00:00.000Z", 100, """{"slot":1}"""), 0))
+    assertNull(nextWidgetExpiry(JSONObject("""{"expiresAt":0,"slots":[]}"""), 0))
+    assertNull(nextWidgetExpiry(null, 0))
   }
 
   @Test fun clearedContentDoesNotComeBack() {

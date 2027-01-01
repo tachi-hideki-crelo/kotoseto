@@ -64,6 +64,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -95,6 +96,7 @@ internal const val widgetTaskLimit = 50
 internal const val widgetNoteLimit = 50
 private const val previewRetryWork = "kotoseto-widget-preview-retry"
 private const val previewExpiryWork = "kotoseto-widget-preview-expiry"
+private const val previewExpiryKey = "expiry"
 private const val calendarMetadata = "dev.crelo.kotoseto.CALENDAR_WIDGET"
 internal val receivers = listOf(
   KotosetoWidgetReceiver1::class,
@@ -559,29 +561,39 @@ internal suspend fun updateTappedWidget(context: Context, glanceId: GlanceId) {
   }
 }
 
-private fun previewWork(delay: Long) = OneTimeWorkRequestBuilder<KotosetoPreviewWorker>()
-  .setInitialDelay(delay.coerceAtLeast(0), TimeUnit.MILLISECONDS)
+private fun previewWork(delay: Long, expiry: Boolean) = OneTimeWorkRequestBuilder<KotosetoPreviewWorker>()
+  .setInputData(workDataOf(previewExpiryKey to expiry)).setInitialDelay(delay.coerceAtLeast(0), TimeUnit.MILLISECONDS)
   .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 31, TimeUnit.MINUTES).build()
 
-// Previews outlive the app's process, so removing them at the end of the content needs its own work.
-internal suspend fun publishPreviews(context: Context, expiresAt: Long) {
+// Previews outlive the app's process, so removing them at the end of the content needs its own work,
+// from one slot's end to the next.
+internal suspend fun publishPreviews(context: Context) {
   val work = WorkManager.getInstance(context)
-  if (expiresAt <= System.currentTimeMillis()) {
+  val expiresAt = nextWidgetExpiry(readSnapshot(context), System.currentTimeMillis())
+  if (expiresAt == null) {
     work.cancelUniqueWork(previewRetryWork)
     work.cancelUniqueWork(previewExpiryWork)
     removePreviews(context)
     return
   }
-  if (Build.VERSION.SDK_INT >= 35) work.enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.REPLACE, previewWork(expiresAt - System.currentTimeMillis()))
-  if (refreshPreviews(context)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31)))
+  if (Build.VERSION.SDK_INT >= 35) work.enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.REPLACE, previewWork(expiresAt - System.currentTimeMillis(), expiry = true))
+  if (refreshPreviews(context)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31), expiry = false))
   else work.cancelUniqueWork(previewRetryWork)
 }
 
 class KotosetoPreviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
   override suspend fun doWork(): Result = try {
     snapshotLock.withLock {
-      if ((readSnapshot(applicationContext)?.optLong("expiresAt", 0) ?: 0) <= System.currentTimeMillis()) {
+      val next = nextWidgetExpiry(readSnapshot(applicationContext), System.currentTimeMillis())
+      if (next == null) {
         removePreviews(applicationContext)
+        updateWidgets(applicationContext)
+        Result.success()
+      } else if (inputData.getBoolean(previewExpiryKey, false)) {
+        val work = WorkManager.getInstance(applicationContext)
+        // Appended: replacing would cancel this very work.
+        work.enqueueUniqueWork(previewExpiryWork, ExistingWorkPolicy.APPEND_OR_REPLACE, previewWork(next - System.currentTimeMillis(), expiry = true))
+        if (refreshPreviews(applicationContext)) work.enqueueUniqueWork(previewRetryWork, ExistingWorkPolicy.KEEP, previewWork(TimeUnit.MINUTES.toMillis(31), expiry = false))
         updateWidgets(applicationContext)
         Result.success()
       } else if (refreshPreviews(applicationContext)) Result.retry() else Result.success()
@@ -618,10 +630,11 @@ class KotosetoGlanceModule : Module() {
       session?.let { JSONObject().put("userId", it.optString("userId")).put("loginId", it.optString("loginId")).put("issuedAt", it.optLong("issuedAt")).toString() }
     }
     // The app lost its login, which may have run out or been ended. Only the server can tell from
-    // the key, so this starts a refresh, whose refusal clears the widgets. False without a key.
+    // the key, so this starts a refresh, whose refusal clears the widgets. False without a key, or
+    // without a placed widget: then nothing refreshes, and nothing needs the content.
     AsyncFunction("checkSession") Coroutine { ->
       val context = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
-      val usable = snapshotLock.withLock { withContext(Dispatchers.IO) { readSession(context) != null } }
+      val usable = snapshotLock.withLock { withContext(Dispatchers.IO) { readSession(context) != null && placedWidgetSlots(context).isNotEmpty() } }
       if (usable) refreshWidgetsNow(context)
       usable
     }
@@ -635,13 +648,12 @@ class KotosetoGlanceModule : Module() {
         val read = JSONObject(json)
         // Clearing always goes through. Otherwise a slot the widget read later by itself stays.
         val snapshot = if (read.optLong("expiresAt", 0) > 0) mergeWidgetSlots(readSnapshot(context), read) else read
-        val expiresAt = snapshot.optLong("expiresAt", 0)
         withContext(Dispatchers.IO) {
           saveWidgetSnapshot(context, snapshot.toString())
           reconcileWidgetActions(context, snapshot)
         }
         updateProviderDefinitions(context)
-        publishPreviews(context, expiresAt)
+        publishPreviews(context)
         updateWidgets(context)
       }
     }

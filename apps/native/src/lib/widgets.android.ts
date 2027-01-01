@@ -16,7 +16,7 @@ interface GlanceModule {
   setSession(json: string): Promise<void>;
   // Whose key the device has and since when, or null. Never the key itself.
   sessionStatus(): Promise<string | null>;
-  // Whether the device has a key. If so, it also starts a refresh in the
+  // Whether a placed widget has a key. If so, it also starts a refresh in the
   // background; if the server refuses the key, that clears the widgets.
   checkSession(): Promise<boolean>;
   // While true, a refused key does not clear the widgets: the server replaces

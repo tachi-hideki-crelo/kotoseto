@@ -3,6 +3,7 @@ package dev.crelo.kotoseto.glance
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
@@ -73,10 +74,15 @@ internal fun refreshWidgetsNow(context: Context) {
 class RefreshWidgetAction : ActionCallback {
   override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
     refreshingWidgets.value = true
-    updateTappedWidget(context, glanceId)
-    // Without waiting for a connection, so that being offline is said at once.
-    WorkManager.getInstance(context).enqueueUniqueWork(tappedWork, ExistingWorkPolicy.KEEP,
-      OneTimeWorkRequestBuilder<KotosetoRefreshWorker>().setInputData(workDataOf(tappedKey to true)).build())
+    // As for a completed task: the work, which also ends the message, is scheduled whatever the redraw does.
+    try { updateTappedWidget(context, glanceId) }
+    catch (error: CancellationException) { throw error }
+    catch (_: Exception) { Log.w("KotosetoWidget", "tapped_widget_update_failed") }
+    finally {
+      // Without waiting for a connection, so that being offline is said at once.
+      WorkManager.getInstance(context).enqueueUniqueWork(tappedWork, ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<KotosetoRefreshWorker>().setInputData(workDataOf(tappedKey to true)).build())
+    }
   }
 }
 

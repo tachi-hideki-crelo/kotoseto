@@ -80,7 +80,8 @@ internal fun saveWidgetSession(context: Context, json: String) {
     writeAtomic(feedbackFile(context), JSONObject().put("ownerId", owner).put("tasks", JSONObject()).toString())
     WorkManager.getInstance(context).cancelAllWorkByTag(actionWorkTag)
   }
-  if (encrypted != null) writeAtomic(sessionFile(context), encrypted)
+  // Reading drops what an older version stored, so that it does not pass for a key.
+  if (encrypted != null) writeAtomic(sessionFile(context), encrypted) else readSession(context)
 }
 
 // Cheap enough to ask while drawing. Only readSession tells whether the key still works.
@@ -372,7 +373,7 @@ internal suspend fun refetchSnapshot(context: Context, session: JSONObject, relo
       .put("theme", normalizeWidgetTheme(previous.optString("theme"))).put("hideCompleted", previous.optBoolean("hideCompleted"))
     val merged = mergeWidgetSlots(previous, fresh)
     saveWidgetSnapshot(context, merged.toString()); reconcileWidgetActions(context, merged)
-    updateProviderDefinitions(context); publishPreviews(context, merged.getLong("expiresAt"))
+    updateProviderDefinitions(context); publishPreviews(context)
     if (!reloadMonths) return true
     val entries = calendarCache(context).all.toMap()
     for ((key, value) in entries) {

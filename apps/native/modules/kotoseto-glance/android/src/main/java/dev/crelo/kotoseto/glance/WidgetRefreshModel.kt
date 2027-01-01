@@ -26,6 +26,10 @@ internal fun widgetSlots(root: JSONObject?): List<JSONObject> {
   return (0 until slots.length()).mapNotNull { slots.optJSONObject(it) }
 }
 
+// When the next slot's content ends, or null when none is left. Slots end at different times.
+internal fun nextWidgetExpiry(root: JSONObject?, now: Long): Long? =
+  widgetSlots(root).map { widgetSlotTime(root!!, it, "expiresAt") }.filter { it > now }.minOrNull()
+
 // Puts newly read slots over the saved ones. Of the same slot the later read stays, and a
 // slot that was not read keeps what it had. The display settings are those of `read`.
 internal fun mergeWidgetSlots(saved: JSONObject?, read: JSONObject): JSONObject {
