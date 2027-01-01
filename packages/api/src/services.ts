@@ -70,7 +70,8 @@ export function toTask(row: TaskRow): Task {
 }
 // What to save in category_ids. Evaluated with the write, so a category deleted
 // meanwhile never comes back, and IDs of another project are dropped without a
-// word. `ids` and `project` are SQL.
+// word. Their order means nothing: they are shown in the order of the project's
+// categories. `ids` and `project` are SQL.
 export const keptCategoriesSql = (ids: string, project: string) =>
   `(SELECT json_group_array(c.id) FROM task_categories c WHERE c.project_id=${project} AND c.id IN (SELECT value FROM json_each(${ids})))`;
 // The categories of the same names in another project, for a task that goes

@@ -700,7 +700,7 @@ CloudflareダッシュボードでWorker CPU時間・エラー・リクエスト
 
 ## タスクのカテゴリ
 
-カテゴリはプロジェクトごとに作り、参加者全員で共有します（設計は `docs/superpowers/specs/2027-01-01-task-categories-design.md`）。2027-01-02 の時点では、DB と API だけがあり、画面はまだありません。
+カテゴリはプロジェクトごとに作り、参加者全員で共有します（設計は `docs/superpowers/specs/2027-01-01-task-categories-design.md`）。段階2の時点では、DB と API だけがあり、画面はまだありません。
 
 - **決まり:** 1プロジェクトに30個、1つのタスクに3つまで。名前は20文字まで。全角・半角、大文字・小文字、見えない文字だけが違う名前は、同じ名前とみなして断ります（`categoryNameKey`）。数と文字数は `packages/shared/src/categories.ts` にあります。
 - **権限:** 作成・変更・並べ替え・コピーは参加者、削除はホストだけです。
