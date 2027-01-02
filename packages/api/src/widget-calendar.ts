@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { idSchema, type Task } from "@taskroom/shared";
+import { idSchema } from "@taskroom/shared";
 import { z } from "zod";
 import type { Context } from "./context";
 import {
@@ -8,7 +8,7 @@ import {
   type WidgetSlot,
   widgetSlotSchema,
 } from "./mobile";
-import { member, rows, taskColumns } from "./services";
+import { member, rows, type TaskRow, taskColumns, toTask } from "./services";
 
 export const widgetMonthSchema = z
   .string()
@@ -128,12 +128,12 @@ export async function readWidgetDay(
     filters.push("(updated_at<? OR (updated_at=? AND id<?))");
     values.push(cursorTime, cursorTime, input.cursor.id);
   }
-  const found = await rows<Task>(
+  const found = await rows<TaskRow>(
     ctx,
     `SELECT ${taskColumns} FROM tasks WHERE ${filters.join(" AND ")} ORDER BY updated_at DESC,id DESC LIMIT 51`,
     ...values,
   );
-  const tasks = found.slice(0, 50);
+  const tasks = found.slice(0, 50).map(toTask);
   const last = tasks.at(-1);
   return {
     date: input.date,

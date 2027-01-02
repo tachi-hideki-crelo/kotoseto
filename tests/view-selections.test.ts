@@ -118,6 +118,8 @@ describe("multi-select views", () => {
       assignees: ["me"],
       priorities: ["high"],
       periods: ["today"],
+      // Older layouts have no categories to filter by.
+      categoryIds: [],
     });
     const all = {
       ...old,

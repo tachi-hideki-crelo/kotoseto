@@ -11,6 +11,7 @@ import {
 import type { Context } from "./context";
 import {
   atomic,
+  keptCategoriesSql,
   member,
   notify,
   projectGuard,
@@ -166,6 +167,7 @@ export async function updateRecurringTask(
     description: input.description,
     priority: input.priority,
     assigneeId: input.assigneeId,
+    ...(input.categoryIds ? { categoryIds: input.categoryIds } : {}),
   });
   const rule = recurrenceRuleSchema.parse({
     ...record.rule,
@@ -200,8 +202,12 @@ export async function updateRecurringTask(
     [
       sql(
         ctx,
-        "UPDATE recurring_tasks SET template_json=?,advance_days=?,next_add_date=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+        // Only categories that still exist, also when they were left unchanged.
+        `UPDATE recurring_tasks SET template_json=${template.categoryIds ? `json_set(?,'$.categoryIds',json(${keptCategoriesSql("?", "?")}))` : "?"},advance_days=?,next_add_date=?,version=version+1,updated_at=? WHERE id=? AND version=?`,
         JSON.stringify(template),
+        ...(template.categoryIds
+          ? [row.projectId, JSON.stringify(template.categoryIds)]
+          : []),
         rule.advanceDays,
         nextAddDate,
         new Date().toISOString(),

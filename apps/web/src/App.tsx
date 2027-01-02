@@ -1354,6 +1354,7 @@ export default function App() {
                       effective,
                       snapshot.user.id,
                       now,
+                      snapshot.categories,
                     ).filter(
                       (t) =>
                         !query ||

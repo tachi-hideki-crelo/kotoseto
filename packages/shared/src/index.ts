@@ -11,7 +11,14 @@ export {
   TURNSTILE_TOKEN_MAX_LENGTH,
 } from "./auth-flow";
 
+import {
+  categoryFilter,
+  categoryNameSchema,
+  MAX_TASK_CATEGORIES,
+  type TaskCategory,
+} from "./categories";
 import { CONTACT_EMAIL } from "./contact";
+import { emojiSchema } from "./emojis";
 import {
   type RecurrenceRule,
   recurrenceDates,
@@ -19,6 +26,7 @@ import {
 } from "./recurrence";
 
 export * from "./account-deletion";
+export * from "./categories";
 export * from "./contact";
 export * from "./emojis";
 
@@ -92,6 +100,27 @@ export const idSchema = z
   .min(1)
   .max(100)
   .regex(/^[\w-]+$/);
+export const categoryFieldsSchema = z.object({
+  name: categoryNameSchema,
+  emoji: emojiSchema,
+  color: z.enum(PROJECT_COLORS),
+});
+export type CategoryFields = z.infer<typeof categoryFieldsSchema>;
+export const uniqueSelections = <T extends z.ZodType>(
+  schema: T,
+  maximum: number,
+) =>
+  z
+    .array(schema)
+    .max(maximum)
+    .refine(
+      (values) => new Set(values).size === values.length,
+      "選択項目が重複しています",
+    );
+export const taskCategoryIdsSchema = uniqueSelections(
+  idSchema,
+  MAX_TASK_CATEGORIES,
+);
 export const operationSchema = z.object({ operationId: z.uuid() });
 export const REPORT_REASONS = [
   "spam",
@@ -171,6 +200,8 @@ export const taskFieldsSchema = z
     dueDate: dateOnlySchema.nullable().default(null),
     dueAt: z.iso.datetime({ offset: true }).nullable().default(null),
     attachmentIds: z.array(idSchema).max(5).default([]),
+    // Older clients omit it. Updates keep the saved categories in that case.
+    categoryIds: taskCategoryIdsSchema.optional(),
   })
   .refine(
     (v) => !(v.dueDate && v.dueAt),
@@ -231,6 +262,8 @@ export const taskDraftFieldsSchema = z
     dueTime: draftTimeSchema.default(""),
     recurrence: recurrenceRuleSchema.nullable().default(null),
     completionNotificationsEnabled: z.boolean().nullable().default(null),
+    // Older clients omit it. Updates keep the saved categories in that case.
+    categoryIds: taskCategoryIdsSchema.optional(),
   })
   .strict()
   .refine(
@@ -268,6 +301,7 @@ export function taskDraftFields(form: {
   dueTime: string;
   recurrence: RecurrenceRule | null;
   completionNotificationsEnabled?: boolean | null;
+  categoryIds?: string[];
 }): TaskDraftFields {
   const date = (value: string) =>
     draftDateSchema.safeParse(value).success ? value : "";
@@ -287,6 +321,7 @@ export function taskDraftFields(form: {
       ? form.recurrence
       : null,
     completionNotificationsEnabled: form.completionNotificationsEnabled ?? null,
+    ...(form.categoryIds ? { categoryIds: form.categoryIds } : {}),
   };
 }
 // The answer to an operation ID already used for another request.
@@ -476,6 +511,8 @@ export const recurringTaskEditSchema = z.object({
     .int("追加する日を整数で入力してください")
     .min(0, "追加日は0〜365日前で指定してください")
     .max(365, "追加日は0〜365日前で指定してください"),
+  // Older clients omit it and keep the saved categories.
+  categoryIds: taskCategoryIdsSchema.optional(),
 });
 export type RecurringTaskEdit = z.infer<typeof recurringTaskEditSchema>;
 export interface RecurringTask {
@@ -498,14 +535,6 @@ const assigneeSelectionSchema = z.union([
   z.enum(["me", "unassigned"]),
   z.string().regex(/^user:[\w-]{1,100}$/),
 ]);
-const uniqueSelections = <T extends z.ZodType>(schema: T, maximum: number) =>
-  z
-    .array(schema)
-    .max(maximum)
-    .refine(
-      (values) => new Set(values).size === values.length,
-      "選択項目が重複しています",
-    );
 // The card view was retired. Saved layouts and older apps may still send it, so
 // read it as a list. Its personal task order is dropped as an unknown key.
 const viewTypeSchema = z
@@ -528,6 +557,9 @@ export const viewSchema = z.object({
   assignees: uniqueSelections(assigneeSelectionSchema, 32).optional(),
   priorities: uniqueSelections(prioritySchema, 5).optional(),
   periods: uniqueSelections(periodSchema, 4).optional(),
+  // Category IDs and NO_CATEGORY; see categoryFilter for what they select.
+  // Saving a view without it keeps the saved ones: send [] for all tasks.
+  categoryIds: uniqueSelections(idSchema, 200).optional(),
 });
 export const SUMMARY_CARD_IDS = [
   "all",
@@ -643,6 +675,7 @@ export function viewSelections(view: ViewConfig) {
     priorities:
       view.priorities ?? (view.priority === "all" ? [] : [view.priority]),
     periods: view.periods ?? (view.period === "all" ? [] : [view.period]),
+    categoryIds: view.categoryIds ?? [],
   };
 }
 export function statusesForBoard(view: ViewConfig): Status[] {
@@ -797,6 +830,8 @@ export interface Snapshot {
   profile?: import("./profile").UserProfile;
   workspace: { id: string; name: string } | null;
   projects: Project[];
+  // Of every project, each in its order. Missing from an older server or cache.
+  categories?: TaskCategory[];
   people: (Person & { projectId: string; role: string })[];
   friendUserIds?: string[];
   blockedUserIds?: string[];
@@ -963,10 +998,13 @@ export function filterTasks(
   view: ViewConfig,
   userId: string,
   now = new Date(),
+  // Snapshot.categories. Without them the view's categories select nothing.
+  categories: readonly TaskCategory[] = [],
 ): Task[] {
   const today = tokyoDate(now);
   const week = tokyoDate(new Date(now.getTime() + 6 * 86400000));
   const selected = viewSelections(view);
+  const category = categoryFilter(selected.categoryIds, categories);
   return tasks
     .filter((t) => {
       const due = deadline(t);
@@ -984,6 +1022,9 @@ export function filterTasks(
           )) &&
         (!selected.priorities.length ||
           selected.priorities.includes(t.priority)) &&
+        (!category ||
+          (category.none && !t.categoryIds?.length) ||
+          t.categoryIds?.some((id) => category.ids.has(id))) &&
         (!selected.periods.length ||
           selected.periods.some((period) =>
             period === "none"

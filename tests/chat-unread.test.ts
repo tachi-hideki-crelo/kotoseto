@@ -79,6 +79,7 @@ beforeAll(async () => {
     "0018_message_deletion",
     "0025_account_deletion",
     "0026_report_block",
+    "0033_task_categories",
   ]);
   await seed(db);
 });

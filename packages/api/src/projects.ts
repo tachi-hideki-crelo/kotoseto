@@ -815,7 +815,8 @@ export async function saveLayout(
         view.statuses === undefined ||
         view.assignees === undefined ||
         view.priorities === undefined ||
-        view.periods === undefined,
+        view.periods === undefined ||
+        view.categoryIds === undefined,
     )
   ) {
     const stored = await sql(
@@ -851,6 +852,7 @@ export async function saveLayout(
           periods:
             view.periods ??
             (view.period === prior.period ? prior.periods : undefined),
+          categoryIds: view.categoryIds ?? prior.categoryIds,
         };
       }),
       summaryCards:

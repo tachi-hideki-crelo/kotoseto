@@ -34,6 +34,7 @@ import {
   UNUSED_ATTACHMENT_RETENTION_MS,
 } from "@taskroom/shared";
 import { and, desc, sql as drizzleSql, inArray, ne } from "drizzle-orm";
+import { readCategories } from "./categories";
 import { completionNotice } from "./completion-notifications";
 import type { Context, Env } from "./context";
 import { queueCalendarProject } from "./google-calendar";
@@ -61,7 +62,23 @@ import {
 } from "./task-move";
 
 export const taskColumns =
-  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt, recurring_task_id AS recurringTaskId, recurring_occurrence AS recurringOccurrence";
+  "id, project_id AS projectId, title, description, status, priority, assignee_id AS assigneeId, start_date AS startDate, start_at AS startAt, due_date AS dueDate, due_at AS dueAt, version, source_message_id AS sourceMessageId, created_at AS createdAt, updated_at AS updatedAt, completed_at AS completedAt, recurring_task_id AS recurringTaskId, recurring_occurrence AS recurringOccurrence, category_ids AS categoryIds";
+// A row read with taskColumns: the categories come as JSON text.
+export type TaskRow = Omit<Task, "categoryIds"> & { categoryIds: string };
+export function toTask(row: TaskRow): Task {
+  return { ...row, categoryIds: JSON.parse(row.categoryIds) as string[] };
+}
+// What to save in category_ids. Evaluated with the write, so a category deleted
+// meanwhile never comes back, and IDs of another project are dropped without a
+// word. Their order means nothing: they are shown in the order of the project's
+// categories. `ids` and `project` are SQL.
+export const keptCategoriesSql = (ids: string, project: string) =>
+  `(SELECT json_group_array(c.id) FROM task_categories c WHERE c.project_id=${project} AND c.id IN (SELECT value FROM json_each(${ids})))`;
+// The categories of the same names in another project, for a task that goes
+// there. Binds the person, who must be in the project the names come from, and
+// the other project, then what `ids` binds.
+const matchedCategoriesSql = (ids: string) =>
+  `(SELECT json_group_array(DISTINCT d.id) FROM task_categories s JOIN project_members sm ON sm.project_id=s.project_id AND sm.user_id=? JOIN task_categories d ON d.name_key=s.name_key AND d.project_id=? WHERE s.id IN (SELECT value FROM json_each(${ids})))`;
 export const activeAttachmentLinkSql = `(
   (l.target_type='message' AND EXISTS(SELECT 1 FROM messages m WHERE m.id=l.target_id AND m.created_at>? AND m.deleted_at IS NULL))
   OR (l.target_type='task' AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=l.target_id AND (t.status!='done' OR COALESCE(t.completed_at,t.updated_at)>?)))
@@ -110,11 +127,11 @@ export async function taskForUser(ctx: Context, id: string) {
     ctx,
     `SELECT ${taskColumns} FROM tasks WHERE id=?`,
     id,
-  ).first<Task>();
+  ).first<TaskRow>();
   if (!task)
     throw new ORPCError("NOT_FOUND", { message: "タスクが見つかりません" });
   await member(ctx, task.projectId);
-  return task;
+  return toTask(task);
 }
 export async function digest(value: string): Promise<string> {
   const buffer = await crypto.subtle.digest(
@@ -402,25 +419,27 @@ export async function snapshot(
   await bootstrapWorkspace(ctx);
   // Started together and awaited together so a failure in one can never leave
   // another query rejecting unhandled.
-  const [blocked, projects, workspace, guides, plan] = await Promise.all([
-    rows<{ userId: string }>(
-      ctx,
-      "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
-      ctx.user.id,
-    ),
-    rows<Project>(
-      ctx,
-      `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,
-      ctx.user.id,
-    ),
-    sql(
-      ctx,
-      "SELECT w.id,w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.id LIMIT 1",
-      ctx.user.id,
-    ).first<{ id: string; name: string }>(),
-    readGuides(ctx, platform),
-    planLimitsEnabled(ctx.env) ? readPlan(ctx.env, ctx.user.id) : null,
-  ]);
+  const [blocked, projects, workspace, guides, plan, categories] =
+    await Promise.all([
+      rows<{ userId: string }>(
+        ctx,
+        "SELECT blocked_id AS userId FROM user_blocks WHERE blocker_id=? ORDER BY created_at,blocked_id",
+        ctx.user.id,
+      ),
+      rows<Project>(
+        ctx,
+        `SELECT p.id,p.workspace_id AS workspaceId,p.name,p.description,p.color,p.emoji,p.created_at AS createdAt,${projectHostSql} AS hostId,m.role,COALESCE(c.enabled,0) AS completionNotificationsEnabled FROM projects p JOIN project_members m ON m.project_id=p.id LEFT JOIN project_completion_preferences c ON c.project_id=p.id AND c.user_id=m.user_id WHERE m.user_id=? ORDER BY p.created_at`,
+        ctx.user.id,
+      ),
+      sql(
+        ctx,
+        "SELECT w.id,w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.id LIMIT 1",
+        ctx.user.id,
+      ).first<{ id: string; name: string }>(),
+      readGuides(ctx, platform),
+      planLimitsEnabled(ctx.env) ? readPlan(ctx.env, ctx.user.id) : null,
+      readCategories(ctx),
+    ]);
   const layoutRecord = workspace
     ? await sql(
         ctx,
@@ -453,6 +472,7 @@ export async function snapshot(
         project.completionNotificationsEnabled,
       ),
     })),
+    categories,
     people: [],
     friendUserIds: [],
     blockedUserIds: blocked.map((row) => row.userId),
@@ -505,12 +525,12 @@ export async function snapshot(
       .orderBy(desc(taskTable.updatedAt), desc(taskTable.id))
       .limit(2001),
     completedHistory
-      ? rows<Task>(
+      ? rows<TaskRow>(
           ctx,
           `SELECT ${taskColumns} FROM tasks WHERE project_id IN (${projectScope}) AND status='done' ORDER BY ${taskCompletionSql} DESC,id DESC LIMIT ${COMPLETED_HISTORY_PAGE_SIZE + 1}`,
           projectIds,
         )
-      : Promise.resolve([] as Task[]),
+      : Promise.resolve([] as TaskRow[]),
     readTaskSummaries(ctx, new Date(base.serverTime)),
     readChatStates(ctx),
     rows<Person & { projectId: string; role: string }>(
@@ -547,7 +567,7 @@ export async function snapshot(
     ...base,
     tasks: [
       ...tasks.slice(0, 2000),
-      ...recentCompleted.slice(0, COMPLETED_HISTORY_PAGE_SIZE),
+      ...recentCompleted.slice(0, COMPLETED_HISTORY_PAGE_SIZE).map(toTask),
     ],
     taskSummaries,
     chatStates,
@@ -772,8 +792,8 @@ export async function taskSummaryDetails(
     ),
   ]);
   const count = counts.results[0] as Record<Status | "total", number | null>;
-  const records = page.results as unknown as Task[];
-  const tasks = records.slice(0, TASK_SUMMARY_PAGE_SIZE);
+  const records = page.results as unknown as TaskRow[];
+  const tasks = records.slice(0, TASK_SUMMARY_PAGE_SIZE).map(toTask);
   const last = tasks.at(-1);
   return {
     total: count.total ?? 0,
@@ -824,12 +844,12 @@ export async function completedTaskHistory(
     );
     values.push(cursorTime, cursorTime, input.cursor.id);
   }
-  const records = await rows<Task>(
+  const records = await rows<TaskRow>(
     ctx,
     `SELECT ${taskColumns} FROM tasks WHERE ${conditions.join(" AND ")} ORDER BY ${taskCompletionSql} DESC,id DESC LIMIT ${COMPLETED_HISTORY_PAGE_SIZE + 1}`,
     ...values,
   );
-  const tasks = records.slice(0, COMPLETED_HISTORY_PAGE_SIZE);
+  const tasks = records.slice(0, COMPLETED_HISTORY_PAGE_SIZE).map(toTask);
   const last = tasks.at(-1);
   return {
     tasks,
@@ -938,8 +958,8 @@ function recurringRegistrationStatements(
   return [
     sql(
       ctx,
-      `INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at,recurring_task_id,recurring_occurrence)
-       SELECT json_extract(o.value,'$.id'),r.project_id,json_extract(r.template_json,'$.title'),json_extract(r.template_json,'$.description'),'todo',json_extract(r.template_json,'$.priority'),json_extract(r.template_json,'$.assigneeId'),json_extract(o.value,'$.startDate'),json_extract(o.value,'$.startAt'),json_extract(o.value,'$.dueDate'),json_extract(o.value,'$.dueAt'),json_extract(o.value,'$.remindAt'),1,NULL,?,?,NULL,r.id,json_extract(o.value,'$.occurrence')
+      `INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at,recurring_task_id,recurring_occurrence,category_ids)
+       SELECT json_extract(o.value,'$.id'),r.project_id,json_extract(r.template_json,'$.title'),json_extract(r.template_json,'$.description'),'todo',json_extract(r.template_json,'$.priority'),json_extract(r.template_json,'$.assigneeId'),json_extract(o.value,'$.startDate'),json_extract(o.value,'$.startAt'),json_extract(o.value,'$.dueDate'),json_extract(o.value,'$.dueAt'),json_extract(o.value,'$.remindAt'),1,NULL,?,?,NULL,r.id,json_extract(o.value,'$.occurrence'),${keptCategoriesSql("json_extract(r.template_json,'$.categoryIds')", "r.project_id")}
        FROM recurring_tasks r JOIN json_each(?) o WHERE r.id=?`,
       now,
       now,
@@ -1101,6 +1121,20 @@ export async function createTask(
     recurringTaskId: recurrenceId,
     recurringOccurrence: recurrenceId ? 0 : null,
   };
+  // An older client finishing a draft does not know of the draft's categories.
+  const categories = input.categoryIds
+    ? {
+        query: keptCategoriesSql("?", "?"),
+        values: [input.projectId, JSON.stringify(input.categoryIds)],
+      }
+    : input.draftId
+      ? {
+          query: matchedCategoriesSql(
+            "(SELECT json_extract(data,'$.categoryIds') FROM task_drafts WHERE id=? AND user_id=?)",
+          ),
+          values: [ctx.user.id, input.projectId, input.draftId, ctx.user.id],
+        }
+      : null;
   const guard = writeGuard(
     ctx,
     input.projectId,
@@ -1172,7 +1206,7 @@ export async function createTask(
           ? [
               sql(
                 ctx,
-                "INSERT INTO recurring_tasks(id,project_id,creator_id,template_json,unit,interval,advance_days,active,next_occurrence,next_add_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)",
+                `INSERT INTO recurring_tasks(id,project_id,creator_id,template_json,unit,interval,advance_days,active,next_occurrence,next_add_date,version,created_at,updated_at) VALUES(?,?,?,${categories ? `json_set(?,'$.categoryIds',json(${categories.query}))` : "?"},?,?,?,?,?,?,1,?,?)`,
                 recurrenceId,
                 input.projectId,
                 ctx.user.id,
@@ -1183,6 +1217,7 @@ export async function createTask(
                     attachmentIds: [],
                   }),
                 ),
+                ...(categories?.values ?? []),
                 input.recurrence.unit,
                 input.recurrence.interval,
                 input.recurrence.advanceDays,
@@ -1196,7 +1231,7 @@ export async function createTask(
           : []),
         sql(
           ctx,
-          "INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at,recurring_task_id,recurring_occurrence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)",
+          `INSERT INTO tasks(id,project_id,title,description,status,priority,assignee_id,start_date,start_at,due_date,due_at,remind_at,version,source_message_id,created_at,updated_at,completed_at,recurring_task_id,recurring_occurrence,category_ids) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,${categories?.query ?? "'[]'"})`,
           task.id,
           task.projectId,
           task.title,
@@ -1215,6 +1250,7 @@ export async function createTask(
           task.completedAt,
           recurrenceId,
           recurrenceId ? 0 : null,
+          ...(categories?.values ?? []),
         ),
         ...(input.completionNotificationsEnabled === undefined
           ? []
@@ -1435,6 +1471,19 @@ export async function updateTask(
       ...extra.values,
     );
   }
+  // Left out by an older client: the same categories, or in another project
+  // the ones of the same names.
+  const categories = input.categoryIds
+    ? {
+        query: `,category_ids=${keptCategoriesSql("?", "?")}`,
+        values: [projectId, JSON.stringify(input.categoryIds)],
+      }
+    : moving
+      ? {
+          query: `,category_ids=${matchedCategoriesSql("tasks.category_ids")}`,
+          values: [ctx.user.id, projectId],
+        }
+      : { query: "", values: [] };
   const result = await atomic(
     ctx,
     "task.update",
@@ -1446,7 +1495,7 @@ export async function updateTask(
       // belong to the old project.
       sql(
         ctx,
-        "UPDATE tasks SET project_id=?,source_message_id=CASE WHEN project_id=? THEN source_message_id END,recurring_task_id=CASE WHEN project_id=? THEN recurring_task_id END,recurring_occurrence=CASE WHEN project_id=? THEN recurring_occurrence END,title=?,description=?,status=?,priority=?,assignee_id=?,start_date=?,start_at=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=?,completed_at=? WHERE id=? AND version=?",
+        `UPDATE tasks SET project_id=?,source_message_id=CASE WHEN project_id=? THEN source_message_id END,recurring_task_id=CASE WHEN project_id=? THEN recurring_task_id END,recurring_occurrence=CASE WHEN project_id=? THEN recurring_occurrence END,title=?,description=?,status=?,priority=?,assignee_id=?,start_date=?,start_at=?,due_date=?,due_at=?,remind_at=?,version=version+1,updated_at=?,completed_at=?${categories.query} WHERE id=? AND version=?`,
         projectId,
         projectId,
         projectId,
@@ -1463,6 +1512,7 @@ export async function updateTask(
         reminderTime(input),
         updated.updatedAt,
         completedAt,
+        ...categories.values,
         input.id,
         input.version,
       ),
