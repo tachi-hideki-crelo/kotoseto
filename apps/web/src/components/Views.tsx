@@ -16,6 +16,7 @@ import {
 import { useSortable } from "@dnd-kit/sortable";
 import {
   categoriesOf,
+  categoryFilterNames,
   type Snapshot,
   STATUS_LABELS,
   type Status,
@@ -479,6 +480,15 @@ export function ViewPanel(props: Props) {
     width: ViewConfig["width"];
   } | null>(null);
   const Icon = VIEW_ICONS[view.type];
+  const filteredBy = categoryFilterNames(
+    viewSelections(view).categoryIds,
+    snapshot.categories ?? [],
+  );
+  const filterNote = !tasks.length && filteredBy.length > 0 && (
+    <p className="view-filter-note">
+      {filteredBy.map((name) => `「${name}」`).join("")}で絞り込んでいます
+    </p>
+  );
   return (
     <section
       ref={sort.setNodeRef}
@@ -546,6 +556,7 @@ export function ViewPanel(props: Props) {
           <MoreHorizontal size={18} />
         </button>
       </div>
+      {view.type !== "list" && filterNote}
       {view.type === "list" && (
         <CalendarTaskDragArea
           tasks={tasks}
@@ -571,7 +582,10 @@ export function ViewPanel(props: Props) {
               />
             ))}
             {!tasks.length && (
-              <div className="empty-inline">表示するタスクはありません</div>
+              <div className="empty-inline">
+                表示するタスクはありません
+                {filterNote}
+              </div>
             )}
             <button
               type="button"

@@ -159,3 +159,113 @@ export function togglePickedCategory(
   // last in categoriesInProject.
   return [...picked, id];
 }
+
+/** One line to choose in a filter: the categories of one name, in whichever project. */
+export interface CategoryChoice
+  extends Pick<TaskCategory, "name" | "emoji" | "color"> {
+  // The first of `ids`, which stands for the choice.
+  value: string;
+  ids: string[];
+  // Whether the projects looked at have it. Others are offered only while
+  // they are selected, to be taken out.
+  here: boolean;
+}
+export const MAX_FILTER_CATEGORIES = 200;
+
+/** What to choose from in a filter on `projectIds` (none: every project). `projects` gives the order, and the first of a name its look. */
+export function categoryChoices(
+  selected: readonly string[],
+  projectIds: readonly string[],
+  projects: readonly { id: string }[],
+  categories: readonly TaskCategory[],
+): CategoryChoice[] {
+  const choices = new Map<string, CategoryChoice>();
+  for (const project of projects)
+    for (const category of categories) {
+      if (category.projectId !== project.id) continue;
+      const here = !projectIds.length || projectIds.includes(project.id);
+      const key = categoryNameKey(category.name);
+      const choice = choices.get(key);
+      if (choice) {
+        choice.ids.push(category.id);
+        choice.here ||= here;
+      } else
+        choices.set(key, {
+          value: category.id,
+          ids: [category.id],
+          name: category.name,
+          emoji: category.emoji,
+          color: category.color,
+          here,
+        });
+    }
+  return [...choices.values()].filter(
+    ({ ids, here }) => here || ids.some((id) => selected.includes(id)),
+  );
+}
+
+/** The category IDs to save for the chosen values. All of a name, so that deleting one of them does not end the filter. */
+export function chosenCategoryIds(
+  values: readonly string[],
+  choices: readonly CategoryChoice[],
+): string[] {
+  const chosen = choices.filter(({ value }) => values.includes(value));
+  return [
+    ...(values.includes(NO_CATEGORY) ? [NO_CATEGORY] : []),
+    // One of each name first: that is enough to select by it.
+    ...chosen.map(({ value }) => value),
+    ...chosen.flatMap(({ ids }) => ids.slice(1)),
+  ].slice(0, MAX_FILTER_CATEGORIES);
+}
+
+/** The names a filter selects by, or none without a filter. */
+export function categoryFilterNames(
+  selected: readonly string[],
+  categories: readonly TaskCategory[],
+): string[] {
+  const names = new Map<string, string>();
+  for (const { id, name } of categories) {
+    const key = categoryNameKey(name);
+    if (selected.includes(id) && !names.has(key)) names.set(key, name);
+  }
+  return [
+    ...names.values(),
+    ...(selected.includes(NO_CATEGORY) ? ["カテゴリなし"] : []),
+  ];
+}
+
+/**
+ * What a task added from a filtered view starts with. A filter on a single
+ * category puts it on the task, in the first project that has it unless the
+ * view is of one project.
+ */
+export function taskStartFromFilter(
+  selected: readonly string[],
+  projectIds: readonly string[],
+  projects: readonly { id: string }[],
+  categories: readonly TaskCategory[],
+): { projectId?: string; categoryIds: string[] } {
+  const names = new Set(
+    categories
+      .filter(({ id }) => selected.includes(id))
+      .map(({ name }) => categoryNameKey(name)),
+  );
+  const category =
+    names.size === 1 && !selected.includes(NO_CATEGORY)
+      ? projects
+          .filter(({ id }) => !projectIds.length || projectIds.includes(id))
+          .map(({ id }) =>
+            categories.find(
+              (item) =>
+                item.projectId === id && names.has(categoryNameKey(item.name)),
+            ),
+          )
+          .find(Boolean)
+      : undefined;
+  return {
+    projectId:
+      category?.projectId ??
+      (projectIds.length === 1 ? projectIds[0] : undefined),
+    categoryIds: category ? [category.id] : [],
+  };
+}

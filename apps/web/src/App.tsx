@@ -15,6 +15,7 @@ import {
   type SummaryCard,
   type Task,
   type TaskFields,
+  taskStartFromFilter,
   type ViewConfig,
   viewForScope,
   viewLimit,
@@ -113,6 +114,7 @@ export default function App() {
   } | null>(null);
   const [newDueDate, setNewDueDate] = useState<string | undefined>();
   const [newProjectId, setNewProjectId] = useState<string | undefined>();
+  const [newCategoryIds, setNewCategoryIds] = useState<string[]>([]);
   const [sourcePreviewId, setSourcePreviewId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -463,9 +465,27 @@ export default function App() {
       );
     } else setHomeChatProjectId(id);
   }
+  // `view` as shown, so with the page's own project if there is one.
+  function addTaskFrom(view: ViewConfig, status: Status, date?: string) {
+    const selected = viewSelections(view);
+    const start = taskStartFromFilter(
+      selected.categoryIds,
+      selected.projectIds,
+      snapshot?.projects ?? [],
+      snapshot?.categories ?? [],
+    );
+    setNewDueDate(date);
+    setNewProjectId(start.projectId);
+    setNewCategoryIds(start.categoryIds);
+    setNewStatus(status);
+    setNewTask(true);
+    setTaskId(null);
+    setSourceDetails(null);
+  }
   function closeTask() {
     setNewDueDate(undefined);
     setNewProjectId(undefined);
+    setNewCategoryIds([]);
     setOpenedDetail(null);
     setTaskId(null);
     setNewTask(false);
@@ -1016,6 +1036,7 @@ export default function App() {
                     onClick={() => {
                       setNewDueDate(undefined);
                       setNewProjectId(undefined);
+                      setNewCategoryIds([]);
                       setNewStatus("todo");
                       setNewTask(true);
                       setTaskId(null);
@@ -1384,14 +1405,9 @@ export default function App() {
                         onDay={(date) =>
                           setCalendarDay({ date, view: effective })
                         }
-                        onAdd={(status = "todo") => {
-                          setNewDueDate(undefined);
-                          setNewProjectId(undefined);
-                          setNewStatus(status);
-                          setNewTask(true);
-                          setTaskId(null);
-                          setSourceDetails(null);
-                        }}
+                        onAdd={(status = "todo") =>
+                          addTaskFrom(effective, status)
+                        }
                       />
                     );
                   }}
@@ -1441,16 +1457,7 @@ export default function App() {
             openTask(task);
           }}
           onAdd={() => {
-            const projects = viewSelections(calendarDay.view).projectIds;
-            setNewDueDate(calendarDay.date);
-            setNewProjectId(
-              selectedProject ??
-                (projects.length === 1 ? projects[0] : undefined),
-            );
-            setNewStatus("todo");
-            setNewTask(true);
-            setTaskId(null);
-            setSourceDetails(null);
+            addTaskFrom(calendarDay.view, "todo", calendarDay.date);
             setCalendarDay(null);
           }}
         />
@@ -1477,6 +1484,7 @@ export default function App() {
           projectId={newProjectId ?? selectedProject ?? undefined}
           initialStatus={newStatus}
           initialDate={newDueDate}
+          initialCategoryIds={newCategoryIds}
           onClose={closeTask}
           onSaved={refresh}
           onSource={setSourcePreviewId}
@@ -1546,6 +1554,7 @@ export default function App() {
         <ViewDialog
           view={viewDialog}
           projects={snapshot.projects}
+          categories={snapshot.categories ?? []}
           people={snapshot.people}
           projectId={selectedProject}
           mine={section === "mine"}

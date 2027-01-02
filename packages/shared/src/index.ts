@@ -14,6 +14,7 @@ export {
 import {
   categoryFilter,
   categoryNameSchema,
+  MAX_FILTER_CATEGORIES,
   MAX_TASK_CATEGORIES,
   type TaskCategory,
 } from "./categories";
@@ -573,7 +574,7 @@ export const viewSchema = z.object({
   periods: uniqueSelections(periodSchema, 4).optional(),
   // Category IDs and NO_CATEGORY; see categoryFilter for what they select.
   // Saving a view without it keeps the saved ones: send [] for all tasks.
-  categoryIds: uniqueSelections(idSchema, 200).optional(),
+  categoryIds: uniqueSelections(idSchema, MAX_FILTER_CATEGORIES).optional(),
 });
 export const SUMMARY_CARD_IDS = [
   "all",

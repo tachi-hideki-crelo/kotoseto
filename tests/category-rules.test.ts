@@ -1,11 +1,15 @@
 import {
   categoriesInProject,
   categoriesOf,
+  categoryChoices,
   categoryFieldsSchema,
   categoryFilter,
+  categoryFilterNames,
   categoryNameKey,
+  chosenCategoryIds,
   DEFAULT_LAYOUT,
   filterTasks,
+  MAX_FILTER_CATEGORIES,
   NO_CATEGORY,
   newCategoryLook,
   PROJECT_COLORS,
@@ -14,6 +18,7 @@ import {
   type TaskCategory,
   taskCategoryIdsSchema,
   taskDraftFields,
+  taskStartFromFilter,
   togglePickedCategory,
   viewSchema,
 } from "@taskroom/shared";
@@ -292,5 +297,103 @@ describe("the look of a new category", () => {
       })),
     );
     expect(look.color).toBe(PROJECT_COLORS[1]);
+  });
+});
+
+describe("choosing categories for a filter", () => {
+  const projects = [{ id: "b" }, { id: "a" }];
+  const offered = (selected: string[], projectIds: string[]) =>
+    categoryChoices(selected, projectIds, projects, categories).map(
+      ({ name, here }) => `${name}${here ? "" : " -"}`,
+    );
+
+  it("offers one of each name, looking like the first project's", () => {
+    expect(offered([], [])).toEqual(["ﾃﾞｻﾞｲﾝ", "連絡", "買い物"]);
+    expect(offered([], ["a"])).toEqual(["ﾃﾞｻﾞｲﾝ", "買い物"]);
+  });
+
+  it("keeps offering a selected one the projects do not have", () => {
+    expect(offered(["b-call"], ["a"])).toEqual(["ﾃﾞｻﾞｲﾝ", "連絡 -", "買い物"]);
+  });
+
+  it("saves every ID of a chosen name, and nothing for no choice", () => {
+    const choices = categoryChoices([], [], projects, categories);
+    expect(chosenCategoryIds(["b-design", NO_CATEGORY], choices)).toEqual([
+      NO_CATEGORY,
+      "b-design",
+      "a-design",
+    ]);
+    expect(chosenCategoryIds([], choices)).toEqual([]);
+  });
+
+  it("drops none of the names when there are too many IDs", () => {
+    const many = Array.from({ length: 30 }, (_, project) => ({
+      id: `p${project}`,
+    }));
+    const list = many.flatMap(({ id }) =>
+      Array.from({ length: 30 }, (_, n) =>
+        category(`${id}-${n}`, id, `い${n}`),
+      ),
+    );
+    const choices = categoryChoices([], [], many, list);
+    const ids = chosenCategoryIds(
+      choices.map(({ value }) => value),
+      choices,
+    );
+    expect(ids).toHaveLength(MAX_FILTER_CATEGORIES);
+    expect(categoryFilterNames(ids, list)).toHaveLength(30);
+    expect(
+      viewSchema.safeParse({ ...DEFAULT_LAYOUT.views[0], categoryIds: ids })
+        .success,
+    ).toBe(true);
+  });
+
+  it("names what it selects by", () => {
+    expect(
+      categoryFilterNames(
+        ["b-design", "a-design", "gone", NO_CATEGORY],
+        categories,
+      ),
+    ).toEqual(["デザイン", "カテゴリなし"]);
+    expect(categoryFilterNames(["gone"], categories)).toEqual([]);
+  });
+});
+
+describe("a task added from a filtered view", () => {
+  const projects = [{ id: "b" }, { id: "a" }];
+  const start = (selected: string[], projectIds: string[] = []) =>
+    taskStartFromFilter(selected, projectIds, projects, categories);
+
+  it("starts with the only category, in a project that has it", () => {
+    expect(start(["a-design", "b-design"])).toEqual({
+      projectId: "b",
+      categoryIds: ["b-design"],
+    });
+    expect(start(["a-shop"])).toEqual({
+      projectId: "a",
+      categoryIds: ["a-shop"],
+    });
+    expect(start(["b-design"], ["a"])).toEqual({
+      projectId: "a",
+      categoryIds: ["a-design"],
+    });
+  });
+
+  it("starts without one when it is not clear, or the project has none", () => {
+    for (const selected of [
+      ["a-design", "a-shop"],
+      ["a-design", NO_CATEGORY],
+      [NO_CATEGORY],
+      ["gone"],
+      [],
+    ])
+      expect(start(selected)).toEqual({
+        projectId: undefined,
+        categoryIds: [],
+      });
+    expect(start(["b-call"], ["a"])).toEqual({
+      projectId: "a",
+      categoryIds: [],
+    });
   });
 });
