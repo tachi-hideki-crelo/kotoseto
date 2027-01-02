@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   COMPLETED_HISTORY_PAGE_SIZE,
+  openTaskLabel,
   retentionLabel,
   retentionNotice,
   type Snapshot,
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { Avatar, Button, openTaskLabel, TaskLabels } from "./common";
+import { Avatar, Button, TaskLabels } from "./common";
 
 type Cursor = { completedAt: string; id: string };
 
@@ -172,7 +173,7 @@ export default function CompletedTaskHistory({
                   className="completed-history-item"
                   key={task.id}
                   onClick={() => onOpen(task)}
-                  aria-label={openTaskLabel(task, snapshot)}
+                  aria-label={openTaskLabel(task, snapshot.categories)}
                 >
                   <CircleCheck size={17} className="completed-history-check" />
                   <span className="completed-history-task">

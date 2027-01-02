@@ -88,6 +88,7 @@ for (const name of [
   "CompletionNotificationSetting",
   "DateField",
   "RecurrenceFields",
+  "TaskCategoryField",
   "TaskDraftList",
   "TimeField",
 ])

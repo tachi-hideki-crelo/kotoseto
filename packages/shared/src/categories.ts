@@ -84,6 +84,32 @@ export function categoriesOf(
   return (categories ?? []).filter((category) => ids.includes(category.id));
 }
 
+/** Names what opens a task, for where the name replaces what is shown there. */
+export function openTaskLabel(
+  task: { title: string; categoryIds?: readonly string[] },
+  categories: readonly TaskCategory[] | undefined,
+): string {
+  const names = categoriesOf(task.categoryIds, categories)
+    .map(({ name }) => name)
+    .join("、");
+  return `${task.title}の詳細を開く${names ? `（カテゴリ：${names}）` : ""}`;
+}
+
+/** The list with a category just saved, until the next snapshot brings it. A change does not move it. */
+export function withCategory(
+  categories: readonly TaskCategory[] | undefined,
+  saved: TaskCategory,
+): TaskCategory[] {
+  const list = categories ?? [];
+  return list.some(({ id }) => id === saved.id)
+    ? list.map((category) =>
+        category.id === saved.id
+          ? { ...saved, position: category.position }
+          : category,
+      )
+    : [...list, saved];
+}
+
 // The category of `own` a pick stands for: itself, or the one of its name.
 function sameCategory(
   picked: TaskCategory,
@@ -134,6 +160,10 @@ export function categoriesInProject(
     over: found.slice(MAX_TASK_CATEGORIES),
   };
 }
+
+/** Equal for the same picks, in whichever order: to tell whether a form changed. */
+export const pickedKey = (picked: readonly string[] = []) =>
+  [...picked].sort().join();
 
 /** The picks after choosing a category of `projectId`, or taking it out again. A fourth is not added. */
 export function togglePickedCategory(

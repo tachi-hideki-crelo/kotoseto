@@ -28,6 +28,7 @@ it("reads the form's values from a task, in Japan time", () => {
     startTime: "",
     dueDate: "2026-12-27",
     dueTime: "09:30",
+    categories: "",
   });
   expect(
     taskEditValues({ ...task, startDate: "2026-12-01" } as Task).startDate,
@@ -47,8 +48,17 @@ it("finds a change in any one field, and none once it is typed back", () => {
     { startTime: "08:00" },
     { dueDate: "" },
     { dueTime: "" },
+    { categories: "design" },
   ])
     expect(taskEditValuesChanged(start, { ...start, ...change })).toBe(true);
+});
+
+it("does not count the order categories were picked in", () => {
+  const values = (categoryIds: string[]) =>
+    taskEditValues({ ...task, categoryIds } as Task);
+  const start = values(["design", "shop"]);
+  expect(taskEditValuesChanged(start, values(["shop", "design"]))).toBe(false);
+  expect(taskEditValuesChanged(start, values(["shop"]))).toBe(true);
 });
 
 it("compares a time still being typed by what it would be saved as", () => {

@@ -1,6 +1,8 @@
 import {
+  categoriesInProject,
   PRIORITY_LABELS,
   type Priority,
+  pickedKey,
   type RecurringTask,
   recurrenceDates,
   recurrenceLabel,
@@ -22,6 +24,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ConfirmActionSheet } from "../components/ConfirmActionSheet";
 import { ModalSheet } from "../components/ModalSheet";
+import { TaskCategoryField } from "../components/TaskCategoryField";
 import { api, errorMessage, isUnauthorized } from "../lib/api";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
@@ -44,6 +47,9 @@ export default function RecurringTasksRoute() {
       </View>
       <ScrollView
         contentContainerStyle={[styles.content, ipadContentWidth(720)]}
+        // The sheet to edit one is inside: with the keyboard up, this would
+        // take the first tap there only to close the keyboard.
+        keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.hint}>
           初回はすぐに作成し、2回目以降は期限の指定日数前に自動追加します。停止しても作成済みのタスクは残ります。再開時は期限が過ぎた回を飛ばします。
@@ -446,9 +452,14 @@ function RecurringEditSheet({
   const [priority, setPriority] = useState<Priority>(task.template.priority);
   const [assigneeId, setAssigneeId] = useState(task.template.assigneeId);
   const [advanceDays, setAdvanceDays] = useState(String(task.rule.advanceDays));
+  const [categoryIds, setCategoryIds] = useState(
+    task.template.categoryIds ?? [],
+  );
+  const [addingCategory, setAddingCategory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<PendingOperation | null>(null);
+  const categories = workspace.data?.categories;
   const people =
     workspace.data?.people.filter(
       (person) => person.projectId === task.projectId,
@@ -463,6 +474,10 @@ function RecurringEditSheet({
       advanceDays: /^\d+$/.test(advanceDays.trim())
         ? Number(advanceDays.trim())
         : Number.NaN,
+      // Without a list of categories (an old cache) the saved ones stay.
+      categoryIds:
+        categories &&
+        categoriesInProject(categoryIds, categories, task.projectId).ids,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -500,6 +515,7 @@ function RecurringEditSheet({
           description !== task.template.description ||
           priority !== task.template.priority ||
           assigneeId !== task.template.assigneeId ||
+          pickedKey(categoryIds) !== pickedKey(task.template.categoryIds) ||
           advanceDays !== String(task.rule.advanceDays);
         if (!changed) onClose();
         else
@@ -541,6 +557,14 @@ function RecurringEditSheet({
           multiline
           textAlignVertical="top"
           editable={!busy}
+        />
+        <TaskCategoryField
+          projectId={task.projectId}
+          picked={categoryIds}
+          onPick={setCategoryIds}
+          disabled={busy || !workspace.editable}
+          adding={addingCategory}
+          onAdding={setAddingCategory}
         />
         <Text style={styles.label}>優先度</Text>
         <View style={styles.projects}>

@@ -255,12 +255,10 @@ test("a task added from a filtered view starts with its category", async ({
 });
 
 test("a day of a filtered calendar lists the same tasks", async ({ page }) => {
+  // The calendar opens with the month of the task.
+  await page.clock.setFixedTime(new Date(`${date}T03:00:00Z`));
   await open(page);
   const calendar = page.getByRole("region", { name: "絞るカレンダー" });
-  while (
-    !(await calendar.locator(`.fc-daygrid-day[data-date="${date}"]`).count())
-  )
-    await calendar.getByRole("button", { name: /前/ }).first().click();
   await calendar
     .getByRole("button", { name: `${date}のタスクを見る`, exact: true })
     .click();

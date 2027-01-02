@@ -12,6 +12,7 @@ import {
   MAX_FILTER_CATEGORIES,
   NO_CATEGORY,
   newCategoryLook,
+  openTaskLabel,
   PROJECT_COLORS,
   STARTER_EMOJIS,
   type Task,
@@ -21,6 +22,7 @@ import {
   taskStartFromFilter,
   togglePickedCategory,
   viewSchema,
+  withCategory,
 } from "@taskroom/shared";
 import { describe, expect, it } from "vitest";
 
@@ -434,5 +436,30 @@ describe("a task added from a filtered view", () => {
       projectId: "a",
       categoryIds: [],
     });
+  });
+});
+
+describe("a category just saved", () => {
+  it("is added last, or replaced where it is, without moving", () => {
+    const made = category("new", "a", "連絡");
+    expect(withCategory(undefined, made)).toEqual([made]);
+    expect(withCategory(categories, made)).toEqual([...categories, made]);
+    const renamed = { ...categories[1], name: "食材", position: 9, version: 2 };
+    expect(withCategory(categories, renamed)).toEqual(
+      categories.map((item) =>
+        item.id === renamed.id ? { ...renamed, position: 0 } : item,
+      ),
+    );
+  });
+});
+
+describe("the name of what opens a task", () => {
+  it("has its categories, as far as they are known", () => {
+    const task = { title: "壁紙", categoryIds: ["a-shop", "a-design", "gone"] };
+    expect(openTaskLabel(task, categories)).toBe(
+      "壁紙の詳細を開く（カテゴリ：デザイン、買い物）",
+    );
+    for (const list of [undefined, []])
+      expect(openTaskLabel(task, list)).toBe("壁紙の詳細を開く");
   });
 });

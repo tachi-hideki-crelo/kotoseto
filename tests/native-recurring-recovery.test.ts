@@ -53,6 +53,9 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => "fake-operation" }));
 vi.mock("../apps/native/src/components/ConfirmActionSheet", () => ({
   ConfirmActionSheet: () => null,
 }));
+vi.mock("../apps/native/src/components/TaskCategoryField", () => ({
+  TaskCategoryField: () => null,
+}));
 vi.mock("../apps/native/src/lib/theme", () => ({
   useThemedStyles: (create: (colors: object) => unknown) => ({
     colors: {},

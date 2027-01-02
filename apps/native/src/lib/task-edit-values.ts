@@ -1,4 +1,4 @@
-import type { Task } from "@taskroom/shared";
+import { pickedKey, type Task } from "@taskroom/shared";
 import { deadlineInput, deadlineTimeInput } from "./deadline-input";
 import { normalizeTimeInput } from "./time-input";
 
@@ -18,6 +18,7 @@ export function taskEditValues(task: Task) {
     startTime: deadlineTimeInput(start),
     dueDate: deadlineInput(task),
     dueTime: deadlineTimeInput(task),
+    categories: pickedKey(task.categoryIds),
   };
 }
 export type TaskEditValues = ReturnType<typeof taskEditValues>;

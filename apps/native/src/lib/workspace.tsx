@@ -1,4 +1,9 @@
-import { idSchema, type Snapshot } from "@taskroom/shared";
+import {
+  idSchema,
+  type Snapshot,
+  type TaskCategory,
+  withCategory,
+} from "@taskroom/shared";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
@@ -62,6 +67,8 @@ interface WorkspaceState {
   authInvalid: boolean;
   error: string | null;
   refresh: (afterWrite?: boolean) => Promise<boolean>;
+  // Shows a saved category at once, before the next refresh brings it.
+  rememberCategory: (saved: TaskCategory) => void;
   logout: () => Promise<void>;
   // While true, nothing may be saved on the device for this user.
   isSigningOut: () => boolean;
@@ -585,6 +592,16 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
         "ログインは確認できましたが、タスクを読み込めませんでした。もう一度確認してください。",
       );
   }, [session.refetch, refresh, userId]);
+  const rememberCategory = useCallback(
+    (saved: TaskCategory) =>
+      setData((current) =>
+        // Another person may have signed in while it was being saved.
+        current && current.user.id === userId
+          ? { ...current, categories: withCategory(current.categories, saved) }
+          : current,
+      ),
+    [userId],
+  );
   const visibleData = data?.user.id === userId ? data : null;
 
   return (
@@ -599,6 +616,7 @@ export function WorkspaceProvider({ children }: PropsWithChildren) {
         authInvalid,
         error,
         refresh,
+        rememberCategory,
         logout,
         isSigningOut: signOutGate.isClosed,
         forgetAccount,

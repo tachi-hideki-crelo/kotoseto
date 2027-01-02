@@ -1,4 +1,9 @@
-import { isProjectHost, PROJECT_COLORS, type Project } from "@taskroom/shared";
+import {
+  isProjectHost,
+  PROJECT_COLORS,
+  type Project,
+  type TaskCategory,
+} from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +19,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../components/Avatar";
+import { CategorySettings } from "../../components/CategorySettings";
 import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { EmojiPicker } from "../../components/EmojiPicker";
@@ -65,6 +71,9 @@ function ProjectEditor({ project }: { project?: Project }) {
   const [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]);
   const [emoji, setEmoji] = useState<Project["emoji"]>(project?.emoji ?? null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<
+    TaskCategory | "new" | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -294,6 +303,7 @@ function ProjectEditor({ project }: { project?: Project }) {
       <ScrollView
         ref={form}
         innerViewRef={formContent}
+        keyboardShouldPersistTaps={editingCategory ? "handled" : "never"}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
         <Text style={styles.label}>プロジェクト名</Text>
@@ -369,7 +379,7 @@ function ProjectEditor({ project }: { project?: Project }) {
         )}
         {!canManage && (
           <Text style={styles.hint}>
-            設定の編集・削除・メンバーの追放はホストが行えます。参加メンバーは下から退出できます。
+            設定の編集・削除・メンバーの追放はホストが行えます。カテゴリは参加者全員で作れます。参加メンバーは下から退出できます。
           </Text>
         )}
         {notice && (
@@ -396,6 +406,15 @@ function ProjectEditor({ project }: { project?: Project }) {
               </Text>
             )}
           </Pressable>
+        )}
+        {project && (
+          <CategorySettings
+            project={project}
+            canDelete={canManage}
+            disabled={disabled}
+            editing={editingCategory}
+            onEditing={setEditingCategory}
+          />
         )}
         {project && <Text style={styles.label}>プロジェクトのメンバー</Text>}
         {workspace.data?.people

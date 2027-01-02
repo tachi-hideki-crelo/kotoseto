@@ -1,8 +1,10 @@
 import {
   type Attachment,
+  categoriesInProject,
   idSchema,
   PRIORITY_LABELS,
   type Priority,
+  pickedKey,
   prioritySchema,
   type RecurrenceRule,
   STATUS_LABELS,
@@ -32,6 +34,7 @@ import { AttachmentField } from "../../components/AttachmentField";
 import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { DateField } from "../../components/DateField";
 import { RecurrenceFields } from "../../components/RecurrenceFields";
+import { TaskCategoryField } from "../../components/TaskCategoryField";
 import { TaskDraftList } from "../../components/TaskDraftList";
 import { TimeField } from "../../components/TimeField";
 import { api, errorMessage } from "../../lib/api";
@@ -383,6 +386,16 @@ function TaskEditor({
         })
       : initialStartTime,
   );
+  const initialCategoryIds = kept?.categoryIds ?? [];
+  // As chosen, also in a project chosen before; see categoriesInProject.
+  const [pickedCategories, setPickedCategories] = useState(
+    task ? (task.categoryIds ?? []) : initialCategoryIds,
+  );
+  const [addingCategory, setAddingCategory] = useState(false);
+  const categoryIdsIn = (target: { id: string }) =>
+    // Without a list of categories (an old cache) the saved ones stay.
+    snapshot?.categories &&
+    categoriesInProject(pickedCategories, snapshot.categories, target.id).ids;
   const [baseVersion, setBaseVersion] = useState(task?.version ?? 0);
   // What editing a task started with; null until the task is loaded.
   const [startedValues, setStartedValues] = useState(
@@ -440,6 +453,7 @@ function TaskEditor({
       assigneeId !== startingAssigneeId ||
       dueDate !== initialDueDate ||
       dueTime !== initialDueTime ||
+      pickedKey(pickedCategories) !== pickedKey(initialCategoryIds) ||
       startDate !== initialStartDate ||
       startTime !== initialStartTime ||
       !sameRecurrence(recurrence, kept?.recurrence ?? null) ||
@@ -464,6 +478,7 @@ function TaskEditor({
         startTime,
         dueDate,
         dueTime,
+        categories: pickedKey(pickedCategories),
       }));
   // Leaving is held while a save runs too, even with nothing unsaved: the
   // save closes this screen when it finishes and must not close another.
@@ -574,6 +589,7 @@ function TaskEditor({
           dueTime: normalizeTimeInput(dueTime),
           recurrence,
           completionNotificationsEnabled: completionNotificationOverride,
+          categoryIds: project && categoryIdsIn(project),
         }),
       };
       const { saved, separate } = await saveDraftKeepingInput({
@@ -675,6 +691,7 @@ function TaskEditor({
     setStartTime(values.startTime);
     setDueDate(values.dueDate);
     setDueTime(values.dueTime);
+    setPickedCategories(shown.categoryIds ?? []);
     setBaseVersion(shown.version);
     setStartedValues(values);
   }, []);
@@ -871,6 +888,7 @@ function TaskEditor({
       completionNotificationsEnabled: editing
         ? undefined
         : completionNotificationOverride,
+      categoryIds: categoryIdsIn(destination ?? project),
     });
     if (!fields.success) {
       setError(fields.error.issues[0]?.message ?? "入力を確認してください");
@@ -1064,6 +1082,7 @@ function TaskEditor({
       <ScrollView
         ref={form}
         innerViewRef={formContent}
+        keyboardShouldPersistTaps={addingCategory ? "handled" : "never"}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
         {editing ? (
@@ -1235,6 +1254,16 @@ function TaskEditor({
           textAlignVertical="top"
           placeholder="補足やメモ"
         />
+        <View style={styles.categories}>
+          <TaskCategoryField
+            projectId={(destination ?? project).id}
+            picked={pickedCategories}
+            onPick={setPickedCategories}
+            disabled={!workspace.editable || busy}
+            adding={addingCategory}
+            onAdding={setAddingCategory}
+          />
+        </View>
         <Text style={styles.label}>ステータス</Text>
         <View style={styles.options}>
           {(["todo", "in_progress", "done"] as const).map((item) => (
@@ -1573,6 +1602,7 @@ const createStyles = (colors: AppColors) =>
       fontSize: 15,
     },
     multiline: { height: 105 },
+    categories: { marginTop: 18 },
     options: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
     option: {
       borderWidth: 1,
