@@ -389,7 +389,11 @@ describe("managing a project's categories", () => {
     press("保存する");
     expect(await settled()).toContain("食材」に変更されています");
     expect(button("保存する")?.disabled).toBe(true);
+    // Nor is it deleted by a name it no longer has.
+    expect(button("カテゴリを削除")?.disabled).toBe(true);
     press("最新の内容を読み込む");
+    press("カテゴリを削除");
+    expect(screen.alert.mock.lastCall?.[1]).toContain("「🛒 食材」を削除");
     expect(button("保存する")?.disabled).toBe(false);
     screen.api.update.mockResolvedValue({ version: 6 });
     press("保存する");

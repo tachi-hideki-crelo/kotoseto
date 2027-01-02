@@ -278,13 +278,14 @@ export function CategorySheet({
               <Text style={styles.saveText}>{submitLabel}</Text>
             )}
           </Pressable>
-          {category && onDeleted && !gone && (
+          {base && onDeleted && !gone && (
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled }}
-              disabled={disabled}
-              onPress={() => confirmDelete(category)}
-              style={[styles.delete, disabled && styles.disabled]}
+              // Not by the name it no longer has.
+              accessibilityState={{ disabled: blocked }}
+              disabled={blocked}
+              onPress={() => confirmDelete(base)}
+              style={[styles.delete, blocked && styles.disabled]}
             >
               <Text style={styles.error}>
                 {busy === "delete" ? "削除中…" : "カテゴリを削除"}
