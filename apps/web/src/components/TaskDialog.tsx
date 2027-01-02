@@ -101,6 +101,7 @@ export default function TaskDialog({
   projectId,
   initialStatus = "todo",
   initialDate,
+  initialCategoryIds,
   onClose,
   onSaved,
   onSource,
@@ -117,6 +118,7 @@ export default function TaskDialog({
   projectId?: string;
   initialStatus?: Status;
   initialDate?: string;
+  initialCategoryIds?: string[];
   onClose: () => void;
   onSaved: (id?: string) => Promise<void>;
   onSource: (id: string) => void;
@@ -181,7 +183,7 @@ export default function TaskDialog({
   // As chosen, also in a project chosen before; categoryIds is what it comes
   // to in the current one.
   const [pickedCategories, setPickedCategories] = useState(
-    task?.categoryIds ?? [],
+    (task ? task.categoryIds : initialCategoryIds) ?? [],
   );
   const categoriesIn = (picked: string[], projectId: string) =>
     categoriesInProject(picked, snapshot.categories ?? [], projectId).ids;

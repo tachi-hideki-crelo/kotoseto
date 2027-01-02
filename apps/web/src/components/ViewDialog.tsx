@@ -1,9 +1,15 @@
 import {
+  categoryChoices,
+  chosenCategoryIds,
+  MAX_FILTER_CATEGORIES,
+  NO_CATEGORY,
+  NO_CATEGORY_LABEL,
   type Person,
   PRIORITY_LABELS,
   type Project,
   planLimitErrorData,
   STATUS_LABELS,
+  type TaskCategory,
   type ViewConfig,
   viewForScope,
   viewSelections,
@@ -18,6 +24,7 @@ import { VIEW_ICONS, VIEW_LABELS } from "./Views";
 export default function ViewDialog({
   view,
   projects,
+  categories,
   people,
   projectId,
   mine,
@@ -28,6 +35,7 @@ export default function ViewDialog({
 }: {
   view: ViewConfig;
   projects: Project[];
+  categories: TaskCategory[];
   people: Person[];
   projectId: string | null;
   mine: boolean;
@@ -54,6 +62,13 @@ export default function ViewDialog({
   const change = <K extends keyof ViewConfig>(key: K, v: ViewConfig[K]) =>
     setValue({ ...value, [key]: v });
   const selected = viewSelections(viewForScope(value, { projectId, mine }));
+  const choices = categoryChoices(
+    // Also the ones it opened with, so that taking one out can be undone.
+    [...viewSelections(view).categoryIds, ...selected.categoryIds],
+    selected.projectIds,
+    projects,
+    categories,
+  );
   const disabled = busy;
   return (
     <Modal title="ビューの設定" onClose={onClose}>
@@ -117,6 +132,46 @@ export default function ViewDialog({
             onChange={(projectIds) =>
               setValue({ ...value, projectId: null, projectIds })
             }
+          />
+          <MultiSelect
+            label="カテゴリ"
+            values={[
+              ...choices
+                .filter(({ ids }) =>
+                  ids.some((id) => selected.categoryIds.includes(id)),
+                )
+                .map((choice) => choice.value),
+              ...(selected.categoryIds.includes(NO_CATEGORY)
+                ? [NO_CATEGORY]
+                : []),
+            ]}
+            options={[
+              ...choices.map(({ value, emoji, name, here }) => ({
+                value,
+                label: `${emoji} ${name}${here ? "" : "（選んだプロジェクトに無し）"}`,
+              })),
+              { value: NO_CATEGORY, label: NO_CATEGORY_LABEL },
+            ]}
+            disabled={disabled}
+            // [] rather than nothing, which would keep the saved ones.
+            onChange={(values) => {
+              // More would be cut when saving; say so and keep the choice.
+              setError(
+                values.length > MAX_FILTER_CATEGORIES
+                  ? `カテゴリは${MAX_FILTER_CATEGORIES}種類まで選べます。ほかのものを選ぶには、どれかを外してください。`
+                  : "",
+              );
+              if (values.length > MAX_FILTER_CATEGORIES) return;
+              change(
+                "categoryIds",
+                chosenCategoryIds(
+                  values,
+                  choices,
+                  selected.categoryIds,
+                  categories,
+                ),
+              );
+            }}
           />
           <MultiSelect
             label="ステータス"

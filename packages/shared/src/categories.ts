@@ -14,6 +14,7 @@ export const MAX_TASK_CATEGORIES = 3;
 export const MAX_PROJECT_CATEGORIES = 30;
 // In a filter's category IDs: tasks without a category.
 export const NO_CATEGORY = "none";
+export const NO_CATEGORY_LABEL = "カテゴリなし";
 
 // What takes no ink: format characters, those a font leaves out, and the blank
 // braille pattern.
@@ -158,4 +159,131 @@ export function togglePickedCategory(
   // IDs that are not in the list give way only as far as needed: they come
   // last in categoriesInProject.
   return [...picked, id];
+}
+
+/** One line to choose in a filter: the categories of one name, in whichever project. */
+export interface CategoryChoice
+  extends Pick<TaskCategory, "name" | "emoji" | "color"> {
+  // The first of `ids`, which stands for the choice.
+  value: string;
+  ids: string[];
+  // Whether the projects looked at have it. Others are offered only while
+  // they are selected, to be taken out.
+  here: boolean;
+}
+export const MAX_FILTER_CATEGORIES = 200;
+
+/** What to choose from in a filter on `projectIds` (none: every project). `projects` gives the order, and the first of a name its look. */
+export function categoryChoices(
+  selected: readonly string[],
+  projectIds: readonly string[],
+  projects: readonly { id: string }[],
+  categories: readonly TaskCategory[],
+): CategoryChoice[] {
+  const choices = new Map<string, CategoryChoice>();
+  for (const project of projects)
+    for (const category of categories) {
+      if (category.projectId !== project.id) continue;
+      const here = !projectIds.length || projectIds.includes(project.id);
+      const key = categoryNameKey(category.name);
+      const choice = choices.get(key);
+      if (choice) {
+        choice.ids.push(category.id);
+        choice.here ||= here;
+      } else
+        choices.set(key, {
+          value: category.id,
+          ids: [category.id],
+          name: category.name,
+          emoji: category.emoji,
+          color: category.color,
+          here,
+        });
+    }
+  return [...choices.values()].filter(
+    ({ ids, here }) => here || ids.some((id) => selected.includes(id)),
+  );
+}
+
+/**
+ * The category IDs to save for the chosen values. All of a name, so that
+ * deleting one of them does not end the filter. Of `saved`, those that are not
+ * in `categories` stay beside a choice: they may be newer than the list. Up to
+ * MAX_FILTER_CATEGORIES values are all kept; further IDs of their names only
+ * as far as there is room.
+ */
+export function chosenCategoryIds(
+  values: readonly string[],
+  choices: readonly CategoryChoice[],
+  saved: readonly string[] = [],
+  categories: readonly TaskCategory[] = [],
+): string[] {
+  if (!values.length) return [];
+  const chosen = choices.filter(({ value }) => values.includes(value));
+  return [
+    ...(values.includes(NO_CATEGORY) ? [NO_CATEGORY] : []),
+    // One of each name first: that is enough to select by it.
+    ...chosen.map(({ value }) => value),
+    ...chosen.flatMap(({ ids }) => ids.slice(1)),
+    ...saved.filter(
+      (id) =>
+        id !== NO_CATEGORY &&
+        !categories.some((category) => category.id === id),
+    ),
+  ].slice(0, MAX_FILTER_CATEGORIES);
+}
+
+/** The names a filter selects by, or none without a filter. */
+export function categoryFilterNames(
+  selected: readonly string[],
+  categories: readonly TaskCategory[],
+): string[] {
+  if (!selected.length) return [];
+  const names = new Map<string, string>();
+  for (const { id, name } of categories) {
+    const key = categoryNameKey(name);
+    if (selected.includes(id) && !names.has(key)) names.set(key, name);
+  }
+  return [
+    ...names.values(),
+    ...(selected.includes(NO_CATEGORY) ? [NO_CATEGORY_LABEL] : []),
+  ];
+}
+
+/**
+ * What a task added from a filtered view starts with. When the filter comes to
+ * a single category in the view's projects, the task has it. Its project is
+ * the view's only one, or else the first of `projects` as in any new task;
+ * only when that one lacks the category, the view's first that has it.
+ */
+export function taskStartFromFilter(
+  selected: readonly string[],
+  projectIds: readonly string[],
+  projects: readonly { id: string }[],
+  categories: readonly TaskCategory[],
+): { projectId?: string; categoryIds: string[] } {
+  const filter = categoryFilter(selected, categories);
+  const found = projects
+    .filter(({ id }) => !projectIds.length || projectIds.includes(id))
+    .flatMap((project) =>
+      categories.filter(
+        ({ id, projectId }) => projectId === project.id && filter?.ids.has(id),
+      ),
+    );
+  const names = new Set(found.map(({ name }) => categoryNameKey(name)));
+  const usual =
+    projectIds.length === 1
+      ? undefined
+      : categories.find(
+          ({ name, projectId }) =>
+            projectId === projects[0]?.id && names.has(categoryNameKey(name)),
+        );
+  const category =
+    names.size === 1 && !filter?.none ? (usual ?? found[0]) : undefined;
+  return {
+    projectId:
+      category?.projectId ??
+      (projectIds.length === 1 ? projectIds[0] : undefined),
+    categoryIds: category ? [category.id] : [],
+  };
 }
