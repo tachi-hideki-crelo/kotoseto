@@ -366,8 +366,6 @@ describe("managing a project's categories", () => {
     screen.api.update.mockResolvedValue({ version: 2 });
     render();
     press("買い物を編集");
-    // Changed elsewhere while the sheet is open.
-    screen.data.categories = [design, { ...shop, name: "食材", version: 5 }];
     screen.type("買いもの");
     render();
     press("保存する");
@@ -375,6 +373,31 @@ describe("managing a project's categories", () => {
     expect(calls(screen.api.update)).toEqual([
       expect.objectContaining({ id: "shop", name: "買いもの", version: 1 }),
     ]);
+  });
+
+  it("shows a change made elsewhere instead of overwriting it", async () => {
+    render();
+    press("買い物を編集");
+    screen.type("買いもの");
+    render();
+    // Refused, which reads the list again.
+    screen.api.update.mockRejectedValueOnce(new Error("競合しました"));
+    screen.refresh.mockImplementation(async () => {
+      screen.data.categories = [design, { ...shop, name: "食材", version: 5 }];
+      return true;
+    });
+    press("保存する");
+    expect(await settled()).toContain("食材」に変更されています");
+    expect(button("保存する")?.disabled).toBe(true);
+    press("最新の内容を読み込む");
+    expect(button("保存する")?.disabled).toBe(false);
+    screen.api.update.mockResolvedValue({ version: 6 });
+    press("保存する");
+    await settled();
+    expect(calls(screen.api.update).at(-1)).toMatchObject({
+      name: "食材",
+      version: 5,
+    });
   });
 
   it("says when the one being changed was deleted elsewhere", () => {
@@ -490,9 +513,13 @@ describe("managing a project's categories", () => {
     const { categories } = screen.data;
     screen.data.categories = [design];
     render();
+    // React would render again by itself after a change made while rendering.
+    render();
     expect(screen.sheets.size).toBe(0);
     screen.data.categories = categories;
     render();
+    expect(screen.sheets.size).toBe(0);
+    press("ほかのプロジェクトからコピー");
     press("仕事からコピー");
     expect(await settled()).toContain(
       "「仕事」から1個のカテゴリをコピーしました",

@@ -34,8 +34,6 @@ export function CategorySheet({
   onClose,
 }: {
   projectId: string;
-  // As it was when the sheet opened: a change made elsewhere since is refused
-  // as a conflict instead of being overwritten.
   category?: TaskCategory;
   // The project's other categories.
   siblings: TaskCategory[];
@@ -48,6 +46,9 @@ export function CategorySheet({
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
+  // What the fields started from: a change made elsewhere since is shown, and
+  // refused as a conflict, instead of being overwritten.
+  const [base, setBase] = useState(category);
   const [look] = useState(() => category ?? newCategoryLook(siblings));
   const [name, setName] = useState(category?.name ?? "");
   const [emoji, setEmoji] = useState(look.emoji);
@@ -58,16 +59,18 @@ export function CategorySheet({
   const lock = useRef(false);
   const pending = useRef<PendingOperation | null>(null);
   const disabled = !workspace.editable || busy !== null;
-  // Deleted elsewhere while this is open. What was typed stays to be read.
+  // Deleted or changed elsewhere while this is open. What was typed stays.
+  const latest = workspace.data?.categories?.find(
+    ({ id }) => id === category?.id,
+  );
   const gone =
-    category &&
-    busy !== "delete" &&
-    workspace.data?.categories?.every(({ id }) => id !== category.id);
+    category && !busy && Boolean(workspace.data?.categories) && !latest;
+  const newer =
+    base && !busy && latest && latest.version > base.version ? latest : null;
+  const blocked = disabled || gone || Boolean(newer);
   const sameEmoji = siblings.find((other) => other.emoji === emoji);
-  const changed = category
-    ? name !== category.name ||
-      emoji !== category.emoji ||
-      color !== category.color
+  const changed = base
+    ? name !== base.name || emoji !== base.emoji || color !== base.color
     : Boolean(name.trim());
 
   function operationId(input: object) {
@@ -99,13 +102,13 @@ export function CategorySheet({
     const fields = parsed.data;
     void run("save", async () => {
       let saved: TaskCategory;
-      if (category) {
-        const input = { ...fields, id: category.id, version: category.version };
+      if (base) {
+        const input = { ...fields, id: base.id, version: base.version };
         const { version } = await api.categories.update({
           ...input,
           operationId: operationId(input),
         });
-        saved = { ...category, ...fields, version };
+        saved = { ...base, ...fields, version };
       } else {
         const input = { ...fields, projectId };
         const { id } = await api.categories.create({
@@ -230,7 +233,29 @@ export function CategorySheet({
               </Pressable>
             ))}
           </View>
-          {error && !gone && (
+          {newer && (
+            <>
+              <Text accessibilityRole="alert" style={styles.error}>
+                このカテゴリは、ほかの端末で「{newer.emoji} {newer.name}
+                」に変更されています。
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={() => {
+                  setBase(newer);
+                  setName(newer.name);
+                  setEmoji(newer.emoji);
+                  setColor(newer.color);
+                  setError(null);
+                }}
+                style={styles.reload}
+              >
+                <Text style={styles.link}>最新の内容を読み込む</Text>
+              </Pressable>
+            </>
+          )}
+          {error && !gone && !newer && (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}
             </Text>
@@ -242,10 +267,10 @@ export function CategorySheet({
           )}
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: disabled || gone }}
-            disabled={disabled || gone}
+            accessibilityState={{ disabled: blocked }}
+            disabled={blocked}
             onPress={save}
-            style={[styles.save, (disabled || gone) && styles.disabled]}
+            style={[styles.save, blocked && styles.disabled]}
           >
             {busy === "save" ? (
               <ActivityIndicator color={colors.primaryForeground} />
@@ -328,6 +353,15 @@ const createStyles = (colors: AppColors) =>
       fontSize: 15,
       fontWeight: "700",
     },
+    reload: {
+      minHeight: 44,
+      borderWidth: 1,
+      borderColor: colors.primary,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    link: { color: colors.primary, fontSize: 15 },
     delete: { minHeight: 44, alignItems: "center", justifyContent: "center" },
     disabled: { opacity: 0.5 },
   });

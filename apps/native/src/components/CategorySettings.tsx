@@ -75,6 +75,8 @@ export function CategorySettings({
     }))
     .filter(({ count }) => count > 0);
   const [copying, setCopying] = useState(false);
+  // Not to open again by itself once there is something to copy.
+  if (copying && !sources.length) setCopying(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -216,7 +218,7 @@ export function CategorySettings({
           })}
         </View>
       ))}
-      {error && !(copying && sources.length > 0) && (
+      {error && !copying && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
         </Text>
@@ -288,7 +290,7 @@ export function CategorySettings({
       )}
       <ModalSheet
         title="カテゴリをコピー"
-        visible={copying && sources.length > 0}
+        visible={copying}
         onClose={() => {
           if (!busy) setCopying(false);
         }}
