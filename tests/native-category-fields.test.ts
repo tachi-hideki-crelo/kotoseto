@@ -430,6 +430,30 @@ describe("managing a project's categories", () => {
     ]);
   });
 
+  it("keeps a saved order that could not be read again, until it can be", async () => {
+    screen.data.serverTime = "1";
+    screen.api.reorder.mockResolvedValue({ ok: true });
+    screen.refresh.mockResolvedValue(false);
+    render();
+    press("デザインを下へ移動");
+    await settled();
+    expect(button("買い物を上へ移動")?.disabled).toBe(true);
+    // The next move starts from it.
+    press("デザインを下へ移動");
+    await settled();
+    expect(calls(screen.api.reorder).at(-1)?.ids).toEqual([
+      "shop",
+      "call",
+      "design",
+      "repair",
+    ]);
+    // Read at last: what the project has counts, whatever its order.
+    screen.data.serverTime = "2";
+    render();
+    render();
+    expect(button("デザインを上へ移動")?.disabled).toBe(true);
+  });
+
   it("goes back to the saved order after a refusal", async () => {
     screen.api.reorder.mockRejectedValue(new Error("更新できません"));
     render();

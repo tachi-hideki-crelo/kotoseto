@@ -45,6 +45,16 @@ export function CategorySettings({
   // The new order until the workspace has it.
   const [order, setOrder] = useState<string[] | null>(null);
   const wanted = useRef<{ ids: string[]; done: string } | null>(null);
+  // Saved, but reading the workspace again failed: the order saved stays
+  // until a later read, whose time differs from this one.
+  const [unread, setUnread] = useState<string | null>(null);
+  const readAt = workspace.data?.serverTime ?? null;
+  const latestRead = useRef(readAt);
+  latestRead.current = readAt;
+  if (unread !== null && unread !== readAt) {
+    setUnread(null);
+    setOrder(null);
+  }
   // One added elsewhere meanwhile comes last, as in the project.
   const rank = (id: string) => {
     const index = order?.indexOf(id) ?? -1;
@@ -109,8 +119,10 @@ export function CategorySettings({
     };
     setOrder(ids);
     if (saving) return;
+    setUnread(null);
     let next = wanted.current;
-    await run(async () => {
+    let read = true;
+    const saved = await run(async () => {
       do {
         next = wanted.current ?? next;
         const input = { projectId: project.id, ids: next.ids };
@@ -119,12 +131,13 @@ export function CategorySettings({
           operationId: operationId(input),
         });
         pending.current = null;
-        await workspace.refresh(true);
+        read = await workspace.refresh(true);
       } while (next !== wanted.current);
       return next.done;
     });
     wanted.current = null;
-    setOrder(null);
+    if (saved && !read) setUnread(latestRead.current);
+    else setOrder(null);
   }
   async function copy(from: Project) {
     const done = await run(async () => {
