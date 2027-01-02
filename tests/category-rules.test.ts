@@ -323,7 +323,16 @@ describe("choosing categories for a filter", () => {
       "b-design",
       "a-design",
     ]);
-    expect(chosenCategoryIds([], choices)).toEqual([]);
+    expect(chosenCategoryIds([], choices, ["newer"], categories)).toEqual([]);
+    // One made elsewhere just now is not in the list yet.
+    expect(
+      chosenCategoryIds(
+        ["b-call"],
+        choices,
+        ["a-shop", NO_CATEGORY, "newer"],
+        categories,
+      ),
+    ).toEqual(["b-call", "newer"]);
   });
 
   it("drops none of the names when there are too many IDs", () => {
@@ -374,6 +383,11 @@ describe("a task added from a filtered view", () => {
       categoryIds: ["a-shop"],
     });
     expect(start(["b-design"], ["a"])).toEqual({
+      projectId: "a",
+      categoryIds: ["a-design"],
+    });
+    // The other one is not in the project: the view comes to this one.
+    expect(start(["b-design", "b-call"], ["a"])).toEqual({
       projectId: "a",
       categoryIds: ["a-design"],
     });

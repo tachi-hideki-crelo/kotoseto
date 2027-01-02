@@ -78,6 +78,8 @@ interface Props {
   view: ViewConfig;
   effectiveView?: ViewConfig;
   tasks: Task[];
+  // Whether the page narrows the tasks further, by words or by status.
+  searching: boolean;
   snapshot: Snapshot;
   disabled: boolean;
   onOpen: (task: Task) => void;
@@ -480,11 +482,15 @@ export function ViewPanel(props: Props) {
     width: ViewConfig["width"];
   } | null>(null);
   const Icon = VIEW_ICONS[view.type];
-  const filteredBy = categoryFilterNames(
-    viewSelections(view).categoryIds,
-    snapshot.categories ?? [],
-  );
-  const filterNote = !tasks.length && filteredBy.length > 0 && (
+  // Why the view is empty, unless the page's own search may be the reason.
+  const filteredBy =
+    tasks.length || props.searching
+      ? []
+      : categoryFilterNames(
+          viewSelections(view).categoryIds,
+          snapshot.categories ?? [],
+        );
+  const filterNote = filteredBy.length > 0 && (
     <p className="view-filter-note">
       {filteredBy.map((name) => `「${name}」`).join("")}で絞り込んでいます
     </p>

@@ -61,12 +61,14 @@ const row = (page: Page, title: string) =>
 const openTask = (page: Page, title: string) =>
   row(page, title).locator(".task-open-target").click();
 
-// Every test starts from projects without categories.
-test.beforeEach(async () => {
+// Every test starts from projects without categories, and so do other files.
+async function clearCategories() {
   const { categories = [] } = await client().snapshot({});
   for (const { id } of categories)
     await client().categories.delete({ id, operationId: crypto.randomUUID() });
-});
+}
+test.beforeEach(clearCategories);
+test.afterEach(clearCategories);
 
 test("a category is made while adding a task, and never grows its row", async ({
   page,

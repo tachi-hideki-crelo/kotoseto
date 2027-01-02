@@ -2,6 +2,7 @@ import {
   categoryChoices,
   chosenCategoryIds,
   NO_CATEGORY,
+  NO_CATEGORY_LABEL,
   type Person,
   PRIORITY_LABELS,
   type Project,
@@ -150,12 +151,20 @@ export default function ViewDialog({
                   value,
                   label: `${emoji} ${name}${here ? "" : "（選んだプロジェクトに無し）"}`,
                 })),
-                { value: NO_CATEGORY, label: "カテゴリなし" },
+                { value: NO_CATEGORY, label: NO_CATEGORY_LABEL },
               ]}
               disabled={disabled}
               // [] rather than nothing, which would keep the saved ones.
               onChange={(values) =>
-                change("categoryIds", chosenCategoryIds(values, choices))
+                change(
+                  "categoryIds",
+                  chosenCategoryIds(
+                    values,
+                    choices,
+                    selected.categoryIds,
+                    categories,
+                  ),
+                )
               }
             />
           )}

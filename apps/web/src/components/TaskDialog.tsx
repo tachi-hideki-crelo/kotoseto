@@ -183,7 +183,7 @@ export default function TaskDialog({
   // As chosen, also in a project chosen before; categoryIds is what it comes
   // to in the current one.
   const [pickedCategories, setPickedCategories] = useState(
-    task?.categoryIds ?? initialCategoryIds ?? [],
+    (task ? task.categoryIds : initialCategoryIds) ?? [],
   );
   const categoriesIn = (picked: string[], projectId: string) =>
     categoriesInProject(picked, snapshot.categories ?? [], projectId).ids;

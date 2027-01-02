@@ -1169,6 +1169,7 @@ export default function App() {
                           return;
                         }
                         setSourceDetails(details);
+                        setNewCategoryIds([]);
                         setNewStatus("todo");
                         setNewTask(true);
                         setTaskId(null);
@@ -1388,6 +1389,7 @@ export default function App() {
                         key={view.id}
                         view={view}
                         effectiveView={effective}
+                        searching={Boolean(query) || filter !== "all"}
                         tasks={tasks}
                         snapshot={snapshot}
                         disabled={disabled}

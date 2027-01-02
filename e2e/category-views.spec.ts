@@ -186,6 +186,11 @@ test("a project without the chosen category shows why it is empty", async ({
     list(page).getByText("「買い物」で絞り込んでいます"),
   ).toBeVisible();
   await expect(titles(page)).toHaveCount(0);
+  // A search may be the reason as well, so the filter is not blamed.
+  const search = page.getByRole("textbox", { name: "タスクを検索" });
+  await search.fill("ぞぞぞ");
+  await expect(list(page).getByText(/で絞り込んでいます$/)).toHaveCount(0);
+  await search.fill("");
   let dialog = await openSettings(page);
   const elsewhere = choices(dialog).getByLabel(
     "🛒 買い物（選んだプロジェクトに無し）",
