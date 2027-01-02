@@ -4,6 +4,7 @@ import {
   idSchema,
   PRIORITY_LABELS,
   type Priority,
+  pickedKey,
   prioritySchema,
   type RecurrenceRule,
   STATUS_LABELS,
@@ -59,7 +60,6 @@ import {
   type LoadedDraft,
 } from "../../lib/task-draft-route";
 import {
-  pickedKey,
   taskEditValues,
   taskEditValuesChanged,
 } from "../../lib/task-edit-values";

@@ -57,6 +57,11 @@ export function CategorySheet({
   const lock = useRef(false);
   const pending = useRef<PendingOperation | null>(null);
   const disabled = !workspace.editable || busy !== null;
+  // Deleted elsewhere while this is open. What was typed stays to be read.
+  const gone =
+    category &&
+    busy !== "delete" &&
+    workspace.data?.categories?.every(({ id }) => id !== category.id);
   const sameEmoji = siblings.find((other) => other.emoji === emoji);
   const changed = category
     ? name !== category.name ||
@@ -224,17 +229,22 @@ export function CategorySheet({
               </Pressable>
             ))}
           </View>
-          {error && (
+          {error && !gone && (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}
             </Text>
           )}
+          {gone && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              このカテゴリは、ほかの参加者が削除しました。
+            </Text>
+          )}
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled }}
-            disabled={disabled}
+            accessibilityState={{ disabled: disabled || gone }}
+            disabled={disabled || gone}
             onPress={save}
-            style={[styles.save, disabled && styles.disabled]}
+            style={[styles.save, (disabled || gone) && styles.disabled]}
           >
             {busy === "save" ? (
               <ActivityIndicator color={colors.primaryForeground} />
@@ -242,7 +252,7 @@ export function CategorySheet({
               <Text style={styles.saveText}>{submitLabel}</Text>
             )}
           </Pressable>
-          {category && onDeleted && (
+          {category && onDeleted && !gone && (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ disabled }}

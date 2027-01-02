@@ -2,6 +2,7 @@ import {
   categoriesInProject,
   PRIORITY_LABELS,
   type Priority,
+  pickedKey,
   type RecurringTask,
   recurrenceDates,
   recurrenceLabel,
@@ -27,7 +28,6 @@ import { TaskCategoryField } from "../components/TaskCategoryField";
 import { api, errorMessage, isUnauthorized } from "../lib/api";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
-import { pickedKey } from "../lib/task-edit-values";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 

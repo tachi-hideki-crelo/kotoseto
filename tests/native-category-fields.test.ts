@@ -28,6 +28,7 @@ const screen = vi.hoisted(() => ({
   editable: true,
   refresh: vi.fn(async () => true),
   alert: vi.fn(),
+  dismiss: vi.fn(),
   api: {
     create: vi.fn(),
     update: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock("react-native", () => {
   return {
     ActivityIndicator: () => "処理中",
     Alert: { alert: screen.alert },
+    Keyboard: { dismiss: screen.dismiss },
     Pressable: (props: Props) => {
       const text = renderToStaticMarkup(
         createElement(box, {}, props.children),
@@ -375,6 +377,15 @@ describe("managing a project's categories", () => {
     ]);
   });
 
+  it("says when the one being changed was deleted elsewhere", () => {
+    render();
+    press("買い物を編集");
+    screen.data.categories = [design];
+    expect(render()).toContain("ほかの参加者が削除しました");
+    expect(button("保存する")?.disabled).toBe(true);
+    expect(button("カテゴリを削除")).toBeUndefined();
+  });
+
   it("lets only the host delete, and asks first", async () => {
     props.canDelete = false;
     render();
@@ -391,6 +402,7 @@ describe("managing a project's categories", () => {
     expect(screen.api.delete).not.toHaveBeenCalled();
     screen.api.delete.mockResolvedValue({ ok: true });
     answer("削除する");
+    expect(render()).not.toContain("ほかの参加者が");
     expect(await settled()).toContain("「買い物」を削除しました");
     expect(calls(screen.api.delete)).toEqual([
       { id: "shop", operationId: expect.any(String) },
@@ -430,6 +442,14 @@ describe("managing a project's categories", () => {
     screen.api.copy.mockResolvedValue({ copied: 1 });
     render();
     press("ほかのプロジェクトからコピー");
+    expect(screen.dismiss).toHaveBeenCalled();
+    // Nothing left to copy for a moment: no empty sheet.
+    const { categories } = screen.data;
+    screen.data.categories = [design];
+    render();
+    expect(screen.sheets.size).toBe(0);
+    screen.data.categories = categories;
+    render();
     press("仕事からコピー");
     expect(await settled()).toContain(
       "「仕事」から1個のカテゴリをコピーしました",

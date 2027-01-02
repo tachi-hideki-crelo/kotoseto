@@ -161,6 +161,10 @@ export function categoriesInProject(
   };
 }
 
+/** Equal for the same picks, in whichever order: to tell whether a form changed. */
+export const pickedKey = (picked: readonly string[] = []) =>
+  [...picked].sort().join();
+
 /** The picks after choosing a category of `projectId`, or taking it out again. A fourth is not added. */
 export function togglePickedCategory(
   picked: readonly string[],

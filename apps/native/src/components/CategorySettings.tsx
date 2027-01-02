@@ -5,7 +5,14 @@ import {
 } from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { api, errorMessage } from "../lib/api";
 import { operationFor, type PendingOperation } from "../lib/operation";
 import { type AppColors, useThemedStyles } from "../lib/theme";
@@ -192,7 +199,7 @@ export function CategorySettings({
           })}
         </View>
       ))}
-      {error && !copying && (
+      {error && !(copying && sources.length > 0) && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
         </Text>
@@ -227,6 +234,8 @@ export function CategorySettings({
               disabled={disabled || busy}
               onPress={() => {
                 begin();
+                // Else the first tap in the sheet would only close it.
+                Keyboard.dismiss();
                 setCopying(true);
               }}
               style={[styles.button, (disabled || busy) && styles.disabled]}
@@ -261,7 +270,7 @@ export function CategorySettings({
       )}
       <ModalSheet
         title="カテゴリをコピー"
-        visible={copying}
+        visible={copying && sources.length > 0}
         onClose={() => {
           if (!busy) setCopying(false);
         }}

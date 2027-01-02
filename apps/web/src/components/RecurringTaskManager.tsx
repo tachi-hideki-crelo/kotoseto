@@ -3,6 +3,7 @@ import {
   categoriesInProject,
   PRIORITY_LABELS,
   type Priority,
+  pickedKey,
   type RecurringTask,
   recurrenceDates,
   recurrenceLabel,
@@ -344,8 +345,7 @@ function RecurringTaskEditor({
     assigneeId !== (task.template.assigneeId ?? "") ||
     advanceDays !== String(task.rule.advanceDays) ||
     categoryForm !== "empty" ||
-    [...categoryIds].sort().join() !==
-      [...(task.template.categoryIds ?? [])].sort().join();
+    pickedKey(categoryIds) !== pickedKey(task.template.categoryIds);
   // Like the memo and new-task forms, closing with changes asks first.
   function close() {
     if (busy) return;

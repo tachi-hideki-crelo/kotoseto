@@ -1,10 +1,6 @@
-import type { Task } from "@taskroom/shared";
+import { pickedKey, type Task } from "@taskroom/shared";
 import { deadlineInput, deadlineTimeInput } from "./deadline-input";
 import { normalizeTimeInput } from "./time-input";
-
-/** Equal for the same categories, in whichever order they were picked. */
-export const pickedKey = (categoryIds: readonly string[] = []) =>
-  [...categoryIds].sort().join();
 
 // What the edit form shows for a task, field by field.
 export function taskEditValues(task: Task) {

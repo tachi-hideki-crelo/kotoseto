@@ -23,6 +23,8 @@ function client(): AppRouterClient {
 const operationId = () => crypto.randomUUID();
 // In the month a calendar opens with.
 const date = tokyoDate();
+// The browser's month too, wherever this runs.
+test.use({ timezoneId: "Asia/Tokyo" });
 let original: Layout;
 let created: string[];
 let ids: Record<"webDesign" | "webShop" | "brandDesign", string>;
