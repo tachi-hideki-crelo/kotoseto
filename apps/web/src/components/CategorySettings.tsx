@@ -57,8 +57,15 @@ export default function CategorySettings({
   // The new order until the snapshot has it.
   const [order, setOrder] = useState<string[] | null>(null);
   const wanted = useRef<{ ids: string[]; done: string } | null>(null);
+  // One added elsewhere meanwhile comes last, as in the project.
+  const rank = (id: string) => {
+    const index = order?.indexOf(id) ?? -1;
+    return index < 0 ? Number.POSITIVE_INFINITY : index;
+  };
   const shown = order
-    ? [...categories].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+    ? [...categories].sort((a, b) =>
+        rank(a.id) === rank(b.id) ? 0 : rank(a.id) - rank(b.id),
+      )
     : categories;
   const sources = snapshot.projects.filter(
     (other) =>
@@ -68,6 +75,7 @@ export default function CategorySettings({
   // "new", or the ID of the category being edited.
   const [editing, setEditing] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
+  const showCopy = copying && sources.length > 0;
   const [source, setSource] = useState("");
   const [deleting, setDeleting] = useState<TaskCategory | null>(null);
   const [busy, setBusy] = useState(false);
@@ -283,7 +291,7 @@ export default function CategorySettings({
           onCancel={() => closeForm()}
         />
       )}
-      {copying && sources.length > 0 && (
+      {showCopy && (
         <div className="category-copy">
           <Field label="コピー元のプロジェクト">
             <select
@@ -325,7 +333,7 @@ export default function CategorySettings({
           {notice}
         </p>
       )}
-      {editing !== "new" && !copying && (
+      {editing !== "new" && !showCopy && (
         <div className="category-actions">
           <Button
             variant="outline"

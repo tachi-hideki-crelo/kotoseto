@@ -43,6 +43,9 @@ export default function CategoryForm({
   // Whether there is a typed name to lose, or a request under way.
   onState?: (state: CategoryFormState) => void;
 }) {
+  // The one the fields started from: a change made elsewhere since is refused
+  // as a conflict instead of being overwritten.
+  const [version] = useState(category?.version);
   const [look] = useState(() => category ?? newCategoryLook(siblings));
   const [name, setName] = useState(category?.name ?? "");
   const [emoji, setEmoji] = useState(look.emoji);
@@ -82,13 +85,13 @@ export default function CategoryForm({
     onState?.("saving");
     try {
       const fields = parsed.data;
-      if (category) {
-        const input = { ...fields, id: category.id, version: category.version };
-        const { version } = await api.categories.update({
+      if (category && version) {
+        const input = { ...fields, id: category.id, version };
+        const saved = await api.categories.update({
           ...input,
           operationId: operation(input),
         });
-        finish({ ...category, ...fields, version });
+        finish({ ...category, ...fields, version: saved.version });
       } else {
         const input = { ...fields, projectId };
         const { id } = await api.categories.create({

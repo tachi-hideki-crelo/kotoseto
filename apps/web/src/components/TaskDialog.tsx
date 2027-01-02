@@ -307,6 +307,10 @@ export default function TaskDialog({
   async function saveAsDraft(then: "close" | "stay" = "close") {
     // The same as where it is offered: a file still uploading cannot go in.
     if (disabled || busy || uploading || !draftable) return false;
+    if (categoryForm === "typed") {
+      setError(UNFINISHED_CATEGORY_MESSAGE);
+      return false;
+    }
     setBusy(true);
     setError("");
     try {

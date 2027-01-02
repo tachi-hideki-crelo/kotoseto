@@ -108,15 +108,11 @@ export default function TaskCategoryField({
           disabled={disabled}
           onState={onFormState}
           onSaved={(category) => {
-            if (!full)
-              onPick(
-                togglePickedCategory(
-                  picked,
-                  category.id,
-                  [...categories, category],
-                  projectId,
-                ),
-              );
+            const all = [...categories, category];
+            // A pick of another project may already stand for it by name.
+            const { ids } = categoriesInProject(picked, all, projectId);
+            if (!full && !ids.includes(category.id))
+              onPick(togglePickedCategory(picked, category.id, all, projectId));
             close();
             refresh();
           }}

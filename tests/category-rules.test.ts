@@ -205,14 +205,18 @@ describe("the categories picked for a task", () => {
       "a-design",
       "a-shop",
     ]);
-    expect(
-      togglePickedCategory(
-        ["new", "other", "a-design"],
-        "a-shop",
-        categories,
-        "a",
-      ),
-    ).toEqual(["a-design", "a-shop"]);
+    // Only as many as needed give way.
+    const more = togglePickedCategory(
+      ["new", "other", "a-design"],
+      "a-shop",
+      categories,
+      "a",
+    );
+    expect(categoriesInProject(more, categories, "a").ids).toEqual([
+      "a-design",
+      "a-shop",
+      "new",
+    ]);
   });
 
   it("are chosen and taken out again, also those of the other project's name", () => {

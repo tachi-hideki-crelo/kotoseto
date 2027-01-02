@@ -142,10 +142,7 @@ export function togglePickedCategory(
   if (ids.includes(id)) return picked.filter((pick) => standsFor(pick) !== id);
   const known = ids.filter((item) => own.some(({ id }) => id === item));
   if (known.length >= MAX_TASK_CATEGORIES) return [...picked];
-  // IDs that are not in the list give way to what can be seen.
-  const kept =
-    ids.length < MAX_TASK_CATEGORIES
-      ? picked
-      : picked.filter((pick) => categories.some((item) => item.id === pick));
-  return [...kept, id];
+  // IDs that are not in the list give way only as far as needed: they come
+  // last in categoriesInProject.
+  return [...picked, id];
 }

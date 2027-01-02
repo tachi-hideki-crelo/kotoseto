@@ -87,7 +87,13 @@ test("a category is made while adding a task, and never grows its row", async ({
   await name.fill("デザイン");
   // A category still being made is not lost without a word.
   await dialog.getByRole("button", { name: "タスクを作成" }).click();
-  await expect(dialog.getByText(/^作りかけのカテゴリがあります/)).toBeVisible();
+  const unfinished = dialog.getByText(/^作りかけのカテゴリがあります/);
+  await expect(unfinished).toBeVisible();
+  await name.fill("デザイナー");
+  await dialog.getByRole("button", { name: "下書きに保存して閉じる" }).click();
+  await expect(unfinished).toBeVisible();
+  await expect(name).toHaveValue("デザイナー");
+  await name.fill("デザイン");
   await form.getByRole("button", { name: /^カテゴリの絵文字を選択/ }).click();
   await form.getByRole("button", { name: "絵文字 🎨", exact: true }).click();
   await name.press("Enter");
@@ -189,6 +195,12 @@ test("long names stay on one line with every emoji in view", async ({
   const found = (name: string) =>
     page.locator(".summary-detail-task").filter({ hasText: name });
   await expect(found(title).locator(".category-badge")).toBeVisible();
+  await expect(
+    found(title).getByRole("button", {
+      name: `${title}の詳細を開く（カテゴリ：${"あ".repeat(20)}）`,
+      exact: true,
+    }),
+  ).toBeVisible();
   for (const width of [360, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     expect((await found(title).boundingBox())?.height).toBe(
@@ -320,6 +332,69 @@ test("a draft keeps its categories", async ({ page }) => {
   await expect(row(page, title).locator(".category-badge")).toHaveText(
     "🎨デザイン",
   );
+});
+
+test("a category made under the name of a missing one is put on the task", async ({
+  page,
+}) => {
+  const title = `同じ名前の確認 ${tag()}`;
+  const { id } = await createCategory("project-web", "デザイン", "🎨");
+  const task = await createTask(title, [id]);
+  await open(page);
+  await openTask(page, title);
+  const dialog = page.getByRole("dialog", { name: "タスクの詳細" });
+  await dialog
+    .getByLabel("プロジェクト", { exact: true })
+    .selectOption("project-brand");
+  await expect(dialog.locator(".category-missing")).toBeVisible();
+  await dialog.getByRole("button", { name: "新しく作る" }).click();
+  await dialog.getByLabel("カテゴリの名前").fill("デザイン");
+  await dialog.getByRole("button", { name: "作って付ける" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "デザイン", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.locator(".category-missing")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "変更を保存" }).click();
+  await expect(dialog).toHaveCount(0);
+  const { categories = [] } = await client().snapshot({});
+  const there = categories.find(
+    ({ projectId }) => projectId === "project-brand",
+  );
+  const saved = await client().tasks.get({ id: task.id });
+  expect(saved.task.categoryIds).toEqual([there?.id]);
+});
+
+test("a category changed elsewhere while it is edited is not overwritten", async ({
+  page,
+}) => {
+  const { id } = await createCategory("project-web", "デザイン", "🎨");
+  await open(page);
+  const dialog = await openProjectSettings(page);
+  await dialog.getByRole("button", { name: "デザインを編集" }).click();
+  const form = dialog.getByRole("group", { name: "カテゴリを編集" });
+  await form.getByLabel("カテゴリの名前").fill("こちらの変更");
+  await client("demo-member").categories.update({
+    id,
+    version: 1,
+    name: "ほかの人の変更",
+    emoji: "🎨",
+    color: "#6686b0",
+    operationId: crypto.randomUUID(),
+  });
+  // The first refusal reads the list again; the second must still be one.
+  const save = form.getByRole("button", { name: "保存する" });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await Promise.all([
+      page.waitForResponse("**/api/rpc/categories/update"),
+      save.click(),
+    ]);
+    await expect(form.getByRole("alert")).toContainText("別の端末で更新");
+    await expect(save).toBeEnabled();
+  }
+  await form.getByRole("button", { name: "やめる" }).click();
+  await expect(dialog.locator(".category-row .category-name")).toHaveText([
+    "ほかの人の変更",
+  ]);
 });
 
 test("the project's categories are sorted, changed, copied and deleted", async ({

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { Avatar, Button, TaskLabels } from "./common";
+import { Avatar, Button, openTaskLabel, TaskLabels } from "./common";
 
 type Cursor = { completedAt: string; id: string };
 
@@ -172,7 +172,7 @@ export default function CompletedTaskHistory({
                   className="completed-history-item"
                   key={task.id}
                   onClick={() => onOpen(task)}
-                  aria-label={`${task.title}の詳細を開く`}
+                  aria-label={openTaskLabel(task, snapshot)}
                 >
                   <CircleCheck size={17} className="completed-history-check" />
                   <span className="completed-history-task">
