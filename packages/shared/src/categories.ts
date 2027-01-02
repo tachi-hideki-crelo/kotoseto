@@ -252,8 +252,9 @@ export function categoryFilterNames(
 
 /**
  * What a task added from a filtered view starts with. When the filter comes to
- * a single category in the view's projects, the task has it, in the first
- * project that does unless the view is of one project.
+ * a single category in the view's projects, the task has it. Its project is
+ * the view's only one, or else the first of `projects` as in any new task;
+ * only when that one lacks the category, the view's first that has it.
  */
 export function taskStartFromFilter(
   selected: readonly string[],
@@ -270,7 +271,15 @@ export function taskStartFromFilter(
       ),
     );
   const names = new Set(found.map(({ name }) => categoryNameKey(name)));
-  const category = names.size === 1 && !filter?.none ? found[0] : undefined;
+  const usual =
+    projectIds.length === 1
+      ? undefined
+      : categories.find(
+          ({ name, projectId }) =>
+            projectId === projects[0]?.id && names.has(categoryNameKey(name)),
+        );
+  const category =
+    names.size === 1 && !filter?.none ? (usual ?? found[0]) : undefined;
   return {
     projectId:
       category?.projectId ??

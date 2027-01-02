@@ -404,6 +404,20 @@ describe("a task added from a filtered view", () => {
     });
   });
 
+  it("keeps the usual project of a new task when that has the category", () => {
+    const three = [{ id: "c" }, { id: "b" }, { id: "a" }];
+    const from = (list: TaskCategory[]) =>
+      taskStartFromFilter(["a-design"], ["a", "b"], three, list);
+    // The view is of two others, so the usual first project stays.
+    expect(
+      from([...categories, category("c-design", "c", "デザイン")]),
+    ).toEqual({ projectId: "c", categoryIds: ["c-design"] });
+    expect(from([...categories, category("c-call", "c", "連絡")])).toEqual({
+      projectId: "b",
+      categoryIds: ["b-design"],
+    });
+  });
+
   it("starts without one when it is not clear, or the project has none", () => {
     for (const selected of [
       ["a-design", "a-shop"],
