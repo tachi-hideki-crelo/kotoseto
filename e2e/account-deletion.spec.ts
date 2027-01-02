@@ -60,6 +60,22 @@ test("the info page is readable without logging in and links to the deletion scr
   ).toBeVisible();
   await expect(page.getByText("約35日")).toBeVisible();
   await expect(page.getByText("Google カレンダー").first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "プラスを契約している場合", level: 2 }),
+  ).toBeVisible();
+  await expect(page.locator(".info-card")).toContainText(
+    `ウェブ版で購入したプラスは、${accountDeletionBillingNote("web")}`,
+  );
+  // Not until the apps sell Plus.
+  for (const store of ["app_store", "play_store"] as const)
+    await expect(page.locator(".info-card")).not.toContainText(
+      accountDeletionBillingNote(store),
+    );
+  await expect(
+    page.getByText(
+      /RevenueCat に、利用者 ID.*退会から約1日後に、RevenueCat に削除を依頼します。実際に消えるまで、さらに時間がかかることがあります.*メールアドレスを含みます/,
+    ),
+  ).toBeVisible();
   await expect(page.locator(".login-screen")).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "ログインして退会する", exact: true }),
@@ -230,6 +246,7 @@ test("an account is deleted after choosing what happens to each shared project",
   await next.click();
 
   await expect(dialog).toContainText("消えるもの");
+  await expect(dialog).toContainText("購入の状態");
   await expect(dialog).toContainText("残るもの");
   await expect(dialog).toContainText("退会したユーザー");
   await expect(dialog).toContainText("Google カレンダー");

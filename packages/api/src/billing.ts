@@ -54,9 +54,14 @@ const firstToEnd = (subscriptions: RevenueCatSubscription[]) =>
     null,
   );
 
-/** Of the subscriptions giving Plus now, the one that lasts longest. */
-const longestPlus = (subscriptions: RevenueCatSubscription[]) =>
-  lastToEnd(subscriptions.filter((s) => s.givesAccess && s.plus));
+/**
+ * Of the subscriptions giving Plus now, the one that lasts longest. Of two that
+ * end together the one that renews, or the person would read that it all ends.
+ */
+const longestPlus = (subscriptions: RevenueCatSubscription[]) => {
+  const plus = subscriptions.filter((s) => s.givesAccess && s.plus);
+  return lastToEnd([...plus.filter(renews), ...plus.filter((s) => !renews(s))]);
+};
 
 // Saved as "stripe".
 const soldOnWeb = (s: RevenueCatSubscription) => s.store === "rc_billing";
@@ -96,12 +101,12 @@ function noticeOf(
   current: RevenueCatSubscription | null,
 ): PlanNotice | null {
   // RevenueCat refuses the same product twice, but not a month beside a year.
-  // One that goes on beside a longer one that was cancelled is told as well: by
-  // the end of the longer one, everything would look cancelled.
+  // One that goes on beside a cancelled one that lasts at least as long is told
+  // as well: by the end of the longer one, everything would look cancelled.
   const contracts = webContracts(subscriptions);
   const charging = contracts.filter(renews);
   const hidden = contracts.some(
-    (s) => !renews(s) && charging.some((other) => end(other) < end(s)),
+    (s) => !renews(s) && charging.some((other) => end(other) <= end(s)),
   );
   if (charging.length > 1 || hidden) return "contracts";
   // The end is then that of the grace, so it does not show a late payment.

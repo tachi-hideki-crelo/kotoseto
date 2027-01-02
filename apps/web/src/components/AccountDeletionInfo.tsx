@@ -3,25 +3,14 @@ import {
   ACCOUNT_DELETION_ERASED,
   ACCOUNT_DELETION_GOOGLE_NOTE,
   ACCOUNT_DELETION_KEPT,
+  accountDeletionBillingNote,
 } from "@taskroom/shared";
-import { useEffect } from "react";
+import { usePublicPage } from "../lib/public-page";
 import LegalLinks from "./LegalLinks";
 
 // Public page (no login) registered as the data deletion URL for the stores.
 export default function AccountDeletionInfo() {
-  useEffect(() => {
-    const previous = document.title;
-    const canonical = document.querySelector<HTMLLinkElement>(
-      'link[rel="canonical"]',
-    );
-    const previousHref = canonical?.href;
-    document.title = "アカウントの削除（退会） — コトセト";
-    if (canonical) canonical.href = `${location.origin}/account-deletion`;
-    return () => {
-      document.title = previous;
-      if (canonical && previousHref) canonical.href = previousHref;
-    };
-  }, []);
+  usePublicPage("アカウントの削除（退会）");
   return (
     <main className="info-page">
       <article className="info-card">
@@ -53,6 +42,16 @@ export default function AccountDeletionInfo() {
         </ul>
         <h2>残るもの</h2>
         <p>{ACCOUNT_DELETION_KEPT}</p>
+        <p>
+          プラスの購入のページを開いたことがある場合は、購入を管理する外部のサービス
+          RevenueCat に、利用者 ID
+          と、支払いの入力へ進んだ場合のメールアドレス、購入の記録が残ります。退会から約1日後に、RevenueCat
+          に削除を依頼します。実際に消えるまで、さらに時間がかかることがあります。プラスの売上の記録（メールアドレスを含みます）は、法令で保存が必要なため、Stripe
+          に残ります。
+        </p>
+        <h2>プラスを契約している場合</h2>
+        {/* Add the notes of the stores when the apps sell Plus. */}
+        <p>ウェブ版で購入したプラスは、{accountDeletionBillingNote("web")}</p>
         <h2>Google カレンダー</h2>
         <p>{ACCOUNT_DELETION_GOOGLE_NOTE}</p>
         <h2>バックアップ</h2>

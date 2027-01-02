@@ -890,6 +890,46 @@ describe("widget slot limit", () => {
     expect(open.tasks.map((task) => task.id)).toContain("widget-task");
   });
 
+  it("ウィジェットの鍵で読んでも、フリーのスロット 3・4 は中身が空", async () => {
+    await addDatedTask();
+    await setPlus(db, "demo-owner");
+    await configure(3);
+    await configure(4, "calendar");
+    const { key } = await worker.client().widgets.issueKey({
+      installationId: crypto.randomUUID(),
+      platform: "android",
+    });
+    const read = async (path: string) => {
+      const response = await worker.mf.dispatchFetch(
+        `http://localhost/api/native/widget/${path}`,
+        { headers: { Authorization: `Bearer ${key}` } },
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const calendar = "calendar?slot=4&month=2030-10";
+    expect(await read("content?slots=3")).toMatchObject({
+      slots: [
+        {
+          slot: 3,
+          locked: false,
+          tasks: expect.arrayContaining([
+            expect.objectContaining({ id: "widget-task" }),
+          ]),
+        },
+      ],
+    });
+    expect(await read(calendar)).not.toMatchObject({ days: [] });
+    await clearPlus(db, "demo-owner");
+    expect(await read("content?slots=3,4")).toMatchObject({
+      slots: [
+        { slot: 3, locked: true, tasks: [] },
+        { slot: 4, locked: true, days: [], ranges: [] },
+      ],
+    });
+    expect(await read(calendar)).toMatchObject({ days: [], ranges: [] });
+  });
+
   it("フリーのメモの表示枠は、メモも追加ボタンも返さない", async () => {
     await worker
       .client()

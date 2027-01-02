@@ -1,7 +1,14 @@
-import { CONTACT_EMAIL, PLUS_PRICE, TRIAL_DAYS } from "@taskroom/shared";
-import { type ReactNode, useEffect } from "react";
+import {
+  CONTACT_EMAIL,
+  PLAN_LIMITS,
+  PLUS_PRICE,
+  retentionPeriod,
+  TRIAL_DAYS,
+} from "@taskroom/shared";
+import type { ReactNode } from "react";
 import { webContactUrl } from "../lib/contact";
 import { yen } from "../lib/format";
+import { usePublicPage } from "../lib/public-page";
 import LegalLinks from "./LegalLinks";
 import PlanComparison, {
   HOST_PLAN_NOTE,
@@ -26,6 +33,20 @@ const SELLER = {
 // What RevenueCat does, seen in its sandbox.
 const SWITCHING =
   "月払いから年払いへは、すぐに切り替わります。年払いの料金をその時にお支払いいただき、月払いの残りの期間に当たる分を返金します。年払いから月払いへは、今の期間が終わったときに切り替わり、返金はありません。お試しの間に月払いから年払いへ変えたときは、お試しが終わる日に年払いの料金がかかります。";
+const CANCELLED_UNPAID =
+  "更新の支払いができていない間に解約したときは、その時点でプラスが終わり、フリーに戻ります。";
+// The contract is cancelled after the deletion, and again when that failed.
+const CHARGED_AFTER_LEAVING =
+  "退会のあとに料金がかかったときは、その分を返金します。";
+const DEFECT_REFUND = (
+  <>
+    本サービスの不具合で、プラスの機能を使えない状態が続いたときは、
+    <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
+    にご連絡ください。状況を確かめ、使えなかった期間に当たる分を返金します。
+  </>
+);
+const FREE_PERIOD = retentionPeriod(PLAN_LIMITS.free.retentionMonths);
+const PLUS_PERIOD = retentionPeriod(PLAN_LIMITS.plus.retentionMonths);
 
 // Public pages that must open without signing in (store listings and the
 // Google OAuth consent screen link to them).
@@ -36,19 +57,7 @@ function LegalPage({
   title: string;
   children: ReactNode;
 }) {
-  // The page renders after load, so the browser cannot jump to #contact itself.
-  useEffect(() => {
-    if (location.hash)
-      // Not decoded: the ids are ASCII, and a malformed hash would throw.
-      document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  }, []);
-  useEffect(() => {
-    const previous = document.title;
-    document.title = `${title} — コトセト`;
-    return () => {
-      document.title = previous;
-    };
-  }, [title]);
+  usePublicPage(title);
   return (
     <main className="legal-page">
       <article className="legal-document">
@@ -67,15 +76,15 @@ export function PrivacyPolicy() {
   return (
     <LegalPage title="プライバシーポリシー">
       <p>
-        Crelo（以下「運営者」）は、タスク管理サービス「コトセト」（Web
+        {SELLER.name}（以下「運営者」）は、タスク管理サービス「コトセト」（Web
         版とスマートフォンアプリを含みます。以下「本サービス」）での利用者の情報の扱いを、次のとおり定めます。
       </p>
 
       <h2>1. 運営者</h2>
       <p>
-        名称：Crelo
+        名称：{SELLER.name}
         <br />
-        所在地：請求があった場合に、遅滞なく開示します。
+        所在地：{SELLER.address}
         <br />
         連絡先：{CONTACT_EMAIL}
       </p>
@@ -139,6 +148,16 @@ export function PrivacyPolicy() {
           障害の調査のための動作の記録（エラーの種類など。メールアドレスや投稿の内容は記録しません）
         </li>
       </ul>
+      <h3>有料プランの購入の情報</h3>
+      <ul>
+        <li>
+          購入の状態：プラン、期限、無料のお試し中かどうか、自動で更新されるかどうか、購入した場所
+        </li>
+      </ul>
+      <p>
+        カードの番号は受け取りません（「6. 外部のサービスへの委託」の Stripe
+        が、直接受け取ります）。
+      </p>
       <h3>通報とブロック</h3>
       <ul>
         <li>
@@ -173,6 +192,9 @@ export function PrivacyPolicy() {
         <li>
           設定した場合に、期限のあるタスクを Google
           カレンダーの専用カレンダーに反映するため
+        </li>
+        <li>
+          有料プランの購入・更新・解約の状態を確かめ、プランに合わせて機能を提供するため
         </li>
         <li>不正な登録や利用を防ぎ、本サービスの安全を守るため</li>
         <li>
@@ -248,9 +270,24 @@ export function PrivacyPolicy() {
           Expo（650 Industries, Inc.、米国）、Apple Inc.（米国）、Google
           LLC（米国）：スマートフォンへのプッシュ通知の配信
         </li>
+        <li>
+          RevenueCat,
+          Inc.（米国）：有料プランの購入の管理と、契約についてのメール（申し込み、更新、支払いの失敗など）の送信。渡すものは、利用者
+          ID（購入のページを開いたとき、購入の状態を確かめるとき、退会のあとに契約が残っていないかを確かめるとき）、メールアドレス（支払いの入力へ進んだとき）、支払いの入力欄で選んだ国、購入の記録です。
+        </li>
+        <li>
+          Stripe（Stripe Japan,
+          Inc.、日本）：有料プランの支払いの処理。カードの番号などの支払いの情報は、利用者が
+          Stripe の入力欄に入力し、Stripe
+          が直接受け取ります。支払いの記録のために、メールアドレスも渡します。これらの情報は、米国の
+          Stripe, LLC、アイルランドの Stripe Payments Europe, Limited
+          など、Stripe のグループ会社でも扱われます。
+        </li>
       </ul>
       <p>
-        これらの事業者は、いずれも米国にあります。米国には、日本の個人情報保護法に相当する、連邦の包括的な個人情報保護の法律はなく、州ごとの法律や分野ごとの法律があります。米国の制度は、個人情報保護委員会が公表している情報でも確認できます。各事業者は、利用規約やデータ処理の契約などで、個人情報の保護のための措置を定めています。
+        これらの事業者は、Stripe Japan, Inc.
+        を除き、いずれも米国にあります。Stripe
+        のグループ会社があるアイルランドは、個人情報保護委員会が、日本と同等の水準の制度があると認めている国です。米国には、日本の個人情報保護法に相当する、連邦の包括的な個人情報保護の法律はなく、州ごとの法律や分野ごとの法律があります。米国の制度は、個人情報保護委員会が公表している情報でも確認できます。各事業者は、利用規約やデータ処理の契約などで、個人情報の保護のための措置を定めています。
       </p>
 
       <h2>7. 安全のための取り組み</h2>
@@ -271,7 +308,11 @@ export function PrivacyPolicy() {
       <h2 id="retention">8. 保存期間と削除</h2>
       <ul>
         <li>
-          アカウントの情報と入力した情報は、退会するまで保存します。ただし、完了したタスクは、完了から1年で削除します。添付ファイルは、チャットへの投稿から7日、タスクの完了から7日で見られなくなり、その後に削除します。
+          アカウントの情報と入力した情報は、退会するまで保存します。ただし、完了したタスクは、プロジェクトのホストのプランにより、完了から
+          {FREE_PERIOD}または{PLUS_PERIOD}
+          で削除します（プラスが終わったときの猶予は、
+          <a href="/terms#fees">利用規約の第6条</a>
+          に定めます）。添付ファイルは、チャットへの投稿から7日、タスクの完了から7日で見られなくなり、その後に削除します。
         </li>
         <li>
           2026年10月31日以降に登録したアカウントのうち、登録から7日たってもメールの確認を一度も済ませておらず、プロジェクトなどのデータが無く、ログイン中でもないものは、自動で削除します。
@@ -282,7 +323,7 @@ export function PrivacyPolicy() {
           のページで案内しています。
         </li>
         <li>
-          退会すると、名前・メールアドレス・アイコン・プロフィール・個人メモ・表示設定・ウィジェットの設定・通知・ともだちリスト・端末の登録・Google
+          退会すると、名前・メールアドレス・アイコン・プロフィール・個人メモ・表示設定・ウィジェットの設定・通知・ともだちリスト・端末の登録・購入の状態・Google
           カレンダーとの連携の情報を削除します。Google
           から受け取ったトークンは、退会と同時に削除し、そのあとで Google
           に取り消しを依頼します。Apple
@@ -294,6 +335,16 @@ export function PrivacyPolicy() {
         </li>
         <li>
           ほかの人のプロジェクトに投稿した内容・作ったタスク・添付は、そのプロジェクトのメンバーのために残し、投稿した人は「退会したユーザー」と表示します。ほかの利用者が自分のともだちリストに登録したメールアドレスは、その利用者が保存した情報として残ります（退会したアカウントとの結び付きは外します）。ご自身がホストのプロジェクトのうち、ほかのメンバーもいるものは、退会の手続きの中で、ほかのメンバーにホストを譲るか、削除するかを選んでいただきます。ほかのメンバーがいないプロジェクトは削除します。
+        </li>
+        <li>
+          プラスの購入のページを開いたことがある方が退会すると、RevenueCat
+          には、利用者 ID
+          と、支払いの入力へ進んだ場合のメールアドレス、購入の記録が残ります。退会から約1日後に、契約が残っていないことをもう一度確かめてから、RevenueCat
+          に削除を依頼します。実際に消えるまで、さらに時間がかかることがあります。確認が続けて失敗した場合は、確認できるまで、依頼が遅れることがあります。
+        </li>
+        <li>
+          プラスの売上の記録（メールアドレスを含みます）は、法令で保存が必要なため、退会のあとも
+          Stripe に残ります。
         </li>
         <li>
           ログインできないなどの理由でご自身で退会できない場合は、下の
@@ -337,7 +388,7 @@ export function PrivacyPolicy() {
       <p className="legal-date">
         制定日：2026年10月31日
         <br />
-        2027年1月1日改定
+        2027年1月20日改定
       </p>
     </LegalPage>
   );
@@ -448,18 +499,18 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
   ],
   [
     "解約",
-    `Web 版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。次の更新日の${CANCEL_BY}に解約すれば、次の料金はかかりません（お試しの間は、お試しが終わる日の${CANCEL_BY}）。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまで使えます。解約の手数料はかかりません。`,
+    `Web 版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。次の更新日の${CANCEL_BY}に解約すれば、次の料金はかかりません（お試しの間は、お試しが終わる日の${CANCEL_BY}）。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまで使えます。${CANCELLED_UNPAID}解約の手数料はかかりません。`,
   ],
   ["月払いと年払いの切り替え", SWITCHING],
   [
     "返金",
     <>
       途中で解約しても、日割りの返金はありません。退会すると、Web
-      版で購入した契約は同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。
+      版で購入した契約は同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。
+      {CHARGED_AFTER_LEAVING}
+      サービスの提供を運営者が終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。利用規約に違反して利用を停止された場合は、返金はありません。
       <br />
-      本サービスの不具合で、プラスの機能を使えない状態が続いたときは、
-      <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
-      にご連絡ください。状況を確かめ、使えなかった期間に当たる分を返金します。
+      {DEFECT_REFUND}
     </>,
   ],
   [
@@ -471,10 +522,6 @@ const COMMERCE_ROWS: [label: string, content: ReactNode][] = [
 export function CommerceDisclosure() {
   return (
     <LegalPage title="特定商取引法に基づく表記">
-      <p>
-        <strong>コトセト プラスの販売は、まだ始めていません。</strong>
-        今は申し込みができず、料金はかかりません。次の内容は、販売を始めるときのものです。
-      </p>
       <dl className="plus-terms">
         {COMMERCE_ROWS.map(([label, content]) => (
           <div key={label}>
@@ -498,7 +545,8 @@ export function TermsOfUse() {
   return (
     <LegalPage title="利用規約">
       <p>
-        この利用規約（以下「本規約」）は、Crelo（以下「運営者」）が提供するタスク管理サービス「コトセト」（Web
+        この利用規約（以下「本規約」）は、{SELLER.name}
+        （以下「運営者」）が提供するタスク管理サービス「コトセト」（Web
         版とスマートフォンアプリを含みます。以下「本サービス」）の利用の条件を定めるものです。
       </p>
 
@@ -564,10 +612,77 @@ export function TermsOfUse() {
         </li>
       </ol>
 
-      <h2>第6条（料金）</h2>
-      <p>
-        本サービスは、現在は無料で利用できます。将来、有料のプランを設ける場合は、内容と料金をあらかじめお知らせします。有料のプランは、利用者が申し込んだ場合にだけ適用されます。
-      </p>
+      <h2 id="fees">第6条（料金）</h2>
+      <ol>
+        <li>
+          本サービスには、無料の「フリー」と、有料の「プラス」の 2
+          つのプランがあります。プラスでは、作れるプロジェクトの数や添付の容量などの上限が増え、Google
+          カレンダー連携などの機能を使えます。それぞれのプランの上限と機能は、
+          <a href="/legal/commerce#plans">
+            特定商取引法に基づく表記の「プランの比較」
+          </a>
+          に表示します。
+        </li>
+        <li>
+          プラスは、利用者が Web
+          版で申し込んだ場合にだけ適用されます。料金は、月払いが月{" "}
+          {yen(PLUS_PRICE.month)}、年払いが年 {yen(PLUS_PRICE.year)}
+          （どちらも税込）です。
+        </li>
+        <li>
+          未成年の方は、親権者などの法定代理人の同意を得てから、プラスを申し込むものとします。
+        </li>
+        <li>
+          プラスの契約は、解約するまで、月払いは毎月、年払いは毎年、自動で更新されます。料金は、申し込みのとき（無料のお試しがあるときは、お試しが終わる日）と、更新のたびにかかります。
+          {CHARGED_EARLY}
+        </li>
+        <li>
+          はじめてプラスを申し込む方は、{TRIAL_DAYS}{" "}
+          日間無料で試せます。お試しは、1 人 1 回です。お試しが終わる日の
+          {CANCEL_BY}
+          に解約すれば、料金はかかりません。解約しなければ、お試しが終わると、自動で有料の契約になります。
+        </li>
+        <li>
+          プラスは、Web
+          版の「設定」→「プラン」→「お支払いと解約」から、いつでも解約できます。次の更新日の
+          {CANCEL_BY}
+          に解約すれば、次の料金はかかりません。解約の手数料はかかりません。解約しても、支払い済みの期間（お試しの間は、お試し）の終わりまでプラスを使えます。
+        </li>
+        <li>{SWITCHING}</li>
+        <li>
+          途中で解約しても、日割りの返金はありません。退会すると、プラスも同時に解約となり、残りの期間は使えなくなります。この場合も、返金はありません。
+          {CHARGED_AFTER_LEAVING}
+        </li>
+        <li>
+          運営者が本サービスの提供を終了するときは、年払いの料金のうち、残りの月数に当たる分を返金します。第8条によりアカウントの利用を停止し、または削除したときは、返金はありません。
+        </li>
+        <li>{DEFECT_REFUND}</li>
+        <li>
+          更新の支払いができなかったときは、自動で何度か支払いを試します。支払いを確認できない状態が続くと、フリーに戻ります。そのあとに支払いができたときは、プラスに戻ります。
+          {CANCELLED_UNPAID}
+        </li>
+        <li>
+          プラスが終わってフリーに戻っても、今あるプロジェクトやタスクはそのまま使えます。ただし、次のようになります。
+          <ul>
+            <li>
+              フリーの上限に達しているものは、新しく作ることや増やすことができません。
+            </li>
+            <li>
+              Google
+              カレンダー連携など、プラスだけの機能は止まります。連携の設定と、Google
+              カレンダーに登録済みの予定は残ります。
+            </li>
+            <li>
+              自分がホストのプロジェクトでは、30 日の猶予のあと、完了から
+              {FREE_PERIOD}
+              を過ぎたタスクを削除します。猶予の始まりと、削除の前に、本サービスのお知らせで、プロジェクトのメンバーに知らせます。フリーの方にホストを譲ったプロジェクトも、同じ扱いです。
+            </li>
+          </ul>
+        </li>
+        <li>
+          料金を変えるときは、事前に、本サービスの画面などでお知らせします。支払い済みの期間の料金は変わりません。
+        </li>
+      </ol>
 
       <h2>第7条（本サービスの変更・停止）</h2>
       <ol>
@@ -632,7 +747,7 @@ export function TermsOfUse() {
       <p className="legal-date">
         制定日：2026年10月31日
         <br />
-        2026年11月2日改定
+        2027年1月20日改定
       </p>
     </LegalPage>
   );

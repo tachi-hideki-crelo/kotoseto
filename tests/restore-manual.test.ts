@@ -143,7 +143,7 @@ it("アカウントごと無くなった人だけを挙げる", async () => {
   const sql = fill(command("SELECT column1 AS user_id"), [
     null,
     null,
-    "('demo-owner','manual',1,NULL,0,NULL,0,'t'),('gone','revenuecat',1,NULL,0,'stripe',1,'t')",
+    "('demo-owner','manual',1,NULL,0,NULL,0,'t',NULL),('gone','revenuecat',1,NULL,0,'stripe',1,'t',NULL)",
   ]);
   expect(await rows(sql)).toEqual([{ user_id: "gone", source: "revenuecat" }]);
 });

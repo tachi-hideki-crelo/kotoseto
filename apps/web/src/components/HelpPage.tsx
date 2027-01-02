@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
+import { usePublicPage } from "../lib/public-page";
 import LegalLinks from "./LegalLinks";
 
 // The public usage guide (/help). It opens without signing in, from the web
@@ -40,19 +41,7 @@ function Question({
 }
 
 export function HelpPage() {
-  // The page renders after load, so the browser cannot jump to #faq itself.
-  useEffect(() => {
-    if (location.hash)
-      // Not decoded: the ids are ASCII, and a malformed hash would throw.
-      document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  }, []);
-  useEffect(() => {
-    const previous = document.title;
-    document.title = "コトセトの使い方 — コトセト";
-    return () => {
-      document.title = previous;
-    };
-  }, []);
+  usePublicPage("コトセトの使い方");
   return (
     <main className="legal-page">
       <article className="legal-document help-document">
@@ -219,7 +208,7 @@ export function HelpPage() {
           <h3>Googleカレンダー連携</h3>
           <p>
             「設定」の「Googleカレンダー連携」で、期限のあるタスクを Google
-            カレンダーに自動で反映できます。
+            カレンダーに自動で反映できます（プラスのプランの機能です）。
           </p>
         </Section>
 

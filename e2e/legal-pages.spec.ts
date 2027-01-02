@@ -3,6 +3,12 @@ import { ACCOUNT_SUSPENDED_CODE, SUSPENDED_MESSAGE } from "@taskroom/shared";
 
 const SWITCHING =
   "月払いから年払いへは、すぐに切り替わります。年払いの料金をその時にお支払いいただき、月払いの残りの期間に当たる分を返金します。年払いから月払いへは、今の期間が終わったときに切り替わり、返金はありません。お試しの間に月払いから年払いへ変えたときは、お試しが終わる日に年払いの料金がかかります。";
+const CHARGED_AFTER_LEAVING =
+  "この場合も、返金はありません。退会のあとに料金がかかったときは、その分を返金します。";
+const DEFECT_REFUND =
+  "本サービスの不具合で、プラスの機能を使えない状態が続いたときは、info@crelo.dev にご連絡ください。状況を確かめ、使えなかった期間に当たる分を返金します。";
+const CANCELLED_UNPAID =
+  "更新の支払いができていない間に解約したときは、その時点でプラスが終わり、フリーに戻ります。";
 
 test.beforeEach(async ({ page, baseURL }) => {
   // Without the dev cookie the local server signs in as demo-owner.
@@ -109,7 +115,7 @@ test("terms forbid abuse and aim to review reports within a day", async ({
       page.getByRole("listitem").filter({ hasText: abuse }).first(),
     ).toBeVisible();
   }
-  await expect(page.getByText("2026年11月2日改定")).toBeVisible();
+  await expect(page.getByText("2027年1月20日改定")).toBeVisible();
 });
 
 test("the privacy policy covers reports and blocks and their retention", async ({
@@ -145,7 +151,7 @@ test("the privacy policy covers Sign in with Apple and its revision date", async
   await expect(
     page.getByText("ウィジェットを更新するための鍵は、発行から90日で"),
   ).toBeVisible();
-  await expect(page.getByText("2027年1月1日改定")).toBeVisible();
+  await expect(page.getByText("2027年1月20日改定")).toBeVisible();
 });
 
 test("every public page leads to the commerce disclosure", async ({ page }) => {
@@ -155,13 +161,26 @@ test("every public page leads to the commerce disclosure", async ({ page }) => {
     "/support",
     "/help",
     "/account-deletion",
+    "/legal/commerce",
   ]) {
-    await page.goto(path);
+    const canonical = page.locator('link[rel="canonical"]');
+    // As in the sitemap, also when opened with a slash at the end.
+    for (const address of [`${path}/`, path]) {
+      await page.goto(address);
+      await expect(canonical).toHaveAttribute(
+        "href",
+        `https://kotoseto.com${path}`,
+      );
+    }
     await page
       .getByRole("navigation", { name: "規約とポリシー" })
       .getByRole("link", { name: "特定商取引法に基づく表記", exact: true })
       .click();
     await expect(page).toHaveURL(/\/legal\/commerce$/);
+    await expect(canonical).toHaveAttribute(
+      "href",
+      "https://kotoseto.com/legal/commerce",
+    );
   }
   const sitemap = await page.request.get("/sitemap.xml");
   expect(await sitemap.text()).toContain(
@@ -173,9 +192,8 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
   page,
 }) => {
   await page.goto("/legal/commerce");
-  await expect(
-    page.getByText("コトセト プラスの販売は、まだ始めていません。"),
-  ).toBeVisible();
+  // It stood here until the sale began.
+  await expect(page.getByText("販売は、まだ始めていません")).toHaveCount(0);
   const row = (label: string) =>
     page
       .locator(".legal-document dl > div")
@@ -206,11 +224,15 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
     "次の更新日の前日の 22 時（日本時間）まで",
   );
   await expect(row("解約")).toContainText("解約の手数料はかかりません");
+  await expect(row("解約")).toContainText(CANCELLED_UNPAID);
   await expect(row("月払いと年払いの切り替え")).toHaveText(SWITCHING);
   await expect(row("返金")).toContainText("日割りの返金はありません");
   await expect(row("返金")).toContainText("残りの月数に当たる分を返金します");
-  await expect(row("返金")).toContainText(
-    "本サービスの不具合で、プラスの機能を使えない状態が続いたときは、info@crelo.dev にご連絡ください。状況を確かめ、使えなかった期間に当たる分を返金します。",
+  await expect(row("返金")).toContainText(DEFECT_REFUND);
+  await expect(row("返金")).toContainText(CHARGED_AFTER_LEAVING);
+  await expect(row("返金").getByRole("link")).toHaveAttribute(
+    "href",
+    "mailto:info@crelo.dev",
   );
   for (const label of [
     "価格のほかにかかるもの",
@@ -225,6 +247,81 @@ test("the commerce disclosure says what the law asks of a renewing contract", as
       .getByRole("row")
       .filter({ hasText: "ホストのプロジェクト" }),
   ).toContainText("3つ無制限");
+});
+
+test("the terms cover the paid plan and what follows it", async ({ page }) => {
+  await page.goto("/terms#fees");
+  await expect(
+    page.getByRole("heading", { name: "第6条（料金）" }),
+  ).toBeInViewport();
+  const article = page.locator("#fees + ol");
+  for (const text of [
+    "月 ¥480",
+    "年 ¥4,800",
+    "未成年の方は、親権者などの法定代理人の同意を得てから、プラスを申し込むものとします。",
+    "解約するまで",
+    "14 日間無料",
+    "お試しが終わる日の前日の 22 時（日本時間）までに",
+    "次の更新日の前日の 22 時（日本時間）までに",
+    "お試しは、1 人 1 回です",
+    SWITCHING,
+    "日割りの返金はありません",
+    CHARGED_AFTER_LEAVING,
+    "残りの月数に当たる分を返金します",
+    DEFECT_REFUND,
+    CANCELLED_UNPAID,
+    "30 日の猶予",
+    "完了から半年",
+    "料金を変えるときは、事前に",
+  ])
+    await expect(article).toContainText(text);
+  await expect(page.getByText("現在は無料で利用できます")).toHaveCount(0);
+  await expect(article).toHaveCSS("list-style-type", "decimal");
+  // What Plus contains can be read without signing in.
+  await article.getByRole("link", { name: /「プランの比較」/ }).click();
+  await expect(page).toHaveURL(/\/legal\/commerce#plans$/);
+  await expect(
+    page.getByRole("heading", { name: "プランの比較" }),
+  ).toBeInViewport();
+  const limits = page.getByRole("table").getByRole("row");
+  await expect(
+    limits.filter({ hasText: "ホストのプロジェクト" }),
+  ).toContainText("3つ無制限");
+  await expect(
+    limits.filter({ hasText: "完了したタスクの保存期間" }),
+  ).toContainText("半年3年");
+  await expect(
+    page.getByText("1つのプロジェクトに作れるのは100件までです"),
+  ).toBeVisible();
+});
+
+test("the privacy policy covers purchases and the retention of each plan", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  const policy = page.locator(".legal-document");
+  await expect(
+    page.getByRole("heading", { name: "有料プランの購入の情報" }),
+  ).toBeVisible();
+  await expect(policy).toContainText("RevenueCat, Inc.（米国）");
+  await expect(policy).toContainText("支払いの入力欄で選んだ国");
+  await expect(policy).toContainText("Stripe（Stripe Japan, Inc.、日本）");
+  await expect(policy).toContainText(
+    "米国の Stripe, LLC、アイルランドの Stripe Payments Europe, Limited など",
+  );
+  await expect(policy).toContainText(
+    "これらの事業者は、Stripe Japan, Inc. を除き、いずれも米国にあります。Stripe のグループ会社があるアイルランドは、個人情報保護委員会が、日本と同等の水準の制度があると認めている国です。",
+  );
+  await expect(policy).toContainText(
+    "退会から約1日後に、契約が残っていないことをもう一度確かめてから、RevenueCat に削除を依頼します。実際に消えるまで、さらに時間がかかることがあります。",
+  );
+  await expect(policy).toContainText("完了から半年または3年で削除します");
+  await expect(policy).not.toContainText("完了から1年で削除");
+  await expect(policy).toContainText(
+    "契約についてのメール（申し込み、更新、支払いの失敗など）",
+  );
+  await expect(policy).toContainText("端末の登録・購入の状態・Google");
+  await expect(policy).toContainText("売上の記録（メールアドレスを含みます）");
 });
 
 test("the login screen states the consent with both links", async ({

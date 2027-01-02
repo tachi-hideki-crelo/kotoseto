@@ -217,6 +217,27 @@ describe("購入の状態の書き込み", () => {
     expect(await row()).toMatchObject({ active: 1, notice });
   });
 
+  it.each([
+    ["先", false],
+    ["あと", true],
+  ])(
+    "終わりが同じ 2 つのうち、%s に返る方を解約しても、更新する方を書いて知らせる",
+    async (_name, last) => {
+      const current_period_ends_at = Date.now() + 20 * DAY;
+      const both = [
+        rcSubscription({ current_period_ends_at, ...cancelled }),
+        rcSubscription({ current_period_ends_at }),
+      ];
+      revenueCat.set(USER, last ? both.reverse() : both);
+      expect(await sync()).toBe(true);
+      expect(await row()).toMatchObject({
+        active: 1,
+        will_renew: 1,
+        notice: "contracts",
+      });
+    },
+  );
+
   it("さらに長い App Store の契約があっても、Web の長い方だけの解約を書く", async () => {
     revenueCat.set(USER, [
       rcSubscription(),
@@ -398,6 +419,23 @@ describe("購入の状態の書き込み", () => {
     revenueCat.set(USER, null);
     expect(await reasonOf(sync())).toBe("unexpected");
     expect(await row()).toEqual(before);
+  });
+
+  it("終わった行だけなら、404 は確かめた時刻だけを変える", async () => {
+    revenueCat.set(USER, [rcSubscription(retry), rcSubscription(retry)]);
+    await sync();
+    const before = await row();
+    expect(before).toMatchObject({ active: 0, notice: "contracts" });
+    revenueCat.set(USER, null);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
+    try {
+      expect(await sync()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    const after = await row();
+    expect(after).toEqual({ ...before, updated_at: after?.updated_at });
+    expect(after?.updated_at).not.toBe(before?.updated_at);
   });
 
   it("expectCustomer を付けると、行が無くても 404 を投げる", async () => {
@@ -1451,8 +1489,18 @@ describe("購入のページの API", () => {
     await remote
       .prepare("DELETE FROM subscriptions WHERE source='manual'")
       .run();
-    await remote.prepare("UPDATE subscriptions SET active=0").run();
+    const endedDaysAgo = (days: number) =>
+      remote
+        .prepare(
+          "UPDATE subscriptions SET active=0,store='stripe',expires_at=? WHERE user_id=?",
+        )
+        .bind(new Date(Date.now() - days * DAY).toISOString(), USER)
+        .run();
+    await endedDaysAgo(59);
     expect(await notice()).toBe("contracts");
+    // Nothing is retried any more, and nothing may have read RevenueCat since.
+    await endedDaysAgo(61);
+    expect(await notice()).toBeNull();
   });
 
   it("status の store と canBuy", async () => {
