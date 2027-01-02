@@ -394,7 +394,7 @@ function NoteEditor({
             const latest = await api.notes.get({ id: base.id });
             setBase(latest);
             await Promise.all([onSaved(), onRefresh()]);
-          }
+          } else await onRefresh();
         }}
       />
     );

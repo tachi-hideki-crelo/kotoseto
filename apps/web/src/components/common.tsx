@@ -1,19 +1,23 @@
 import {
   ALLOWED_MIMES,
   type Attachment,
+  categoriesOf,
   deadline,
   hasDescription,
   MAX_FILE_SIZE,
   mentionSegments,
   type Person,
   PRIORITY_LABELS,
+  PROJECT_COLORS,
   type Priority,
   type Project,
   planLimitErrorData,
+  type Snapshot,
   STATUS_LABELS,
   type Status,
   safeAvatarSource,
   type Task,
+  type TaskCategory,
   tokyoDate,
 } from "@taskroom/shared";
 import { Button } from "@taskroom/ui/components/button";
@@ -135,6 +139,91 @@ export function ProjectBadge({ project }: { project?: Project }) {
       <span>{project.name}</span>
     </span>
   ) : null;
+}
+// One category shows its emoji and name, several only their emojis, so that a
+// row never grows with them. The names stay readable by voice and on hover.
+function CategoryBadges({ categories }: { categories: TaskCategory[] }) {
+  if (!categories.length) return null;
+  const names = categories.map((category) => category.name).join("、");
+  const [only] = categories;
+  return categories.length === 1 ? (
+    <span
+      className="category-badge"
+      style={{ "--category-color": only.color } as CSSProperties}
+      title={names}
+    >
+      <span className="category-emoji" aria-hidden="true">
+        {only.emoji}
+      </span>
+      <span className="category-name">{only.name}</span>
+    </span>
+  ) : (
+    <span className="category-emojis" title={names}>
+      {categories.map((category) => (
+        <span className="category-emoji" aria-hidden="true" key={category.id}>
+          {category.emoji}
+        </span>
+      ))}
+      <span className="sr-only">{names}</span>
+    </span>
+  );
+}
+/** Names a button that opens a task, for where its label replaces what it shows. */
+export function openTaskLabel(
+  task: Pick<Task, "title" | "categoryIds">,
+  snapshot: Pick<Snapshot, "categories">,
+) {
+  const names = categoriesOf(task.categoryIds, snapshot.categories)
+    .map((category) => category.name)
+    .join("、");
+  return `${task.title}の詳細を開く${names ? `（カテゴリ：${names}）` : ""}`;
+}
+/** The project and the categories of a task, on one line. */
+export function TaskLabels({
+  task,
+  snapshot,
+}: {
+  task: Pick<Task, "projectId" | "categoryIds">;
+  snapshot: Pick<Snapshot, "projects" | "categories">;
+}) {
+  return (
+    <span className="task-labels">
+      <ProjectBadge
+        project={snapshot.projects.find((p) => p.id === task.projectId)}
+      />
+      <CategoryBadges
+        categories={categoriesOf(task.categoryIds, snapshot.categories)}
+      />
+    </span>
+  );
+}
+export function ColorOptions({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (color: (typeof PROJECT_COLORS)[number]) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="color-options">
+      {PROJECT_COLORS.map((color) => (
+        <button
+          type="button"
+          key={color}
+          className="color-option"
+          style={{ backgroundColor: color }}
+          aria-label={`カラー ${color}`}
+          aria-pressed={value === color}
+          onClick={() => onChange(color)}
+          disabled={disabled}
+        >
+          {value === color && <Check size={17} />}
+        </button>
+      ))}
+    </div>
+  );
 }
 // 説明が入力されているタスクのタイトル横に付ける目印。
 export function DescriptionMark({ task }: { task: Task }) {

@@ -20,12 +20,16 @@ export const NO_CATEGORY = "none";
 const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 /** Equal for two names that read the same: width, case, runs of spaces and invisible characters do not count. */
 export function categoryNameKey(name: string): string {
-  return name
-    .normalize("NFKC")
-    .replace(UNSEEN, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  return (
+    name
+      .normalize("NFKC")
+      .replace(UNSEEN, "")
+      // Again: an invisible character can keep カ and its ゛ from joining.
+      .normalize("NFKC")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+  );
 }
 export const categoryNameSchema = z
   .string()
@@ -68,4 +72,90 @@ export function categoryFilter(
         .map((category) => category.id),
     ),
   };
+}
+
+/** The categories with these IDs, in the order of `categories` (Snapshot.categories). Deleted ones are left out. */
+export function categoriesOf(
+  ids: readonly string[] | undefined,
+  categories: readonly TaskCategory[] | undefined,
+): TaskCategory[] {
+  if (!ids?.length) return [];
+  return (categories ?? []).filter((category) => ids.includes(category.id));
+}
+
+// The category of `own` a pick stands for: itself, or the one of its name.
+function sameCategory(
+  picked: TaskCategory,
+  own: readonly TaskCategory[],
+): TaskCategory | undefined {
+  return (
+    own.find((category) => category.id === picked.id) ??
+    own.find(
+      (category) =>
+        categoryNameKey(category.name) === categoryNameKey(picked.name),
+    )
+  );
+}
+
+/**
+ * What a task has of the picked categories when it is in `projectId`: `ids` to
+ * save, the picks `missing` there, and the categories there that found no
+ * place (`over`): the ones picked in this project come first, then those of
+ * the same name as a pick made in another. A form keeps the picks, so that
+ * going back to the first project brings them back. IDs not in `categories`
+ * stay: they may be newer than the list, and the server drops those that are
+ * gone.
+ */
+export function categoriesInProject(
+  picked: readonly string[],
+  categories: readonly TaskCategory[],
+  projectId: string,
+): { ids: string[]; missing: TaskCategory[]; over: TaskCategory[] } {
+  const own = categories.filter((category) => category.projectId === projectId);
+  const unknown: string[] = [];
+  const missing: TaskCategory[] = [];
+  const here = new Set<TaskCategory>();
+  const byName = new Set<TaskCategory>();
+  for (const id of picked) {
+    const category = categories.find((item) => item.id === id);
+    const match = category && sameCategory(category, own);
+    if (!category) unknown.push(id);
+    else if (!match) missing.push(category);
+    else (match.id === id ? here : byName).add(match);
+  }
+  const found = [...new Set([...here, ...byName])];
+  return {
+    ids: [
+      ...found.slice(0, MAX_TASK_CATEGORIES).map(({ id }) => id),
+      ...unknown,
+    ].slice(0, MAX_TASK_CATEGORIES),
+    missing,
+    over: found.slice(MAX_TASK_CATEGORIES),
+  };
+}
+
+/** The picks after choosing a category of `projectId`, or taking it out again. A fourth is not added. */
+export function togglePickedCategory(
+  picked: readonly string[],
+  id: string,
+  categories: readonly TaskCategory[],
+  projectId: string,
+): string[] {
+  const own = categories.filter((category) => category.projectId === projectId);
+  const standsFor = (pick: string) => {
+    const category = categories.find((item) => item.id === pick);
+    return category && sameCategory(category, own)?.id;
+  };
+  const { ids, over } = categoriesInProject(picked, categories, projectId);
+  if (ids.includes(id)) {
+    // Nor does one that had no place slip into the one set free. Its pick goes
+    // for good: what was last seen as chosen holds in every project.
+    const out = new Set([id, ...over.map((category) => category.id)]);
+    return picked.filter((pick) => !out.has(standsFor(pick) ?? ""));
+  }
+  const known = ids.filter((item) => own.some(({ id }) => id === item));
+  if (known.length >= MAX_TASK_CATEGORIES) return [...picked];
+  // IDs that are not in the list give way only as far as needed: they come
+  // last in categoriesInProject.
+  return [...picked, id];
 }

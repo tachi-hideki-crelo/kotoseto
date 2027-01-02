@@ -4,9 +4,10 @@ import { type CSSProperties, useState } from "react";
 import {
   Avatar,
   DueBadge,
-  ProjectBadge,
+  openTaskLabel,
   StatusBadge,
   TaskCheck,
+  TaskLabels,
 } from "./common";
 
 export default function TaskDetailRow({
@@ -47,14 +48,14 @@ export default function TaskDetailRow({
         type="button"
         className="summary-detail-open task-open-target"
         onClick={() => onOpen(task)}
-        aria-label={`${task.title}の詳細を開く`}
+        aria-label={openTaskLabel(task, snapshot)}
       >
         <span className="summary-detail-task-content">
           <strong>{task.title}</strong>
           <span>
             <StatusBadge status={task.status} />
             <DueBadge task={task} />
-            <ProjectBadge project={project} />
+            <TaskLabels task={task} snapshot={snapshot} />
           </span>
         </span>
         <Avatar

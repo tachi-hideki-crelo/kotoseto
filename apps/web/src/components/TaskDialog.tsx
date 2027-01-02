@@ -1,5 +1,6 @@
 import {
   type Attachment,
+  categoriesInProject,
   type DraftPendingOperation,
   type Message,
   type Note,
@@ -28,6 +29,10 @@ import { api, errorMessage } from "../lib/api";
 import { useRevealPlanLimit } from "../lib/plan-limit";
 import { useSingleTapSubmit } from "../lib/use-single-tap-submit";
 import { useOperation } from "../lib/workspace";
+import {
+  type CategoryFormState,
+  UNFINISHED_CATEGORY_MESSAGE,
+} from "./CategoryForm";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import {
   AttachmentList,
@@ -39,6 +44,7 @@ import {
 } from "./common";
 import { DateField } from "./DateField";
 import { RecurrenceFields } from "./RecurrenceFields";
+import TaskCategoryField from "./TaskCategoryField";
 import { TaskDraftPanel } from "./TaskDraftPanel";
 
 function dateTimeInput(value: string | null | undefined) {
@@ -63,6 +69,7 @@ type TaskFormValues = {
   startTime: string;
   recurrence: RecurrenceRule | null;
   completionNotificationOverride: boolean | undefined;
+  categories: string[];
   files: string[];
 };
 // Equal for two forms that would save the same task.
@@ -82,6 +89,7 @@ function comparable(values: TaskFormValues) {
           ),
         )
       : null,
+    categories: [...values.categories].sort(),
   });
 }
 export default function TaskDialog({
@@ -170,10 +178,29 @@ export default function TaskDialog({
           (a) => a.targetType === "task" && a.targetId === task?.id,
         ),
   );
-  const [busy, setBusy] = useState(false),
+  // As chosen, also in a project chosen before; categoryIds is what it comes
+  // to in the current one.
+  const [pickedCategories, setPickedCategories] = useState(
+    task?.categoryIds ?? [],
+  );
+  const categoriesIn = (picked: string[], projectId: string) =>
+    categoriesInProject(picked, snapshot.categories ?? [], projectId).ids;
+  const categoryIds = categoriesIn(pickedCategories, project);
+  const [categoryForm, setCategoryForm] = useState<CategoryFormState>("empty");
+  // Counts up when other content replaces the form's: a category being made
+  // belongs to what it replaces.
+  const [contentKey, setContentKey] = useState(0);
+  function dropCategoryForm() {
+    setCategoryForm("empty");
+    setContentKey((key) => key + 1);
+  }
+  const [saving, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [errorRef, reveal] = useRevealPlanLimit<HTMLDivElement>(),
     [error, setError] = useState("");
+  // A category being made belongs to the project chosen now: nothing changes
+  // until it is there.
+  const busy = saving || categoryForm === "saving";
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // The saved draft this new task continues. Notes convert directly instead.
@@ -199,6 +226,7 @@ export default function TaskDialog({
     startTime,
     recurrence,
     completionNotificationOverride,
+    categories: categoryIds,
     files: files.map((file) => file.id),
   };
   // What the form started with; a loaded draft or the reloaded latest
@@ -206,7 +234,9 @@ export default function TaskDialog({
   const [startedValues, setStartedValues] = useState(formValues);
   // A file still uploading counts as input: it is not in `files` until done.
   const unsaved =
-    uploading || comparable(formValues) !== comparable(startedValues);
+    uploading ||
+    categoryForm !== "empty" ||
+    comparable(formValues) !== comparable(startedValues);
   function close() {
     // A running save closes the dialog when it finishes; closing now would
     // let it close another one later. Say why the dialog stays.
@@ -261,6 +291,7 @@ export default function TaskDialog({
       dueTime: due.time,
       recurrence,
       completionNotificationsEnabled: completionNotificationOverride,
+      ...(snapshot.categories ? { categoryIds } : {}),
     });
   }
   function savedMessage(separate: boolean) {
@@ -283,6 +314,10 @@ export default function TaskDialog({
   async function saveAsDraft(then: "close" | "stay" = "close") {
     // The same as where it is offered: a file still uploading cannot go in.
     if (disabled || busy || uploading || !draftable) return false;
+    if (categoryForm === "typed") {
+      setError(UNFINISHED_CATEGORY_MESSAGE);
+      return false;
+    }
     setBusy(true);
     setError("");
     try {
@@ -353,6 +388,7 @@ export default function TaskDialog({
       recurrence: fields.recurrence,
       completionNotificationOverride:
         fields.completionNotificationsEnabled ?? undefined,
+      categories: categoriesIn(fields.categoryIds ?? [], target),
       files: [] as string[],
     };
     setProject(values.project);
@@ -369,6 +405,8 @@ export default function TaskDialog({
     setStartTime(values.startTime);
     setRecurrence(values.recurrence);
     setCompletionNotificationOverride(values.completionNotificationOverride);
+    setPickedCategories(fields.categoryIds ?? []);
+    dropCategoryForm();
     setFiles([]);
     setError("");
     setDraftRecord(next);
@@ -381,6 +419,10 @@ export default function TaskDialog({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (disabled || busy || uploading) return;
+    if (categoryForm === "typed") {
+      setError(UNFINISHED_CATEGORY_MESSAGE);
+      return;
+    }
     if (dueMode === "date" && !validDateOnly(date)) {
       setError("期限の日付を選択してください");
       return;
@@ -424,6 +466,8 @@ export default function TaskDialog({
       completionNotificationsEnabled: task
         ? undefined
         : completionNotificationOverride,
+      // Without a list of categories (an old cache) the saved ones stay.
+      categoryIds: snapshot.categories ? categoryIds : undefined,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -499,6 +543,7 @@ export default function TaskDialog({
       startTime: dateTimeInput(task.startAt),
       recurrence,
       completionNotificationOverride,
+      categories: categoriesIn(task.categoryIds ?? [], task.projectId),
     };
     const latestFiles = snapshot.attachments.filter(
       (a) => a.targetType === "task" && a.targetId === task.id,
@@ -513,6 +558,8 @@ export default function TaskDialog({
     setDate(values.date);
     setTime(values.time);
     setFiles(latestFiles);
+    setPickedCategories(task.categoryIds ?? []);
+    dropCategoryForm();
     setStartMode(values.startMode);
     setStartDate(values.startDate);
     setStartTime(values.startTime);
@@ -716,6 +763,16 @@ export default function TaskDialog({
                 : ""}
             </p>
           )}
+          <TaskCategoryField
+            key={contentKey}
+            snapshot={snapshot}
+            projectId={project}
+            picked={pickedCategories}
+            onPick={setPickedCategories}
+            disabled={disabled || busy || !project}
+            onRefresh={() => onSaved()}
+            onFormState={setCategoryForm}
+          />
           <Field label="ステータス">
             <select
               value={status}

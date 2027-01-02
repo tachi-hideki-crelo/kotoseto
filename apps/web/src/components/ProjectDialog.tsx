@@ -5,16 +5,17 @@ import {
   type Project,
   type Snapshot,
 } from "@taskroom/shared";
-import { Check, LoaderCircle, Smile, Trash2 } from "lucide-react";
+import { LoaderCircle, Smile, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, errorMessage } from "../lib/api";
 import { useRevealPlanLimit } from "../lib/plan-limit";
 import { refreshWorkspaceSnapshot } from "../lib/refresh-workspace";
 import { useOperation } from "../lib/workspace";
+import CategorySettings from "./CategorySettings";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import { ConfirmAction } from "./ConfirmAction";
-import { Avatar, Button, Field, Modal } from "./common";
+import { Avatar, Button, ColorOptions, Field, Modal } from "./common";
 import EmojiPicker from "./EmojiPicker";
 import { ProjectInvitation } from "./ProjectInvitation";
 import { SafetyMenu } from "./SafetyMenu";
@@ -263,22 +264,11 @@ export default function ProjectDialog({
             </Field>
             <div className="field">
               <span>プロジェクトカラー</span>
-              <div className="color-options">
-                {PROJECT_COLORS.map((c) => (
-                  <button
-                    type="button"
-                    key={c}
-                    className="color-option"
-                    style={{ backgroundColor: c }}
-                    aria-label={`カラー ${c}`}
-                    aria-pressed={color === c}
-                    onClick={() => setColor(c)}
-                    disabled={editDisabled}
-                  >
-                    {color === c && <Check size={17} />}
-                  </button>
-                ))}
-              </div>
+              <ColorOptions
+                value={color}
+                onChange={setColor}
+                disabled={editDisabled}
+              />
             </div>
             {canManage && (
               <Button
@@ -297,6 +287,15 @@ export default function ProjectDialog({
               target={{ projectId: project.id }}
               disabled={disabled || busy}
               onSaved={onSaved}
+            />
+          )}
+          {project && (
+            <CategorySettings
+              snapshot={snapshot}
+              project={project}
+              canDelete={canManage}
+              disabled={disabled || busy}
+              onRefresh={() => onSaved()}
             />
           )}
           {project && (
