@@ -5,7 +5,6 @@ import {
   type TaskCategory,
   togglePickedCategory,
 } from "@taskroom/shared";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -17,16 +16,22 @@ export function TaskCategoryField({
   picked,
   onPick,
   disabled,
+  adding,
+  onAdding,
 }: {
   projectId: string;
   // As chosen, also of a project chosen before; see categoriesInProject.
   picked: string[];
   onPick: (picked: string[]) => void;
   disabled: boolean;
+  // Whether the sheet for a new category is open. Meanwhile a ScrollView
+  // around this has to let taps through (keyboardShouldPersistTaps): with the
+  // keyboard up it would take the first one, also inside the sheet.
+  adding: boolean;
+  onAdding: (adding: boolean) => void;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const categories = useWorkspace().data?.categories ?? [];
-  const [adding, setAdding] = useState(false);
   const own = categories.filter((category) => category.projectId === projectId);
   const { ids, missing, over } = categoriesInProject(
     picked,
@@ -83,7 +88,7 @@ export function TaskCategoryField({
             accessibilityLabel="カテゴリを新しく作る"
             accessibilityState={{ disabled }}
             disabled={disabled}
-            onPress={() => setAdding(true)}
+            onPress={() => onAdding(true)}
             style={[styles.option, styles.add]}
           >
             <Text style={styles.addText}>＋ 新しく作る</Text>
@@ -118,9 +123,9 @@ export function TaskCategoryField({
             const { ids } = categoriesInProject(picked, all, projectId);
             if (!full && !ids.includes(category.id))
               onPick(togglePickedCategory(picked, category.id, all, projectId));
-            setAdding(false);
+            onAdding(false);
           }}
-          onClose={() => setAdding(false)}
+          onClose={() => onAdding(false)}
         />
       )}
     </View>

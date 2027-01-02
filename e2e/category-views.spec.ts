@@ -2,7 +2,11 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
-import { DEFAULT_LAYOUT, type Layout } from "../packages/shared/src/index";
+import {
+  DEFAULT_LAYOUT,
+  type Layout,
+  tokyoDate,
+} from "../packages/shared/src/index";
 
 function client(): AppRouterClient {
   return createORPCClient(
@@ -17,7 +21,8 @@ function client(): AppRouterClient {
   );
 }
 const operationId = () => crypto.randomUUID();
-const date = "2026-10-20";
+// In the month a calendar opens with.
+const date = tokyoDate();
 let original: Layout;
 let created: string[];
 let ids: Record<"webDesign" | "webShop" | "brandDesign", string>;
@@ -257,10 +262,6 @@ test("a task added from a filtered view starts with its category", async ({
 test("a day of a filtered calendar lists the same tasks", async ({ page }) => {
   await open(page);
   const calendar = page.getByRole("region", { name: "絞るカレンダー" });
-  while (
-    !(await calendar.locator(`.fc-daygrid-day[data-date="${date}"]`).count())
-  )
-    await calendar.getByRole("button", { name: /前/ }).first().click();
   await calendar
     .getByRole("button", { name: `${date}のタスクを見る`, exact: true })
     .click();

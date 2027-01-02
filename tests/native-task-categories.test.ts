@@ -10,6 +10,7 @@ type Field = {
   picked: string[];
   disabled: boolean;
   onPick: (picked: string[]) => void;
+  onAdding: (adding: boolean) => void;
 };
 
 const state = vi.hoisted(() => ({
@@ -17,6 +18,8 @@ const state = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
   holding: false,
   field: null as unknown,
+  // keyboardShouldPersistTaps of each ScrollView, the outermost first.
+  taps: [] as unknown[],
   buttons: new Map<string, { onPress: () => void }>(),
   inputs: new Map<string, (text: string) => void>(),
   create: vi.fn(),
@@ -56,7 +59,10 @@ vi.mock("react-native", () => {
       );
       return createElement("div", {}, props.children);
     },
-    ScrollView: box,
+    ScrollView: (props: Props) => {
+      state.taps.push(props.keyboardShouldPersistTaps);
+      return box(props);
+    },
     StyleSheet: { create: <T>(styles: T) => styles },
     Text: box,
     TextInput: (props: Props) => {
@@ -140,6 +146,7 @@ async function render() {
     hooks.index = 0;
     hooks.dirty = false;
     state.buttons.clear();
+    state.taps.length = 0;
     html = renderToStaticMarkup(createElement(screen));
     runEffects();
     await new Promise((resolve) => setTimeout(resolve));
@@ -297,6 +304,14 @@ describe("a task's categories on the phone", () => {
     });
   });
 
+  it("are made in a sheet whose buttons work while the keyboard is up", async () => {
+    await render();
+    expect(state.taps).toEqual(["never"]);
+    field().onAdding(true);
+    await render();
+    expect(state.taps).toEqual(["handled"]);
+  });
+
   it("are left as saved while the list of them is unknown", async () => {
     state.params = { id: "task-1" };
     delete state.data.categories;
@@ -330,6 +345,8 @@ describe("a task's categories on the phone", () => {
       projectId: "home",
       picked: ["design", "shop"],
     });
+    // Its sheet is inside the list's ScrollView.
+    expect(state.taps).toEqual(["handled", "handled"]);
     await pick(["shop"]);
     await press("保存する");
     expect(sent(state.updateRecurring)).toMatchObject({

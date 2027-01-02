@@ -18,10 +18,16 @@ export function CategorySettings({
   project,
   canDelete,
   disabled,
+  editing,
+  onEditing,
 }: {
   project: Project;
   canDelete: boolean;
   disabled: boolean;
+  // What the sheet is open for. Meanwhile a ScrollView around this has to let
+  // taps through; see TaskCategoryField.
+  editing: TaskCategory | "new" | null;
+  onEditing: (editing: TaskCategory | "new" | null) => void;
 }) {
   const { styles } = useThemedStyles(createStyles);
   const workspace = useWorkspace();
@@ -47,7 +53,6 @@ export function CategorySettings({
       count: all.filter((category) => category.projectId === other.id).length,
     }))
     .filter(({ count }) => count > 0);
-  const [editing, setEditing] = useState<TaskCategory | "new" | null>(null);
   const [copying, setCopying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,7 +135,7 @@ export function CategorySettings({
     if (done) setCopying(false);
   }
   function finish(text: string) {
-    setEditing(null);
+    onEditing(null);
     setNotice(text);
   }
   return (
@@ -152,7 +157,7 @@ export function CategorySettings({
             disabled={disabled || busy}
             onPress={() => {
               begin();
-              setEditing(category);
+              onEditing(category);
             }}
             style={[
               styles.category,
@@ -209,7 +214,7 @@ export function CategorySettings({
             disabled={disabled || busy}
             onPress={() => {
               begin();
-              setEditing("new");
+              onEditing("new");
             }}
             style={[styles.button, (disabled || busy) && styles.disabled]}
           >
@@ -251,7 +256,7 @@ export function CategorySettings({
               ? ({ name }) => finish(`「${name}」を削除しました`)
               : undefined
           }
-          onClose={() => setEditing(null)}
+          onClose={() => onEditing(null)}
         />
       )}
       <ModalSheet

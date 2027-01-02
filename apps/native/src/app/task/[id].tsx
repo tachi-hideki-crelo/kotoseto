@@ -391,6 +391,7 @@ function TaskEditor({
   const [pickedCategories, setPickedCategories] = useState(
     task ? (task.categoryIds ?? []) : initialCategoryIds,
   );
+  const [addingCategory, setAddingCategory] = useState(false);
   const categoryIdsIn = (target: { id: string }) =>
     // Without a list of categories (an old cache) the saved ones stay.
     snapshot?.categories &&
@@ -1081,6 +1082,7 @@ function TaskEditor({
       <ScrollView
         ref={form}
         innerViewRef={formContent}
+        keyboardShouldPersistTaps={addingCategory ? "handled" : "never"}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
         {editing ? (
@@ -1258,6 +1260,8 @@ function TaskEditor({
             picked={pickedCategories}
             onPick={setPickedCategories}
             disabled={!workspace.editable || busy}
+            adding={addingCategory}
+            onAdding={setAddingCategory}
           />
         </View>
         <Text style={styles.label}>ステータス</Text>

@@ -1,5 +1,10 @@
 import type { Snapshot, TaskCategory } from "@taskroom/shared";
-import { type ComponentType, createElement, type ReactNode } from "react";
+import {
+  type ComponentType,
+  createElement,
+  type ReactNode,
+  useState,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hooks } from "./helpers/react-slots";
@@ -107,6 +112,15 @@ const load = (name: string) =>
 const { TaskCategoryField } = await load("TaskCategoryField");
 const { CategorySettings } = await load("CategorySettings");
 const { TaskLabels } = await load("TaskLabels");
+// The screen around one holds what its sheet is open for.
+const FieldOnScreen = (props: Props) => {
+  const [adding, onAdding] = useState(false);
+  return createElement(TaskCategoryField, { ...props, adding, onAdding });
+};
+const SettingsOnScreen = (props: Props) => {
+  const [editing, onEditing] = useState<unknown>(null);
+  return createElement(CategorySettings, { ...props, editing, onEditing });
+};
 
 const category = (
   id: string,
@@ -193,7 +207,7 @@ describe("choosing a task's categories", () => {
   let picked: string[];
   beforeEach(() => {
     picked = [];
-    component = TaskCategoryField;
+    component = FieldOnScreen;
     props = {
       projectId: "home",
       disabled: false,
@@ -340,7 +354,7 @@ describe("choosing a task's categories", () => {
 
 describe("managing a project's categories", () => {
   beforeEach(() => {
-    component = CategorySettings;
+    component = SettingsOnScreen;
     props = { project: home, canDelete: true, disabled: false };
   });
   const calls = (mock: { mock: { calls: unknown[][] } }) =>

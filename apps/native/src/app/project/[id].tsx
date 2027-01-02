@@ -1,4 +1,9 @@
-import { isProjectHost, PROJECT_COLORS, type Project } from "@taskroom/shared";
+import {
+  isProjectHost,
+  PROJECT_COLORS,
+  type Project,
+  type TaskCategory,
+} from "@taskroom/shared";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -66,6 +71,9 @@ function ProjectEditor({ project }: { project?: Project }) {
   const [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]);
   const [emoji, setEmoji] = useState<Project["emoji"]>(project?.emoji ?? null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<
+    TaskCategory | "new" | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -295,6 +303,7 @@ function ProjectEditor({ project }: { project?: Project }) {
       <ScrollView
         ref={form}
         innerViewRef={formContent}
+        keyboardShouldPersistTaps={editingCategory ? "handled" : "never"}
         contentContainerStyle={[styles.form, ipadContentWidth(720)]}
       >
         <Text style={styles.label}>プロジェクト名</Text>
@@ -403,6 +412,8 @@ function ProjectEditor({ project }: { project?: Project }) {
             project={project}
             canDelete={canManage}
             disabled={disabled}
+            editing={editingCategory}
+            onEditing={setEditingCategory}
           />
         )}
         {project && <Text style={styles.label}>プロジェクトのメンバー</Text>}
