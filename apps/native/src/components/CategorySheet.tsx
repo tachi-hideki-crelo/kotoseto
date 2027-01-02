@@ -41,8 +41,9 @@ export function CategorySheet({
   siblings: TaskCategory[];
   submitLabel: string;
   onSaved: (category: TaskCategory) => void;
-  // Offers to delete it. Only for the host.
-  onDeleted?: (category: TaskCategory) => void;
+  // Offers to delete it. Only for the host. `read` is false when it is gone
+  // but the list could not be read again, so that it still shows.
+  onDeleted?: (category: TaskCategory, read: boolean) => void;
   onClose: () => void;
 }) {
   const { colors, styles } = useThemedStyles(createStyles);
@@ -141,8 +142,8 @@ export function CategorySheet({
                 operationId: operationId({ ...input, kind: "delete" }),
               });
               // Until then the list would still offer it.
-              await workspace.refresh(true);
-              onDeleted?.(target);
+              const read = await workspace.refresh(true);
+              onDeleted?.(target, read);
             }),
         },
       ],

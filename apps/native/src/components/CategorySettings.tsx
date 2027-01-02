@@ -20,6 +20,10 @@ import { useWorkspace } from "../lib/workspace";
 import { CategorySheet } from "./CategorySheet";
 import { ModalSheet } from "./ModalSheet";
 
+// After a change that is saved when the list could not be read again.
+const unreadHint = (read: boolean) =>
+  read ? "" : "。一覧には、次に読み込めたときに反映されます";
+
 /** Where a project's members make, change and sort its categories. */
 export function CategorySettings({
   project,
@@ -147,9 +151,9 @@ export function CategorySettings({
         operationId: operationId(input),
       });
       pending.current = null;
-      await workspace.refresh(true);
+      const read = await workspace.refresh(true);
       return copied
-        ? `「${from.name}」から${copied}個のカテゴリをコピーしました`
+        ? `「${from.name}」から${copied}個のカテゴリをコピーしました${unreadHint(read)}`
         : `「${from.name}」のカテゴリは、すべて同じ名前のものがあります`;
     });
     if (done) setCopying(false);
@@ -275,7 +279,8 @@ export function CategorySettings({
           }
           onDeleted={
             canDelete
-              ? ({ name }) => finish(`「${name}」を削除しました`)
+              ? ({ name }, read) =>
+                  finish(`「${name}」を削除しました${unreadHint(read)}`)
               : undefined
           }
           onClose={() => onEditing(null)}

@@ -454,6 +454,25 @@ describe("managing a project's categories", () => {
     expect(button("デザインを上へ移動")?.disabled).toBe(true);
   });
 
+  it("says so when a copy or a deletion cannot be seen in the list yet", async () => {
+    const hint = "次に読み込めたときに反映されます";
+    screen.refresh.mockResolvedValue(false);
+    screen.api.copy.mockResolvedValue({ copied: 1 });
+    render();
+    press("ほかのプロジェクトからコピー");
+    press("仕事からコピー");
+    expect(await settled()).toContain(`コピーしました。一覧には、${hint}`);
+    screen.api.delete.mockResolvedValue({ ok: true });
+    press("買い物を編集");
+    press("カテゴリを削除");
+    answer("削除する");
+    expect(await settled()).toContain(`削除しました。一覧には、${hint}`);
+    screen.refresh.mockResolvedValue(true);
+    press("ほかのプロジェクトからコピー");
+    press("仕事からコピー");
+    expect(await settled()).not.toContain(hint);
+  });
+
   it("goes back to the saved order after a refusal", async () => {
     screen.api.reorder.mockRejectedValue(new Error("更新できません"));
     render();
