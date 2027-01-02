@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { Avatar, Button, ProjectBadge } from "./common";
+import { Avatar, Button, TaskLabels } from "./common";
 
 type Cursor = { completedAt: string; id: string };
 
@@ -178,11 +178,7 @@ export default function CompletedTaskHistory({
                   <span className="completed-history-task">
                     <strong>{task.title}</strong>
                     <span>
-                      <ProjectBadge
-                        project={snapshot.projects.find(
-                          (p) => p.id === task.projectId,
-                        )}
-                      />
+                      <TaskLabels task={task} snapshot={snapshot} />
                       <time dateTime={task.completedAt ?? task.updatedAt}>
                         {new Date(
                           task.completedAt ?? task.updatedAt,

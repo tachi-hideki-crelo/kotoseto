@@ -1,0 +1,431 @@
+import { createORPCClient } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { AppRouterClient } from "../packages/api/src/routers/index";
+
+function client(user = "demo-owner"): AppRouterClient {
+  return createORPCClient(
+    new RPCLink({
+      url: `${test.info().project.use.baseURL}/api/rpc`,
+      fetch: (request, init) => {
+        const input = new Request(request, init);
+        input.headers.set("Cookie", `taskroom_dev=${user}`);
+        return fetch(input);
+      },
+    }),
+  );
+}
+const tag = () => crypto.randomUUID().slice(0, 6);
+const createCategory = (
+  projectId: string,
+  name: string,
+  emoji: string,
+  color: "#62866b" | "#c27b61" | "#6686b0" = "#6686b0",
+) =>
+  client().categories.create({
+    projectId,
+    name,
+    emoji,
+    color,
+    operationId: crypto.randomUUID(),
+  });
+const createTask = (title: string, categoryIds?: string[]) =>
+  client().tasks.create({
+    title,
+    projectId: "project-web",
+    categoryIds,
+    operationId: crypto.randomUUID(),
+  });
+async function open(page: Page, user = "demo-owner") {
+  await page.context().addCookies([
+    {
+      name: "taskroom_dev",
+      value: user,
+      url: test.info().project.use.baseURL ?? "http://127.0.0.1:8788",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.goto("/?project=project-web");
+}
+async function openProjectSettings(page: Page) {
+  await page
+    .getByRole("button", { name: "プロジェクトの設定", exact: true })
+    .first()
+    .click();
+  return page.getByRole("dialog", { name: "プロジェクトの設定", exact: true });
+}
+const row = (page: Page, title: string) =>
+  page.locator(".task-row").filter({ hasText: title });
+const openTask = (page: Page, title: string) =>
+  row(page, title).locator(".task-open-target").click();
+
+// Every test starts from projects without categories.
+test.beforeEach(async () => {
+  const { categories = [] } = await client().snapshot({});
+  for (const { id } of categories)
+    await client().categories.delete({ id, operationId: crypto.randomUUID() });
+});
+
+test("a category is made while adding a task, and never grows its row", async ({
+  page,
+}) => {
+  const title = `札の確認 ${tag()}`;
+  const plain = `札なしの確認 ${tag()}`;
+  await createTask(plain);
+  await open(page);
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "新しいタスク" });
+  await dialog.getByLabel("タスク名").fill(title);
+  await dialog.getByRole("button", { name: "新しく作る" }).click();
+  const form = dialog.getByRole("group", { name: "新しいカテゴリ" });
+  const name = form.getByLabel("カテゴリの名前");
+  await expect(name).toBeFocused();
+  await name.fill("デザイン");
+  // A category still being made is not lost without a word.
+  await dialog.getByRole("button", { name: "タスクを作成" }).click();
+  await expect(dialog.getByText(/^作りかけのカテゴリがあります/)).toBeVisible();
+  await form.getByRole("button", { name: /^カテゴリの絵文字を選択/ }).click();
+  await form.getByRole("button", { name: "絵文字 🎨", exact: true }).click();
+  await name.press("Enter");
+  const chosen = dialog.getByRole("button", { name: "デザイン", exact: true });
+  await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    dialog.getByRole("button", { name: "新しく作る" }),
+  ).toBeFocused();
+  await dialog.getByRole("button", { name: "タスクを作成" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // One category: its emoji and name.
+  const label = row(page, title).locator(".category-badge");
+  await expect(label).toHaveText("🎨デザイン");
+  const height = async (text: string) =>
+    (await row(page, text).first().boundingBox())?.height;
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await height(title), `${width}px`).toBe(await height(plain));
+  }
+
+  // More than one: the emojis only, with their names for a screen reader.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await createCategory("project-web", "買い物", "🛒");
+  await page.reload();
+  await openTask(page, title);
+  const details = page.getByRole("dialog", { name: "タスクの詳細" });
+  await details.getByRole("button", { name: "買い物", exact: true }).click();
+  await details.getByRole("button", { name: "変更を保存" }).click();
+  await expect(details).toHaveCount(0);
+  const emojis = row(page, title).locator(".category-emojis");
+  await expect(emojis).toHaveAttribute("title", "デザイン、買い物");
+  await expect(emojis.locator(".category-emoji")).toHaveText(["🎨", "🛒"]);
+  await expect(
+    row(page, title).getByRole("button", { name: /デザイン、買い物$/ }),
+  ).toBeVisible();
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await height(title), `${width}px`).toBe(await height(plain));
+  }
+});
+
+test("long names stay on one line with every emoji in view", async ({
+  page,
+}) => {
+  const title = `長い名前の確認 ${tag()}`;
+  const plain = `長い名前の比較 ${tag()}`;
+  const project = await client().projects.create({
+    workspaceId: (await client().snapshot({})).workspace?.id ?? "",
+    name: "とても長いプロジェクトの名前".repeat(4),
+    description: "",
+    color: "#62866b",
+    emoji: "📁",
+    operationId: crypto.randomUUID(),
+  });
+  const { id } = await createCategory(project.id, "あ".repeat(20), "🎨");
+  for (const [name, categoryIds] of [
+    [title, [id]],
+    [plain, []],
+  ] as const)
+    await client().tasks.create({
+      title: name,
+      description: "説明の印も並びます",
+      projectId: project.id,
+      categoryIds: [...categoryIds],
+      operationId: crypto.randomUUID(),
+    });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await open(page);
+  await page.goto(`/?project=${project.id}`);
+  const item = row(page, title);
+  const bounds = await item.boundingBox();
+  expect(bounds?.height).toBe((await row(page, plain).boundingBox())?.height);
+  for (const emoji of ["📁", "🎨"]) {
+    const box = await item.getByText(emoji, { exact: true }).boundingBox();
+    expect(box && bounds).toBeTruthy();
+    if (!box || !bounds) return;
+    expect(box.width).toBeGreaterThan(10);
+    expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+  }
+  // Nor does a long name widen a dialog.
+  const fits = (dialog: Locator) =>
+    dialog.evaluate((element) => element.scrollWidth <= element.clientWidth);
+  const settings = await openProjectSettings(page);
+  await expect(settings.locator(".category-row")).toHaveCount(1);
+  expect(await fits(settings)).toBe(true);
+  await settings.getByRole("button", { name: /を編集$/ }).click();
+  expect(await fits(settings)).toBe(true);
+  await settings.getByRole("button", { name: "閉じる", exact: true }).click();
+  await openTask(page, title);
+  const details = page.getByRole("dialog", { name: "タスクの詳細" });
+  await expect(details.locator(".category-options > button")).toHaveCount(2);
+  expect(await fits(details)).toBe(true);
+  await details.getByRole("button", { name: "閉じる", exact: true }).click();
+  // The list behind a card of the overview.
+  await page
+    .getByRole("button", { name: "すべてのタスクの詳細を見る", exact: true })
+    .click();
+  const found = (name: string) =>
+    page.locator(".summary-detail-task").filter({ hasText: name });
+  await expect(found(title).locator(".category-badge")).toBeVisible();
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect((await found(title).boundingBox())?.height).toBe(
+      (await found(plain).boundingBox())?.height,
+    );
+  }
+  await client().projects.delete({
+    id: project.id,
+    operationId: crypto.randomUUID(),
+  });
+});
+
+test("three categories are the most, and a move says which one comes off", async ({
+  page,
+}) => {
+  const title = `移動の確認 ${tag()}`;
+  const ids: string[] = [];
+  for (const [name, emoji] of [
+    ["デザイン", "🎨"],
+    ["買い物", "🛒"],
+    ["連絡", "📞"],
+    ["会議", "📅"],
+  ])
+    ids.push((await createCategory("project-web", name, emoji)).id);
+  const there = await createCategory("project-brand", "デザイン", "🎬");
+  const task = await createTask(title, ids.slice(0, 2));
+  await open(page);
+  await openTask(page, title);
+  const dialog = page.getByRole("dialog", { name: "タスクの詳細" });
+  await dialog.getByRole("button", { name: "連絡", exact: true }).click();
+  await expect(
+    dialog.getByRole("button", { name: "会議", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    dialog.getByText(/^カテゴリは3つまで付けられます/),
+  ).toBeVisible();
+
+  const project = dialog.getByLabel("プロジェクト", { exact: true });
+  await project.selectOption("project-brand");
+  const missing = dialog.locator(".category-missing");
+  await expect(missing).toHaveText(
+    "「買い物」「連絡」は、選んだプロジェクトに無いため外れます。",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "デザイン", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  // Nothing was lost by looking at the other project.
+  await project.selectOption("project-web");
+  await expect(missing).toHaveCount(0);
+  for (const name of ["デザイン", "買い物", "連絡"])
+    await expect(
+      dialog.getByRole("button", { name, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+  await project.selectOption("project-brand");
+  await dialog.getByRole("button", { name: "変更を保存" }).click();
+  await expect(dialog).toHaveCount(0);
+  const saved = await client().tasks.get({ id: task.id });
+  expect(saved.task.categoryIds).toEqual([there.id]);
+});
+
+test("a draft keeps its categories", async ({ page }) => {
+  const title = `下書きの確認 ${tag()}`;
+  await createCategory("project-web", "デザイン", "🎨");
+  await open(page);
+  const add = page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first();
+  await add.click();
+  const dialog = page.getByRole("dialog", { name: "新しいタスク" });
+  await dialog.getByLabel("タスク名").fill(title);
+  const chosen = dialog.getByRole("button", { name: "デザイン", exact: true });
+  await chosen.click();
+  await dialog.getByRole("button", { name: "下書きに保存して閉じる" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await add.click();
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
+  await dialog.locator(".task-draft-open", { hasText: title }).click();
+  await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  // Opened unchanged: closing asks nothing.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await add.click();
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
+  await dialog.locator(".task-draft-open", { hasText: title }).click();
+  await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "タスクを作成" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row(page, title).locator(".category-badge")).toHaveText(
+    "🎨デザイン",
+  );
+});
+
+test("the project's categories are sorted, changed, copied and deleted", async ({
+  page,
+}) => {
+  const title = `削除の確認 ${tag()}`;
+  const design = await createCategory("project-web", "デザイン", "🎨");
+  const shop = await createCategory("project-web", "買い物", "🛒");
+  await createCategory("project-brand", "連絡", "📞");
+  await createCategory("project-brand", "デザイン", "🎬");
+  const task = await createTask(title, [design.id, shop.id]);
+  await open(page);
+  const dialog = await openProjectSettings(page);
+  const names = dialog.locator(".category-row .category-name");
+  await expect(names).toHaveText(["デザイン", "買い物"]);
+
+  const down = dialog.getByRole("button", { name: "デザインを下へ移動" });
+  await down.click();
+  await expect(names).toHaveText(["買い物", "デザイン"]);
+  await expect(
+    dialog.getByText("「デザイン」を2番目に移動しました"),
+  ).toBeVisible();
+  // At the end of the list the focus goes to the button that still works.
+  const up = dialog.getByRole("button", { name: "デザインを上へ移動" });
+  await expect(up).toBeFocused();
+  await up.press("Enter");
+  await expect(names).toHaveText(["デザイン", "買い物"]);
+  // The same order as before the first move is saved again, not replayed.
+  await dialog.getByRole("button", { name: "デザインを下へ移動" }).click();
+  await expect(names).toHaveText(["買い物", "デザイン"]);
+  await expect
+    .poll(async () =>
+      (await client().snapshot({})).categories
+        ?.filter(({ projectId }) => projectId === "project-web")
+        .map(({ name }) => name),
+    )
+    .toEqual(["買い物", "デザイン"]);
+
+  // Pressing on while the order is being saved counts too.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/rpc/categories/reorder", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await dialog.getByRole("button", { name: "デザインを上へ移動" }).click();
+  await expect(names).toHaveText(["デザイン", "買い物"]);
+  await dialog.getByRole("button", { name: "デザインを下へ移動" }).click();
+  release();
+  await expect(
+    dialog.getByText("「デザイン」を2番目に移動しました"),
+  ).toBeVisible();
+  await expect(names).toHaveText(["買い物", "デザイン"]);
+  await page.unroute("**/api/rpc/categories/reorder");
+
+  await dialog.getByRole("button", { name: "買い物を編集" }).click();
+  const form = dialog.getByRole("group", { name: "カテゴリを編集" });
+  await form.getByLabel("カテゴリの名前").fill("ﾃﾞｻﾞｲﾝ");
+  await form.getByRole("button", { name: "保存する" }).click();
+  await expect(form.getByRole("alert")).toHaveText(
+    "同じ名前のカテゴリがすでにあります",
+  );
+  await form.getByRole("button", { name: /^カテゴリの絵文字を選択/ }).click();
+  await form.getByRole("button", { name: "絵文字 🎨", exact: true }).click();
+  await expect(form.getByText(/「デザイン」で使用中です/)).toBeVisible();
+  // Escape leaves the form, never the settings around it.
+  await form.getByLabel("カテゴリの名前").fill("仕入れ");
+  await form.getByRole("button", { name: "保存する" }).click();
+  await expect(names).toHaveText(["仕入れ", "デザイン"]);
+  await dialog.getByRole("button", { name: "仕入れを編集" }).click();
+  await form.getByLabel("カテゴリの名前").press("Escape");
+  await expect(form).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+
+  await dialog
+    .getByRole("button", { name: "ほかのプロジェクトからコピー" })
+    .click();
+  await dialog
+    .getByLabel("コピー元のプロジェクト")
+    .selectOption("project-brand");
+  await dialog.getByRole("button", { name: "コピーする" }).click();
+  await expect(
+    dialog.getByText(/から1個のカテゴリをコピーしました$/),
+  ).toBeVisible();
+  await expect(names).toHaveText(["仕入れ", "デザイン", "連絡"]);
+
+  await dialog.getByRole("button", { name: "デザインを削除" }).click();
+  const confirm = page.getByRole("dialog", { name: "カテゴリを削除" });
+  await expect(confirm.getByText(/^タスクは消えません/)).toBeVisible();
+  await confirm.getByRole("button", { name: "カテゴリを削除する" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(names).toHaveText(["仕入れ", "連絡"]);
+  expect((await client().tasks.get({ id: task.id })).task.categoryIds).toEqual([
+    shop.id,
+  ]);
+});
+
+test("a member who is not the host can add a category but not delete one", async ({
+  page,
+}) => {
+  await createCategory("project-web", "デザイン", "🎨");
+  await open(page, "demo-member");
+  const dialog = await openProjectSettings(page);
+  await expect(dialog.locator(".category-row")).toHaveCount(1);
+  await expect(
+    dialog.getByRole("button", { name: "デザインを削除" }),
+  ).toHaveCount(0);
+  await dialog.getByRole("button", { name: "カテゴリを作る" }).click();
+  await dialog.getByLabel("カテゴリの名前").fill("連絡");
+  await dialog.getByRole("button", { name: "作る", exact: true }).click();
+  await expect(dialog.getByText("「連絡」を作りました")).toBeVisible();
+  await expect(dialog.locator(".category-row")).toHaveCount(2);
+});
+
+test("a recurring task's categories go to the tasks it adds from now on", async ({
+  page,
+}) => {
+  const title = `定期の確認 ${tag()}`;
+  const { id } = await createCategory("project-web", "連絡", "📞");
+  await client().tasks.create({
+    title,
+    projectId: "project-web",
+    dueDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    recurrence: { unit: "month", interval: 1, advanceDays: 1 },
+    operationId: crypto.randomUUID(),
+  });
+  await open(page);
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page
+    .getByRole("button", { name: "定期タスクの管理", exact: true })
+    .click();
+  const manager = page.getByRole("dialog", { name: "定期タスクの管理" });
+  const item = manager.locator(".recurring-item").filter({ hasText: title });
+  await item.getByRole("button", { name: "編集", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "定期タスクを編集" });
+  await editor.getByRole("button", { name: "連絡", exact: true }).click();
+  await editor.getByRole("button", { name: "保存する", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  const { tasks } = await client().recurringTasks.list({});
+  const saved = tasks.find(({ template }) => template.title === title);
+  expect(saved?.template.categoryIds).toEqual([id]);
+  await client().recurringTasks.delete({
+    id: saved?.id ?? "",
+    version: saved?.version ?? 1,
+    operationId: crypto.randomUUID(),
+  });
+});

@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
+  categoriesInProject,
   PRIORITY_LABELS,
   type Priority,
   type RecurringTask,
@@ -12,8 +13,10 @@ import { ChevronLeft } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
+import type { CategoryFormState } from "./CategoryForm";
 import { ConfirmAction } from "./ConfirmAction";
 import { Button, Field, Modal, ProjectBadge } from "./common";
+import TaskCategoryField from "./TaskCategoryField";
 
 export default function RecurringTaskManager({
   snapshot,
@@ -270,6 +273,7 @@ export default function RecurringTaskManager({
           task={editing}
           snapshot={snapshot}
           disabled={disabled}
+          onRefresh={onRefresh}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -305,12 +309,14 @@ function RecurringTaskEditor({
   task,
   snapshot,
   disabled,
+  onRefresh,
   onClose,
   onSaved,
 }: {
   task: RecurringTask;
   snapshot: Snapshot;
   disabled: boolean;
+  onRefresh: () => Promise<unknown>;
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }) {
@@ -319,7 +325,12 @@ function RecurringTaskEditor({
   const [priority, setPriority] = useState<Priority>(task.template.priority);
   const [assigneeId, setAssigneeId] = useState(task.template.assigneeId ?? "");
   const [advanceDays, setAdvanceDays] = useState(String(task.rule.advanceDays));
-  const [busy, setBusy] = useState(false);
+  const [categoryIds, setCategoryIds] = useState(
+    task.template.categoryIds ?? [],
+  );
+  const [categoryForm, setCategoryForm] = useState<CategoryFormState>("empty");
+  const [saving, setBusy] = useState(false);
+  const busy = saving || categoryForm === "saving";
   const [error, setError] = useState<string | null>(null);
   const [discard, setDiscard] = useState(false);
   const operation = useOperation();
@@ -328,7 +339,10 @@ function RecurringTaskEditor({
     description !== task.template.description ||
     priority !== task.template.priority ||
     assigneeId !== (task.template.assigneeId ?? "") ||
-    advanceDays !== String(task.rule.advanceDays);
+    advanceDays !== String(task.rule.advanceDays) ||
+    categoryForm !== "empty" ||
+    [...categoryIds].sort().join() !==
+      [...(task.template.categoryIds ?? [])].sort().join();
   // Like the memo and new-task forms, closing with changes asks first.
   function close() {
     if (busy) return;
@@ -341,6 +355,12 @@ function RecurringTaskEditor({
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (disabled || busy) return;
+    if (categoryForm === "typed") {
+      setError(
+        "作りかけのカテゴリがあります。カテゴリを作るか、「やめる」を押してから保存してください",
+      );
+      return;
+    }
     const parsed = recurringTaskEditSchema.safeParse({
       title,
       description,
@@ -349,6 +369,11 @@ function RecurringTaskEditor({
       advanceDays: /^\d+$/.test(advanceDays.trim())
         ? Number(advanceDays.trim())
         : Number.NaN,
+      // Without a list of categories (an old cache) the saved ones stay.
+      categoryIds: snapshot.categories
+        ? categoriesInProject(categoryIds, snapshot.categories, task.projectId)
+            .ids
+        : undefined,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -426,6 +451,15 @@ function RecurringTaskEditor({
               ))}
             </select>
           </Field>
+          <TaskCategoryField
+            snapshot={snapshot}
+            projectId={task.projectId}
+            picked={categoryIds}
+            onPick={setCategoryIds}
+            disabled={disabled || busy}
+            onRefresh={onRefresh}
+            onFormState={setCategoryForm}
+          />
           <Field label="期限の何日前に追加するか">
             <input
               type="number"

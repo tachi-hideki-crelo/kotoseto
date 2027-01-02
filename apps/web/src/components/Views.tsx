@@ -15,6 +15,7 @@ import {
 } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import {
+  categoriesOf,
   type Snapshot,
   STATUS_LABELS,
   type Status,
@@ -48,9 +49,9 @@ import {
   DescriptionMark,
   DueBadge,
   PriorityBadge,
-  ProjectBadge,
   StatusBadge,
   TaskCheck,
+  TaskLabels,
 } from "./common";
 import {
   CalendarTaskDragArea,
@@ -169,12 +170,11 @@ function TaskCardContent({
   disabled: boolean;
   dragHandle?: ReactNode;
 }) {
+  const categories = categoriesOf(task.categoryIds, snapshot.categories);
   return (
     <>
       <div className="card-top">
-        <ProjectBadge
-          project={snapshot.projects.find((p) => p.id === task.projectId)}
-        />
+        <TaskLabels task={task} snapshot={snapshot} />
         {dragHandle}
       </div>
       <div className="card-title">
@@ -194,7 +194,17 @@ function TaskCardContent({
           </span>
         )}
         {onOpen ? (
-          <button type="button" className="task-open-target" onClick={onOpen}>
+          <button
+            type="button"
+            className="task-open-target"
+            onClick={onOpen}
+            // This button covers the card, with the emojis and their names.
+            title={
+              categories.length > 1
+                ? categories.map((category) => category.name).join("、")
+                : undefined
+            }
+          >
             {task.title}
             <DescriptionMark task={task} />
           </button>
@@ -429,9 +439,7 @@ function TaskListRow({
         >
           <span>{task.title}</span>
           <DescriptionMark task={task} />
-          <ProjectBadge
-            project={snapshot.projects.find((p) => p.id === task.projectId)}
-          />
+          <TaskLabels task={task} snapshot={snapshot} />
         </button>
       </div>
       <PriorityBadge priority={task.priority} />

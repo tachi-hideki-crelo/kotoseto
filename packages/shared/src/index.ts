@@ -18,7 +18,7 @@ import {
   type TaskCategory,
 } from "./categories";
 import { CONTACT_EMAIL } from "./contact";
-import { emojiSchema } from "./emojis";
+import { EMOJIS, emojiSchema, STARTER_EMOJIS } from "./emojis";
 import {
   type RecurrenceRule,
   recurrenceDates,
@@ -106,6 +106,20 @@ export const categoryFieldsSchema = z.object({
   color: z.enum(PROJECT_COLORS),
 });
 export type CategoryFields = z.infer<typeof categoryFieldsSchema>;
+/** An emoji and a color for a new category, unlike the project's others as far as there are any left. */
+export function newCategoryLook(
+  used: readonly Pick<TaskCategory, "emoji" | "color">[],
+): Pick<CategoryFields, "emoji" | "color"> {
+  const emojis = new Set(used.map((category) => category.emoji));
+  const count = (color: string) =>
+    used.filter((category) => category.color === color).length;
+  return {
+    emoji:
+      [...STARTER_EMOJIS, ...EMOJIS].find((emoji) => !emojis.has(emoji)) ??
+      STARTER_EMOJIS[0],
+    color: [...PROJECT_COLORS].sort((a, b) => count(a) - count(b))[0],
+  };
+}
 export const uniqueSelections = <T extends z.ZodType>(
   schema: T,
   maximum: number,

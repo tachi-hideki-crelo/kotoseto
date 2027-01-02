@@ -1,13 +1,7 @@
 import type { Snapshot, Status, Task } from "@taskroom/shared";
 import { ChevronRight } from "lucide-react";
 import { type CSSProperties, useState } from "react";
-import {
-  Avatar,
-  DueBadge,
-  ProjectBadge,
-  StatusBadge,
-  TaskCheck,
-} from "./common";
+import { Avatar, DueBadge, StatusBadge, TaskCheck, TaskLabels } from "./common";
 
 export default function TaskDetailRow({
   task,
@@ -54,7 +48,7 @@ export default function TaskDetailRow({
           <span>
             <StatusBadge status={task.status} />
             <DueBadge task={task} />
-            <ProjectBadge project={project} />
+            <TaskLabels task={task} snapshot={snapshot} />
           </span>
         </span>
         <Avatar

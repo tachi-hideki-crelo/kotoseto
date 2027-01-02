@@ -1,14 +1,20 @@
 import {
+  categoriesInProject,
+  categoriesOf,
   categoryFieldsSchema,
   categoryFilter,
   categoryNameKey,
   DEFAULT_LAYOUT,
   filterTasks,
   NO_CATEGORY,
+  newCategoryLook,
+  PROJECT_COLORS,
+  STARTER_EMOJIS,
   type Task,
   type TaskCategory,
   taskCategoryIdsSchema,
   taskDraftFields,
+  togglePickedCategory,
   viewSchema,
 } from "@taskroom/shared";
 import { describe, expect, it } from "vitest";
@@ -157,4 +163,109 @@ it("keeps a form's categories in its draft, and leaves them out when it has none
   };
   expect(taskDraftFields({ ...form, categoryIds: [] }).categoryIds).toEqual([]);
   expect(taskDraftFields(form)).not.toHaveProperty("categoryIds");
+});
+
+describe("names typed with an invisible character inside", () => {
+  it("are the same as without it, also where it splits a letter", () => {
+    expect(categoryNameKey("カ\u200B\u3099")).toBe(categoryNameKey("ガ"));
+  });
+});
+
+describe("the categories picked for a task", () => {
+  it("come in the project's order, without the deleted ones", () => {
+    expect(
+      categoriesOf(["a-shop", "gone", "a-design"], categories).map(
+        ({ id }) => id,
+      ),
+    ).toEqual(["a-design", "a-shop"]);
+    expect(categoriesOf(undefined, categories)).toEqual([]);
+    expect(categoriesOf(["a-shop"], undefined)).toEqual([]);
+  });
+
+  it("follow the task to another project by name, and say what is missing", () => {
+    const picked = ["a-design", "a-shop"];
+    const there = categoriesInProject(picked, categories, "b");
+    expect(there.ids).toEqual(["b-design"]);
+    expect(there.missing.map(({ name }) => name)).toEqual(["買い物"]);
+    // Back again: nothing was lost on the way.
+    expect(categoriesInProject(picked, categories, "a")).toEqual({
+      ids: picked,
+      missing: [],
+    });
+  });
+
+  it("keep an ID newer than the list until something else needs its place", () => {
+    const picked = ["new", "a-design"];
+    expect(categoriesInProject(picked, categories, "a")).toEqual({
+      ids: ["a-design", "new"],
+      missing: [],
+    });
+    expect(togglePickedCategory(picked, "a-shop", categories, "a")).toEqual([
+      "new",
+      "a-design",
+      "a-shop",
+    ]);
+    expect(
+      togglePickedCategory(
+        ["new", "other", "a-design"],
+        "a-shop",
+        categories,
+        "a",
+      ),
+    ).toEqual(["a-design", "a-shop"]);
+  });
+
+  it("are chosen and taken out again, also those of the other project's name", () => {
+    expect(togglePickedCategory([], "a-shop", categories, "a")).toEqual([
+      "a-shop",
+    ]);
+    expect(togglePickedCategory(["a-shop"], "a-shop", categories, "a")).toEqual(
+      [],
+    );
+    expect(
+      togglePickedCategory(["a-design", "a-shop"], "b-design", categories, "b"),
+    ).toEqual(["a-shop"]);
+  });
+
+  it("stop at three, also after going to another project and back", () => {
+    const many = [
+      ...["1", "2", "3", "4"].map((n) => category(`a${n}`, "a", `い${n}`)),
+      ...["5", "6", "7"].map((n) => category(`b${n}`, "b", `い${n}`)),
+    ];
+    const three = ["a1", "a2", "a3"];
+    expect(togglePickedCategory(three, "a4", many, "a")).toEqual(three);
+    const picked = ["b5", "b6", "b7"].reduce(
+      (value, id) => togglePickedCategory(value, id, many, "b"),
+      three,
+    );
+    expect(categoriesInProject(picked, many, "b").ids).toEqual([
+      "b5",
+      "b6",
+      "b7",
+    ]);
+    expect(categoriesInProject(picked, many, "a").ids).toEqual(three);
+  });
+});
+
+describe("the look of a new category", () => {
+  it("is one the project does not use yet", () => {
+    expect(newCategoryLook([])).toEqual({
+      emoji: STARTER_EMOJIS[0],
+      color: PROJECT_COLORS[0],
+    });
+    expect(
+      newCategoryLook([
+        { emoji: STARTER_EMOJIS[0], color: PROJECT_COLORS[0] },
+        { emoji: STARTER_EMOJIS[2], color: PROJECT_COLORS[1] },
+      ]),
+    ).toEqual({ emoji: STARTER_EMOJIS[1], color: PROJECT_COLORS[2] });
+    // All colors in use: the one used least.
+    const look = newCategoryLook(
+      [...PROJECT_COLORS, PROJECT_COLORS[0]].map((color) => ({
+        emoji: "🛒",
+        color,
+      })),
+    );
+    expect(look.color).toBe(PROJECT_COLORS[1]);
+  });
 });

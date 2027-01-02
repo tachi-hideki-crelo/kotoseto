@@ -20,12 +20,16 @@ export const NO_CATEGORY = "none";
 const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 /** Equal for two names that read the same: width, case, runs of spaces and invisible characters do not count. */
 export function categoryNameKey(name: string): string {
-  return name
-    .normalize("NFKC")
-    .replace(UNSEEN, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  return (
+    name
+      .normalize("NFKC")
+      .replace(UNSEEN, "")
+      // Again: an invisible character can keep カ and its ゛ from joining.
+      .normalize("NFKC")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+  );
 }
 export const categoryNameSchema = z
   .string()
@@ -68,4 +72,80 @@ export function categoryFilter(
         .map((category) => category.id),
     ),
   };
+}
+
+/** The categories with these IDs, in the order of `categories` (Snapshot.categories). Deleted ones are left out. */
+export function categoriesOf(
+  ids: readonly string[] | undefined,
+  categories: readonly TaskCategory[] | undefined,
+): TaskCategory[] {
+  if (!ids?.length) return [];
+  return (categories ?? []).filter((category) => ids.includes(category.id));
+}
+
+// The category of `own` a pick stands for: itself, or the one of its name.
+function sameCategory(
+  picked: TaskCategory,
+  own: readonly TaskCategory[],
+): TaskCategory | undefined {
+  return (
+    own.find((category) => category.id === picked.id) ??
+    own.find(
+      (category) =>
+        categoryNameKey(category.name) === categoryNameKey(picked.name),
+    )
+  );
+}
+
+/**
+ * What a task has of the picked categories when it is in `projectId`: `ids` to
+ * save, and the picks `missing` there. A form keeps the picks, so that going
+ * back to the first project brings them back. IDs not in `categories` stay:
+ * they may be newer than the list, and the server drops those that are gone.
+ */
+export function categoriesInProject(
+  picked: readonly string[],
+  categories: readonly TaskCategory[],
+  projectId: string,
+): { ids: string[]; missing: TaskCategory[] } {
+  const own = categories.filter((category) => category.projectId === projectId);
+  const ids = new Set<string>();
+  const unknown: string[] = [];
+  const missing: TaskCategory[] = [];
+  for (const id of picked) {
+    const category = categories.find((item) => item.id === id);
+    const match = category && sameCategory(category, own);
+    if (!category) unknown.push(id);
+    else if (match && (ids.has(match.id) || ids.size < MAX_TASK_CATEGORIES))
+      ids.add(match.id);
+    else missing.push(category);
+  }
+  return {
+    ids: [...ids, ...unknown].slice(0, MAX_TASK_CATEGORIES),
+    missing,
+  };
+}
+
+/** The picks after choosing a category of `projectId`, or taking it out again. A fourth is not added. */
+export function togglePickedCategory(
+  picked: readonly string[],
+  id: string,
+  categories: readonly TaskCategory[],
+  projectId: string,
+): string[] {
+  const own = categories.filter((category) => category.projectId === projectId);
+  const standsFor = (pick: string) => {
+    const category = categories.find((item) => item.id === pick);
+    return category && sameCategory(category, own)?.id;
+  };
+  const { ids } = categoriesInProject(picked, categories, projectId);
+  if (ids.includes(id)) return picked.filter((pick) => standsFor(pick) !== id);
+  const known = ids.filter((item) => own.some(({ id }) => id === item));
+  if (known.length >= MAX_TASK_CATEGORIES) return [...picked];
+  // IDs that are not in the list give way to what can be seen.
+  const kept =
+    ids.length < MAX_TASK_CATEGORIES
+      ? picked
+      : picked.filter((pick) => categories.some((item) => item.id === pick));
+  return [...kept, id];
 }

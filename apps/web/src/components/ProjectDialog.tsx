@@ -12,6 +12,7 @@ import { api, errorMessage } from "../lib/api";
 import { useRevealPlanLimit } from "../lib/plan-limit";
 import { refreshWorkspaceSnapshot } from "../lib/refresh-workspace";
 import { useOperation } from "../lib/workspace";
+import CategorySettings from "./CategorySettings";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import { ConfirmAction } from "./ConfirmAction";
 import { Avatar, Button, Field, Modal } from "./common";
@@ -297,6 +298,15 @@ export default function ProjectDialog({
               target={{ projectId: project.id }}
               disabled={disabled || busy}
               onSaved={onSaved}
+            />
+          )}
+          {project && (
+            <CategorySettings
+              snapshot={snapshot}
+              project={project}
+              canDelete={canManage}
+              disabled={disabled || busy}
+              onRefresh={() => onSaved()}
             />
           )}
           {project && (

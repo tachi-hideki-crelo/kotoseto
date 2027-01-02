@@ -5841,3 +5841,197 @@ a.settings-menu-row {
   cursor: pointer;
   font-weight: 600;
 }
+/* A task's project and categories, always on one line. When there is no room,
+   the project's name gives way first, then the category's; emojis never do. */
+.task-labels {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+/* Beside the mark of a description. */
+.task-name > .task-labels {
+  max-width: calc(100% - 20px);
+}
+/* Beside other facts: the line breaks at the same place with or without
+   categories, and is not longer than what it holds. */
+.summary-detail-task-content .task-labels,
+.completed-history-task .task-labels {
+  flex: 1 1 140px;
+  max-width: max-content;
+}
+.task-labels > .project-badge {
+  flex: 0 1000 auto;
+  min-width: 38px;
+  margin-top: 0;
+}
+.category-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 36px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--category-color) 48%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--category-color) 18%, var(--card));
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.category-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.category-emojis {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 3px;
+}
+.category-emoji {
+  flex-shrink: 0;
+  font-size: 15px;
+  /* Lower than the line of the name, so that a row stays as it was. */
+  line-height: 1;
+}
+/* Above the button that covers the task, for the names shown on hover. */
+.task-open-target .category-badge,
+.task-open-target .category-emojis {
+  position: relative;
+  z-index: 2;
+}
+.category-field,
+.category-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.category-field > fieldset:first-child {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.category-field legend,
+.category-form legend {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.category-field > fieldset:first-child > legend {
+  margin-bottom: 8px;
+}
+.category-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.category-options > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--input);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.category-options > button[aria-pressed="true"] {
+  border-color: var(--category-color);
+  background: color-mix(in srgb, var(--category-color) 24%, var(--card));
+  box-shadow: inset 0 0 0 1px var(--category-color);
+  font-weight: 600;
+}
+.category-options > button:disabled {
+  opacity: 0.5;
+}
+.category-options > .category-add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--primary);
+}
+.category-form legend {
+  padding: 0 6px;
+}
+.category-form {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+.category-form input {
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 16px;
+}
+.category-form .form-actions {
+  margin-top: 4px;
+}
+.category-settings {
+  display: grid;
+  /* A long name is cut instead of widening the dialog. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.category-settings > h3,
+.category-settings > p {
+  margin: 0;
+}
+.category-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.category-list:empty {
+  display: none;
+}
+.category-list > li:not(.category-row) {
+  padding: 8px 0;
+}
+.category-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.category-row > .category-badge {
+  margin: 0 auto 0 6px;
+  font-size: 13px;
+}
+.category-row.dragging {
+  position: relative;
+  z-index: 1;
+  box-shadow: var(--shadow-dialog);
+}
+.category-row > .drag-handle {
+  touch-action: none;
+}
+.category-row > .icon-button:disabled {
+  opacity: 0.3;
+}
+.category-copy {
+  display: grid;
+  gap: 10px;
+}
+.category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
