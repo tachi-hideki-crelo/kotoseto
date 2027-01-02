@@ -5,7 +5,7 @@ import {
   type TaskCategory,
 } from "@taskroom/shared";
 import { LoaderCircle } from "lucide-react";
-import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { rememberCategory } from "../lib/remember-category";
 import { useFocusAfter } from "../lib/use-focus-after";
@@ -62,8 +62,18 @@ export default function CategoryForm({
   const operation = useOperation();
   const focusAfter = useFocusAfter();
   const client = useQueryClient();
+  // Gone while saving: other content took the place of the form around it,
+  // which the answer must not change any more.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   function finish(saved: TaskCategory) {
     rememberCategory(client, saved);
+    if (gone.current) return;
     onState?.("empty");
     onSaved(saved);
   }
@@ -85,7 +95,7 @@ export default function CategoryForm({
     onState?.("saving");
     try {
       const fields = parsed.data;
-      if (category && version) {
+      if (category && version !== undefined) {
         const input = { ...fields, id: category.id, version };
         const saved = await api.categories.update({
           ...input,
@@ -102,11 +112,12 @@ export default function CategoryForm({
           ...fields,
           id,
           projectId,
-          position: siblings.length,
+          position: Math.max(-1, ...siblings.map((c) => c.position)) + 1,
           version: 1,
         });
       }
     } catch (cause) {
+      if (gone.current) return;
       setError(errorMessage(cause));
       onState?.("typed");
       onFailed();

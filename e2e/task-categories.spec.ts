@@ -485,12 +485,16 @@ test("a project to copy from that runs out is not replaced by another", async ({
 }) => {
   const gone = await createCategory("project-brand", "撮影", "📷");
   const left = await createCategory("project-team", "会議", "📅");
+  await createCategory("project-web", "デザイン", "🎨");
   await open(page);
   const dialog = await openProjectSettings(page);
   await dialog
     .getByRole("button", { name: "ほかのプロジェクトからコピー" })
     .click();
   const source = dialog.getByLabel("コピー元のプロジェクト");
+  await expect(
+    dialog.getByRole("button", { name: "デザインを編集" }),
+  ).toBeDisabled();
   await source.selectOption("project-brand");
   const copy = dialog.getByRole("button", { name: "コピーする" });
   await expect(copy).toBeEnabled();
@@ -574,6 +578,71 @@ test("other content in the form takes a half-made category away", async ({
   await expect(form).toHaveCount(0);
   await dialog.getByRole("button", { name: "変更を保存" }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("a category still being made does not change a draft opened meanwhile", async ({
+  page,
+}) => {
+  const draft = `先に開く下書き ${tag()}`;
+  const { id } = await createCategory("project-web", "デザイン", "🎨");
+  await client().drafts.save({
+    projectId: "project-web",
+    fields: {
+      title: draft,
+      description: "",
+      status: "todo",
+      priority: "none",
+      assigneeId: null,
+      startDate: "",
+      startTime: "",
+      dueDate: "",
+      dueTime: "",
+      recurrence: null,
+      completionNotificationsEnabled: null,
+      categoryIds: [id],
+    },
+    operationId: crypto.randomUUID(),
+  });
+  await open(page);
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "新しいタスク" });
+  const hold = async (path: string) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(path, async (route) => {
+      await held;
+      await route.continue();
+    });
+    return () => release();
+  };
+  const releaseDraft = await hold("**/api/rpc/drafts/get");
+  const releaseCategory = await hold("**/api/rpc/categories/create");
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
+  const reading = page.waitForRequest("**/api/rpc/drafts/get");
+  await dialog.locator(".task-draft-open", { hasText: draft }).click();
+  await reading;
+  await dialog.getByRole("button", { name: "新しく作る" }).click();
+  await dialog.getByLabel("カテゴリの名前").fill("連絡");
+  const making = page.waitForRequest("**/api/rpc/categories/create");
+  await dialog.getByRole("button", { name: "作って付ける" }).click();
+  await making;
+  releaseDraft();
+  await expect(dialog.getByLabel("タスク名")).toHaveValue(draft);
+  releaseCategory();
+  const chip = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+  await expect(chip("連絡")).toHaveAttribute("aria-pressed", "false");
+  await expect(chip("デザイン")).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "タスクを作成" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row(page, draft).locator(".category-badge")).toHaveText(
+    "🎨デザイン",
+  );
 });
 
 test("one category is edited at a time, and its deletion elsewhere is told", async ({

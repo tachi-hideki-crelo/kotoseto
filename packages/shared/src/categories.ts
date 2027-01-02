@@ -148,7 +148,8 @@ export function togglePickedCategory(
   };
   const { ids, over } = categoriesInProject(picked, categories, projectId);
   if (ids.includes(id)) {
-    // Nor does one that had no place slip into the one set free.
+    // Nor does one that had no place slip into the one set free. Its pick goes
+    // for good: what was last seen as chosen holds in every project.
     const out = new Set([id, ...over.map((category) => category.id)]);
     return picked.filter((pick) => !out.has(standsFor(pick) ?? ""));
   }

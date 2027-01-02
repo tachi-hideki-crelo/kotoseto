@@ -261,7 +261,7 @@ export default function CategorySettings({
                     first={index === 0}
                     last={index === shown.length - 1}
                     disabled={disabled}
-                    canEdit={!formOpen}
+                    canEdit={!formOpen && !copying}
                     canDelete={canDelete}
                     onMove={(step) => {
                       const to = index + step;
