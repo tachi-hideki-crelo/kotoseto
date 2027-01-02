@@ -198,11 +198,10 @@ function TaskCardContent({
             type="button"
             className="task-open-target"
             onClick={onOpen}
-            // This button covers the card, with the emojis and their names.
+            // This button covers the card, with the emojis and cut names.
             title={
-              categories.length > 1
-                ? categories.map((category) => category.name).join("、")
-                : undefined
+              categories.map((category) => category.name).join("、") ||
+              undefined
             }
           >
             {task.title}

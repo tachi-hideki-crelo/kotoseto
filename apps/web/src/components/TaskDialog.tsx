@@ -187,6 +187,13 @@ export default function TaskDialog({
     categoriesInProject(picked, snapshot.categories ?? [], projectId).ids;
   const categoryIds = categoriesIn(pickedCategories, project);
   const [categoryForm, setCategoryForm] = useState<CategoryFormState>("empty");
+  // Counts up when other content replaces the form's: a category being made
+  // belongs to what it replaces.
+  const [contentKey, setContentKey] = useState(0);
+  function dropCategoryForm() {
+    setCategoryForm("empty");
+    setContentKey((key) => key + 1);
+  }
   const [saving, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [errorRef, reveal] = useRevealPlanLimit<HTMLDivElement>(),
@@ -399,6 +406,7 @@ export default function TaskDialog({
     setRecurrence(values.recurrence);
     setCompletionNotificationOverride(values.completionNotificationOverride);
     setPickedCategories(fields.categoryIds ?? []);
+    dropCategoryForm();
     setFiles([]);
     setError("");
     setDraftRecord(next);
@@ -551,6 +559,7 @@ export default function TaskDialog({
     setTime(values.time);
     setFiles(latestFiles);
     setPickedCategories(task.categoryIds ?? []);
+    dropCategoryForm();
     setStartMode(values.startMode);
     setStartDate(values.startDate);
     setStartTime(values.startTime);
@@ -755,6 +764,7 @@ export default function TaskDialog({
             </p>
           )}
           <TaskCategoryField
+            key={contentKey}
             snapshot={snapshot}
             projectId={project}
             picked={pickedCategories}

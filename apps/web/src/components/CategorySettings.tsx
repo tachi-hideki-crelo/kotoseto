@@ -74,6 +74,8 @@ export default function CategorySettings({
   );
   // "new", or the ID of the category being edited.
   const [editing, setEditing] = useState<string | null>(null);
+  // One form at a time: opening another would drop what is typed in this one.
+  const formOpen = editing !== null;
   const [copying, setCopying] = useState(false);
   const [source, setSource] = useState("");
   // None once the chosen one is gone: another is never taken in its place.
@@ -83,6 +85,10 @@ export default function CategorySettings({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  if (editing && editing !== "new" && !shown.some(({ id }) => id === editing)) {
+    setEditing(null);
+    setNotice("編集していたカテゴリは、ほかの参加者が削除しました");
+  }
   const lock = useRef(false);
   const section = useRef<HTMLElement>(null);
   const operation = useOperation();
@@ -255,6 +261,7 @@ export default function CategorySettings({
                     first={index === 0}
                     last={index === shown.length - 1}
                     disabled={disabled}
+                    canEdit={!formOpen}
                     canDelete={canDelete}
                     onMove={(step) => {
                       const to = index + step;
@@ -343,7 +350,9 @@ export default function CategorySettings({
           <Button
             variant="outline"
             data-category-add
-            disabled={disabled || shown.length >= MAX_PROJECT_CATEGORIES}
+            disabled={
+              disabled || formOpen || shown.length >= MAX_PROJECT_CATEGORIES
+            }
             onClick={() => {
               begin();
               setEditing("new");
@@ -355,7 +364,7 @@ export default function CategorySettings({
           {sources.length > 0 && shown.length < MAX_PROJECT_CATEGORIES && (
             <Button
               variant="ghost"
-              disabled={disabled}
+              disabled={disabled || formOpen}
               onClick={() => {
                 begin();
                 setSource(sources[0].id);
@@ -402,6 +411,7 @@ function CategoryRow({
   first,
   last,
   disabled,
+  canEdit,
   canDelete,
   onMove,
   onEdit,
@@ -411,6 +421,7 @@ function CategoryRow({
   first: boolean;
   last: boolean;
   disabled: boolean;
+  canEdit: boolean;
   canDelete: boolean;
   onMove: (step: -1 | 1) => void;
   onEdit: () => void;
@@ -471,7 +482,7 @@ function CategoryRow({
         className="icon-button"
         data-category-edit={category.id}
         aria-label={`${category.name}を編集`}
-        disabled={disabled}
+        disabled={disabled || !canEdit}
         onClick={onEdit}
       >
         <Pencil size={15} />

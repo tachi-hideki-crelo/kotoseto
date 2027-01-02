@@ -507,6 +507,95 @@ test("a project to copy from that runs out is not replaced by another", async ({
   ).toBeVisible();
 });
 
+test("other content in the form takes a half-made category away", async ({
+  page,
+}) => {
+  const draft = `開く下書き ${tag()}`;
+  const title = `読み込み直しの確認 ${tag()}`;
+  await client().drafts.save({
+    projectId: "project-brand",
+    fields: {
+      title: draft,
+      description: "",
+      status: "todo",
+      priority: "none",
+      assigneeId: null,
+      startDate: "",
+      startTime: "",
+      dueDate: "",
+      dueTime: "",
+      recurrence: null,
+      completionNotificationsEnabled: null,
+    },
+    operationId: crypto.randomUUID(),
+  });
+  const { id } = await createTask(title);
+  await open(page);
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .click();
+  let dialog = page.getByRole("dialog", { name: "新しいタスク" });
+  const form = page.getByRole("group", { name: "新しいカテゴリ" });
+  const begin = async () => {
+    await dialog.getByRole("button", { name: "新しく作る" }).click();
+    await form.getByLabel("カテゴリの名前").fill("作りかけ");
+  };
+  await begin();
+  await dialog.getByRole("button", { name: /^下書き(（\d+件）)?$/ }).click();
+  await dialog.locator(".task-draft-open", { hasText: draft }).click();
+  await page.getByRole("button", { name: "保存せずに開く" }).click();
+  await expect(dialog.getByLabel("タスク名")).toHaveValue(draft);
+  await expect(form).toHaveCount(0);
+  await dialog.getByRole("button", { name: "タスクを作成" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // The same after a conflict, when the latest content replaces the input.
+  await openTask(page, title);
+  dialog = page.getByRole("dialog", { name: "タスクの詳細" });
+  await expect(dialog.getByLabel("タスク名")).toBeEnabled();
+  const { task } = await client().tasks.get({ id });
+  await client().tasks.setStatus({
+    id,
+    version: task.version,
+    status: "in_progress",
+    operationId: crypto.randomUUID(),
+  });
+  await dialog.getByRole("button", { name: "変更を保存" }).click();
+  const reload = dialog.getByRole("button", { name: /^最新の内容を読み込む/ });
+  await expect(reload).toBeEnabled();
+  await begin();
+  // The button is off for a moment while the task is read again, which a press
+  // can fall into: press until it took effect.
+  await expect(async () => {
+    await reload.click({ timeout: 1000 });
+    await expect(reload).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 10000 });
+  await expect(form).toHaveCount(0);
+  await dialog.getByRole("button", { name: "変更を保存" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("one category is edited at a time, and its deletion elsewhere is told", async ({
+  page,
+}) => {
+  const { id } = await createCategory("project-web", "デザイン", "🎨");
+  await createCategory("project-web", "買い物", "🛒");
+  await open(page);
+  const dialog = await openProjectSettings(page);
+  const other = dialog.getByRole("button", { name: "買い物を編集" });
+  await dialog.getByRole("button", { name: "デザインを編集" }).click();
+  await expect(other).toBeDisabled();
+  await expect(
+    dialog.getByRole("button", { name: "カテゴリを作る" }),
+  ).toBeDisabled();
+  await client().categories.delete({ id, operationId: crypto.randomUUID() });
+  await expect(
+    dialog.getByText("編集していたカテゴリは、ほかの参加者が削除しました"),
+  ).toBeVisible();
+  await expect(other).toBeEnabled();
+});
+
 test("a category changed elsewhere while it is edited is not overwritten", async ({
   page,
 }) => {
