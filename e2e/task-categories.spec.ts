@@ -2,6 +2,7 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { AppRouterClient } from "../packages/api/src/routers/index";
+import type { PROJECT_COLORS } from "../packages/shared/src/index";
 
 function client(user = "demo-owner"): AppRouterClient {
   return createORPCClient(
@@ -362,6 +363,148 @@ test("a category made under the name of a missing one is put on the task", async
   );
   const saved = await client().tasks.get({ id: task.id });
   expect(saved.task.categoryIds).toEqual([there?.id]);
+});
+
+test("a fourth category by name leaves the three chosen here alone", async ({
+  page,
+}) => {
+  const title = `四つ目の確認 ${tag()}`;
+  const ids: string[] = [];
+  for (const name of ["デザイン", "買い物"])
+    ids.push((await createCategory("project-web", name, "🎨")).id);
+  for (const name of ["デザイン", "撮影", "会議"])
+    await createCategory("project-brand", name, "📷");
+  await createTask(title, ids);
+  await open(page);
+  await openTask(page, title);
+  const dialog = page.getByRole("dialog", { name: "タスクの詳細" });
+  const chip = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+  await dialog
+    .getByLabel("プロジェクト", { exact: true })
+    .selectOption("project-brand");
+  await chip("撮影").click();
+  await chip("会議").click();
+  await dialog.getByRole("button", { name: "新しく作る" }).click();
+  await dialog.getByLabel("カテゴリの名前").fill("買い物");
+  await dialog.getByRole("button", { name: "作る", exact: true }).click();
+  await expect(dialog.locator(".category-over")).toContainText(
+    "「買い物」は、3つを超えるため付きません",
+  );
+  await expect(dialog.locator(".category-missing")).toHaveCount(0);
+  for (const name of ["デザイン", "撮影", "会議"])
+    await expect(chip(name)).toHaveAttribute("aria-pressed", "true");
+  // Which one gives way is for the user to choose.
+  await chip("会議").click();
+  await expect(chip("買い物")).toHaveAttribute("aria-pressed", "false");
+  await chip("買い物").click();
+  await expect(chip("買い物")).toHaveAttribute("aria-pressed", "true");
+});
+
+for (const colorScheme of ["light", "dark"] as const)
+  test(`every color of a category reads well in the ${colorScheme} theme`, async ({
+    page,
+  }) => {
+    const colors = [
+      ...["#62866b", "#c27b61", "#6686b0"],
+      ...["#a180ad", "#bf9c50", "#698e94"],
+    ] as (typeof PROJECT_COLORS)[number][];
+    const title = `色の確認 ${tag()}`;
+    const ids: string[] = [];
+    for (const [index, color] of colors.entries())
+      ids.push(
+        (
+          await client().categories.create({
+            projectId: "project-web",
+            name: `カテゴリ${index}`,
+            emoji: "🎨",
+            color,
+            operationId: crypto.randomUUID(),
+          })
+        ).id,
+      );
+    await createTask(title, [ids[0]]);
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await open(page);
+    const html = page.locator("html");
+    if (colorScheme === "dark") await expect(html).toHaveClass(/dark/);
+    else await expect(html).not.toHaveClass(/dark/);
+    // The lowest contrast of the labels' text against their own background.
+    const contrast = (labels: Locator) =>
+      labels.evaluateAll((elements) => {
+        const context = document.createElement("canvas").getContext("2d");
+        const light = (color: string) => {
+          if (!context) return 0;
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map(
+            (value) => {
+              const part = value / 255;
+              return part <= 0.04045
+                ? part / 12.92
+                : ((part + 0.055) / 1.055) ** 2.4;
+            },
+          );
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        return Math.min(
+          ...elements.map((element) => {
+            const style = getComputedStyle(element);
+            const [low, high] = [
+              light(style.color),
+              light(style.backgroundColor),
+            ].sort((a, b) => a - b);
+            return (high + 0.05) / (low + 0.05);
+          }),
+        );
+      });
+    const label = row(page, title).locator(".category-badge");
+    await expect(label).toBeVisible();
+    expect(await contrast(label)).toBeGreaterThan(4.5);
+    const settings = await openProjectSettings(page);
+    const labels = settings.locator(".category-row .category-badge");
+    await expect(labels).toHaveCount(colors.length);
+    expect(await contrast(labels)).toBeGreaterThan(4.5);
+    expect(
+      await settings.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true);
+    await settings.getByRole("button", { name: "閉じる", exact: true }).click();
+    await openTask(page, title);
+    const chosen = page
+      .getByRole("dialog", { name: "タスクの詳細" })
+      .locator(".category-options > button[aria-pressed]");
+    await expect(chosen).toHaveCount(colors.length);
+    expect(await contrast(chosen)).toBeGreaterThan(4.5);
+  });
+
+test("a project to copy from that runs out is not replaced by another", async ({
+  page,
+}) => {
+  const gone = await createCategory("project-brand", "撮影", "📷");
+  const left = await createCategory("project-team", "会議", "📅");
+  await open(page);
+  const dialog = await openProjectSettings(page);
+  await dialog
+    .getByRole("button", { name: "ほかのプロジェクトからコピー" })
+    .click();
+  const source = dialog.getByLabel("コピー元のプロジェクト");
+  await source.selectOption("project-brand");
+  const copy = dialog.getByRole("button", { name: "コピーする" });
+  await expect(copy).toBeEnabled();
+  const remove = (id: string) =>
+    client().categories.delete({ id, operationId: crypto.randomUUID() });
+  await remove(gone.id);
+  await expect(source).toHaveValue("");
+  await expect(copy).toBeDisabled();
+  // With nothing left to copy, the other buttons are back.
+  await remove(left.id);
+  await expect(source).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "カテゴリを作る" }),
+  ).toBeVisible();
 });
 
 test("a category changed elsewhere while it is edited is not overwritten", async ({

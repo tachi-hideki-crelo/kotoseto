@@ -99,30 +99,38 @@ function sameCategory(
 
 /**
  * What a task has of the picked categories when it is in `projectId`: `ids` to
- * save, and the picks `missing` there. A form keeps the picks, so that going
- * back to the first project brings them back. IDs not in `categories` stay:
- * they may be newer than the list, and the server drops those that are gone.
+ * save, the picks `missing` there, and the categories there that found no
+ * place (`over`): the ones picked in this project come first, then those of
+ * the same name as a pick made in another. A form keeps the picks, so that
+ * going back to the first project brings them back. IDs not in `categories`
+ * stay: they may be newer than the list, and the server drops those that are
+ * gone.
  */
 export function categoriesInProject(
   picked: readonly string[],
   categories: readonly TaskCategory[],
   projectId: string,
-): { ids: string[]; missing: TaskCategory[] } {
+): { ids: string[]; missing: TaskCategory[]; over: TaskCategory[] } {
   const own = categories.filter((category) => category.projectId === projectId);
-  const ids = new Set<string>();
   const unknown: string[] = [];
   const missing: TaskCategory[] = [];
+  const here = new Set<TaskCategory>();
+  const byName = new Set<TaskCategory>();
   for (const id of picked) {
     const category = categories.find((item) => item.id === id);
     const match = category && sameCategory(category, own);
     if (!category) unknown.push(id);
-    else if (match && (ids.has(match.id) || ids.size < MAX_TASK_CATEGORIES))
-      ids.add(match.id);
-    else missing.push(category);
+    else if (!match) missing.push(category);
+    else (match.id === id ? here : byName).add(match);
   }
+  const found = [...new Set([...here, ...byName])];
   return {
-    ids: [...ids, ...unknown].slice(0, MAX_TASK_CATEGORIES),
+    ids: [
+      ...found.slice(0, MAX_TASK_CATEGORIES).map(({ id }) => id),
+      ...unknown,
+    ].slice(0, MAX_TASK_CATEGORIES),
     missing,
+    over: found.slice(MAX_TASK_CATEGORIES),
   };
 }
 
@@ -138,8 +146,12 @@ export function togglePickedCategory(
     const category = categories.find((item) => item.id === pick);
     return category && sameCategory(category, own)?.id;
   };
-  const { ids } = categoriesInProject(picked, categories, projectId);
-  if (ids.includes(id)) return picked.filter((pick) => standsFor(pick) !== id);
+  const { ids, over } = categoriesInProject(picked, categories, projectId);
+  if (ids.includes(id)) {
+    // Nor does one that had no place slip into the one set free.
+    const out = new Set([id, ...over.map((category) => category.id)]);
+    return picked.filter((pick) => !out.has(standsFor(pick) ?? ""));
+  }
   const known = ids.filter((item) => own.some(({ id }) => id === item));
   if (known.length >= MAX_TASK_CATEGORIES) return [...picked];
   // IDs that are not in the list give way only as far as needed: they come

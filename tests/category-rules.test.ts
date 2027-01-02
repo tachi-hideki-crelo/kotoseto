@@ -191,6 +191,7 @@ describe("the categories picked for a task", () => {
     expect(categoriesInProject(picked, categories, "a")).toEqual({
       ids: picked,
       missing: [],
+      over: [],
     });
   });
 
@@ -199,6 +200,7 @@ describe("the categories picked for a task", () => {
     expect(categoriesInProject(picked, categories, "a")).toEqual({
       ids: ["a-design", "new"],
       missing: [],
+      over: [],
     });
     expect(togglePickedCategory(picked, "a-shop", categories, "a")).toEqual([
       "new",
@@ -248,6 +250,25 @@ describe("the categories picked for a task", () => {
       "b7",
     ]);
     expect(categoriesInProject(picked, many, "a").ids).toEqual(three);
+  });
+
+  it("keep what was picked in this project over what is there by name", () => {
+    const list = [
+      ...["1", "2", "3"].map((n) => category(`a${n}`, "a", `い${n}`)),
+      ...["1", "2", "4", "5"].map((n) => category(`b${n}`, "b", `い${n}`)),
+    ];
+    // い1 by name, then い4 and い5 by hand; い2 is there by name as well.
+    const picked = ["a1", "a2", "a3", "b4", "b5"];
+    const there = categoriesInProject(picked, list, "b");
+    expect(there.ids).toEqual(["b4", "b5", "b1"]);
+    expect(there.over.map(({ id }) => id)).toEqual(["b2"]);
+    expect(there.missing.map(({ id }) => id)).toEqual(["a3"]);
+    // Taking one out does not put the left-over one on by itself.
+    const after = togglePickedCategory(picked, "b4", list, "b");
+    expect(categoriesInProject(after, list, "b")).toMatchObject({
+      ids: ["b5", "b1"],
+      over: [],
+    });
   });
 });
 

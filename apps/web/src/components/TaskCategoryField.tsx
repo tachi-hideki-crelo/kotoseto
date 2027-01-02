@@ -3,6 +3,7 @@ import {
   MAX_PROJECT_CATEGORIES,
   MAX_TASK_CATEGORIES,
   type Snapshot,
+  type TaskCategory,
   togglePickedCategory,
 } from "@taskroom/shared";
 import { Plus } from "lucide-react";
@@ -34,7 +35,13 @@ export default function TaskCategoryField({
   const focusAfter = useFocusAfter();
   const categories = snapshot.categories ?? [];
   const own = categories.filter((category) => category.projectId === projectId);
-  const { ids, missing } = categoriesInProject(picked, categories, projectId);
+  const { ids, missing, over } = categoriesInProject(
+    picked,
+    categories,
+    projectId,
+  );
+  const names = (list: TaskCategory[]) =>
+    list.map(({ name }) => `「${name}」`).join("");
   const full =
     own.filter(({ id }) => ids.includes(id)).length >= MAX_TASK_CATEGORIES;
   // A failed refresh shows on the page; what was chosen here stays.
@@ -87,7 +94,7 @@ export default function TaskCategoryField({
           )}
         </div>
       </fieldset>
-      {full && (
+      {full && !over.length && (
         <p className="form-hint" role="status">
           カテゴリは{MAX_TASK_CATEGORIES}
           つまで付けられます。ほかのものを付けるには、どれかを外してください。
@@ -95,8 +102,14 @@ export default function TaskCategoryField({
       )}
       {missing.length > 0 && (
         <p className="note-sharing-hint category-missing" role="status">
-          {missing.map(({ name }) => `「${name}」`).join("")}
+          {names(missing)}
           は、選んだプロジェクトに無いため外れます。
+        </p>
+      )}
+      {over.length > 0 && (
+        <p className="note-sharing-hint category-over" role="status">
+          {names(over)}は、{MAX_TASK_CATEGORIES}
+          つを超えるため付きません。付けるには、ほかのどれかを外してから選んでください。
         </p>
       )}
       {adding && (

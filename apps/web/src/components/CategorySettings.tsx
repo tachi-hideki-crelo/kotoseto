@@ -75,8 +75,10 @@ export default function CategorySettings({
   // "new", or the ID of the category being edited.
   const [editing, setEditing] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
-  const showCopy = copying && sources.length > 0;
   const [source, setSource] = useState("");
+  // None once the chosen one is gone: another is never taken in its place.
+  const from = sources.find((other) => other.id === source);
+  if (copying && !sources.length) setCopying(false);
   const [deleting, setDeleting] = useState<TaskCategory | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -159,7 +161,6 @@ export default function CategorySettings({
     setOrder(null);
   }
   async function copy() {
-    const from = sources.find((other) => other.id === source) ?? sources[0];
     if (!from) return;
     const done = await run(async () => {
       const input = { fromProjectId: from.id, projectId: project.id };
@@ -291,14 +292,15 @@ export default function CategorySettings({
           onCancel={() => closeForm()}
         />
       )}
-      {showCopy && (
+      {copying && (
         <div className="category-copy">
           <Field label="コピー元のプロジェクト">
             <select
-              value={source || sources[0].id}
+              value={from?.id ?? ""}
               onChange={(event) => setSource(event.target.value)}
               disabled={disabled || busy}
             >
+              {!from && <option value="">選んでください</option>}
               {sources.map((other) => (
                 <option key={other.id} value={other.id}>
                   {other.emoji} {other.name}
@@ -317,7 +319,10 @@ export default function CategorySettings({
             >
               やめる
             </Button>
-            <Button disabled={disabled || busy} onClick={() => void copy()}>
+            <Button
+              disabled={disabled || busy || !from}
+              onClick={() => void copy()}
+            >
               {busy ? "コピー中…" : "コピーする"}
             </Button>
           </div>
@@ -333,7 +338,7 @@ export default function CategorySettings({
           {notice}
         </p>
       )}
-      {editing !== "new" && !showCopy && (
+      {editing !== "new" && !copying && (
         <div className="category-actions">
           <Button
             variant="outline"
@@ -353,6 +358,7 @@ export default function CategorySettings({
               disabled={disabled}
               onClick={() => {
                 begin();
+                setSource(sources[0].id);
                 setCopying(true);
               }}
             >
