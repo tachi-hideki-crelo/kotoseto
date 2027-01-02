@@ -357,6 +357,17 @@ describe("choosing categories for a filter", () => {
     ).toBe(true);
   });
 
+  it("keeps each of as many choices as can be saved", () => {
+    const list = Array.from({ length: MAX_FILTER_CATEGORIES - 1 }, (_, n) => [
+      category(`x${n}`, "a", `う${n}`),
+      category(`y${n}`, "b", `う${n}`),
+    ]).flat();
+    const choices = categoryChoices([], [], projects, list);
+    const values = [NO_CATEGORY, ...choices.map(({ value }) => value)];
+    expect(values).toHaveLength(MAX_FILTER_CATEGORIES);
+    expect(chosenCategoryIds(values, choices, ["newer"], list)).toEqual(values);
+  });
+
   it("names what it selects by", () => {
     expect(
       categoryFilterNames(

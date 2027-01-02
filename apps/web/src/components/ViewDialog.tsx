@@ -1,6 +1,7 @@
 import {
   categoryChoices,
   chosenCategoryIds,
+  MAX_FILTER_CATEGORIES,
   NO_CATEGORY,
   NO_CATEGORY_LABEL,
   type Person,
@@ -155,7 +156,14 @@ export default function ViewDialog({
               ]}
               disabled={disabled}
               // [] rather than nothing, which would keep the saved ones.
-              onChange={(values) =>
+              onChange={(values) => {
+                // More would be cut when saving; say so and keep the choice.
+                setError(
+                  values.length > MAX_FILTER_CATEGORIES
+                    ? `カテゴリは${MAX_FILTER_CATEGORIES}種類まで選べます。ほかのものを選ぶには、どれかを外してください。`
+                    : "",
+                );
+                if (values.length > MAX_FILTER_CATEGORIES) return;
                 change(
                   "categoryIds",
                   chosenCategoryIds(
@@ -164,8 +172,8 @@ export default function ViewDialog({
                     selected.categoryIds,
                     categories,
                   ),
-                )
-              }
+                );
+              }}
             />
           )}
           <MultiSelect

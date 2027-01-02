@@ -208,7 +208,9 @@ export function categoryChoices(
 /**
  * The category IDs to save for the chosen values. All of a name, so that
  * deleting one of them does not end the filter. Of `saved`, those that are not
- * in `categories` stay beside a choice: they may be newer than the list.
+ * in `categories` stay beside a choice: they may be newer than the list. Up to
+ * MAX_FILTER_CATEGORIES values are all kept; further IDs of their names only
+ * as far as there is room.
  */
 export function chosenCategoryIds(
   values: readonly string[],

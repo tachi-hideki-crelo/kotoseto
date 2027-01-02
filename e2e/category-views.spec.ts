@@ -274,3 +274,41 @@ test("a day of a filtered calendar lists the same tasks", async ({ page }) => {
     dialog.getByRole("button", { name: "買い物", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
 });
+
+test("more categories than a view can keep are refused in words", async ({
+  page,
+}) => {
+  const limit = 200;
+  const many = Array.from({ length: limit + 1 }, (_, n) => ({
+    id: `many-${n}`,
+    projectId: "project-web",
+    name: `多い${n}`,
+    emoji: "🎨",
+    color: "#6686b0",
+    position: n,
+    version: 1,
+  }));
+  await page.route("**/api/rpc/snapshot", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.json.categories = many;
+    body.json.layout.views[0].categoryIds = many
+      .slice(0, limit)
+      .map(({ id }) => id);
+    await route.fulfill({ response, json: body });
+  });
+  await open(page);
+  const dialog = await openSettings(page);
+  const choice = (n: number) =>
+    choices(dialog).getByLabel(`🎨 多い${n}`, { exact: true });
+  await choice(limit).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    /^カテゴリは200種類まで選べます/,
+  );
+  await expect(choice(limit)).not.toBeChecked();
+  await expect(choice(limit - 1)).toBeChecked();
+  await choice(0).uncheck();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await choice(limit).check();
+  await expect(choice(limit)).toBeChecked();
+});
