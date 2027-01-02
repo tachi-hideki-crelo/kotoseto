@@ -133,49 +133,46 @@ export default function ViewDialog({
               setValue({ ...value, projectId: null, projectIds })
             }
           />
-          {(choices.length > 0 ||
-            selected.categoryIds.includes(NO_CATEGORY)) && (
-            <MultiSelect
-              label="カテゴリ"
-              values={[
-                ...choices
-                  .filter(({ ids }) =>
-                    ids.some((id) => selected.categoryIds.includes(id)),
-                  )
-                  .map((choice) => choice.value),
-                ...(selected.categoryIds.includes(NO_CATEGORY)
-                  ? [NO_CATEGORY]
-                  : []),
-              ]}
-              options={[
-                ...choices.map(({ value, emoji, name, here }) => ({
-                  value,
-                  label: `${emoji} ${name}${here ? "" : "（選んだプロジェクトに無し）"}`,
-                })),
-                { value: NO_CATEGORY, label: NO_CATEGORY_LABEL },
-              ]}
-              disabled={disabled}
-              // [] rather than nothing, which would keep the saved ones.
-              onChange={(values) => {
-                // More would be cut when saving; say so and keep the choice.
-                setError(
-                  values.length > MAX_FILTER_CATEGORIES
-                    ? `カテゴリは${MAX_FILTER_CATEGORIES}種類まで選べます。ほかのものを選ぶには、どれかを外してください。`
-                    : "",
-                );
-                if (values.length > MAX_FILTER_CATEGORIES) return;
-                change(
-                  "categoryIds",
-                  chosenCategoryIds(
-                    values,
-                    choices,
-                    selected.categoryIds,
-                    categories,
-                  ),
-                );
-              }}
-            />
-          )}
+          <MultiSelect
+            label="カテゴリ"
+            values={[
+              ...choices
+                .filter(({ ids }) =>
+                  ids.some((id) => selected.categoryIds.includes(id)),
+                )
+                .map((choice) => choice.value),
+              ...(selected.categoryIds.includes(NO_CATEGORY)
+                ? [NO_CATEGORY]
+                : []),
+            ]}
+            options={[
+              ...choices.map(({ value, emoji, name, here }) => ({
+                value,
+                label: `${emoji} ${name}${here ? "" : "（選んだプロジェクトに無し）"}`,
+              })),
+              { value: NO_CATEGORY, label: NO_CATEGORY_LABEL },
+            ]}
+            disabled={disabled}
+            // [] rather than nothing, which would keep the saved ones.
+            onChange={(values) => {
+              // More would be cut when saving; say so and keep the choice.
+              setError(
+                values.length > MAX_FILTER_CATEGORIES
+                  ? `カテゴリは${MAX_FILTER_CATEGORIES}種類まで選べます。ほかのものを選ぶには、どれかを外してください。`
+                  : "",
+              );
+              if (values.length > MAX_FILTER_CATEGORIES) return;
+              change(
+                "categoryIds",
+                chosenCategoryIds(
+                  values,
+                  choices,
+                  selected.categoryIds,
+                  categories,
+                ),
+              );
+            }}
+          />
           <MultiSelect
             label="ステータス"
             values={selected.statuses}

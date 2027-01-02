@@ -77,6 +77,7 @@ async function openNavigation(page: Page) {
 async function expectFilterControls(dialog: Locator, locked?: string) {
   const labels = [
     "プロジェクト",
+    "カテゴリ",
     "ステータス",
     "担当者",
     "優先度",
