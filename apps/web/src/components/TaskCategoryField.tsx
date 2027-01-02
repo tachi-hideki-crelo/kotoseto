@@ -3,7 +3,6 @@ import {
   MAX_PROJECT_CATEGORIES,
   MAX_TASK_CATEGORIES,
   type Snapshot,
-  type TaskCategory,
   togglePickedCategory,
 } from "@taskroom/shared";
 import { Plus } from "lucide-react";
@@ -31,15 +30,9 @@ export default function TaskCategoryField({
   onFormState: (state: CategoryFormState) => void;
 }) {
   const [adding, setAdding] = useState(false);
-  // Made here and not in the snapshot yet.
-  const [added, setAdded] = useState<TaskCategory[]>([]);
   const addButton = useRef<HTMLButtonElement>(null);
   const focusAfter = useFocusAfter();
-  const known = snapshot.categories ?? [];
-  const categories = [
-    ...known,
-    ...added.filter(({ id }) => !known.some((category) => category.id === id)),
-  ];
+  const categories = snapshot.categories ?? [];
   const own = categories.filter((category) => category.projectId === projectId);
   const { ids, missing } = categoriesInProject(picked, categories, projectId);
   const full =
@@ -115,7 +108,6 @@ export default function TaskCategoryField({
           disabled={disabled}
           onState={onFormState}
           onSaved={(category) => {
-            setAdded((list) => [...list, category]);
             if (!full)
               onPick(
                 togglePickedCategory(

@@ -29,7 +29,10 @@ import { api, errorMessage } from "../lib/api";
 import { useRevealPlanLimit } from "../lib/plan-limit";
 import { useSingleTapSubmit } from "../lib/use-single-tap-submit";
 import { useOperation } from "../lib/workspace";
-import type { CategoryFormState } from "./CategoryForm";
+import {
+  type CategoryFormState,
+  UNFINISHED_CATEGORY_MESSAGE,
+} from "./CategoryForm";
 import { CompletionNotificationSetting } from "./CompletionNotificationSetting";
 import {
   AttachmentList,
@@ -405,9 +408,7 @@ export default function TaskDialog({
     e.preventDefault();
     if (disabled || busy || uploading) return;
     if (categoryForm === "typed") {
-      setError(
-        "作りかけのカテゴリがあります。カテゴリを作るか、「やめる」を押してから保存してください",
-      );
+      setError(UNFINISHED_CATEGORY_MESSAGE);
       return;
     }
     if (dueMode === "date" && !validDateOnly(date)) {

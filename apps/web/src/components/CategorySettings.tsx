@@ -94,7 +94,10 @@ export default function CategorySettings({
     setError("");
     setNotice("");
   }
-  async function run(work: () => Promise<string>): Promise<boolean> {
+  async function run(
+    work: () => Promise<string>,
+    reload = refresh,
+  ): Promise<boolean> {
     if (disabled || lock.current) return false;
     lock.current = true;
     setBusy(true);
@@ -102,7 +105,7 @@ export default function CategorySettings({
     try {
       const done = await work();
       operation.reset();
-      await refresh();
+      await reload();
       setNotice(done);
       return true;
     } catch (cause) {
@@ -127,19 +130,23 @@ export default function CategorySettings({
     setOrder(wanted.current.ids);
     if (saving) return;
     let next = wanted.current;
-    let saved = false;
-    do {
-      next = wanted.current;
-      const { ids, done } = next;
-      saved = await run(async () => {
-        const input = { projectId: project.id, ids };
-        await api.categories.reorder({
-          ...input,
-          operationId: operation(input),
-        });
-        return done;
-      });
-    } while (saved && next !== wanted.current);
+    await run(
+      async () => {
+        do {
+          next = wanted.current ?? next;
+          const input = { projectId: project.id, ids: next.ids };
+          await api.categories.reorder({
+            ...input,
+            operationId: operation(input),
+          });
+          operation.reset();
+          await refresh();
+        } while (next !== wanted.current);
+        return next.done;
+      },
+      // Already read again after the last order.
+      async () => undefined,
+    );
     wanted.current = null;
     setOrder(null);
   }

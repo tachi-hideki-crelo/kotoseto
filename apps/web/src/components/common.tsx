@@ -8,6 +8,7 @@ import {
   mentionSegments,
   type Person,
   PRIORITY_LABELS,
+  PROJECT_COLORS,
   type Priority,
   type Project,
   planLimitErrorData,
@@ -184,6 +185,34 @@ export function TaskLabels({
         categories={categoriesOf(task.categoryIds, snapshot.categories)}
       />
     </span>
+  );
+}
+export function ColorOptions({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (color: (typeof PROJECT_COLORS)[number]) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="color-options">
+      {PROJECT_COLORS.map((color) => (
+        <button
+          type="button"
+          key={color}
+          className="color-option"
+          style={{ backgroundColor: color }}
+          aria-label={`カラー ${color}`}
+          aria-pressed={value === color}
+          onClick={() => onChange(color)}
+          disabled={disabled}
+        >
+          {value === color && <Check size={17} />}
+        </button>
+      ))}
+    </div>
   );
 }
 // 説明が入力されているタスクのタイトル横に付ける目印。

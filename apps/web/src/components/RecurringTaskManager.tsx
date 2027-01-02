@@ -13,7 +13,10 @@ import { ChevronLeft } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { useOperation } from "../lib/workspace";
-import type { CategoryFormState } from "./CategoryForm";
+import {
+  type CategoryFormState,
+  UNFINISHED_CATEGORY_MESSAGE,
+} from "./CategoryForm";
 import { ConfirmAction } from "./ConfirmAction";
 import { Button, Field, Modal, ProjectBadge } from "./common";
 import TaskCategoryField from "./TaskCategoryField";
@@ -356,9 +359,7 @@ function RecurringTaskEditor({
     event.preventDefault();
     if (disabled || busy) return;
     if (categoryForm === "typed") {
-      setError(
-        "作りかけのカテゴリがあります。カテゴリを作るか、「やめる」を押してから保存してください",
-      );
+      setError(UNFINISHED_CATEGORY_MESSAGE);
       return;
     }
     const parsed = recurringTaskEditSchema.safeParse({

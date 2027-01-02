@@ -1,15 +1,16 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   categoryFieldsSchema,
   newCategoryLook,
-  PROJECT_COLORS,
   type TaskCategory,
 } from "@taskroom/shared";
-import { Check, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
+import { rememberCategory } from "../lib/remember-category";
 import { useFocusAfter } from "../lib/use-focus-after";
 import { useOperation } from "../lib/workspace";
-import { Button } from "./common";
+import { Button, ColorOptions } from "./common";
 import EmojiPicker from "./EmojiPicker";
 
 /**
@@ -57,6 +58,12 @@ export default function CategoryForm({
   const lock = useRef(false);
   const operation = useOperation();
   const focusAfter = useFocusAfter();
+  const client = useQueryClient();
+  function finish(saved: TaskCategory) {
+    rememberCategory(client, saved);
+    onState?.("empty");
+    onSaved(saved);
+  }
   const sameEmoji = siblings.find((other) => other.emoji === emoji);
   function closePicker() {
     setPicking(false);
@@ -81,16 +88,14 @@ export default function CategoryForm({
           ...input,
           operationId: operation(input),
         });
-        onState?.("empty");
-        onSaved({ ...category, ...fields, version });
+        finish({ ...category, ...fields, version });
       } else {
         const input = { ...fields, projectId };
         const { id } = await api.categories.create({
           ...input,
           operationId: operation(input),
         });
-        onState?.("empty");
-        onSaved({
+        finish({
           ...fields,
           id,
           projectId,
@@ -182,21 +187,7 @@ export default function CategoryForm({
           」で使用中です。違う絵文字にすると、見分けやすくなります。
         </p>
       )}
-      <div className="color-options">
-        {PROJECT_COLORS.map((value) => (
-          <button
-            type="button"
-            key={value}
-            className="color-option"
-            style={{ backgroundColor: value }}
-            aria-label={`カラー ${value}`}
-            aria-pressed={color === value}
-            onClick={() => setColor(value)}
-          >
-            {color === value && <Check size={17} />}
-          </button>
-        ))}
-      </div>
+      <ColorOptions value={color} onChange={setColor} />
       {error && (
         <p id={errorId} className="form-error" role="alert">
           {error}
@@ -215,3 +206,6 @@ export default function CategoryForm({
   );
 }
 export type CategoryFormState = "empty" | "typed" | "saving";
+// For a form saved around one that is still "typed".
+export const UNFINISHED_CATEGORY_MESSAGE =
+  "作りかけのカテゴリがあります。カテゴリを作るか、「やめる」を押してから保存してください";

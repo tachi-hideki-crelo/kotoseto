@@ -249,6 +249,46 @@ test("three categories are the most, and a move says which one comes off", async
   expect(saved.task.categoryIds).toEqual([there.id]);
 });
 
+test("a category made in the form counts at once, also by name in another project", async ({
+  page,
+}) => {
+  const title = `作ってすぐの確認 ${tag()}`;
+  const there = await createCategory("project-brand", "デザイン", "🎬");
+  await open(page);
+  await expect(page.locator(".view-list")).toBeVisible();
+  // The new category does not come back from the server meanwhile.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/rpc/snapshot", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page
+    .getByRole("button", { name: "タスクを追加", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "新しいタスク" });
+  await dialog.getByLabel("タスク名").fill(title);
+  await dialog.getByRole("button", { name: "新しく作る" }).click();
+  await dialog.getByLabel("カテゴリの名前").fill("デザイン");
+  await dialog.getByRole("button", { name: "作って付ける" }).click();
+  const chosen = dialog.getByRole("button", { name: "デザイン", exact: true });
+  await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  await dialog
+    .getByLabel("プロジェクト", { exact: true })
+    .selectOption("project-brand");
+  await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  const [request] = await Promise.all([
+    page.waitForRequest("**/api/rpc/tasks/create"),
+    dialog.getByRole("button", { name: "タスクを作成" }).click(),
+  ]);
+  expect(JSON.stringify(request.postDataJSON())).toContain(there.id);
+  release();
+  await expect(dialog).toHaveCount(0);
+});
+
 test("a draft keeps its categories", async ({ page }) => {
   const title = `下書きの確認 ${tag()}`;
   await createCategory("project-web", "デザイン", "🎨");
