@@ -1,4 +1,5 @@
 import {
+  categoriesInProject,
   PRIORITY_LABELS,
   type Priority,
   type RecurringTask,
@@ -22,9 +23,11 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ConfirmActionSheet } from "../components/ConfirmActionSheet";
 import { ModalSheet } from "../components/ModalSheet";
+import { TaskCategoryField } from "../components/TaskCategoryField";
 import { api, errorMessage, isUnauthorized } from "../lib/api";
 import { ipadContentWidth } from "../lib/ipad-layout";
 import { operationFor, type PendingOperation } from "../lib/operation";
+import { pickedKey } from "../lib/task-edit-values";
 import { type AppColors, useThemedStyles } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
 
@@ -446,9 +449,13 @@ function RecurringEditSheet({
   const [priority, setPriority] = useState<Priority>(task.template.priority);
   const [assigneeId, setAssigneeId] = useState(task.template.assigneeId);
   const [advanceDays, setAdvanceDays] = useState(String(task.rule.advanceDays));
+  const [categoryIds, setCategoryIds] = useState(
+    task.template.categoryIds ?? [],
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<PendingOperation | null>(null);
+  const categories = workspace.data?.categories;
   const people =
     workspace.data?.people.filter(
       (person) => person.projectId === task.projectId,
@@ -463,6 +470,10 @@ function RecurringEditSheet({
       advanceDays: /^\d+$/.test(advanceDays.trim())
         ? Number(advanceDays.trim())
         : Number.NaN,
+      // Without a list of categories (an old cache) the saved ones stay.
+      categoryIds:
+        categories &&
+        categoriesInProject(categoryIds, categories, task.projectId).ids,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "入力を確認してください");
@@ -500,6 +511,7 @@ function RecurringEditSheet({
           description !== task.template.description ||
           priority !== task.template.priority ||
           assigneeId !== task.template.assigneeId ||
+          pickedKey(categoryIds) !== pickedKey(task.template.categoryIds) ||
           advanceDays !== String(task.rule.advanceDays);
         if (!changed) onClose();
         else
@@ -541,6 +553,12 @@ function RecurringEditSheet({
           multiline
           textAlignVertical="top"
           editable={!busy}
+        />
+        <TaskCategoryField
+          projectId={task.projectId}
+          picked={categoryIds}
+          onPick={setCategoryIds}
+          disabled={busy || !workspace.editable}
         />
         <Text style={styles.label}>優先度</Text>
         <View style={styles.projects}>

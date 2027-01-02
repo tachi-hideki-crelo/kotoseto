@@ -2,6 +2,10 @@ import type { Task } from "@taskroom/shared";
 import { deadlineInput, deadlineTimeInput } from "./deadline-input";
 import { normalizeTimeInput } from "./time-input";
 
+/** Equal for the same categories, in whichever order they were picked. */
+export const pickedKey = (categoryIds: readonly string[] = []) =>
+  [...categoryIds].sort().join();
+
 // What the edit form shows for a task, field by field.
 export function taskEditValues(task: Task) {
   const start = {
@@ -18,6 +22,7 @@ export function taskEditValues(task: Task) {
     startTime: deadlineTimeInput(start),
     dueDate: deadlineInput(task),
     dueTime: deadlineTimeInput(task),
+    categories: pickedKey(task.categoryIds),
   };
 }
 export type TaskEditValues = ReturnType<typeof taskEditValues>;

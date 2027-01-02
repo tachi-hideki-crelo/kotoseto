@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../components/Avatar";
+import { CategorySettings } from "../../components/CategorySettings";
 import { CompletionNotificationSetting } from "../../components/CompletionNotificationSetting";
 import { ConfirmActionSheet } from "../../components/ConfirmActionSheet";
 import { EmojiPicker } from "../../components/EmojiPicker";
@@ -369,7 +370,7 @@ function ProjectEditor({ project }: { project?: Project }) {
         )}
         {!canManage && (
           <Text style={styles.hint}>
-            設定の編集・削除・メンバーの追放はホストが行えます。参加メンバーは下から退出できます。
+            設定の編集・削除・メンバーの追放はホストが行えます。カテゴリは参加者全員で作れます。参加メンバーは下から退出できます。
           </Text>
         )}
         {notice && (
@@ -396,6 +397,13 @@ function ProjectEditor({ project }: { project?: Project }) {
               </Text>
             )}
           </Pressable>
+        )}
+        {project && (
+          <CategorySettings
+            project={project}
+            canDelete={canManage}
+            disabled={disabled}
+          />
         )}
         {project && <Text style={styles.label}>プロジェクトのメンバー</Text>}
         {workspace.data?.people

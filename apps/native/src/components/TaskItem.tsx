@@ -1,4 +1,5 @@
 import {
+  openTaskLabel,
   PRIORITY_LABELS,
   STATUS_LABELS,
   type Status,
@@ -17,6 +18,7 @@ import { useWorkspace } from "../lib/workspace";
 import { Avatar } from "./Avatar";
 import { DescriptionMark } from "./DescriptionMark";
 import { DragHandle } from "./MobileDrag";
+import { TaskLabels } from "./TaskLabels";
 
 export function TaskItem({
   task,
@@ -132,7 +134,7 @@ export function TaskItem({
         }
         disabled={interactionDisabled}
         accessibilityRole="button"
-        accessibilityLabel={`${task.title}の詳細を開く`}
+        accessibilityLabel={openTaskLabel(task, workspace.data?.categories)}
         style={styles.content}
         onPress={() => {
           onOpen?.();
@@ -140,20 +142,7 @@ export function TaskItem({
         }}
       >
         <View style={{ flex: 1 }}>
-          {project && (
-            <Text
-              style={[
-                styles.project,
-                {
-                  borderColor: projectColor,
-                  backgroundColor: `${projectColor}24`,
-                },
-              ]}
-            >
-              {project.emoji ? `${project.emoji} ` : ""}
-              {project.name}
-            </Text>
-          )}
+          <TaskLabels task={task} project={project} color={projectColor} />
           <View style={styles.titleRow}>
             <Text
               style={[
@@ -234,17 +223,6 @@ const createStyles = (colors: AppColors) =>
       justifyContent: "center",
     },
     tick: { color: colors.card, fontWeight: "700" },
-    project: {
-      alignSelf: "flex-start",
-      color: colors.foreground,
-      fontSize: 11,
-      fontWeight: "600",
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: 7,
-      borderWidth: 1,
-      marginBottom: 5,
-    },
     title: { color: colors.foreground, fontSize: 14, fontWeight: "600" },
     done: { textDecorationLine: "line-through", color: colors.mutedForeground },
     description: { color: colors.mutedForeground, fontSize: 12, marginTop: 7 },

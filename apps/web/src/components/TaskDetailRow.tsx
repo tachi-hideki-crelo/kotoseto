@@ -1,14 +1,12 @@
-import type { Snapshot, Status, Task } from "@taskroom/shared";
+import {
+  openTaskLabel,
+  type Snapshot,
+  type Status,
+  type Task,
+} from "@taskroom/shared";
 import { ChevronRight } from "lucide-react";
 import { type CSSProperties, useState } from "react";
-import {
-  Avatar,
-  DueBadge,
-  openTaskLabel,
-  StatusBadge,
-  TaskCheck,
-  TaskLabels,
-} from "./common";
+import { Avatar, DueBadge, StatusBadge, TaskCheck, TaskLabels } from "./common";
 
 export default function TaskDetailRow({
   task,
@@ -48,7 +46,7 @@ export default function TaskDetailRow({
         type="button"
         className="summary-detail-open task-open-target"
         onClick={() => onOpen(task)}
-        aria-label={openTaskLabel(task, snapshot)}
+        aria-label={openTaskLabel(task, snapshot.categories)}
       >
         <span className="summary-detail-task-content">
           <strong>{task.title}</strong>

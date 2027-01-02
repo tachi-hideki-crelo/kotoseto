@@ -168,16 +168,6 @@ function CategoryBadges({ categories }: { categories: TaskCategory[] }) {
     </span>
   );
 }
-/** Names a button that opens a task, for where its label replaces what it shows. */
-export function openTaskLabel(
-  task: Pick<Task, "title" | "categoryIds">,
-  snapshot: Pick<Snapshot, "categories">,
-) {
-  const names = categoriesOf(task.categoryIds, snapshot.categories)
-    .map((category) => category.name)
-    .join("、");
-  return `${task.title}の詳細を開く${names ? `（カテゴリ：${names}）` : ""}`;
-}
 /** The project and the categories of a task, on one line. */
 export function TaskLabels({
   task,
